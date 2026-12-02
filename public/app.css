@@ -255,15 +255,7 @@ dialog.dlg h2 { margin: 0; font-size: 18px; }
 .up-item.done .status { color: #2a9d55; }
 .up-item.error .status { color: var(--danger); white-space: normal; }
 .up-item .see { white-space: nowrap; }
-.name-dups ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; max-height: 55vh; overflow: auto; }
-.name-dup { display: flex; align-items: center; gap: 10px; padding: 6px; border-radius: 8px; background: var(--bg-2); }
-.name-dup img { width: 72px; height: 72px; object-fit: cover; border-radius: 6px; display: block; background: var(--bg); }
-.name-dup-new, .name-dup-old a { display: grid; gap: 2px; justify-items: center; color: inherit; text-decoration: none; font-size: 12px; }
-.name-dup-old { display: flex; gap: 6px; min-width: 72px; }
-.name-dup-old > small { max-width: 110px; }
-.name-dup-pick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; }
 .name-dup-all { display: inline-flex; gap: 6px; align-items: center; }
-@media (max-width: 520px) { .name-dup img { width: 56px; height: 56px; } }
 
 .people-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 18px 12px; }
 .person { display: grid; justify-items: center; gap: 2px; text-align: center; }

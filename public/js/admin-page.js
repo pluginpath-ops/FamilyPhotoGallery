@@ -2,7 +2,7 @@
 import { api, state, thumbUrl, imgUrl, untilDone } from "./api.js";
 import { h, clear, toast, confirmDialog, dialog, timeAgo, fmtBytes } from "./ui.js";
 import { downloadAllMetadata } from "./download.js";
-import { checkAll, onCheckProgress, isChecking, closeness, BACKFILL_FROM, BACKFILL_KB } from "./dupes.js";
+import { checkAll, onCheckProgress, isChecking, closeness, reasons, BACKFILL_FROM, BACKFILL_KB } from "./dupes.js";
 
 export async function renderAdminPage(root, tab = "devices") {
   if (!state.me.is_admin) return renderElevate(root);
@@ -189,15 +189,15 @@ async function duplicates(body) {
     } catch (e) { toast(e.message, { error: true }); }
   };
   clear(body,
-    h("p.muted", "Pairs of photos that look like the same picture: the same shot edited, cropped, re-exported or scanned twice. " +
+    h("p.muted", "Pairs of photos that may be the same picture: the same shot edited, cropped, re-exported or scanned twice, or uploaded anyway with a file name that was already here. " +
       "Delete the one you don't want (it goes to the trash, so it can be restored), or keep both if they're different photos."),
     check,
     r.pairs.length
       ? h("div.dupe-list", r.pairs.map((x) => {
           const pair = h("section.card.dupe-pair");
           clear(pair,
-            h("p.dupe-head", h("strong", closeness(x.dist).replace(/^./, (c) => c.toUpperCase())),
-              h("small.muted", ` · ${x.source === "upload" ? `#${x.b.id} was uploaded anyway after a warning` : "found by the duplicate check"} · ${timeAgo(x.created_at.replace(" ", "T") + "Z")}`)),
+            h("p.dupe-head", h("strong", (x.source === "name" ? reasons({ name: true, dist: x.dist }) : closeness(x.dist)).replace(/^./, (c) => c.toUpperCase())),
+              h("small.muted", ` · ${x.source !== "scan" ? `#${x.b.id} was uploaded anyway after a warning` : "found by the duplicate check"} · ${timeAgo(x.created_at.replace(" ", "T") + "Z")}`)),
             h("div.dupe-photos", photoBox(x.a, x.b, pair), photoBox(x.b, x.a, pair)),
             h("div.row-buttons", h("button", { type: "button", onclick: () => keep(x, pair) }, "Keep both")));
           return pair;

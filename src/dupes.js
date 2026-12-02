@@ -8,7 +8,7 @@ import { HttpError, json, rawJson, body } from "./util.js";
 import { requireUploader, requireAdmin } from "./auth.js";
 
 const FP_RE = /^[0-9a-f]{32}$/;
-const SOURCES = new Set(["upload", "scan"]);
+const SOURCES = new Set(["upload", "name", "scan"]); // name: uploaded anyway with a file name already here
 
 /** A fingerprint from a browser: 32 hex digits, or null. */
 export const cleanFingerprint = (v) => (typeof v === "string" && FP_RE.test(v) ? v : null);
@@ -16,16 +16,19 @@ export const cleanFingerprint = (v) => (typeof v === "string" && FP_RE.test(v) ?
 /** Look-alikes from a browser, [{ id, dist }], checked and capped. */
 export function cleanMatches(list, self) {
   const seen = new Set();
-  return (Array.isArray(list) ? list : []).map((m) => ({ id: Number(m?.id), dist: Number(m?.dist) }))
+  return (Array.isArray(list) ? list : []).map((m) => ({ id: Number(m?.id), dist: Number(m?.dist), source: m?.source === "name" ? "name" : undefined }))
     .filter((m) => Number.isInteger(m.id) && m.id > 0 && m.id !== self && Number.isInteger(m.dist) && m.dist >= 0 && m.dist <= 128 && !seen.has(m.id) && seen.add(m.id))
     .slice(0, 20);
 }
 
-/** Statements recording that photo `id` looks like each of `matches`. A pair already known (even one kept) stays as it is. */
+/**
+ * Statements recording that photo `id` may be the same as each of `matches` (a match's own `source`, "name", wins
+ * over `source`). A pair already known (even one kept) stays as it is.
+ */
 export function pairStatements(db, id, matches, source, deviceId) {
   return matches.map((m) => db.prepare(
     `INSERT INTO dupe_pairs (a, b, dist, source, found_by) SELECT ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM photos WHERE id = ?)
-     ON CONFLICT (a, b) DO NOTHING`).bind(Math.min(id, m.id), Math.max(id, m.id), m.dist, source, deviceId, m.id));
+     ON CONFLICT (a, b) DO NOTHING`).bind(Math.min(id, m.id), Math.max(id, m.id), m.dist, m.source || source, deviceId, m.id));
 }
 
 /**

@@ -1,7 +1,7 @@
 // Upload page: JPEGs only. Each file is stripped losslessly in the browser, de-duplicated by
 // hash, given a display copy and thumbnail, then streamed to R2 through the Worker.
 import { api, state } from "./api.js";
-import { h, clear, toast, fmtBytes, dialog } from "./ui.js";
+import { h, clear, toast, fmtBytes } from "./ui.js";
 import { stripJpeg, isJpeg } from "./lib/jpeg.js";
 import { nameKey } from "./lib/names.js";
 import { prepare, findMatches, words } from "./lib/phash.js";
@@ -44,7 +44,7 @@ export async function uploadFile(file, batch, onStatus = () => {}, edits = () =>
   onStatus("Making preview");
   const d = await renderDerivatives(s.bytes, s.orientation);
   const look = await lookalike(d);
-  if (look.skip) return { skipped: true, like: look.like };
+  if (look.skip) return { skipped: true, like: look.like, why: look.why };
   onStatus(`Uploading ${fmtBytes(s.bytes.length)}`);
   const [, displayKey, thumbKey] = await Promise.all([
     putBlob("o", sha, s.bytes),
@@ -72,76 +72,22 @@ export async function uploadFile(file, batch, onStatus = () => {}, edits = () =>
 
 export async function enqueue(files) {
   if (!files.length) return;
-  const skip = await nameCheck(files);
+  // Photos already here with the same file name (ignoring case and .jpg/.jpeg). One request per drop; each file
+  // is asked about later, together with any look-alikes, once it has been read.
+  const named = api("/api/upload/check-names", { method: "POST", body: { names: files.map((f) => f.name) } })
+    .then((r) => r.matches).catch(() => ({}));
   for (const f of files) {
-    const dup = skip.get(f);
-    const item = { file: f, status: dup ? dup.text : "Waiting", state: dup ? "skip" : "wait", el: null, batch: cur, version: 0 };
+    const item = { file: f, status: "Waiting", state: "wait", el: null, batch: cur, version: 0 };
     item.idP = new Promise((res) => (item.gotId = res)); // its photo id once registered (null if it never is)
-    if (dup) item.gotId(null);
+    item.namedP = named.then((m) => (m[f.name] || []).filter((p) => !p.trashed));
     cur.items.push(item);
-    item.el = h(`li.up-item${dup ? ".skip" : ""}`, h("span.name", f.name), h("span.status", item.status),
-      dup?.id ? h("a.see", { href: `#/?photo=${dup.id}` }, "see it") : null);
+    item.el = h("li.up-item", h("span.name", f.name), h("span.status", item.status));
     listEl?.append(item.el);
     queue.push(item);
   }
   pump();
   renderSummary();
   renderDetails();
-}
-
-/**
- * Before uploading, look for files with the same name as a photo already here (ignoring case and .jpg/.jpeg),
- * or as another file in this upload, and ask which of those to upload anyway.
- * Returns a Map of file → { text, id? } for the files to skip.
- */
-async function nameCheck(files) {
-  const skip = new Map();
-  let matches = {};
-  try { ({ matches } = await api("/api/upload/check-names", { method: "POST", body: { names: files.map((f) => f.name) } })); }
-  catch { return skip; } // the exact-copy check still runs for each file
-  const queued = new Set(queue.filter((i) => i.state === "wait" || i.state === "busy").map((i) => nameKey(i.file.name)));
-  const conflicts = [];
-  for (const f of files) {
-    const k = nameKey(f.name);
-    const here = matches[f.name] || [];
-    if (here.length || queued.has(k)) conflicts.push({ file: f, here, inBatch: !here.length });
-    queued.add(k);
-  }
-  if (!conflicts.length) return skip;
-  const keep = await nameDialog(conflicts);
-  for (const c of conflicts) if (!keep.has(c.file)) {
-    skip.set(c.file, c.here.length
-      ? { text: `Skipped: same name as a photo already here${c.here[0].trashed ? " (in the trash)" : ""}`, id: c.here[0].id }
-      : { text: "Skipped: same name as another file in this upload" });
-  }
-  return skip;
-}
-
-/** Side by side: each new file and the photo(s) already here with its name. Returns the Set of files to upload anyway. */
-async function nameDialog(conflicts) {
-  const urls = [];
-  const preview = (file) => { const u = URL.createObjectURL(file); urls.push(u); return h("img", { src: u, alt: "", loading: "lazy", decoding: "async" }); };
-  const boxes = conflicts.map((c) => h("input", { type: "checkbox" }));
-  const rows = conflicts.map((c, i) => h("li.name-dup",
-    h("div.name-dup-new", preview(c.file), h("small", "New")),
-    h("div.name-dup-old", c.here.length
-      ? c.here.map((p) => h("a", { href: `#/?photo=${p.id}`, target: "_blank", title: [p.date_text, p.place].filter(Boolean).join(" · ") || "Open in a new tab" },
-          h("img", { src: `/img/${p.thumb_key}`, alt: "", loading: "lazy" }), h("small", p.trashed ? "In the trash" : "Already here")))
-      : h("small.muted", "Another file in this upload has this name")),
-    h("label.name-dup-pick", conflicts.length > 1 ? boxes[i] : null, h("span", h("strong", c.file.name), conflicts.length > 1 ? [h("br"), h("small.muted", "Upload anyway")] : null))));
-  const all = h("input", { type: "checkbox", onchange: () => boxes.forEach((b) => (b.checked = all.checked)) });
-  const n = conflicts.length;
-  const r = await dialog(`${n} file${n === 1 ? " has" : "s have"} a name that's already here`, h("div.name-dups",
-    h("p.muted", n > 1
-      ? "A matching file name usually means the photo is already uploaded. Tick any that are different photos (cameras reuse names like IMG_0001); the rest are skipped."
-      : "A matching file name usually means the photo is already uploaded, but cameras reuse names like IMG_0001, so check the pictures."),
-    n > 1 ? h("label.name-dup-all", all, " Tick all") : null,
-    h("ul", rows)),
-    n > 1
-      ? [{ label: "Skip all", value: "skip" }, { label: "Upload all", value: "all" }, { label: "Upload ticked, skip the rest", value: "go", primary: true }]
-      : [{ label: "Upload anyway", value: "all" }, { label: "Skip it", value: "skip", primary: true }]);
-  setTimeout(() => urls.forEach((u) => URL.revokeObjectURL(u)), 1000);
-  return new Set(conflicts.filter((c, i) => r === "all" || (r === "go" && boxes[i].checked)).map((c) => c.file));
 }
 
 function setStatus(item, text, st) {
@@ -164,7 +110,7 @@ async function pump() {
         item.id = r.id;
         item.gotId(r.skipped || r.existed ? null : r.id);
         if (r.skipped) {
-          setStatus(item, "Skipped: looks like a photo already here", "skip");
+          setStatus(item, `Skipped: ${r.why}`, "skip");
           if (r.like) item.el.append(h("a.see", { href: `#/?photo=${r.like}` }, "see it"));
           return;
         }
@@ -183,39 +129,66 @@ async function pump() {
   }
 }
 
+/** How far apart two fingerprints may be and still be compared at all (used only to say "looks different"). */
+const ANY = { p: 64, d: 64, sum: 128 };
+
 /**
- * Before a file goes up: does it look like a photo already here, or an earlier file in this upload? If so, ask.
- * Returns what uploadFile needs: { skip, like } or { phash, dupes }.
+ * Before a file goes up: is it possibly a photo that's already here, or an earlier file in this upload? Either because
+ * it looks like one (appearance fingerprint) or because it has the same file name. If so, ask, the same way for both.
+ * Returns what uploadFile needs: { skip, like, why } or { phash, dupes }.
  */
 async function lookalike(item, d) {
   const q = prepare(d.grid);
   const b = item.batch;
   const list = await fingerprintList();
   const mine = new Set(b.items.map((i) => i.id).filter(Boolean)); // finished files of this upload count as "in this upload"
-  const here = findMatches(q, list).filter((m) => !mine.has(m.id)).slice(0, 5);
+  const key = nameKey(item.file.name);
+  const named = (await item.namedP).filter((p) => !mine.has(p.id));
+  const namedIds = new Set(named.map((p) => p.id));
+  const here = findMatches(q, list).filter((m) => !mine.has(m.id)).slice(0, 5).map((m) => ({ ...m, look: true, name: namedIds.has(m.id) }));
+  // Same name but not a look-alike: how different does it look? (dist null = that photo isn't fingerprinted yet)
+  for (const p of named) {
+    if (here.some((m) => m.id === p.id)) continue;
+    const fp = list.find(([id]) => id === p.id);
+    here.push({ id: p.id, dist: fp ? findMatches({ ...q, rule: ANY }, [fp])[0]?.dist ?? null : null, look: false, name: true });
+  }
   // Earlier files in this upload (checked and added in one step, so two look-alikes in flight see each other once).
-  const inBatch = findMatches(q, b.looks, { exclude: item }).slice(0, 3).map((m) => ({ item: m.id, file: m.id.file, preview: m.id.preview, dist: m.dist, gone: () => ["skip", "error"].includes(m.id.state) }));
+  const gone = (o) => () => ["skip", "error"].includes(o.state);
+  const inBatch = findMatches(q, b.looks, { exclude: item }).slice(0, 3)
+    .map((m) => ({ item: m.id, file: m.id.file, preview: m.id.preview, dist: m.dist, look: true, name: nameKey(m.id.file.name) === key, gone: gone(m.id) }));
+  for (const o of b.items.slice(0, b.items.indexOf(item))) {
+    if (nameKey(o.file.name) !== key || gone(o)() || inBatch.some((m) => m.item === o)) continue;
+    const fp = b.looks.find(([it]) => it === o); // null dist: that file hasn't been read yet
+    inBatch.push({ item: o, file: o.file, preview: o.preview, dist: fp ? findMatches({ ...q, rule: ANY }, [fp])[0]?.dist ?? null : null, look: false, name: true, gone: gone(o) });
+  }
   b.looks.push([item, words(q.stored)]);
   item.phash = q.stored;
   item.preview = new Blob([d.thumb.bytes], { type: "image/jpeg" });
   if (!here.length && !inBatch.length) return { phash: q.stored };
-  setStatus(item, "Looks like a photo already here: waiting for you to choose");
+  setStatus(item, "Possible duplicate: waiting for you to choose");
   const answer = await askLookalike({ file: item.file, preview: item.preview, matches: here, inBatch, batch: b });
   if (answer === "none") return { phash: q.stored };
   if (answer === "skip") {
     b.looks = b.looks.filter(([it]) => it !== item);
-    return { skip: true, like: here[0]?.id };
+    const all = [...here, ...inBatch];
+    const why = `${all.some((m) => m.look) ? "looks like" : "same file name as"} ${here.length ? "a photo already here" : "another file in this upload"}`;
+    return { skip: true, like: here[0]?.id, why };
   }
   setStatus(item, "Uploading anyway");
-  item.maybeDup = true;
+  // Uploaded anyway: mark it as a possible duplicate of each match, unless the only reason was the file name and the
+  // pictures plainly look different (cameras reuse names like IMG_0001).
+  const doubt = (m) => m.look || m.dist === null;
+  const pair = (m, id) => ({ id, dist: m.dist ?? 128, source: m.look ? "upload" : "name" });
+  item.maybeDup = [...here, ...inBatch].some(doubt);
+  const later = inBatch.filter(doubt);
   // Pairs with files in this upload are recorded once both have ids.
-  if (inBatch.length) {
-    Promise.all([item.idP, ...inBatch.map((m) => m.item.idP)]).then(([id, ...others]) => {
-      const matches = inBatch.map((m, i) => ({ id: others[i], dist: m.dist })).filter((m) => m.id);
+  if (later.length) {
+    Promise.all([item.idP, ...later.map((m) => m.item.idP)]).then(([id, ...others]) => {
+      const matches = later.map((m, i) => pair(m, others[i])).filter((m) => m.id);
       if (id && matches.length) api(`/api/photos/${id}/dupes`, { method: "POST", body: { matches, source: "upload" } }).catch(() => {});
     });
   }
-  return { phash: q.stored, dupes: here.map(({ id, dist }) => ({ id, dist })) };
+  return { phash: q.stored, dupes: here.filter(doubt).map((m) => pair(m, m.id)) };
 }
 
 function doneText(item) {

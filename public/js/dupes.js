@@ -35,14 +35,18 @@ export const remember = (id, fp) => { const w = words(fp); if (w) local.set(id, 
 /** How alike, in words, from the distance findMatches gives (0–128 bits). */
 export const closeness = (dist) => (dist <= 4 ? "looks identical" : dist <= 14 ? "looks very similar" : "looks similar");
 
+/** Why a file was flagged: { look, name, dist } → "same file name · looks very similar" and the like. */
+export const reasons = (m) => [m.name && "same file name", m.look ? closeness(m.dist) : m.dist != null && m.dist < 128 ? "looks different" : null].filter(Boolean).join(" · ");
+
 // ---------- the question at upload ----------
 let chain = Promise.resolve();
 let sticky = null; // { batch, answer }: "do the same for the rest of this upload"
 let waiting = 0;
 
 /**
- * Ask whether to upload `file` although it looks like `matches` (photos here: [{ id, dist }]) and/or `inBatch`
- * (other files in this upload: [{ file, preview, dist, gone() }]). `preview` is the new file's thumbnail (a Blob).
+ * Ask whether to upload `file` although it may be `matches` (photos here: [{ id, dist, look, name }]) and/or `inBatch`
+ * (other files in this upload: [{ file, preview, dist, look, name, gone() }]): `look` = the pictures look alike,
+ * `name` = same file name. `preview` is the new file's thumbnail (a Blob).
  * One question at a time; resolves "skip", "upload", or "none" when nothing is left to ask about (the other files
  * in this upload it looked like were skipped meanwhile).
  */
@@ -68,12 +72,18 @@ async function lookalikeDialog({ file, preview, matches, inBatch, batch }) {
   const old = [
     ...here.filter(Boolean).map((m) => h("a", { href: `#/?photo=${m.id}`, target: "_blank", title: [m.p.date_text, m.p.place].filter(Boolean).join(" · ") || "Open in a new tab" },
       h("img", { src: imgUrl(m.p.thumb_key), alt: "" }),
-      h("small", `#${m.id} · ${closeness(m.dist)}`))),
-    ...inBatch.slice(0, 2).map((m) => h("div", m.preview ? blobImg(m.preview) : null, h("small", `${m.file.name} (this upload) · ${closeness(m.dist)}`))),
+      h("small", `#${m.id} · ${reasons(m)}`))),
+    ...inBatch.slice(0, 2).map((m) => h("div", m.preview ? blobImg(m.preview) : null, h("small", `${m.file.name} (this upload) · ${reasons(m)}`))),
   ];
+  const look = [...matches, ...inBatch].some((m) => m.look);
   const more = waiting > 1 ? h("input", { type: "checkbox" }) : null;
-  const r = await dialog("This looks like a photo that's already here", h("div.name-dups.look-dups",
-    h("p.muted", "It may be the same picture edited, cropped, re-exported or scanned again. Skip it, or upload it anyway: it will be marked as a possible duplicate, so it can be sorted out later (Admin → Duplicates)."),
+  const title = matches.length
+    ? (look ? "This looks like a photo that's already here" : "A photo with this file name is already here")
+    : (look ? "This looks like another file in this upload" : "Another file in this upload has this name");
+  const r = await dialog(title, h("div.name-dups.look-dups",
+    h("p.muted", look
+      ? "It may be the same picture edited, cropped, re-exported or scanned again. Skip it, or upload it anyway: it will be marked as a possible duplicate, so it can be sorted out later (Admin → Duplicates)."
+      : "Usually that means it's already uploaded, but cameras reuse names like IMG_0001, so compare the pictures. Skip it, or upload it anyway; unless they plainly look different, it's marked as a possible duplicate (Admin → Duplicates)."),
     h("div.look-dup",
       h("div.look-dup-new", blobImg(preview), h("small", h("strong", file.name), h("br"), "New")),
       h("div.look-dup-old", old)),
