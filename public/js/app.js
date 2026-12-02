@@ -1,0 +1,365 @@
+// App shell: sign-in, routing, the photo grid view, search and filters, live updates.
+import { api, state, loadPeople, loadFacets, matchPeople, personName } from "./api.js";
+import { h, clear, $, icon, iconButton, toast, dialog, confirmDialog } from "./ui.js";
+import { Grid, R } from "./grid.js";
+import { Lightbox } from "./lightbox.js";
+import { bulkEdit } from "./editor.js";
+import { downloadZip, downloadFiles } from "./download.js";
+import { renderUploadPage, onUploaded } from "./upload.js";
+import { renderPeoplePage } from "./people-page.js";
+import { renderAdminPage } from "./admin-page.js";
+import { shareDialog } from "./share.js";
+
+const app = $("#app");
+const LIST_PARAMS = ["q", "person", "tag", "place", "decade", "needs", "batch", "sort", "trash"];
+let grid, lightbox, view, listKey = null, listRows = [], pollTimer, searchInput, selBar, chipsBar, jumpBar, countEl, toolsEl;
+
+// ---------- routing ----------
+function route() {
+  const [path, query = ""] = location.hash.replace(/^#/, "").split("?");
+  return { path: path || "/", params: new URLSearchParams(query) };
+}
+function setParams(update, { replace = false, histState = null } = {}) {
+  const { path, params } = route();
+  for (const [k, v] of Object.entries(update)) {
+    if (v === null || v === undefined || v === "") params.delete(k);
+    else params.set(k, v);
+  }
+  const qs = params.toString();
+  const hash = `#${path === "/" || !path ? "/" : path}${qs ? `?${qs}` : ""}`;
+  if (replace) history.replaceState(history.state, "", hash); else history.pushState(histState, "", hash);
+  onRoute();
+}
+
+// ---------- sign in ----------
+function renderLogin(message, { back = false } = {}) {
+  const pw = h("input", { type: "password", autocomplete: "current-password", placeholder: "Family password", required: true, autofocus: true });
+  const err = h("p.error", message || "");
+  const form = h("form.login-card", {
+    onsubmit: async (e) => {
+      e.preventDefault();
+      try {
+        await api("/api/login", { method: "POST", body: { password: pw.value } });
+        boot();
+      } catch (ex) { err.textContent = ex.message; pw.select(); }
+    },
+  }, h("div.login-logo", icon("photos")), h("h1", state.site.title),
+    h("p.muted", back ? "Enter the family password to help label the photos." : "Enter the family password to see and help label the photos."), pw, h("button.primary", "Sign in"), err,
+    back ? h("button.link", { type: "button", onclick: () => { grid?.destroy(); grid = null; renderShell(); lastPath = null; onRoute(); } }, "← Back to the photos") : null);
+  clear(app, h("div.login", form));
+  pw.focus();
+}
+
+async function askName(force = false) {
+  if (state.me.name && !force) return;
+  const input = h("input", { type: "text", value: state.me.name || "", placeholder: "e.g. Aunt Mary", autocomplete: "name", required: true });
+  for (;;) {
+    const ok = await dialog(force ? "Change your name" : "Welcome! What's your name?", h("div",
+      h("p.muted", "It's shown next to the information you add, so everyone knows who to ask."), input),
+      force ? [{ label: "Cancel", value: false }, { label: "Save", value: true, primary: true }] : [{ label: "Continue", value: true, primary: true }],
+      { onOpen: () => input.focus() });
+    if (!ok && force) return;
+    const name = input.value.trim();
+    if (!name) continue;
+    try {
+      await api("/api/me", { method: "POST", body: { name } });
+      state.me.name = name;
+      const me = $(".me");
+      if (me) me.textContent = name[0].toUpperCase();
+      return;
+    }
+    catch (e) { toast(e.message, { error: true }); }
+  }
+}
+
+// ---------- shell ----------
+function navLinks(cls) {
+  const me = state.me;
+  if (me.viewer) return h(`nav.${cls}`,
+    h("a", { href: "#/", "data-nav": "photos" }, icon("photos"), h("span", "Photos")),
+    h("a", { href: "#/people", "data-nav": "people" }, icon("people"), h("span", "People")));
+  return h(`nav.${cls}`,
+    h("a", { href: "#/", "data-nav": "photos" }, icon("photos"), h("span", "Photos")),
+    h("a", { href: "#/people", "data-nav": "people" }, icon("people"), h("span", "People")),
+    h("a", { href: "#/?needs=1", "data-nav": "needs" }, icon("help"), h("span", "Needs info")),
+    me.can_upload || me.is_admin ? h("a", { href: "#/upload", "data-nav": "upload" }, icon("upload"), h("span", "Upload")) : null,
+    h("a", { href: "#/admin", "data-nav": "admin" }, icon("shield"), h("span", me.is_admin ? "Admin" : "More")));
+}
+
+function renderShell() {
+  searchInput = h("input", { type: "search", placeholder: "Search people, places, years, tags…", "aria-label": "Search", enterkeyhint: "search" });
+  const suggest = h("ul.suggest", { hidden: true });
+  let t;
+  const showSuggest = () => {
+    const q = searchInput.value.trim().toLowerCase();
+    const items = [];
+    if (q) {
+      for (const p of matchPeople(q).slice(0, 4)) items.push({ label: p.name, kind: "Person", set: { person: p.id, q: null } });
+      for (const p of state.facets.places.filter((x) => x.v.toLowerCase().includes(q)).slice(0, 3)) items.push({ label: p.v, kind: "Place", set: { place: p.v, q: null } });
+      for (const x of state.facets.tags.filter((x) => x.v.toLowerCase().startsWith(q)).slice(0, 3)) items.push({ label: x.v, kind: "Tag", set: { tag: x.v, q: null } });
+    }
+    clear(suggest, items.map((it) => h("li", { onmousedown: (e) => { e.preventDefault(); searchInput.value = ""; suggest.hidden = true; setParams(it.set); } }, h("small", it.kind), it.label)));
+    suggest.hidden = !items.length;
+  };
+  searchInput.addEventListener("input", () => {
+    showSuggest();
+    clearTimeout(t);
+    t = setTimeout(() => { if (route().path === "/") setParams({ q: searchInput.value.trim() || null }, { replace: true }); }, 450);
+  });
+  searchInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { clearTimeout(t); suggest.hidden = true; searchInput.blur(); if (route().path !== "/") location.hash = `#/?q=${encodeURIComponent(searchInput.value.trim())}`; else setParams({ q: searchInput.value.trim() || null }); }
+    if (e.key === "Escape") suggest.hidden = true;
+  });
+  searchInput.addEventListener("blur", () => setTimeout(() => (suggest.hidden = true), 150));
+
+  const meBtn = state.me.viewer
+    ? h("button.signin", { type: "button", onclick: () => renderLogin("", { back: true }), title: "Sign in with the family password to add names, dates and places" }, "Sign in")
+    : h("button.me", { type: "button", onclick: meMenu, title: "You" }, (state.me.name || "?")[0].toUpperCase());
+  const header = h("header.top",
+    h("a.brand", { href: "#/" }, icon("photos"), h("span", state.site.title)),
+    h("form.search", { role: "search", onsubmit: (e) => e.preventDefault() }, icon("search"), searchInput, suggest),
+    navLinks("side"), meBtn);
+  view = h("main#view");
+  selBar = h("div.selbar", { hidden: true });
+  clear(app, header, view, navLinks("bottom"), selBar);
+}
+
+async function meMenu() {
+  const r = await dialog(state.me.name || "You", h("div",
+    h("p.muted", `This browser: ${state.me.is_admin ? "admin" : state.me.status}${state.me.can_upload ? ", can upload" : ""}${state.me.warmup ? " (warm-up mode is on, so everyone signed in can upload, find faces and merge people)" : ""}.`)),
+    [{ label: "Change name", value: "name" }, { label: "Sign out", value: "out" }, { label: "Share a view-only link…", value: "share" }, { label: "Close", value: false, primary: true }]);
+  if (r === "name") askName(true);
+  if (r === "share") shareDialog();
+  if (r === "out") {
+    if (!(await confirmDialog("Sign out?", "You'll need the family password to sign back in. Your edits stay.", "Sign out"))) return;
+    await api("/api/logout", { method: "POST" });
+    location.hash = "#/";
+    location.reload();
+  }
+}
+
+// ---------- photos view ----------
+function listQuery(params) {
+  const q = new URLSearchParams();
+  for (const k of LIST_PARAMS) for (const v of params.getAll(k)) q.append(k, v);
+  q.sort();
+  return q.toString();
+}
+const isUnfiltered = (params) => LIST_PARAMS.every((k) => k === "sort" || !params.get(k));
+
+function renderPhotosView(params) {
+  chipsBar = h("div.chips-bar");
+  jumpBar = h("div.jump-bar");
+  countEl = h("span.count");
+  const sort = params.get("sort") || "date";
+  const tools = toolsEl = h("div.tools",
+    countEl,
+    h("span.spacer"),
+    h("button.tool", { type: "button", onclick: () => setParams({ sort: sort === "date" ? "added" : null }), title: "Change order" }, icon("sort"), sort === "date" ? "By date" : "Recently added"),
+    h("button.tool", { type: "button", onclick: () => grid.setSelecting(!grid.selecting), title: "Select photos" }, icon("select"), "Select"));
+  const needs = params.get("needs") && !state.me.viewer ? h("div.callout", h("strong", "Can you help?"), " These photos are missing a date or the people in them. Even a guess like “early 60s” helps. Tap a photo, then ⓘ.") : null;
+  const container = h("div.grid-wrap");
+  // The selection bar takes the place of the count/sort/select row while selecting, so it's right where you tapped Select.
+  clear(view, h("div.photos-head", chipsBar, tools, selBar, jumpBar), needs, container);
+  grid?.destroy();
+  grid = new Grid(container, { onOpen: (id) => setParams({ photo: id }, { histState: { lb: true } }), onSelect: renderSelBar });
+  renderSelBar(grid.selected);
+  renderChips(params);
+}
+
+function renderChips(params) {
+  const chips = [];
+  const chip = (label, key, value) => chips.push(h("span.fchip", label, h("button", { type: "button", "aria-label": "Remove filter", onclick: () => setParams({ [key]: null }) }, "×")));
+  if (params.get("q")) chip(`“${params.get("q")}”`, "q");
+  if (params.get("person")) chip(`👤 ${personName(Number(params.get("person")))}`, "person");
+  if (params.get("place")) chip(`📍 ${params.get("place")}`, "place");
+  if (params.get("tag")) chip(`# ${params.get("tag")}`, "tag");
+  if (params.get("decade")) chip(`${params.get("decade")}s`, "decade");
+  if (params.get("needs")) chip("Needs info", "needs");
+  if (params.get("batch")) chip("Upload batch", "batch");
+  if (params.get("trash")) chip("Trash", "trash");
+  if (!chips.length && state.facets.total && !state.me.viewer) {
+    const needsN = state.facets.needs || 0;
+    if (needsN) chips.push(h("a.fchip.suggest-chip", { href: "#/?needs=1" }, `${needsN} need info`));
+  }
+  clear(chipsBar, chips);
+  chipsBar.hidden = !chips.length;
+}
+
+function renderJump(params) {
+  const sort = params.get("sort") || "date";
+  if (sort !== "date") return clear(jumpBar);
+  const secs = grid.sections();
+  if (secs.length < 2) return clear(jumpBar);
+  clear(jumpBar, secs.map((s) => h("button", { type: "button", onclick: () => grid.scrollToSection(s.key) }, s.label)));
+}
+
+async function loadList(params) {
+  const key = listQuery(params);
+  if (key === listKey) return;
+  listKey = key;
+  countEl.textContent = "Loading…";
+  try {
+    const res = await fetch(`/api/photos?${key}`, { credentials: "same-origin", cache: "no-cache" });
+    if (res.status === 401) return window.dispatchEvent(new CustomEvent("signed-out"));
+    const data = await res.json();
+    if (data.error) throw new Error(data.error);
+    if (key !== listKey) return;
+    listRows = data.photos;
+    state.rev = Math.max(state.rev, data.rev);
+    grid.setData(listRows, params.get("sort") || "date");
+    countEl.textContent = `${listRows.length.toLocaleString()} photo${listRows.length === 1 ? "" : "s"}`;
+    renderJump(params);
+    // ?select=all (from the Upload page's "Review this batch"): start with every photo selected, ready to edit.
+    if (params.get("select") === "all" && listRows.length && !state.me.viewer) {
+      grid.setSelecting(true);
+      grid.selectAll(listRows);
+      setParams({ select: null }, { replace: true });
+    }
+  } catch (e) {
+    countEl.textContent = "";
+    toast(e.message, { error: true });
+  }
+}
+
+function renderSelBar(selected) {
+  if (!grid?.selecting) { selBar.hidden = true; if (toolsEl) toolsEl.hidden = false; document.body.classList.remove("has-selbar"); return; }
+  selBar.hidden = false;
+  if (toolsEl) toolsEl.hidden = true;
+  document.body.classList.add("has-selbar");
+  const ids = () => [...selected];
+  const none = !selected.size;
+  clear(selBar,
+    iconButton("close", "Done selecting", () => grid.setSelecting(false)),
+    h("strong", `${selected.size} selected`),
+    h("span.spacer"),
+    state.me.viewer ? null : h("button", { type: "button", disabled: none, onclick: async () => { if (await bulkEdit(ids())) poll(); } }, icon("edit"), h("span", "Edit")),
+    h("button", { type: "button", disabled: none, onclick: async () => {
+      const how = await dialog(`Download ${selected.size} photos`, h("p.muted", "Each file has its date, people, place, caption and tags written into it. metadata.json and metadata.csv are included."),
+        [{ label: "Cancel", value: false }, { label: "Separate files", value: "files" }, { label: "ZIP", value: "zip", primary: true }]);
+      if (how === "zip") downloadZip(ids());
+      if (how === "files") downloadFiles(ids());
+    } }, icon("download"), h("span", "Download")),
+    state.me.viewer ? null : h("button.danger", { type: "button", disabled: none, onclick: async () => {
+      const n = selected.size;
+      if (!(await confirmDialog(`Delete ${n} photo${n === 1 ? "" : "s"}?`, state.me.status === "trusted" ? `They go to the trash, where ${state.site.admin} can restore them.` : `They'll be flagged for deletion. ${cap(state.site.admin)} decides.`, "Delete", true))) return;
+      const list = ids();
+      try {
+        for (let i = 0; i < list.length; i += 100) await api("/api/edit", { method: "POST", body: { ids: list.slice(i, i + 100), changes: { deleted: { value: true } } } });
+        toast("Deleted");
+        grid.setSelecting(false);
+        poll();
+      } catch (e) { toast(e.message, { error: true }); }
+    } }, icon("trash"), h("span", "Delete")));
+}
+
+// ---------- live updates ----------
+async function poll() {
+  clearTimeout(pollTimer);
+  try {
+    if (document.visibilityState === "visible" && state.me) {
+      const { rev } = await api("/api/rev");
+      if (rev > state.rev) {
+        const { rev: newRev, photos } = await api(`/api/changes?since=${state.rev}`);
+        state.rev = newRev;
+        const ids = photos.map((r) => r[R.id]);
+        lightbox?.refresh(ids);
+        const { path, params } = route();
+        if (path === "/" && grid) {
+          if (isUnfiltered(params) && photos.length < 500) {
+            if (grid.patch(photos)) { listRows = grid.rows; countEl.textContent = `${listRows.length.toLocaleString()} photos`; renderJump(params); }
+          } else { listKey = null; loadList(params); }
+        }
+        loadFacets().then(() => route().path === "/" && chipsBar && renderChips(route().params)).catch(() => {});
+        if (photos.length) loadPeople().catch(() => {});
+      }
+    }
+  } catch {}
+  pollTimer = setTimeout(poll, 15000);
+}
+document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && poll());
+
+// ---------- router ----------
+let lastPath = null, lastListParams = null;
+function onRoute() {
+  if (!state.me) return;
+  const { path, params } = route();
+  document.querySelectorAll("[data-nav]").forEach((a) => a.classList.toggle("active",
+    (a.dataset.nav === "photos" && path === "/" && !params.get("needs")) || (a.dataset.nav === "needs" && path === "/" && params.get("needs")) ||
+    (a.dataset.nav !== "photos" && a.dataset.nav !== "needs" && path.startsWith(`/${a.dataset.nav}`))));
+  const lq = listQuery(params);
+  if (path === "/") {
+    if (lastPath !== "/" || lq !== lastListParams || !grid) {
+      renderPhotosView(params);
+      listKey = null;
+      loadList(params);
+      if (searchInput && document.activeElement !== searchInput) searchInput.value = params.get("q") || "";
+      if (lastPath === "/") window.scrollTo(0, 0);
+    }
+  } else {
+    lightbox?.hide();
+    grid?.destroy();
+    grid = null;
+    renderSelBar(new Set());
+    if (path !== lastPath || path.startsWith("/admin")) {
+      if (state.me.viewer && path !== "/people") { location.replace("#/"); return; }
+      if (path === "/people") renderPeoplePage(view);
+      else if (path === "/upload") renderUploadPage(view);
+      else if (path.startsWith("/admin")) renderAdminPage(view, path.split("/")[2] || "devices");
+      else clear(view, h("div.page", h("h1", "Not found"), h("a", { href: "#/" }, "Back to photos")));
+      window.scrollTo(0, 0);
+    }
+  }
+  lastPath = path;
+  lastListParams = lq;
+  // Lightbox
+  const photo = Number(params.get("photo"));
+  if (path === "/" && photo) {
+    lightbox.show(photo);
+  } else if (lightbox?.isOpen) lightbox.hide();
+}
+
+window.addEventListener("popstate", onRoute);
+window.addEventListener("hashchange", onRoute);
+window.addEventListener("me-changed", () => { renderShell(); lastPath = null; grid = null; onRoute(); });
+window.addEventListener("signed-out", () => {
+  const wasViewer = state.me?.viewer;
+  state.me = null;
+  renderLogin(wasViewer ? "This view-only link has been turned off, or the site is now private. Sign in with the family password, or ask for a new link." : "Please sign in again.");
+});
+
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+async function boot() {
+  try {
+    state.site = await api("/api/site");
+    document.title = state.site.title;
+  } catch {}
+  try {
+    state.me = await api("/api/me");
+  } catch (e) {
+    if (e.status === 401) return renderLogin();
+    if (e.status === 403) return clear(app, h("div.login", h("div.login-card", h("h1", "Blocked"), h("p", e.message))));
+    return clear(app, h("div.login", h("div.login-card", h("h1", "Can't connect"), h("p.error", e.message))));
+  }
+  renderShell();
+  lightbox ||= new Lightbox({
+    getIds: () => (grid ? grid.ids() : []),
+    getHash: (id) => grid?.byId?.get(id)?.[R.hash],
+    onNavigate: (id) => setParams({ photo: id }, { replace: true }),
+    onClose: () => {
+      // Go back if we pushed the photo onto history; otherwise just drop the parameter.
+      if (history.state?.lb) history.back(); else setParams({ photo: null }, { replace: true });
+    },
+    onChanged: () => poll(),
+  });
+  lastPath = null;
+  await Promise.all([loadPeople(), loadFacets()]).catch(() => {});
+  onRoute();
+  poll();
+  if (!state.me.viewer && !state.me.name) askName();
+}
+
+onUploaded(() => { clearTimeout(pollTimer); pollTimer = setTimeout(poll, 1500); });
+
+boot();

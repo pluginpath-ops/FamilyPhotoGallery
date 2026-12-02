@@ -1,0 +1,344 @@
+// Info panel: inline metadata editors for one photo, plus the bulk-edit dialog.
+import { api, state, matchPeople, loadPeople, loadFacets } from "./api.js";
+import { h, clear, chipInput, toast, dialog, confirmDialog, icon, iconButton, timeAgo, fmtBytes } from "./ui.js";
+import { parseDate, formatRange } from "./lib/dates.js";
+import { rotateOrientation } from "./lib/jpeg.js";
+import { renderDerivatives } from "./imaging.js";
+import { downloadOne } from "./download.js";
+import { nameFace, faceLabel, scanAll } from "./faces.js";
+
+const FIELD_LABELS = { caption: "caption", date_text: "date", place: "place", city: "city", state: "state", country: "country", geo: "coordinates", people: "people", tags: "tags", rotation: "rotation", deleted: "deletion" };
+
+async function save(id, changes) {
+  try {
+    await api(`/api/photos/${id}/edit`, { method: "POST", body: changes });
+    return true;
+  } catch (e) {
+    toast(e.message, { error: true });
+    return false;
+  }
+}
+
+function provNote(photo, ...fields) {
+  const who = fields.map((f) => photo.provisional?.[f]).find(Boolean);
+  return who ? h("small.prov-note", `Suggested by ${who}, not yet confirmed`) : null;
+}
+
+// The panel is rebuilt after every save, so "just saved" is remembered here and replayed on the new panel.
+let lastSaved = null; // { id, key, at }
+const SAVED_MS = 2200;
+function markSaved(id, key) { lastSaved = { id, key, at: Date.now() }; }
+
+/**
+ * The little status next to a field's label: a Save button while there are unsaved changes,
+ * "Saving…" during the request, then a green "Saved" tick that pops in and fades away.
+ */
+function saveStatus(photoId, key) {
+  const el = h("span.save-state", { "aria-live": "polite" });
+  let timer = null;
+  const set = (s, { onSave, onRetry } = {}) => {
+    clearTimeout(timer);
+    el.className = `save-state ${s}`;
+    if (s === "dirty") clear(el, h("button.save-btn", { type: "button", onclick: onSave }, "Save"));
+    else if (s === "saving") clear(el, h("span.spinner"), "Saving…");
+    else if (s === "saved") {
+      clear(el, icon("check"), "Saved");
+      const left = lastSaved && lastSaved.id === photoId && lastSaved.key === key ? SAVED_MS - (Date.now() - lastSaved.at) : SAVED_MS;
+      timer = setTimeout(() => { el.classList.add("gone"); }, Math.max(left, 600));
+    } else if (s === "error") clear(el, "Not saved · ", h("button.link", { type: "button", onclick: onRetry }, "Retry"));
+    else clear(el);
+  };
+  if (lastSaved && lastSaved.id === photoId && lastSaved.key === key && Date.now() - lastSaved.at < SAVED_MS) set("saved");
+  return { el, set };
+}
+
+function labelRow(label, status) { return h("span.lbl-row", h("span.lbl", label), status.el); }
+
+function textField({ photoId, key, label, value, placeholder, multiline, onSave, prov, hint, list }) {
+  const input = multiline
+    ? h("textarea", { rows: 2, placeholder, value: value || "" })
+    : h("input", { type: "text", placeholder, value: value || "", list, enterkeyhint: "done" });
+  input.dataset.key = key;
+  const status = saveStatus(photoId, key);
+  let last = value || "";
+  let inflight = null;
+  const dirty = () => input.value.trim() !== last.trim();
+  input.isDirty = dirty;
+  const commit = async () => {
+    const v = input.value.trim();
+    if (v === last.trim() || v === inflight) return;
+    inflight = v;
+    status.set("saving");
+    const ok = await onSave(v || null);
+    inflight = null;
+    if (ok) {
+      last = v;
+      status.set(dirty() ? "dirty" : "saved", { onSave: commit });
+      if (!input.isConnected || !input.offsetParent) toast(`${label} saved`); // the panel was closed or moved on
+    } else status.set("error", { onRetry: commit });
+  };
+  input.addEventListener("input", () => { if (!inflight) status.set(dirty() ? "dirty" : "idle", { onSave: commit }); });
+  input.addEventListener("blur", commit);
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && (!multiline || e.metaKey || e.ctrlKey)) { e.preventDefault(); input.blur(); }
+    if (e.key === "Escape") { input.value = last; status.set("idle"); input.blur(); e.stopPropagation(); }
+  });
+  if (multiline) {
+    const fit = () => { input.style.height = "auto"; input.style.height = `${input.scrollHeight + 2}px`; };
+    input.addEventListener("input", fit);
+    requestAnimationFrame(fit);
+  }
+  return h(`label.field${prov ? ".provisional" : ""}`, labelRow(label, status), input, hint || null, prov);
+}
+
+/** Wrap a chip add/remove so the field's label shows Saving… / Saved. */
+function chipSaver(status, fn) {
+  return async (it) => {
+    status.set("saving");
+    const ok = await fn(it);
+    status.set(ok ? "saved" : "error", { onRetry: () => chipSaver(status, fn)(it) });
+  };
+}
+
+function datePreview(text) {
+  if (!text) return "e.g. “summer 1978”, “c. 1965”, “early 70s”, “4 July 1976”";
+  const d = parseDate(text);
+  return d ? `→ ${d.label}` : "Not recognised as a date (kept as written; the photo stays “undated”)";
+}
+
+function peopleSuggest(q, current) {
+  const have = new Set(current.map((p) => p.id));
+  const out = matchPeople(q).filter((p) => !have.has(p.id)).map((p) => ({ id: p.id, label: p.name, hint: p.aliases || null }));
+  if (!state.people.some((p) => p.name.toLowerCase() === q.trim().toLowerCase())) out.push({ create: q.trim(), label: `Add “${q.trim()}” as a new person` });
+  return out;
+}
+
+function tagSuggest(q, current) {
+  const t = q.trim().toLowerCase();
+  const have = new Set(current.map((x) => x.toLowerCase()));
+  const out = state.facets.tags.filter((x) => x.v.toLowerCase().includes(t) && !have.has(x.v.toLowerCase())).slice(0, 8).map((x) => ({ id: x.v, label: x.v, hint: `${x.n}` }));
+  if (!out.some((x) => x.label.toLowerCase() === t)) out.push({ id: q.trim(), label: `Add tag “${q.trim()}”` });
+  return out;
+}
+
+function describeEdit(e) {
+  const val = (v) => {
+    try { v = JSON.parse(v); } catch {}
+    if (v === null || v === "" || (Array.isArray(v) && !v.length)) return "nothing";
+    if (Array.isArray(v)) return v.map((x) => (typeof x === "number" ? state.people.find((p) => p.id === x)?.name || `#${x}` : x)).join(", ");
+    if (typeof v === "object" && "lat" in v) return `${v.lat}, ${v.lng}`;
+    if (typeof v === "object" && "o" in v) return "new orientation";
+    if (typeof v === "boolean") return v ? "deleted" : "restored";
+    return `“${String(v).slice(0, 60)}”`;
+  };
+  return `${e.author_name || "Someone"} set ${FIELD_LABELS[e.field] || e.field} to ${val(e.new_value)}`;
+}
+
+/** Rotate by quarter turns: re-render the upright copies from the original and record a rotation edit. */
+async function rotate(photo, delta) {
+  toast("Rotating…");
+  try {
+    const res = await fetch(`/img/${photo.orig_key}`, { credentials: "same-origin" });
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    const o = rotateOrientation(photo.orientation, delta);
+    const d = await renderDerivatives(bytes, o);
+    const put = (kind, x) => api(`/api/upload/${kind}/${x.sha}`, { method: "PUT", body: x.bytes, headers: { "content-type": "image/jpeg" } });
+    const [dk, tk] = await Promise.all([put("d", d.display), put("t", d.thumb)]);
+    return await save(photo.id, { rotation: { value: { o, d: dk.key, t: tk.key, tw: d.thumb.w, th: d.thumb.h } } });
+  } catch (e) {
+    toast(`Rotate failed: ${e.message}`, { error: true });
+  }
+}
+
+/**
+ * Render the info panel for `photo` (from GET /api/photos/:id).
+ * onChange() is called after a successful save so the caller can reload the photo.
+ */
+export function renderInfo(photo, { onChange, onDeleted }) {
+  if (state.me.viewer) return renderReadOnly(photo);
+  const id = photo.id;
+  const me = state.me;
+  const saveField = (field) => async (value) => {
+    const ok = await save(id, { [field]: { value } });
+    if (ok) { markSaved(id, field); onChange(); }
+    return ok;
+  };
+  const tf = (field, opts) => textField({ photoId: id, key: field, onSave: saveField(field), prov: provNote(photo, field), ...opts });
+  const dateHint = h("small.hint", datePreview(photo.date_text));
+
+  const dateField = tf("date_text", { label: "When", value: photo.date_text, placeholder: "Add a date, even a rough one", hint: dateHint });
+  dateField.querySelector("input").addEventListener("input", (e) => (dateHint.textContent = datePreview(e.target.value)));
+
+  const chipDone = async (key, ok, after) => { if (ok) { markSaved(id, key); await after?.(); onChange(); } return ok; };
+  const peopleStatus = saveStatus(id, "people");
+  const peopleField = h(`div.field${photo.provisional.people ? ".provisional" : ""}`, labelRow("Who", peopleStatus),
+    chipInput({
+      values: photo.people.map((p) => ({ id: p.id, label: p.name })),
+      placeholder: photo.people.length ? "Add someone" : "Who's in this photo?",
+      suggest: (q) => peopleSuggest(q, photo.people),
+      onAdd: chipSaver(peopleStatus, async (it) => chipDone("people", await save(id, { people: { add: [it.create ? { name: it.create } : it.id] } }), it.create ? loadPeople : null)),
+      onRemove: chipSaver(peopleStatus, async (it) => chipDone("people", await save(id, { people: { remove: [it.id] } }))),
+    }), provNote(photo, "people"));
+
+  // Faces found in the photo: tap one to name it (or confirm a suggestion).
+  const canScan = me.can_upload || me.is_admin;
+  const facesRow = photo.faces.length
+    ? h("div.field", h("span.lbl-row", h("span.lbl", "Faces"), h("small.muted", photo.faces.some((f) => f.status !== "named") ? "Tap a face to name it" : "")),
+        h("div.face-row", photo.faces.map((f) => h(`button.face-chip.${f.status === "named" ? "named" : f.suggest_name ? "suggested" : "unknown"}`, {
+          type: "button", title: f.status === "named" ? f.name : "Who is this?",
+          onclick: async () => { if (await nameFace(f)) { markSaved(id, "people"); onChange(); } },
+        }, h("img", { src: `/img/${f.crop_key}`, alt: "", loading: "lazy" }), h("span", faceLabel(f))))))
+    : !photo.faces_scanned && canScan
+      ? h("p.hint", h("button.link", { type: "button", onclick: () => scanAll() }, "Find faces"), " in this and other new photos")
+      : null;
+
+  const placeList = `places-${id}`;
+  const details = h("details.place-details", { open: !!(photo.city || photo.state || photo.country || photo.lat !== null) },
+    h("summary", "Place details"),
+    tf("city", { label: "City / town", value: photo.city }),
+    tf("state", { label: "State / region", value: photo.state }),
+    tf("country", { label: "Country", value: photo.country }),
+    tf("geo", { label: "Coordinates", value: photo.lat !== null ? `${photo.lat}, ${photo.lng}` : "", placeholder: "39.0968, -120.0324 (paste from a maps app)" }),
+  );
+  const placeField = h("div",
+    tf("place", { label: "Where", value: photo.place, placeholder: "e.g. Lake Tahoe, Grandma's house", list: placeList }),
+    h("datalist", { id: placeList }, state.facets.places.map((p) => h("option", { value: p.v }))),
+    details);
+
+  const tagsStatus = saveStatus(id, "tags");
+  const tagsField = h(`div.field${photo.provisional.tags ? ".provisional" : ""}`, labelRow("Tags", tagsStatus),
+    chipInput({
+      values: photo.tags.map((t) => ({ id: t, label: t })),
+      placeholder: "Add a tag (wedding, christmas, beach…)",
+      suggest: (q) => tagSuggest(q, photo.tags),
+      onAdd: chipSaver(tagsStatus, async (it) => chipDone("tags", await save(id, { tags: { add: [it.id] } }), loadFacets)),
+      onRemove: chipSaver(tagsStatus, async (it) => chipDone("tags", await save(id, { tags: { remove: [it.id] } }))),
+    }), provNote(photo, "tags"));
+
+  const caption = tf("caption", { label: "Caption", value: photo.caption, multiline: true, placeholder: "What's happening? Any story behind it?" });
+
+  const canRotate = me.can_upload || me.is_admin;
+  const actions = h("div.info-actions",
+    h("div.dl-group",
+      h("button.primary", { type: "button", onclick: () => downloadOne(id, "original") }, "Download"),
+      h("button", { type: "button", onclick: () => downloadOne(id, "display") }, "Smaller (2048 px)"),
+      h("a.button", { href: `/api/photos/${id}/download?inline=1`, target: "_blank", rel: "noopener" }, "View full size")),
+    h("div.tool-group",
+      canRotate ? iconButton("rotl", "Rotate left", async () => { if (await rotate(photo, -1)) onChange(); }) : null,
+      canRotate ? iconButton("rotr", "Rotate right", async () => { if (await rotate(photo, 1)) onChange(); }) : null,
+      photo.deleted_at || photo.delete_flagged_by ? null : iconButton("trash", "Delete", async () => {
+        if (!(await confirmDialog("Delete this photo?", me.status === "trusted" ? `It goes to the trash, where ${state.site.admin} can restore it.` : `It will be flagged for deletion. ${state.site.admin.charAt(0).toUpperCase() + state.site.admin.slice(1)} decides.`, "Delete", true))) return;
+        if (await save(id, { deleted: { value: true } })) { toast(me.status === "trusted" ? "Moved to trash" : "Flagged for deletion"); onDeleted(); }
+      }, ".danger")));
+
+  const banner = photo.deleted_at ? h("p.banner", "In the trash") : photo.delete_flagged_by ? h("p.banner", `Flagged for deletion by ${photo.delete_flagged_by}`) : null;
+  const hist = photo.history.length ? h("details.history", h("summary", `History (${photo.history.length})`),
+    h("ul", photo.history.map((e) => h(`li.${e.status}`, describeEdit(e), h("small", ` · ${timeAgo(e.created_at)}${e.status !== "accepted" ? ` · ${e.status}` : ""}`))))) : null;
+  const meta = h("p.meta", `${photo.width} × ${photo.height} · ${fmtBytes(photo.bytes)} · #${id}`,
+    me.is_admin && photo.original_filename ? h("span", ` · ${photo.original_filename}`) : null,
+    me.is_admin && photo.scanned_at ? h("span", ` · scanned ${photo.scanned_at.replace("T", " ")}`) : null);
+
+  return h("div.info", banner, dateField, peopleField, facesRow, placeField, caption, tagsField, actions, hist, meta);
+}
+
+/** What a view-only visitor sees: the information, as text, and the download buttons. */
+function renderReadOnly(photo) {
+  const row = (label, ...value) => value.some(Boolean) ? h("div.field.ro", h("span.lbl", label), h("div.ro-val", ...value)) : null;
+  const when = photo.date_text ? [photo.date_text, photo.date_from && formatRange(photo.date_from, photo.date_to) !== photo.date_text ? h("small.muted", ` (${formatRange(photo.date_from, photo.date_to)})`) : null] : [];
+  const where = [photo.place, [photo.city, photo.state, photo.country].filter(Boolean).join(", ")].filter(Boolean);
+  const named = photo.faces.filter((f) => f.status === "named");
+  return h("div.info.read-only",
+    row("When", ...when),
+    row("Who", photo.people.length ? h("div.ro-chips", photo.people.map((p) => h("a.chip", { href: `#/?person=${p.id}` }, p.name))) : null),
+    named.length ? h("div.face-row", named.map((f) => h("a.face-chip.named", { href: `#/?person=${f.person_id}`, title: f.name },
+      h("img", { src: `/img/${f.crop_key}`, alt: "", loading: "lazy" }), h("span", f.name)))) : null,
+    row("Where", where.length ? where.join(" · ") : null),
+    row("Caption", photo.caption ? h("p.ro-caption", photo.caption) : null),
+    row("Tags", photo.tags.length ? h("div.ro-chips", photo.tags.map((t) => h("a.chip", { href: `#/?tag=${encodeURIComponent(t)}` }, t))) : null),
+    !photo.date_text && !photo.people.length && !photo.place && !photo.caption ? h("p.muted", "Nothing is known about this photo yet.") : null,
+    h("div.info-actions", h("div.dl-group",
+      h("button.primary", { type: "button", onclick: () => downloadOne(photo.id, "original") }, "Download"),
+      h("button", { type: "button", onclick: () => downloadOne(photo.id, "display") }, "Smaller (2048 px)"),
+      h("a.button", { href: `/api/photos/${photo.id}/download?inline=1`, target: "_blank", rel: "noopener" }, "View full size"))),
+    h("p.meta", `${photo.width} × ${photo.height} · ${fmtBytes(photo.bytes)} · #${photo.id}`));
+}
+
+/**
+ * The details form used for a selection and for an upload batch: set date/place/caption, add people/tags.
+ * `values` prefills it (from a previous call). Returns { changes, values } with new people already created, or null.
+ */
+export async function detailsDialog(title, values = {}, { intro = null, applyLabel = "Apply" } = {}) {
+  const people = [...(values.people || [])], tags = [...(values.tags || [])];
+  let peopleBox, tagsBox;
+  const date = h("input", { type: "text", value: values.date || "", placeholder: "Leave empty to keep each photo's date" });
+  const dateHint = h("small.hint", values.date ? datePreview(values.date) : "");
+  date.addEventListener("input", () => (dateHint.textContent = date.value ? datePreview(date.value) : ""));
+  const place = h("input", { type: "text", value: values.place || "", placeholder: "Leave empty to keep", list: "bulk-places" });
+  const caption = h("textarea", { rows: 2, value: values.caption || "", placeholder: "Leave empty to keep each photo's caption" });
+  const renderPeople = () => clear(peopleBox, chipInput({
+    values: people.map((p) => ({ id: p.id ?? p.create, label: p.label })), placeholder: "Add people to all",
+    suggest: (q) => peopleSuggest(q, people.filter((p) => p.id)),
+    onAdd: (it) => { people.push(it.create ? { create: it.create, label: it.create } : it); renderPeople(); peopleBox.querySelector("input").focus(); },
+    onRemove: (it) => { people.splice(people.findIndex((p) => (p.id ?? p.create) === it.id), 1); renderPeople(); },
+  }));
+  const renderTags = () => clear(tagsBox, chipInput({
+    values: tags.map((t) => ({ id: t, label: t })), placeholder: "Add tags to all",
+    suggest: (q) => tagSuggest(q, tags),
+    onAdd: (it) => { tags.push(it.id); renderTags(); tagsBox.querySelector("input").focus(); },
+    onRemove: (it) => { tags.splice(tags.indexOf(it.id), 1); renderTags(); },
+  }));
+  peopleBox = h("div"); tagsBox = h("div");
+  renderPeople(); renderTags();
+  const ok = await dialog(title, h("div.bulk",
+    intro ? h("p.muted", intro) : null,
+    h("label.field", h("span.lbl", "When"), date, dateHint),
+    h("label.field", h("span.lbl", "Where"), place, h("datalist", { id: "bulk-places" }, state.facets.places.map((p) => h("option", { value: p.v })))),
+    h("div.field", h("span.lbl", "Add people"), peopleBox),
+    h("div.field", h("span.lbl", "Add tags"), tagsBox),
+    h("label.field", h("span.lbl", "Caption"), caption)),
+    [{ label: "Cancel", value: false }, { label: applyLabel, value: true, primary: true }],
+    { onOpen: () => (values.date || values.place ? null : date.focus()) });
+  if (!ok) return null;
+  // Create new people once, then reuse their ids everywhere.
+  try {
+    for (const p of people) if (p.create && !p.id) { p.id = (await api("/api/people", { method: "POST", body: { name: p.create } })).id; p.label = p.create; delete p.create; }
+    if (people.length) await loadPeople();
+  } catch (e) { toast(e.message, { error: true }); return null; }
+  const changes = {};
+  if (date.value.trim()) changes.date_text = { value: date.value.trim() };
+  if (place.value.trim()) changes.place = { value: place.value.trim() };
+  if (caption.value.trim()) changes.caption = { value: caption.value.trim() };
+  if (people.length) changes.people = { add: people.map((p) => p.id) };
+  if (tags.length) changes.tags = { add: [...tags] };
+  return { changes, values: { date: date.value.trim(), place: place.value.trim(), caption: caption.value.trim(), people, tags } };
+}
+
+/** One line describing a set of details, e.g. "summer 1985 · Alaska · Bob, Sue · #roll 12". */
+export function describeDetails(v) {
+  if (!v) return "";
+  return [v.date, v.place, v.people?.map((p) => p.label).join(", "), v.tags?.map((t) => `#${t}`).join(" "), v.caption && `“${v.caption.slice(0, 40)}${v.caption.length > 40 ? "…" : ""}”`].filter(Boolean).join(" · ");
+}
+
+/** Apply details to photos in chunks of 100. Returns true if all went through. */
+export async function applyDetails(ids, changes, { quiet = false } = {}) {
+  if (!ids.length || !Object.keys(changes).length) return true;
+  try {
+    for (let i = 0; i < ids.length; i += 100) {
+      if (!quiet) toast(`Saving ${Math.min(i + 100, ids.length)} of ${ids.length}…`);
+      await api("/api/edit", { method: "POST", body: { ids: ids.slice(i, i + 100), changes } });
+    }
+    if (!quiet) toast(`Updated ${ids.length} photo${ids.length === 1 ? "" : "s"}`);
+    loadFacets();
+    return true;
+  } catch (e) {
+    toast(e.message, { error: true });
+    return false;
+  }
+}
+
+/** Bulk edit for a selection. */
+export async function bulkEdit(ids) {
+  const r = await detailsDialog(`Edit ${ids.length} photo${ids.length === 1 ? "" : "s"}`);
+  if (!r || !Object.keys(r.changes).length) return false;
+  return applyDetails(ids, r.changes);
+}

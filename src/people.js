@@ -1,0 +1,88 @@
+import { HttpError, json, body, parseJson } from "./util.js";
+import { createPerson, applyPersonEdit, applyPhotoEdits, bumpRev, editStatus } from "./edits.js";
+import { requireAdmin } from "./auth.js";
+
+/** GET /api/people — everyone with photo counts and a cover thumbnail. */
+export async function listPeople(env) {
+  const { results } = await env.DB.prepare(`
+    SELECT pe.id, pe.name, pe.aliases, COUNT(p.id) AS n,
+      COALESCE(
+        (SELECT f.crop_key FROM faces f JOIN photos p3 ON p3.id = f.photo_id AND p3.deleted_at IS NULL
+          WHERE f.person_id = pe.id AND f.status = 'named' ORDER BY f.score DESC LIMIT 1),
+        (SELECT p2.thumb_key FROM photo_people pp2 JOIN photos p2 ON p2.id = pp2.photo_id
+          WHERE pp2.person_id = pe.id AND p2.deleted_at IS NULL ORDER BY pp2.pos, p2.date_from LIMIT 1)) AS cover
+    FROM people pe
+    LEFT JOIN photo_people pp ON pp.person_id = pe.id
+    LEFT JOIN photos p ON p.id = pp.photo_id AND p.deleted_at IS NULL
+    WHERE pe.hidden = 0
+    GROUP BY pe.id ORDER BY n DESC, pe.name COLLATE NOCASE`).all();
+  return json(results);
+}
+
+/** POST /api/people { name } */
+export async function addPerson(request, env, device) {
+  const { name } = await body(request);
+  return json({ id: await createPerson(env, device, name) }, { status: 201 });
+}
+
+/** POST /api/people/:id { name?, aliases? } */
+export async function editPerson(request, env, device, id) {
+  const b = await body(request);
+  if (b.name !== undefined) await applyPersonEdit(env, device, id, "name", b.name);
+  if (b.aliases !== undefined) await applyPersonEdit(env, device, id, "aliases", b.aliases);
+  return json({ ok: true });
+}
+
+/**
+ * POST /api/admin/people/merge { from, into } — admin (or anyone in warm-up mode), done in chunks:
+ * the client calls again while `remaining` > 0. Each photo change is a normal (revertible) edit.
+ */
+export async function mergePeople(request, env, device) {
+  if (!device.warmup) requireAdmin(device);
+  const { from, into } = await body(request);
+  if (!from || !into || from === into) throw new HttpError(400, "Pick two different people");
+  const [a, b] = await Promise.all([from, into].map((id) => env.DB.prepare("SELECT * FROM people WHERE id = ?").bind(id).first()));
+  if (!a || !b) throw new HttpError(404, "No such person");
+  const { results } = await env.DB.prepare("SELECT photo_id FROM photo_people WHERE person_id = ? LIMIT 40").bind(from).all();
+  if (results.length) {
+    await applyPhotoEdits(env, device, results.map((r) => r.photo_id), { people: { remove: [from], add: [into] } });
+    const left = await env.DB.prepare("SELECT COUNT(*) AS n FROM photo_people WHERE person_id = ?").bind(from).first();
+    return json({ remaining: left.n });
+  }
+  const aliases = [...new Set([...(b.aliases ? b.aliases.split(/\s*,\s*/) : []), a.name, ...(a.aliases ? a.aliases.split(/\s*,\s*/) : [])])]
+    .filter((x) => x && x.toLowerCase() !== b.name.toLowerCase()).join(", ");
+  await applyPersonEdit(env, device, into, "aliases", aliases);
+  await env.DB.batch([
+    env.DB.prepare("UPDATE people SET hidden = 1, merged_into = ? WHERE id = ?").bind(into, from),
+    env.DB.prepare("UPDATE faces SET person_id = ? WHERE person_id = ?").bind(into, from),
+    env.DB.prepare("UPDATE face_clusters SET person_id = ? WHERE person_id = ?").bind(into, from),
+    bumpRev(env.DB),
+  ]);
+  return json({ remaining: 0 });
+}
+
+/**
+ * POST /api/people/:id/delete — remove the person from every photo, then hide them. Done in chunks:
+ * the client calls again while `remaining` > 0. Everything is a normal edit, so reverting the device's
+ * edits on the admin page brings the person (and their photo tags) back. Trusted devices and admins only.
+ */
+export async function deletePerson(env, device, id) {
+  if (device.status !== "trusted" && !device.is_admin) throw new HttpError(403, "Only trusted devices can delete people");
+  const person = await env.DB.prepare("SELECT * FROM people WHERE id = ? AND hidden = 0").bind(id).first();
+  if (!person) throw new HttpError(404, "No such person");
+  const { results } = await env.DB.prepare("SELECT photo_id FROM photo_people WHERE person_id = ? LIMIT 40").bind(id).all();
+  if (results.length) {
+    await applyPhotoEdits(env, device, results.map((r) => r.photo_id), { people: { remove: [id] } });
+    const left = await env.DB.prepare("SELECT COUNT(*) AS n FROM photo_people WHERE person_id = ?").bind(id).first();
+    if (left.n) return json({ remaining: left.n });
+  }
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO edits (entity, entity_id, field, old_value, new_value, device_id, author_name, status) VALUES ('person', ?, 'deleted', 'false', 'true', ?, ?, ?)")
+      .bind(id, device.id, device.name, editStatus(device)),
+    env.DB.prepare("UPDATE people SET hidden = 1 WHERE id = ?").bind(id),
+    env.DB.prepare("UPDATE faces SET person_id = NULL, status = 'detected' WHERE person_id = ?").bind(id),
+    env.DB.prepare("UPDATE face_clusters SET person_id = NULL WHERE person_id = ?").bind(id),
+    bumpRev(env.DB),
+  ]);
+  return json({ remaining: 0 });
+}

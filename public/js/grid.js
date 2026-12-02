@@ -1,0 +1,216 @@
+// Justified photo grid with sections (decades or upload days), lazy tiles and multi-select.
+import { h, clear } from "./ui.js";
+import { thumbUrl } from "./api.js";
+import { decadeOf } from "./lib/dates.js";
+
+// Compact row from the API: [id, thumbHash, thumbW, thumbH, dateFrom, dateTo, uploadedDay, flags, sortKey]
+export const R = { id: 0, hash: 1, w: 2, h: 3, from: 4, to: 5, day: 6, flags: 7, key: 8 };
+const GAP = 3;
+
+export function sectionOf(row, sort) {
+  if (sort === "added") return { key: row[R.day], label: `Added ${new Date(row[R.day] + "T12:00:00").toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}` };
+  if (!row[R.from]) return { key: "undated", label: "Undated" };
+  const d = decadeOf(row[R.from], row[R.to]);
+  return { key: String(d), label: `${d}s` };
+}
+
+export function compareRows(sort) {
+  if (sort === "added") return (a, b) => b[R.id] - a[R.id];
+  return (a, b) =>
+    (a[R.from] === null) - (b[R.from] === null) ||
+    String(a[R.from]).localeCompare(String(b[R.from])) ||
+    String(a[R.to]).localeCompare(String(b[R.to])) ||
+    String(a[R.key]).localeCompare(String(b[R.key])) ||
+    a[R.id] - b[R.id];
+}
+
+export class Grid {
+  constructor(container, { onOpen, onSelect }) {
+    this.el = h("div.grid");
+    container.append(this.el);
+    this.onOpen = onOpen;
+    this.onSelect = onSelect;
+    this.rows = [];
+    this.sort = "date";
+    this.selecting = false;
+    this.selected = new Set();
+    this.rowEls = new Map(); // photo id -> row element
+    this.io = new IntersectionObserver((entries) => {
+      for (const e of entries) if (e.isIntersecting) { this.fill(e.target); this.io.unobserve(e.target); }
+    }, { rootMargin: "1200px 0px" });
+    let w = 0;
+    this.ro = new ResizeObserver(() => {
+      const nw = this.el.clientWidth;
+      if (Math.abs(nw - w) > 8) { w = nw; this.render(true); }
+    });
+    this.ro.observe(this.el);
+  }
+
+  destroy() { this.io.disconnect(); this.ro.disconnect(); }
+
+  setData(rows, sort) {
+    this.sort = sort;
+    this.rows = rows;
+    this.byId = new Map(rows.map((r) => [r[R.id], r]));
+    for (const id of [...this.selected]) if (!this.byId.has(id)) this.selected.delete(id);
+    this.render(false);
+  }
+
+  ids() { return this.rows.map((r) => r[R.id]); }
+
+  sections() {
+    const out = [];
+    let cur = null;
+    for (const r of this.rows) {
+      const s = sectionOf(r, this.sort);
+      if (!cur || cur.key !== s.key) { cur = { ...s, rows: [] }; out.push(cur); }
+      cur.rows.push(r);
+    }
+    return out;
+  }
+
+  /** Re-render; with keepAnchor, keep the photo at the top of the viewport in place. */
+  render(keepAnchor = true) {
+    let anchor = null, offset = 0;
+    if (keepAnchor) {
+      const top = [...this.el.querySelectorAll(".row")].find((r) => r.getBoundingClientRect().bottom > 60);
+      if (top) { anchor = Number(top.dataset.first); offset = top.getBoundingClientRect().top; }
+    }
+    this.io.disconnect();
+    this.rowEls.clear();
+    const W = this.el.clientWidth || window.innerWidth;
+    const target = W < 600 ? 118 : W < 1100 ? 170 : 210;
+    const frag = document.createDocumentFragment();
+    for (const sec of this.sections()) {
+      const header = h("div.sec-head", { "data-key": sec.key },
+        h("h2", sec.label), h("span.count", `${sec.rows.length}`),
+        this.selecting ? h("button.link", { type: "button", onclick: () => this.selectAll(sec.rows) }, "Select all") : null);
+      const body = h("div.sec-body");
+      for (const line of layout(sec.rows, W, target)) {
+        const row = h("div.row", { style: { height: `${line.height}px` } });
+        row.items = line.items;
+        row.dataset.first = line.items[0].row[R.id];
+        for (const it of line.items) this.rowEls.set(it.row[R.id], row);
+        body.append(row);
+        this.io.observe(row);
+      }
+      frag.append(h("section.sec", { id: `sec-${sec.key}` }, header, body));
+    }
+    clear(this.el, frag);
+    if (!this.rows.length) this.el.append(h("p.empty", "No photos here yet."));
+    if (anchor !== null && this.rowEls.has(anchor)) {
+      const r = this.rowEls.get(anchor);
+      window.scrollBy(0, r.getBoundingClientRect().top - offset);
+    }
+  }
+
+  fill(row) {
+    clear(row, row.items.map(({ row: r, width }) => this.tile(r, width)));
+  }
+
+  tile(r, width) {
+    const id = r[R.id];
+    const flags = r[R.flags];
+    const t = h(`button.tile${this.selected.has(id) ? ".selected" : ""}${flags & 2 ? ".flagged" : ""}`, {
+      type: "button", style: { width: `${width}px` }, "data-id": id, "aria-label": `Photo ${id}`,
+    },
+      h("img", { src: thumbUrl(r[R.hash]), loading: "lazy", decoding: "async", alt: "", draggable: false }),
+      flags & 1 ? h("span.badge.prov", { title: "Has suggested (unconfirmed) info" }) : null,
+      flags & 2 ? h("span.badge.del", { title: "Flagged for deletion" }, "🗑") : null,
+      h("span.check"));
+    let timer = null, longPressed = false;
+    t.addEventListener("pointerdown", (e) => {
+      if (e.pointerType !== "touch") return;
+      longPressed = false;
+      timer = setTimeout(() => { longPressed = true; this.setSelecting(true); this.toggle(id); navigator.vibrate?.(20); }, 450);
+    });
+    const cancel = () => clearTimeout(timer);
+    t.addEventListener("pointerup", cancel);
+    t.addEventListener("pointercancel", cancel);
+    t.addEventListener("pointermove", (e) => { if (Math.abs(e.movementX) + Math.abs(e.movementY) > 6) cancel(); });
+    t.addEventListener("contextmenu", (e) => { if (longPressed) e.preventDefault(); });
+    t.addEventListener("click", (e) => {
+      if (longPressed) { longPressed = false; return; }
+      if (this.selecting || e.shiftKey || e.metaKey || e.ctrlKey) { this.setSelecting(true); this.toggle(id); }
+      else this.onOpen(id);
+    });
+    return t;
+  }
+
+  setSelecting(on) {
+    if (this.selecting === on) return;
+    this.selecting = on;
+    if (!on) this.selected.clear();
+    this.el.classList.toggle("selecting", on);
+    this.render(true);
+    this.onSelect(this.selected);
+  }
+
+  toggle(id) {
+    this.selected.has(id) ? this.selected.delete(id) : this.selected.add(id);
+    this.el.querySelector(`.tile[data-id="${id}"]`)?.classList.toggle("selected", this.selected.has(id));
+    this.onSelect(this.selected);
+  }
+
+  selectAll(rows) {
+    const all = rows.every((r) => this.selected.has(r[R.id]));
+    for (const r of rows) all ? this.selected.delete(r[R.id]) : this.selected.add(r[R.id]);
+    this.el.querySelectorAll(".tile").forEach((t) => t.classList.toggle("selected", this.selected.has(Number(t.dataset.id))));
+    this.onSelect(this.selected);
+  }
+
+  /** Apply live changes (compact rows). Returns true if anything visible changed. */
+  patch(changed, { keepDeleted = false } = {}) {
+    let touched = false;
+    for (const c of changed) {
+      const id = c[R.id];
+      const removed = !keepDeleted && c[R.flags] & 4;
+      const i = this.rows.findIndex((r) => r[R.id] === id);
+      if (removed) { if (i >= 0) { this.rows.splice(i, 1); touched = true; } continue; }
+      if (i >= 0) {
+        if (JSON.stringify(this.rows[i]) !== JSON.stringify(c)) { this.rows[i] = c; touched = true; }
+      } else { this.rows.push(c); touched = true; }
+    }
+    if (touched) {
+      this.rows.sort(compareRows(this.sort));
+      this.byId = new Map(this.rows.map((r) => [r[R.id], r]));
+      this.render(true);
+    }
+    return touched;
+  }
+
+  scrollToSection(key) {
+    const el = this.el.querySelector(`#sec-${CSS.escape(key)}`);
+    if (el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 110, behavior: "smooth" });
+  }
+}
+
+/** Greedy justified layout: fill rows to the container width at roughly the target height. */
+function layout(rows, W, target) {
+  const lines = [];
+  let cur = [], sum = 0;
+  for (const r of rows) {
+    const aspect = Math.min(Math.max(r[R.w] / r[R.h], 0.4), 3.5);
+    cur.push({ row: r, aspect });
+    sum += aspect;
+    const width = sum * target + GAP * (cur.length - 1);
+    if (width >= W) {
+      const height = (W - GAP * (cur.length - 1)) / sum;
+      lines.push(finish(cur, height, W));
+      cur = []; sum = 0;
+    }
+  }
+  if (cur.length) lines.push(finish(cur, target, null));
+  return lines;
+}
+
+function finish(items, height, W) {
+  let used = 0;
+  const out = items.map((it, i) => {
+    let width = Math.floor(it.aspect * height);
+    if (W && i === items.length - 1) width = W - used - GAP * i; // absorb rounding in the last tile
+    used += width;
+    return { row: it.row, width };
+  });
+  return { height: Math.round(height), items: out };
+}

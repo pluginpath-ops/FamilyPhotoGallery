@@ -1,0 +1,19 @@
+{
+  "name": "family-photo-gallery",
+  "version": "1.0.0",
+  "description": "A private, Google-Photos-style family photo archive on Cloudflare Workers, D1 and R2: shared editing, search, faces and downloads with the metadata written in.",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test": "node --test test/*.test.mjs",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local",
+    "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
+    "archive": "node scripts/archive.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4.170.0"
+  }
+}

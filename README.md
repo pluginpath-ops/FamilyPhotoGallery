@@ -1,0 +1,130 @@
+# Family Photo Gallery
+
+A private, Google-Photos-style archive for a family's photos, made for digitising old prints and slides, and just as happy with phone and camera photos. Family members sign in with a shared password, then browse, search and fill in who, when and where together. Every download has that information written into the file, so it survives outside the app.
+
+It runs entirely on Cloudflare: one Worker, a D1 database for the metadata and a private R2 bucket for the images. There's no server to look after and no build step. For a family archive it usually stays inside Cloudflare's free tier (see [Costs](#costs)).
+
+## What it does
+
+**For everyone with the family password:**
+
+- Browse a fast grid on phone or desktop, by decade or by upload date, and open photos in a full-screen viewer.
+- Add or fix the date ("summer 1978", "c. 1965", "late 70s" all work), people, place, caption and tags. Select several photos to edit them all at once. Changes reach everyone's screen within about 15 seconds.
+- Search across everything: names and nicknames, places, years and decades, captions and tags.
+- Download one photo, or a selection as a ZIP or as separate files. Every download carries the current metadata as EXIF and XMP, which Lightroom, Apple Photos, digiKam and exiftool can read, plus `metadata.json` and `metadata.csv` for selections.
+- Name faces. Faces are found and grouped in the browser, and naming a group tags every photo in it.
+- Share a revocable, view-only link with someone who doesn't have the password.
+- Mark photos for deletion. They go to the admin's Trash; nothing is deleted until the admin empties it.
+
+**For the admin** (any browser where the admin password has been entered):
+
+- Upload. Admin browsers can always upload. Other browsers can be allowed one by one, or everyone can be allowed in Settings.
+- See every browser that has signed in, undo everything one of them did, block it, or make its edits wait for approval.
+- Restore or purge from the Trash, turn off share links, make the site public (view only), and export all metadata.
+- **Warm-up mode**: while getting the family started, the family password alone can upload, find faces and merge people.
+
+**Privacy by design:**
+
+- Uploads are stripped of all camera, GPS and Lightroom metadata in the browser before they leave the computer. The only exception is the colour profile, and the image isn't re-compressed.
+- Optionally, the camera's date and location become ordinary, editable fields first. This is set per site.
+- Face detection runs in the browser (face-api / TensorFlow.js), so no photo is sent to any outside service.
+- Uploads are de-duplicated by content. Files whose name is already on the site are shown side by side with the existing photo, so you can decide whether to upload them.
+
+## Set up your own site
+
+You'll need a Cloudflare account (free) and Node.js 20 or newer.
+
+1. **Get the code and the Cloudflare tool:**
+   ```bash
+   git clone https://github.com/pluginpath-ops/FamilyPhotoGallery.git
+   cd FamilyPhotoGallery
+   npm install
+   npx wrangler login
+   ```
+2. **Turn on R2** at dash.cloudflare.com → R2. R2 asks for a payment method even within the free allowance.
+3. **Create the database and the bucket:**
+   ```bash
+   npx wrangler d1 create family-photos-db       # prints a database_id
+   npx wrangler r2 bucket create family-photos
+   ```
+4. **Configure:** copy `wrangler.example.jsonc` to `wrangler.jsonc`. Paste in the `database_id`, and set your domain in `routes` (or delete `routes` to use the free `*.workers.dev` address). Set `SITE_TITLE` and `ADMIN_NAME`.
+5. **Create the tables, then deploy:**
+   ```bash
+   npm run db:migrate:remote
+   npm run deploy
+   ```
+6. **Set the passwords as secrets.** Each command prompts for a value. Keep these out of files, chat and git.
+   ```bash
+   npx wrangler secret put FAMILY_PASSWORD
+   npx wrangler secret put ADMIN_PASSWORD
+   openssl rand -base64 32 | npx wrangler secret put SESSION_SECRET
+   ```
+   Until all three are set, the site shows a "not set up yet" page. Changing `SESSION_SECRET` later signs everyone out.
+7. **Open the site** and sign in with the family password. Go to **Admin**, type the admin password to make this browser the admin, and look through **Admin → Settings**. Then share the family password with the family.
+
+**More than one site:** one checkout can run several separate archives, for example one per side of the family. Each has its own photos, people, passwords and admin. Add an `env` block per site (there's a commented example in `wrangler.example.jsonc`), create its own database and bucket, and add `--env <name>` to the migrate, deploy and `secret put` commands.
+
+**Updating:** `git pull`, then `npm run db:migrate:remote` (it only applies new migrations), then `npm run deploy`.
+
+## Day to day
+
+### Uploading from Lightroom
+
+Export JPEG only (RAW stays on your disk): **sRGB, full size (no resize), quality 85–90**, then drag the files onto the **Upload** page. Exact copies are always skipped, so re-uploading a folder is safe.
+
+- **Batch details:** **Add details…** on the Upload page sets the date, place, people, tags or caption for the whole batch, such as a trip name or roll number. You can set them before, during or after the upload. When a batch finishes, **Review this batch** opens those photos, all selected, ready to edit. **Who's in this upload?** then offers that batch's faces to name.
+- **Same file name:** files whose name matches a photo already on the site, ignoring case and .jpg/.jpeg, are shown next to it. You choose which to skip.
+- **Camera date and location** (Admin → Settings): *use* gives each upload the date it was taken and its GPS position, plus the location, city, state and country if Lightroom filled them in. *Ignore* is for scans, where the camera date is just the scan date. The default per site is `UPLOAD_EXIF` in `wrangler.jsonc`.
+
+### Faces
+
+- **Finding faces** runs on browsers that may upload: automatically after an upload, or from **People → Find faces now**. It takes about 1–5 s per photo on a laptop. The first photo is slower while the ~13 MB models load. Keep the tab open; a small progress pill has a Stop button.
+- **Naming:** People → **Faces to name** shows groups of similar faces. Remove any that don't belong, then type the name. New faces that match a named group are then suggested ("Bob?").
+- Face naming is an ordinary edit, so it can be undone. Downloads include named faces as MWG face regions.
+- The detector is made for human faces. It also catches some dog faces, and the odd pattern in rocks or clouds; use "Not a face" for those.
+
+### Sharing
+
+- **View-only links:** anyone signed in can make a link from their menu (top right) or from a photo's share button. The link doesn't contain the password. Whoever opens it can browse, search and download, but not change anything. Links can be turned off by their maker or the admin (**Admin → Sharing**), and blocking a browser turns off its links.
+- **Who can view** (Admin → Sharing): *password or share link* (the default), or *anyone with the address*, which makes the site public and view only. Editing always needs the family password.
+
+### Backups
+
+- **Everything, to your disk:** `npm run archive -- ~/Pictures/family-archive --url https://photos.example.com` asks for the admin password. It mirrors every photo, with its metadata written in, into `<decade>s/` folders, plus `metadata.json` and `metadata.csv`. Re-running it only downloads what's new or changed.
+- **Database:** D1 Time Travel can restore the database to any minute in the last 7 days (`npx wrangler d1 time-travel restore family-photos-db --timestamp=…`). `wrangler d1 export` doesn't work with the search index, so `metadata.json` from the archive is the long-term copy.
+
+## Costs
+
+Everything starts on Cloudflare's free tiers. The allowances are per Cloudflare account, so several sites share them.
+
+| Service | Free each month | When it starts to cost |
+|---|---|---|
+| R2 storage | 10 GB | $0.015 per GB-month above that. 2,000–10,000 full-size JPEGs is roughly 15–120 GB, so about **$0.10–$1.65/month**. Downloads and viewing are always free. |
+| R2 operations | 1M writes, 10M reads | Not reachable by a family (about 3 writes per uploaded photo). |
+| Workers | 100,000 requests/day | Thumbnails are cached by browsers. Workers Paid is $5/month if you ever need more. |
+| D1 | 5M reads, 100k writes/day, 5 GB | Far below the limits. |
+
+## Development
+
+```bash
+cp .dev.vars.example .dev.vars   # local passwords for the dev server only
+npm run db:migrate:local
+npm run dev                      # http://localhost:8787 with its own throwaway data
+npm test                         # unit tests; the metadata tests use exiftool if it's installed
+```
+
+How it's built:
+
+- `src/` is the Worker: routing, auth, edits, uploads, downloads, faces and sharing.
+- `public/` is the app: plain ES modules, no framework and no build step.
+- `public/js/lib/` holds pure helpers (JPEG stripping, date parsing, file names) shared by the browser, the Worker and the archive script.
+- `migrations/` holds the D1 schema.
+
+Edits are stored as an append-only log, which is what makes per-edit and per-browser undo possible. Full-text search uses SQLite FTS5.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE). Bundled third-party code keeps its own licence:
+
+- `public/vendor/face-api/`: [@vladmandic/face-api](https://github.com/vladmandic/face-api), MIT, which bundles TensorFlow.js (Apache-2.0).
+- `public/vendor/client-zip.js`: [client-zip](https://github.com/Touffy/client-zip), MIT.

@@ -1,0 +1,341 @@
+// The edit log is the source of truth for metadata. Each edit records one field's old and new value.
+// The current value of a field is its latest non-reverted edit (or, if every edit was reverted,
+// the value from before the first edit). Current values are kept on the photos row for speed.
+import { parseDate, dateSearchTerms } from "../public/js/lib/dates.js";
+import { HttpError, parseJson, placeholders } from "./util.js";
+
+export const FIELDS = {
+  caption: { kind: "text", max: 5000 },
+  date_text: { kind: "text", max: 120 },
+  place: { kind: "text", max: 200 },
+  city: { kind: "text", max: 100 },
+  state: { kind: "text", max: 100 },
+  country: { kind: "text", max: 100 },
+  geo: { kind: "geo" },
+  people: { kind: "list" },
+  tags: { kind: "list" },
+  rotation: { kind: "rotation", uploader: true },
+  deleted: { kind: "bool" },
+};
+
+const RATE = { hour: 1000, day: 5000 };
+const PERSON_TOKEN = (id) => `qqp${id}`; // people are indexed by id, so renames need no re-indexing
+
+// ---------- values ----------
+export function currentValue(p, field) {
+  switch (field) {
+    case "geo": return p.lat === null || p.lat === undefined ? null : { lat: p.lat, lng: p.lng };
+    case "people": return parseJson(p.people_json, []);
+    case "tags": return parseJson(p.tags_json, []);
+    case "rotation": return { o: p.orientation, t: p.thumb_key, d: p.display_key, tw: p.thumb_w, th: p.thumb_h };
+    case "deleted": return !!(p.deleted_at || p.delete_flagged_by);
+    default: return p[field] ?? null;
+  }
+}
+
+function normalize(field, v) {
+  const f = FIELDS[field];
+  if (f.kind === "text") {
+    if (v === null || v === undefined) return null;
+    const s = String(v).replace(/\s+$/g, "").replace(/^\s+/g, "");
+    if (s.length > f.max) throw new HttpError(400, `${field} is too long (max ${f.max} characters)`);
+    return s || null;
+  }
+  if (f.kind === "geo") {
+    if (v === null || v === undefined || v === "") return null;
+    let lat, lng;
+    if (typeof v === "string") {
+      const m = /^\s*(-?\d+(?:\.\d+)?)\s*[,\s]\s*(-?\d+(?:\.\d+)?)\s*$/.exec(v);
+      if (!m) throw new HttpError(400, "Coordinates should look like: 39.0968, -120.0324");
+      [lat, lng] = [Number(m[1]), Number(m[2])];
+    } else ({ lat, lng } = v);
+    if (!(Math.abs(lat) <= 90 && Math.abs(lng) <= 180)) throw new HttpError(400, "Coordinates out of range");
+    return { lat: Math.round(lat * 1e6) / 1e6, lng: Math.round(lng * 1e6) / 1e6 };
+  }
+  if (f.kind === "bool") return !!v;
+  if (f.kind === "rotation") {
+    const ok = v && Number.isInteger(v.o) && v.o >= 1 && v.o <= 8 && /^t\/[0-9a-f]{20}\.jpg$/.test(v.t) && /^d\/[0-9a-f]{20}\.jpg$/.test(v.d) && v.tw > 0 && v.th > 0;
+    if (!ok) throw new HttpError(400, "Invalid rotation");
+    return { o: v.o, t: v.t, d: v.d, tw: v.tw | 0, th: v.th | 0 };
+  }
+  throw new HttpError(400, `Can't set ${field} directly`);
+}
+
+function cleanTag(t) {
+  const s = String(t ?? "").trim().replace(/\s+/g, " ").slice(0, 50);
+  return s;
+}
+
+/** Compute a field's new value from its old value and a change: { value } or, for lists, { add, remove }. */
+function computeNew(field, old, change) {
+  if (field === "people" || field === "tags") {
+    if (change.value !== undefined) {
+      const list = Array.isArray(change.value) ? change.value : [];
+      return field === "people" ? [...new Set(list.map(Number).filter(Number.isInteger))] : dedupeTags(list.map(cleanTag).filter(Boolean));
+    }
+    let list = [...old];
+    if (field === "people") {
+      const rm = new Set((change.remove || []).map(Number));
+      list = list.filter((id) => !rm.has(id));
+      for (const id of (change.add || []).map(Number)) if (Number.isInteger(id) && !list.includes(id)) list.push(id);
+    } else {
+      const rm = new Set((change.remove || []).map((t) => cleanTag(t).toLowerCase()));
+      list = list.filter((t) => !rm.has(t.toLowerCase()));
+      list = dedupeTags([...list, ...(change.add || []).map(cleanTag).filter(Boolean)]);
+    }
+    if (list.length > 60) throw new HttpError(400, `Too many ${field}`);
+    return list;
+  }
+  return normalize(field, change.value);
+}
+
+function dedupeTags(list) {
+  const seen = new Set();
+  return list.filter((t) => { const k = t.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
+}
+
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+// ---------- materialising current values onto the photos row ----------
+/** Column values for a field state. */
+function columns(field, value, status, author) {
+  switch (field) {
+    case "date_text": {
+      const d = parseDate(value);
+      return { date_text: value, date_from: d?.from ?? null, date_to: d?.to ?? null, date_precision: d?.precision ?? null, date_iso: d?.iso ?? null };
+    }
+    case "geo": return { lat: value?.lat ?? null, lng: value?.lng ?? null };
+    case "people": return { people_json: JSON.stringify(value || []) };
+    case "tags": return { tags_json: JSON.stringify(value || []) };
+    case "rotation": return { orientation: value.o, thumb_key: value.t, display_key: value.d, thumb_w: value.tw, thumb_h: value.th };
+    case "deleted":
+      if (!value) return { deleted_at: null, delete_flagged_by: null };
+      return status === "provisional" ? { deleted_at: null, delete_flagged_by: author || "someone" } : { deleted_at: new Date().toISOString(), delete_flagged_by: null };
+    default: return { [field]: value };
+  }
+}
+
+export function ftsBody(p) {
+  const tags = parseJson(p.tags_json, []);
+  const people = parseJson(p.people_json, []);
+  return [p.caption, p.place, p.city, p.state, p.country, p.date_text, ...tags, dateSearchTerms(p.date_from, p.date_to), ...people.map(PERSON_TOKEN)]
+    .filter(Boolean).join(" ");
+}
+
+/**
+ * Statements that write `states` ({ field: { value, status, author } }) onto photo `p`.
+ * `prov` is the provisional map to start from. Also rebuilds join tables and the search document.
+ */
+function materialize(db, p, states, prov) {
+  const cols = {};
+  prov = { ...prov };
+  for (const [field, s] of Object.entries(states)) {
+    Object.assign(cols, columns(field, s.value, s.status, s.author));
+    if (s.status === "provisional") prov[field] = s.author || "someone";
+    else delete prov[field];
+  }
+  cols.provisional_json = JSON.stringify(prov);
+  const merged = { ...p, ...cols };
+  const keys = Object.keys(cols);
+  const stmts = [
+    db.prepare(`UPDATE photos SET ${keys.map((k) => `${k} = ?`).join(", ")}, rev = (SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'rev'), updated_at = datetime('now') WHERE id = ?`)
+      .bind(...keys.map((k) => cols[k]), p.id),
+  ];
+  if (states.people) {
+    const ids = parseJson(merged.people_json, []);
+    stmts.push(db.prepare("DELETE FROM photo_people WHERE photo_id = ?").bind(p.id));
+    if (ids.length) stmts.push(db.prepare(`INSERT OR IGNORE INTO photo_people (photo_id, person_id, pos) VALUES ${ids.map(() => "(?, ?, ?)").join(", ")}`).bind(...ids.flatMap((id, i) => [p.id, id, i])));
+  }
+  if (states.tags) {
+    const tags = parseJson(merged.tags_json, []);
+    stmts.push(db.prepare("DELETE FROM photo_tags WHERE photo_id = ?").bind(p.id));
+    if (tags.length) stmts.push(db.prepare(`INSERT OR IGNORE INTO photo_tags (photo_id, tag) VALUES ${tags.map(() => "(?, ?)").join(", ")}`).bind(...tags.flatMap((t) => [p.id, t])));
+  }
+  stmts.push(...ftsStatements(db, merged));
+  return stmts;
+}
+
+export function ftsStatements(db, p) {
+  return [
+    db.prepare("DELETE FROM photos_fts WHERE rowid = ?").bind(p.id),
+    db.prepare("INSERT INTO photos_fts (rowid, body) VALUES (?, ?)").bind(p.id, ftsBody(p)),
+  ];
+}
+
+export const bumpRev = (db) => db.prepare("UPDATE settings SET value = CAST(value AS INTEGER) + 1 WHERE key = 'rev'");
+
+/** Run groups of statements, packing whole groups into D1 batches (each batch is a transaction). */
+async function runGroups(db, groups, max = 80) {
+  let batch = [];
+  for (const g of groups) {
+    if (batch.length && batch.length + g.length > max) { await db.batch(batch); batch = []; }
+    batch.push(...g);
+  }
+  if (batch.length) await db.batch(batch);
+}
+
+// ---------- applying edits ----------
+export async function checkRate(env, device, n) {
+  if (device.is_admin || device.warmup) return;
+  const r = await env.DB.prepare(
+    "SELECT SUM(created_at > datetime('now', '-1 hour')) AS hour, COUNT(*) AS day FROM edits WHERE device_id = ? AND created_at > datetime('now', '-1 day')"
+  ).bind(device.id).first();
+  if ((r.hour || 0) + n > RATE.hour || (r.day || 0) + n > RATE.day) throw new HttpError(429, "Too many edits from this browser for now. Please try again later.");
+}
+
+export const editStatus = (device) => (device.status === "trusted" ? "accepted" : "provisional");
+
+/** Create people named in `add` lists ({ name }) and return their ids. */
+export async function resolveNewPeople(env, device, change) {
+  if (!change?.add) return change;
+  const add = [];
+  for (const item of change.add) {
+    if (item && typeof item === "object" && item.name) add.push(await createPerson(env, device, item.name));
+    else add.push(Number(item));
+  }
+  return { ...change, add };
+}
+
+export async function createPerson(env, device, rawName) {
+  const name = String(rawName).trim().replace(/\s+/g, " ").slice(0, 100);
+  if (!name) throw new HttpError(400, "Name required");
+  const existing = await env.DB.prepare("SELECT id FROM people WHERE hidden = 0 AND name = ? COLLATE NOCASE").bind(name).first();
+  if (existing) return existing.id;
+  const row = await env.DB.prepare("INSERT INTO people (name, created_by) VALUES (?, ?) RETURNING id").bind(name, device.id).first();
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO edits (entity, entity_id, field, old_value, new_value, device_id, author_name, status) VALUES ('person', ?, 'create', NULL, ?, ?, ?, ?)")
+      .bind(row.id, JSON.stringify(name), device.id, device.name, editStatus(device)),
+    bumpRev(env.DB),
+  ]);
+  return row.id;
+}
+
+/**
+ * Apply `changes` ({ field: { value } | { add, remove } }) to each photo in `ids`.
+ * Returns the number of edits recorded.
+ */
+export async function applyPhotoEdits(env, device, ids, changes, { rateLimit = true } = {}) {
+  const fields = Object.keys(changes);
+  if (!fields.length) return 0;
+  for (const f of fields) {
+    if (!FIELDS[f]) throw new HttpError(400, `Unknown field: ${f}`);
+    if (FIELDS[f].uploader && !device.is_admin && !device.can_upload) throw new HttpError(403, "Only uploaders can rotate photos");
+  }
+  if (ids.length > 100) throw new HttpError(400, "At most 100 photos per request");
+  if (rateLimit) await checkRate(env, device, ids.length * fields.length);
+  if (changes.people) changes = { ...changes, people: await resolveNewPeople(env, device, changes.people) };
+
+  const { results: photos } = await env.DB.prepare(`SELECT * FROM photos WHERE id IN (${placeholders(ids.length)})`).bind(...ids).all();
+  const status = editStatus(device);
+  const groups = [];
+  let count = 0;
+  for (const p of photos) {
+    const states = {};
+    const stmts = [];
+    for (const f of fields) {
+      const old = currentValue(p, f);
+      const next = computeNew(f, old, changes[f]);
+      if (same(old, next)) continue;
+      states[f] = { value: next, status, author: device.name };
+      stmts.push(env.DB.prepare("INSERT INTO edits (entity, entity_id, field, old_value, new_value, device_id, author_name, status) VALUES ('photo', ?, ?, ?, ?, ?, ?, ?)")
+        .bind(p.id, f, JSON.stringify(old), JSON.stringify(next), device.id, device.name, status));
+      count++;
+    }
+    if (!stmts.length) continue;
+    groups.push([bumpRev(env.DB), ...stmts, ...materialize(env.DB, p, states, parseJson(p.provisional_json, {}))]);
+  }
+  await runGroups(env.DB, groups);
+  return count;
+}
+
+// ---------- recomputing after reverts and trust changes ----------
+export async function recomputePhotos(env, ids) {
+  if (!ids.length) return;
+  const db = env.DB;
+  const [{ results: photos }, { results: edits }] = await db.batch([
+    db.prepare(`SELECT * FROM photos WHERE id IN (${placeholders(ids.length)})`).bind(...ids),
+    db.prepare(`SELECT entity_id, field, old_value, new_value, status, author_name FROM edits WHERE entity = 'photo' AND entity_id IN (${placeholders(ids.length)}) ORDER BY id`).bind(...ids),
+  ]);
+  const byPhoto = new Map();
+  for (const e of edits) {
+    const fields = byPhoto.get(e.entity_id) || new Map();
+    byPhoto.set(e.entity_id, fields);
+    const f = fields.get(e.field) || { first: e, last: null };
+    if (e.status !== "reverted") f.last = e;
+    fields.set(e.field, f);
+  }
+  const groups = [];
+  for (const p of photos) {
+    const fields = byPhoto.get(p.id);
+    if (!fields) continue;
+    const states = {};
+    for (const [field, { first, last }] of fields) {
+      if (!FIELDS[field]) continue;
+      states[field] = last
+        ? { value: parseJson(last.new_value, null), status: last.status, author: last.author_name }
+        : { value: parseJson(first.old_value, null), status: "accepted", author: null };
+    }
+    groups.push([bumpRev(db), ...materialize(db, p, states, {})]);
+  }
+  await runGroups(db, groups);
+}
+
+export async function recomputePeople(env, ids) {
+  if (!ids.length) return;
+  const db = env.DB;
+  const { results: edits } = await db.prepare(`SELECT entity_id, field, old_value, new_value, status FROM edits WHERE entity = 'person' AND entity_id IN (${placeholders(ids.length)}) ORDER BY id`).bind(...ids).all();
+  const state = new Map();
+  for (const e of edits) {
+    const s = state.get(e.entity_id) || {};
+    state.set(e.entity_id, s);
+    const f = s[e.field] || { first: e, last: null };
+    if (e.status !== "reverted") f.last = e;
+    s[e.field] = f;
+  }
+  const stmts = [];
+  for (const [id, s] of state) {
+    const val = (f) => (f.last ? parseJson(f.last.new_value, null) : parseJson(f.first.old_value, null));
+    const createdName = s.create ? parseJson(s.create.first.new_value, null) : null;
+    const hidden = (s.create && !s.create.last) || (s.deleted && val(s.deleted) === true) ? 1 : 0;
+    const name = s.name ? val(s.name) : createdName;
+    const sets = ["hidden = CASE WHEN merged_into IS NULL THEN ? ELSE 1 END"], binds = [hidden];
+    if (name) { sets.push("name = ?"); binds.push(name); }
+    if (s.aliases) { sets.push("aliases = ?"); binds.push(val(s.aliases) || ""); }
+    stmts.push(db.prepare(`UPDATE people SET ${sets.join(", ")} WHERE id = ?`).bind(...binds, id));
+  }
+  stmts.push(bumpRev(db));
+  await db.batch(stmts);
+}
+
+/** Apply a person field edit (name or aliases). */
+export async function applyPersonEdit(env, device, id, field, value) {
+  if (!["name", "aliases"].includes(field)) throw new HttpError(400, "Unknown field");
+  const person = await env.DB.prepare("SELECT * FROM people WHERE id = ?").bind(id).first();
+  if (!person) throw new HttpError(404, "No such person");
+  let next = String(value ?? "").trim().replace(/\s+/g, " ");
+  if (field === "aliases") next = next.split(/\s*,\s*/).filter(Boolean).join(", ").slice(0, 500);
+  else if (!next) throw new HttpError(400, "Name required");
+  else next = next.slice(0, 100);
+  if (next === person[field]) return;
+  await checkRate(env, device, 1);
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO edits (entity, entity_id, field, old_value, new_value, device_id, author_name, status) VALUES ('person', ?, ?, ?, ?, ?, ?, ?)")
+      .bind(id, field, JSON.stringify(person[field]), JSON.stringify(next), device.id, device.name, editStatus(device)),
+    env.DB.prepare(`UPDATE people SET ${field} = ? WHERE id = ?`).bind(next, id),
+    bumpRev(env.DB),
+  ]);
+}
+
+// ---------- search ----------
+const fold = (s) => String(s || "").normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase();
+
+/** Build an FTS5 MATCH expression: every term must match as a prefix; names and aliases also match people. */
+export function buildFtsQuery(q, people) {
+  const terms = fold(q).split(/[^\p{L}\p{N}]+/u).filter(Boolean).slice(0, 8);
+  if (!terms.length) return null;
+  const words = people.map((p) => ({ id: p.id, words: fold(`${p.name} ${p.aliases || ""}`).split(/[^\p{L}\p{N}]+/u).filter(Boolean) }));
+  return terms.map((t) => {
+    const ids = words.filter((p) => p.words.some((w) => w.startsWith(t))).map((p) => p.id).slice(0, 50);
+    return `("${t}"*${ids.map((id) => ` OR ${PERSON_TOKEN(id)}`).join("")})`;
+  }).join(" AND ");
+}

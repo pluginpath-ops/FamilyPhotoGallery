@@ -1,0 +1,52 @@
+// Copy this file to wrangler.jsonc (which git ignores) and fill in the three REPLACE_ME values.
+// See "Set up your own site" in README.md for the commands that create the database and bucket.
+//
+// One codebase can run several completely separate sites (each with its own photos, people,
+// passwords and admin): the default site below, plus one block under "env" per extra site.
+// Deploy an extra site with `npx wrangler deploy --env <name>`.
+//
+// Secrets (set with `npx wrangler secret put NAME [--env <name>]`, never in this file):
+//   FAMILY_PASSWORD, ADMIN_PASSWORD, SESSION_SECRET
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "family-photos",
+  "main": "src/index.js",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    // The app shell is public (it contains no photos or data); everything else goes through the Worker.
+    "run_worker_first": ["/api/*", "/img/*", "/s/*"]
+  },
+  // SITE_TITLE: shown in the header and browser tab. ADMIN_NAME: who family members are told to ask ("Ask Sam to…").
+  // UPLOAD_EXIF: "use" fills each new photo's date and location from the camera's EXIF (photos from cameras and phones);
+  // "ignore" doesn't (scans of prints, where the camera date is the scan date). The Admin page can override it.
+  "vars": { "SITE_TITLE": "Family Photos", "ADMIN_NAME": "the admin", "UPLOAD_EXIF": "use" },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "family-photos-db",
+      "database_id": "REPLACE_ME (printed by: npx wrangler d1 create family-photos-db)",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "r2_buckets": [
+    { "binding": "BUCKET", "bucket_name": "family-photos" }
+  ],
+  // Your own (sub)domain on a zone in the same Cloudflare account. Remove "routes" to use the free *.workers.dev address instead.
+  "routes": [{ "pattern": "REPLACE_ME.example.com", "custom_domain": true }],
+  "observability": { "enabled": true }
+
+  // A second, separate site. Uncomment, create its own database and bucket, and fill in its values.
+  // ,"env": {
+  //   "grandparents": {
+  //     "name": "family-photos-grandparents",
+  //     "vars": { "SITE_TITLE": "Grandparents' Photos", "ADMIN_NAME": "the admin", "UPLOAD_EXIF": "ignore" },
+  //     "d1_databases": [{ "binding": "DB", "database_name": "grandparents-photos-db", "database_id": "REPLACE_ME", "migrations_dir": "migrations" }],
+  //     "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "grandparents-photos" }],
+  //     "routes": [{ "pattern": "REPLACE_ME.example.com", "custom_domain": true }],
+  //     "observability": { "enabled": true }
+  //   }
+  // }
+}

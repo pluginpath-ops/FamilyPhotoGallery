@@ -1,0 +1,166 @@
+// Admin: devices, the edit log, trust and revert, trash, settings, search index.
+import { HttpError, json, body, placeholders } from "./util.js";
+import { requireAdmin, forgetSetting, viewMode, uploadMode, uploadExif, warmup } from "./auth.js";
+import { recomputePhotos, recomputePeople, applyPhotoEdits, ftsStatements, bumpRev } from "./edits.js";
+import { recomputeFaces } from "./faces.js";
+import { revokeDeviceShares } from "./shares.js";
+
+const CHUNK = 25;
+
+export async function listDevices(env, device) {
+  requireAdmin(device);
+  const { results } = await env.DB.prepare(`
+    SELECT d.id, d.name, d.status, d.can_upload, d.is_admin, d.ua, d.created_at, d.last_seen,
+      (SELECT COUNT(*) FROM edits e WHERE e.device_id = d.id) AS edits,
+      (SELECT COUNT(*) FROM edits e WHERE e.device_id = d.id AND e.status = 'provisional') AS provisional,
+      (SELECT COUNT(*) FROM edits e WHERE e.device_id = d.id AND e.status = 'reverted') AS reverted,
+      (SELECT COUNT(*) FROM photos p WHERE p.uploaded_by = d.id) AS uploads
+    FROM devices d ORDER BY d.last_seen DESC`).all();
+  return json({ devices: results, me: device.id });
+}
+
+/** Revert (or accept) a device's edits in chunks. Returns how many affected entities remain. */
+async function processDeviceEdits(env, deviceId, action) {
+  const db = env.DB;
+  const statusFilter = action === "revert" ? "status != 'reverted'" : "status = 'provisional'";
+  const newStatus = action === "revert" ? "reverted" : "accepted";
+  const [{ results: photos }, { results: people }, { results: faces }] = await db.batch([
+    db.prepare(`SELECT DISTINCT entity_id AS id FROM edits WHERE device_id = ? AND entity = 'photo' AND ${statusFilter} LIMIT ${CHUNK}`).bind(deviceId),
+    db.prepare(`SELECT DISTINCT entity_id AS id FROM edits WHERE device_id = ? AND entity = 'person' AND ${statusFilter} LIMIT ${CHUNK}`).bind(deviceId),
+    db.prepare(`SELECT DISTINCT entity_id AS id FROM edits WHERE device_id = ? AND entity = 'face' AND ${statusFilter} LIMIT ${CHUNK * 4}`).bind(deviceId),
+  ]);
+  const photoIds = photos.map((r) => r.id), personIds = people.map((r) => r.id), faceIds = faces.map((r) => r.id);
+  const stmts = [];
+  if (faceIds.length) stmts.push(db.prepare(`UPDATE edits SET status = ? WHERE device_id = ? AND entity = 'face' AND ${statusFilter} AND entity_id IN (${placeholders(faceIds.length)})`).bind(newStatus, deviceId, ...faceIds));
+  if (photoIds.length) stmts.push(db.prepare(`UPDATE edits SET status = ? WHERE device_id = ? AND entity = 'photo' AND ${statusFilter} AND entity_id IN (${placeholders(photoIds.length)})`).bind(newStatus, deviceId, ...photoIds));
+  if (personIds.length) stmts.push(db.prepare(`UPDATE edits SET status = ? WHERE device_id = ? AND entity = 'person' AND ${statusFilter} AND entity_id IN (${placeholders(personIds.length)})`).bind(newStatus, deviceId, ...personIds));
+  if (stmts.length) await db.batch(stmts);
+  await recomputePeople(env, personIds);
+  await recomputePhotos(env, photoIds);
+  if (action === "revert") await recomputeFaces(env, faceIds);
+  const left = await db.prepare(`SELECT COUNT(DISTINCT entity || entity_id) AS n FROM edits WHERE device_id = ? AND ${statusFilter}`).bind(deviceId).first();
+  return left.n;
+}
+
+/** POST /api/admin/devices/:id { action } */
+export async function deviceAction(request, env, device, id) {
+  requireAdmin(device);
+  const { action } = await body(request);
+  const target = await env.DB.prepare("SELECT * FROM devices WHERE id = ?").bind(id).first();
+  if (!target) throw new HttpError(404, "No such device");
+  if (id === device.id && ["block", "untrust", "remove_admin"].includes(action)) throw new HttpError(400, "You can't do that to your own browser");
+  const set = (sql, ...b) => env.DB.prepare(`UPDATE devices SET ${sql} WHERE id = ?`).bind(...b, id).run();
+  switch (action) {
+    case "trust":
+      await set("status = 'trusted'");
+      return json({ remaining: await processDeviceEdits(env, id, "accept") });
+    case "accept": return json({ remaining: await processDeviceEdits(env, id, "accept") });
+    case "untrust": await set("status = 'untrusted'"); break;
+    case "block": await set("status = 'blocked'"); await revokeDeviceShares(env, id).run(); break;
+    case "unblock": await set("status = 'untrusted'"); break;
+    case "allow_upload": await set("can_upload = 1"); break;
+    case "deny_upload": await set("can_upload = 0"); break;
+    case "make_admin": await set("is_admin = 1, can_upload = 1, status = 'trusted'"); break;
+    case "remove_admin": await set("is_admin = 0"); break;
+    case "revert": return json({ remaining: await processDeviceEdits(env, id, "revert") });
+    default: throw new HttpError(400, "Unknown action");
+  }
+  return json({ remaining: 0 });
+}
+
+/** GET /api/admin/edits?device=&before= — the edit log, newest first. */
+export async function listEdits(env, device, url) {
+  requireAdmin(device);
+  const sp = url.searchParams;
+  const where = ["1"], binds = [];
+  if (sp.get("device")) { where.push("e.device_id = ?"); binds.push(sp.get("device")); }
+  if (sp.get("before")) { where.push("e.id < ?"); binds.push(Number(sp.get("before"))); }
+  if (sp.get("status")) { where.push("e.status = ?"); binds.push(sp.get("status")); }
+  const { results } = await env.DB.prepare(`
+    SELECT e.*, d.name AS device_name, COALESCE(p.thumb_key, fc.crop_key) AS thumb_key, pe.name AS person_name,
+      CASE WHEN e.entity = 'face' THEN fc.photo_id ELSE e.entity_id END AS photo_id
+    FROM edits e LEFT JOIN devices d ON d.id = e.device_id
+    LEFT JOIN photos p ON e.entity = 'photo' AND p.id = e.entity_id
+    LEFT JOIN faces fc ON e.entity = 'face' AND fc.id = e.entity_id
+    LEFT JOIN people pe ON e.entity = 'person' AND pe.id = e.entity_id
+    WHERE ${where.join(" AND ")} ORDER BY e.id DESC LIMIT 100`).bind(...binds).all();
+  return json(results);
+}
+
+/** POST /api/admin/edits/:id/revert */
+export async function revertEdit(env, device, id) {
+  requireAdmin(device);
+  const e = await env.DB.prepare("SELECT * FROM edits WHERE id = ?").bind(id).first();
+  if (!e) throw new HttpError(404, "No such edit");
+  await env.DB.prepare("UPDATE edits SET status = 'reverted' WHERE id = ?").bind(id).run();
+  if (e.entity === "photo") await recomputePhotos(env, [e.entity_id]);
+  else if (e.entity === "face") await recomputeFaces(env, [e.entity_id]);
+  else await recomputePeople(env, [e.entity_id]);
+  return json({ ok: true });
+}
+
+export async function getSettings(env, device) {
+  requireAdmin(device);
+  const { results } = await env.DB.prepare("SELECT key, value FROM settings").all();
+  return json({ ...Object.fromEntries(results.map((r) => [r.key, r.value])), view_mode: await viewMode(env), upload_mode: await uploadMode(env), upload_exif: await uploadExif(env), warmup: await warmup(env) });
+}
+
+export async function putSettings(request, env, device) {
+  requireAdmin(device);
+  const b = await body(request);
+  const { trust_mode } = b;
+  if (trust_mode !== undefined) {
+    if (!["auto", "manual"].includes(trust_mode)) throw new HttpError(400, "trust_mode must be auto or manual");
+    await env.DB.prepare("UPDATE settings SET value = ? WHERE key = 'trust_mode'").bind(trust_mode).run();
+  }
+  const choices = { view_mode: ["link", "public"], upload_mode: ["allowed", "everyone"], upload_exif: ["ignore", "use"], warmup: ["off", "on"] };
+  for (const [key, allowed] of Object.entries(choices)) {
+    if (b[key] === undefined) continue;
+    if (!allowed.includes(b[key])) throw new HttpError(400, `${key} must be ${allowed.join(" or ")}`);
+    await env.DB.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(key, b[key]).run();
+    forgetSetting(key);
+  }
+  return json({ ok: true });
+}
+
+/** POST /api/admin/photos/:id/restore — take a photo out of the trash (or clear a deletion flag). */
+export async function restorePhoto(env, device, id) {
+  requireAdmin(device);
+  await applyPhotoEdits(env, device, [id], { deleted: { value: false } });
+  return json({ ok: true });
+}
+
+/** POST /api/admin/photos/:id/purge { confirm: true } — permanently delete a trashed photo and its files. */
+export async function purgePhoto(request, env, device, id) {
+  requireAdmin(device);
+  const { confirm } = await body(request);
+  if (confirm !== true) throw new HttpError(400, "Confirmation required");
+  const p = await env.DB.prepare("SELECT * FROM photos WHERE id = ?").bind(id).first();
+  if (!p) throw new HttpError(404, "No such photo");
+  if (!p.deleted_at) throw new HttpError(400, "Move the photo to the trash first");
+  const { results: rot } = await env.DB.prepare("SELECT old_value, new_value FROM edits WHERE entity = 'photo' AND entity_id = ? AND field = 'rotation'").bind(id).all();
+  const { results: faces } = await env.DB.prepare("SELECT crop_key FROM faces WHERE photo_id = ?").bind(id).all().catch(() => ({ results: [] }));
+  const keys = new Set([p.orig_key, p.display_key, p.thumb_key]);
+  for (const r of rot) for (const v of [r.old_value, r.new_value]) { try { const o = JSON.parse(v); if (o?.t) keys.add(o.t); if (o?.d) keys.add(o.d); } catch {} }
+  for (const f of faces) if (f.crop_key) keys.add(f.crop_key);
+  await env.BUCKET.delete([...keys]);
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM photos_fts WHERE rowid = ?").bind(id),
+    env.DB.prepare("DELETE FROM photo_people WHERE photo_id = ?").bind(id),
+    env.DB.prepare("DELETE FROM photo_tags WHERE photo_id = ?").bind(id),
+    env.DB.prepare("DELETE FROM faces WHERE photo_id = ?").bind(id),
+    env.DB.prepare("DELETE FROM edits WHERE entity = 'photo' AND entity_id = ?").bind(id),
+    env.DB.prepare("DELETE FROM photos WHERE id = ?").bind(id),
+    bumpRev(env.DB),
+  ]);
+  return json({ ok: true, deleted: keys.size });
+}
+
+/** POST /api/admin/reindex { after } — rebuild the search index in chunks. */
+export async function reindex(request, env, device) {
+  requireAdmin(device);
+  const { after = 0 } = await body(request);
+  const { results } = await env.DB.prepare("SELECT * FROM photos WHERE id > ? ORDER BY id LIMIT 100").bind(after).all();
+  if (results.length) await env.DB.batch(results.flatMap((p) => ftsStatements(env.DB, p)));
+  return json({ next: results.length === 100 ? results[results.length - 1].id : null, done: results.length });
+}

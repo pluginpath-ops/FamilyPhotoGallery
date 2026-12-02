@@ -1,0 +1,264 @@
+// Full-screen viewer: swipe/arrow navigation, double-tap and pinch zoom, info panel with editors.
+import { api, state, imgUrl, thumbUrl } from "./api.js";
+import { h, clear, iconButton, toast } from "./ui.js";
+import { renderInfo } from "./editor.js";
+import { downloadOne } from "./download.js";
+import { formatRange } from "./lib/dates.js";
+import { toUpright } from "./lib/faces.js";
+import { nameFace, faceLabel } from "./faces.js";
+import { shareDialog } from "./share.js";
+
+export class Lightbox {
+  /** opts: { getIds(), getHash(id), onNavigate(id), onClose(), onChanged(id) } */
+  constructor(opts) {
+    this.o = opts;
+    this.cache = new Map();
+    this.id = null;
+    // Info panel: open by default on wide screens, closed on phones; remembered per browser.
+    this.infoOpen = (() => { try { const v = localStorage.getItem("lb-info"); return v === null ? innerWidth > 860 : v === "1"; } catch { return innerWidth > 860; } })();
+    this.el = h("div.lb", { hidden: true, role: "dialog", "aria-modal": "true", "aria-label": "Photo viewer" });
+    this.stage = h("div.lb-stage");
+    this.thumb = h("img.lb-thumb", { alt: "" });
+    this.img = h("img.lb-img", { alt: "" });
+    this.faceLayer = h("div.lb-faces");
+    this.stage.append(this.thumb, this.img, this.faceLayer);
+    this.showFaces = (() => { try { return localStorage.getItem("lb-faces") === "1"; } catch { return false; } })();
+    this.caption = h("div.lb-caption");
+    this.info = h("aside.lb-info");
+    const top = h("div.lb-top",
+      iconButton("close", "Close (Esc)", () => this.o.onClose()),
+      h("span.spacer"),
+      this.faceBtn = iconButton("face", "Show faces (f)", () => this.toggleFaces()),
+      this.shareBtn = iconButton("share", "Share a view-only link to this photo", () => this.id && shareDialog(this.id)),
+      iconButton("download", "Download", () => this.id && downloadOne(this.id)),
+      this.infoBtn = iconButton("info", "Info and edit (i)", () => this.toggleInfo()));
+    this.prevBtn = iconButton("left", "Previous", () => this.step(-1), ".lb-nav.prev");
+    this.nextBtn = iconButton("right", "Next", () => this.step(1), ".lb-nav.next");
+    this.el.append(h("div.lb-main", this.stage, top, this.prevBtn, this.nextBtn, this.caption), this.info);
+    document.body.append(this.el);
+    this.el.classList.toggle("info-open", this.infoOpen);
+    new ResizeObserver(() => this.drawFaces()).observe(this.stage);
+    this.setupGestures();
+    document.addEventListener("keydown", (e) => {
+      if (this.el.hidden || e.target.closest("input, textarea, [contenteditable], dialog")) return;
+      if (e.key === "ArrowLeft") this.step(-1);
+      else if (e.key === "ArrowRight") this.step(1);
+      else if (e.key === "Escape") this.o.onClose();
+      else if (e.key === "i") this.toggleInfo();
+      else if (e.key === "f") this.toggleFaces();
+    });
+  }
+
+  get isOpen() { return !this.el.hidden; }
+
+  toggleInfo() {
+    this.infoOpen = !this.infoOpen;
+    try { localStorage.setItem("lb-info", this.infoOpen ? "1" : "0"); } catch {}
+    this.el.classList.toggle("info-open", this.infoOpen);
+  }
+
+  toggleFaces() {
+    this.showFaces = !this.showFaces;
+    try { localStorage.setItem("lb-faces", this.showFaces ? "1" : "0"); } catch {}
+    this.drawFaces();
+  }
+
+  /** Boxes over the photo for each face (positioned over the contained image). */
+  drawFaces() {
+    const p = this.photo;
+    this.faceBtn.classList.toggle("on", this.showFaces);
+    this.faceBtn.hidden = !p?.faces?.length;
+    if (!this.showFaces || !p?.faces?.length || this.el.hidden) { clear(this.faceLayer); return; }
+    const W = this.stage.clientWidth, H = this.stage.clientHeight;
+    const aspect = p.thumb_w / p.thumb_h;
+    const rw = W / H > aspect ? H * aspect : W, rh = W / H > aspect ? H : W / aspect;
+    const ox = (W - rw) / 2, oy = (H - rh) / 2;
+    const faces = state.me?.viewer ? p.faces.filter((f) => f.status === "named") : p.faces;
+    clear(this.faceLayer, faces.map((f) => {
+      const b = toUpright(f, p.orientation);
+      return h(`button.face-box.${f.status === "named" ? "named" : f.suggest_name ? "suggested" : "unknown"}`, {
+        type: "button", "aria-label": f.status === "named" ? f.name : "Name this face",
+        style: { left: `${ox + b.x * rw}px`, top: `${oy + b.y * rh}px`, width: `${b.w * rw}px`, height: `${b.h * rh}px` },
+        onclick: async (e) => {
+          e.stopPropagation();
+          if (state.me?.viewer) return;
+          if (await nameFace(f)) { await this.render(p.id, true); this.o.onChanged(p.id); }
+        },
+      }, h("span", faceLabel(f)));
+    }));
+  }
+
+  async load(id, force = false) {
+    if (!force && this.cache.has(id)) return this.cache.get(id);
+    const p = api(`/api/photos/${id}`);
+    this.cache.set(id, p);
+    try { return await p; } catch (e) { this.cache.delete(id); throw e; }
+  }
+
+  /** Blurring the focused field saves it (the editor saves on blur); do that before the panel goes away. */
+  flushEdits() {
+    if (this.info.contains(document.activeElement)) document.activeElement.blur();
+  }
+
+  show(id) {
+    if (this.id !== id) this.flushEdits();
+    this.shareBtn.hidden = !!state.me?.viewer;
+    this.infoBtn.title = state.me?.viewer ? "Info (i)" : "Info and edit (i)";
+    const wasHidden = this.el.hidden;
+    this.el.hidden = false;
+    document.documentElement.classList.add("lb-lock");
+    if (this.id === id && !wasHidden) return;
+    this.id = id;
+    this.resetZoom();
+    const hash = this.o.getHash(id);
+    this.thumb.src = hash ? thumbUrl(hash) : "";
+    this.img.classList.remove("ready");
+    this.img.removeAttribute("src");
+    clear(this.caption);
+    this.photo = null;
+    this.drawFaces();
+    clear(this.info, h("p.muted", "Loading…"));
+    const ids = this.o.getIds();
+    const i = ids.indexOf(id);
+    this.prevBtn.hidden = i <= 0;
+    this.nextBtn.hidden = i < 0 || i >= ids.length - 1;
+    this.render(id);
+    if (wasHidden) this.el.focus?.();
+  }
+
+  async render(id, force = false) {
+    const seq = (this.seq = (this.seq || 0) + 1);
+    let p;
+    try { p = await this.load(id, force); } catch (e) { if (this.id === id) clear(this.info, h("p.error", e.message)); return; }
+    if (this.id !== id || seq !== this.seq) return; // a newer render is on its way
+    const src = imgUrl(p.display_key);
+    if (this.img.getAttribute("src") !== src) {
+      this.img.onload = () => this.img.classList.add("ready");
+      this.img.src = src;
+    }
+    this.photo = p;
+    this.drawFaces();
+    const when = p.date_from ? (p.date_text || formatRange(p.date_from, p.date_to)) : null;
+    clear(this.caption,
+      when ? h("strong", when) : null,
+      p.people.length ? h("span", p.people.map((x) => x.name).join(", ")) : null,
+      p.place ? h("span", p.place) : null);
+    // Keep focus on the same field across the re-render (saving one field happens when you tap the next).
+    const fields = () => [...this.info.querySelectorAll("input, textarea")];
+    const focused = fields().indexOf(document.activeElement);
+    const scroll = this.info.scrollTop;
+    // Text typed into another field while this save was in flight must survive the rebuild.
+    const unsaved = fields().filter((f) => f.isDirty?.()).map((f) => [f.dataset.key, f.value]);
+    clear(this.info, renderInfo(p, {
+      onChange: async () => { await this.render(id, true); this.o.onChanged(id); },
+      onDeleted: () => { this.cache.delete(id); this.o.onChanged(id); const ids = this.o.getIds(); ids.length > 1 ? this.step(1) || this.step(-1) : this.o.onClose(); },
+    }));
+    for (const [key, value] of unsaved) {
+      const f = this.info.querySelector(`[data-key="${key}"]`);
+      if (f) { f.value = value; f.dispatchEvent(new Event("input")); }
+    }
+    this.info.scrollTop = scroll;
+    if (focused >= 0) fields()[focused]?.focus({ preventScroll: true });
+    // Preload neighbours.
+    const ids = this.o.getIds();
+    const i = ids.indexOf(id);
+    for (const n of [ids[i + 1], ids[i - 1]]) {
+      if (n === undefined) continue;
+      this.load(n).then((q) => { const im = new Image(); im.src = imgUrl(q.display_key); }).catch(() => {});
+    }
+  }
+
+  /** Reload the shown photo if it changed elsewhere (unless someone is typing in the panel). */
+  refresh(changedIds) {
+    for (const id of changedIds) if (id !== this.id) this.cache.delete(id);
+    if (this.isOpen && changedIds.includes(this.id) && !this.info.contains(document.activeElement)) this.render(this.id, true);
+    else if (changedIds.includes(this.id)) this.cache.delete(this.id);
+  }
+
+  step(d) {
+    const ids = this.o.getIds();
+    const i = ids.indexOf(this.id);
+    const n = ids[i + d];
+    if (n === undefined) return false;
+    this.o.onNavigate(n);
+    return true;
+  }
+
+  hide() {
+    this.flushEdits();
+    this.el.hidden = true;
+    this.id = null;
+    document.documentElement.classList.remove("lb-lock");
+  }
+
+  // ---------- zoom and swipe ----------
+  resetZoom() { this.z = { s: 1, x: 0, y: 0 }; this.applyZoom(); }
+  applyZoom() {
+    const { s, x, y } = this.z;
+    this.img.style.transform = this.thumb.style.transform = s === 1 ? "" : `translate(${x}px, ${y}px) scale(${s})`;
+    this.stage.classList.toggle("zoomed", s > 1);
+  }
+  zoomAt(cx, cy, s) {
+    const r = this.stage.getBoundingClientRect();
+    const ox = cx - r.left - r.width / 2, oy = cy - r.top - r.height / 2;
+    const k = s / this.z.s;
+    this.z = { s, x: ox - (ox - this.z.x) * k, y: oy - (oy - this.z.y) * k };
+    if (s <= 1) this.z = { s: 1, x: 0, y: 0 };
+    this.applyZoom();
+  }
+
+  setupGestures() {
+    const pts = new Map();
+    let start = null, lastTap = 0, pinch = null;
+    const st = this.stage;
+    st.addEventListener("dblclick", (e) => this.zoomAt(e.clientX, e.clientY, this.z.s > 1 ? 1 : 2.5));
+    st.addEventListener("wheel", (e) => {
+      if (!e.ctrlKey && this.z.s === 1) return;
+      e.preventDefault();
+      this.zoomAt(e.clientX, e.clientY, Math.min(6, Math.max(1, this.z.s * Math.exp(-e.deltaY / 200))));
+    }, { passive: false });
+    st.addEventListener("pointerdown", (e) => {
+      if (e.target.closest(".face-box")) return; // let taps on face boxes through as clicks
+      st.setPointerCapture(e.pointerId);
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pts.size === 1) start = { x: e.clientX, y: e.clientY, zx: this.z.x, zy: this.z.y, t: Date.now() };
+      if (pts.size === 2) {
+        const [a, b] = [...pts.values()];
+        pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), s: this.z.s };
+      }
+    });
+    st.addEventListener("pointermove", (e) => {
+      if (!pts.has(e.pointerId)) return;
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pts.size === 2 && pinch) {
+        const [a, b] = [...pts.values()];
+        const s = Math.min(6, Math.max(1, pinch.s * Math.hypot(a.x - b.x, a.y - b.y) / pinch.d));
+        this.zoomAt((a.x + b.x) / 2, (a.y + b.y) / 2, s);
+      } else if (pts.size === 1 && start) {
+        const dx = e.clientX - start.x, dy = e.clientY - start.y;
+        if (this.z.s > 1) { this.z.x = start.zx + dx; this.z.y = start.zy + dy; this.applyZoom(); }
+        else this.img.style.transform = this.thumb.style.transform = `translateX(${dx}px)`;
+      }
+    });
+    const end = (e) => {
+      if (!pts.has(e.pointerId)) return;
+      pts.delete(e.pointerId);
+      if (pts.size < 2) pinch = null;
+      if (pts.size || !start) return;
+      const dx = e.clientX - start.x, dy = e.clientY - start.y;
+      if (this.z.s === 1) {
+        this.img.style.transform = this.thumb.style.transform = "";
+        if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy)) this.step(dx < 0 ? 1 : -1);
+        else if (dy > 90 && e.pointerType === "touch") this.o.onClose();
+      }
+      // Double-tap to zoom on touch screens.
+      if (e.pointerType === "touch" && Math.abs(dx) < 10 && Math.abs(dy) < 10) {
+        if (Date.now() - lastTap < 300) { this.zoomAt(e.clientX, e.clientY, this.z.s > 1 ? 1 : 2.5); lastTap = 0; }
+        else lastTap = Date.now();
+      }
+      start = null;
+    };
+    st.addEventListener("pointerup", end);
+    st.addEventListener("pointercancel", end);
+  }
+}

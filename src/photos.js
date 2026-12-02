@@ -1,0 +1,370 @@
+import { HttpError, json, rawJson, body, parseJson, placeholders, randomId } from "./util.js";
+import { requireUploader, requireAdmin, canView, uploadExif } from "./auth.js";
+import { buildFtsQuery, applyPhotoEdits, ftsStatements, bumpRev } from "./edits.js";
+import { buildHeader } from "./metadata.js";
+import { checkStripped, swapsAxes } from "../public/js/lib/jpeg.js";
+import { photoFilename, nameKey } from "../public/js/lib/names.js";
+import { toUpright } from "../public/js/lib/faces.js";
+
+/** Pixel size of the upright display copy (same arithmetic as imaging.js drawOriented, 2048 px box). */
+function displaySize(p) {
+  if (!p.width || !p.height) return { width: null, height: null };
+  const sw = swapsAxes(p.orientation || 1);
+  const w = sw ? p.height : p.width, h = sw ? p.width : p.height;
+  const scale = Math.min(1, 2048 / w, 2048 / h);
+  return { width: Math.max(1, Math.round(w * scale)), height: Math.max(1, Math.round(h * scale)) };
+}
+
+const IMMUTABLE = "private, max-age=31536000, immutable";
+const KEY_RE = { o: /^o\/[0-9a-f]{64}\.jpg$/, d: /^d\/[0-9a-f]{20}\.jpg$/, t: /^t\/[0-9a-f]{20}\.jpg$/, f: /^f\/[0-9a-f]{20}\.jpg$/ };
+const MAX_UPLOAD = 90 * 1024 * 1024;
+
+export const getRev = async (env) => Number((await env.DB.prepare("SELECT value FROM settings WHERE key = 'rev'").first()).value);
+
+// ---------- images ----------
+/** GET /img/{o|d|t|f}/<hash>.jpg — cookie signature check only (no database), cached forever. */
+export async function serveImage(request, env, path) {
+  if (!(await canView(request, env))) return new Response("Sign in required", { status: 401 });
+  const key = path.slice("/img/".length);
+  const kind = key[0];
+  if (!KEY_RE[kind]?.test(key)) return new Response("Not found", { status: 404 });
+  const etag = `"${key.slice(2, 22)}"`;
+  if (request.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers: { etag, "cache-control": IMMUTABLE } });
+  const obj = await env.BUCKET.get(key);
+  if (!obj) return new Response("Not found", { status: 404 });
+  return new Response(obj.body, { headers: { "content-type": "image/jpeg", "content-length": String(obj.size), "cache-control": IMMUTABLE, etag } });
+}
+
+// ---------- listing and search ----------
+async function visiblePeople(env) {
+  const { results } = await env.DB.prepare("SELECT id, name, aliases FROM people WHERE hidden = 0").all();
+  return results;
+}
+
+/** WHERE clause for list filters. Returns { where, binds }. */
+async function filters(env, device, sp) {
+  const where = [], binds = [];
+  if (sp.get("trash") === "1") {
+    requireAdmin(device);
+    where.push("(p.deleted_at IS NOT NULL OR p.delete_flagged_by IS NOT NULL)");
+  } else where.push("p.deleted_at IS NULL");
+  const q = (sp.get("q") || "").trim();
+  if (q) {
+    const match = buildFtsQuery(q, await visiblePeople(env));
+    if (match) { where.push("p.id IN (SELECT rowid FROM photos_fts WHERE photos_fts MATCH ?)"); binds.push(match); }
+  }
+  for (const id of sp.getAll("person")) { where.push("EXISTS (SELECT 1 FROM photo_people pp WHERE pp.photo_id = p.id AND pp.person_id = ?)"); binds.push(Number(id)); }
+  for (const t of sp.getAll("tag")) { where.push("EXISTS (SELECT 1 FROM photo_tags pt WHERE pt.photo_id = p.id AND pt.tag = ?)"); binds.push(t); }
+  if (sp.get("place")) { where.push("p.place = ? COLLATE NOCASE"); binds.push(sp.get("place")); }
+  if (sp.get("decade")) {
+    const d = Number(sp.get("decade"));
+    where.push("p.date_from <= ? AND p.date_to >= ?"); binds.push(`${d + 9}-12-31`, `${d}-01-01`);
+  }
+  if (sp.get("needs") === "1") where.push("(p.date_from IS NULL OR p.people_json = '[]')");
+  if (sp.get("needs") === "date") where.push("p.date_from IS NULL");
+  if (sp.get("needs") === "people") where.push("p.people_json = '[]'");
+  if (sp.get("batch")) { where.push("p.batch_id = ?"); binds.push(sp.get("batch")); }
+  if (sp.get("provisional") === "1") where.push("p.provisional_json != '{}'");
+  if (sp.get("ids")) {
+    const ids = sp.get("ids").split(",").map(Number).filter(Number.isInteger).slice(0, 100);
+    where.push(`p.id IN (${placeholders(ids.length || 1)})`); binds.push(...(ids.length ? ids : [0]));
+  }
+  return { where: where.join(" AND "), binds };
+}
+
+// Compact row: [id, thumbHash, thumbW, thumbH, dateFrom, dateTo, uploadedDay, flags, sortKey]
+// flags: 1 = has provisional values, 2 = flagged for deletion, 4 = deleted (trash)
+const ROW = `json_array(p.id, substr(p.thumb_key, 3, 20), p.thumb_w, p.thumb_h, p.date_from, p.date_to, substr(p.uploaded_at, 1, 10),
+  (p.provisional_json != '{}') + 2 * (p.delete_flagged_by IS NOT NULL) + 4 * (p.deleted_at IS NOT NULL), COALESCE(p.scanned_at, p.uploaded_at))`;
+const ORDER = {
+  date: "ORDER BY p.date_from IS NULL, p.date_from, p.date_to, COALESCE(p.scanned_at, p.uploaded_at), p.id",
+  added: "ORDER BY p.id DESC",
+};
+
+/** GET /api/photos — the whole (filtered) list in one compact JSON array, built by D1. ETag'd on the global rev. */
+export async function listPhotos(request, env, device, url) {
+  const sp = url.searchParams;
+  const rev = await getRev(env);
+  const etag = `W/"${rev}-${device.is_admin}-${url.search}"`;
+  if (request.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers: { etag } });
+  const { where, binds } = await filters(env, device, sp);
+  const order = ORDER[sp.get("sort")] || ORDER.date;
+  const row = await env.DB.prepare(`SELECT json_group_array(json(r)) AS j FROM (SELECT ${ROW} AS r FROM photos p WHERE ${where} ${order})`).bind(...binds).first();
+  return rawJson(`{"rev":${rev},"photos":${row.j}}`, { etag, "cache-control": "private, no-cache" });
+}
+
+/** GET /api/rev — cheap poll for live updates. */
+export async function revision(env) {
+  return json({ rev: await getRev(env) });
+}
+
+/** GET /api/changes?since=N — photos changed since rev N (compact rows, including deleted ones). */
+export async function changes(env, url) {
+  const since = Number(url.searchParams.get("since")) || 0;
+  const rev = await getRev(env);
+  const row = await env.DB.prepare(`SELECT json_group_array(json(r)) AS j FROM (SELECT ${ROW} AS r FROM photos p WHERE p.rev > ? ORDER BY p.rev LIMIT 500)`).bind(since).first();
+  return rawJson(`{"rev":${rev},"photos":${row.j}}`);
+}
+
+/** GET /api/facets — counts for filter chips and autocomplete. */
+export async function facets(env) {
+  const [places, tags, decades, counts] = await env.DB.batch([
+    env.DB.prepare("SELECT place AS v, COUNT(*) AS n FROM photos WHERE deleted_at IS NULL AND place IS NOT NULL GROUP BY place COLLATE NOCASE ORDER BY n DESC LIMIT 300"),
+    env.DB.prepare("SELECT pt.tag AS v, COUNT(*) AS n FROM photo_tags pt JOIN photos p ON p.id = pt.photo_id WHERE p.deleted_at IS NULL GROUP BY pt.tag ORDER BY n DESC LIMIT 300"),
+    env.DB.prepare("SELECT CAST(substr(date_from, 1, 3) AS INTEGER) * 10 AS v, COUNT(*) AS n FROM photos WHERE deleted_at IS NULL AND date_from IS NOT NULL GROUP BY v ORDER BY v"),
+    env.DB.prepare("SELECT COUNT(*) AS total, SUM(date_from IS NULL OR people_json = '[]') AS needs FROM photos WHERE deleted_at IS NULL"),
+  ]);
+  return json({ places: places.results, tags: tags.results, decades: decades.results, ...counts.results[0] });
+}
+
+// ---------- one photo ----------
+async function loadPhoto(env, id) {
+  const p = await env.DB.prepare("SELECT * FROM photos WHERE id = ?").bind(id).first();
+  if (!p) throw new HttpError(404, "No such photo");
+  return p;
+}
+
+async function peopleFor(env, ids) {
+  if (!ids.length) return [];
+  const { results } = await env.DB.prepare(`SELECT id, name, aliases FROM people WHERE id IN (${placeholders(ids.length)})`).bind(...ids).all();
+  const byId = new Map(results.map((r) => [r.id, r]));
+  return ids.map((id) => byId.get(id)).filter(Boolean);
+}
+
+/** GET /api/photos/:id */
+export async function getPhoto(env, device, id) {
+  const p = await loadPhoto(env, id);
+  if (p.deleted_at && !device.is_admin) throw new HttpError(404, "This photo is in the trash");
+  const ids = parseJson(p.people_json, []);
+  const [people, history, faces] = await Promise.all([
+    peopleFor(env, ids),
+    env.DB.prepare("SELECT id, field, old_value, new_value, author_name, status, created_at FROM edits WHERE entity = 'photo' AND entity_id = ? ORDER BY id DESC LIMIT 40").bind(id).all(),
+    env.DB.prepare(`SELECT f.id, f.x, f.y, f.w, f.h, f.status, f.crop_key, f.person_id, pe.name, ps.id AS suggest_id, ps.name AS suggest_name
+      FROM faces f LEFT JOIN people pe ON pe.id = f.person_id
+      LEFT JOIN face_clusters c ON c.id = f.cluster_id LEFT JOIN people ps ON ps.id = c.person_id AND ps.hidden = 0 AND f.status = 'detected'
+      WHERE f.photo_id = ? AND f.status != 'rejected' ORDER BY f.x`).bind(id).all(),
+  ]);
+  const out = {
+    id: p.id, sha256: p.sha256, width: p.width, height: p.height, bytes: p.bytes, orientation: p.orientation,
+    orig_key: p.orig_key, display_key: p.display_key, thumb_key: p.thumb_key, thumb_w: p.thumb_w, thumb_h: p.thumb_h,
+    caption: p.caption, date_text: p.date_text, date_from: p.date_from, date_to: p.date_to, date_precision: p.date_precision, date_iso: p.date_iso,
+    place: p.place, city: p.city, state: p.state, country: p.country, lat: p.lat, lng: p.lng,
+    people, tags: parseJson(p.tags_json, []), provisional: parseJson(p.provisional_json, {}),
+    deleted_at: p.deleted_at, delete_flagged_by: p.delete_flagged_by, uploaded_at: p.uploaded_at, batch_id: p.batch_id, faces_scanned: p.faces_scanned,
+    history: history.results, faces: faces.results,
+  };
+  out.filename = photoFilename({ ...out, people: people.map((x) => x.name) });
+  if (device.is_admin) Object.assign(out, { original_filename: p.original_filename, scanned_at: p.scanned_at });
+  // View-only visitors don't see who edited what, or unconfirmed suggestions.
+  if (device.viewer) Object.assign(out, { history: [], provisional: {}, faces: out.faces.filter((f) => f.status === "named").map((f) => ({ ...f, suggest_id: null, suggest_name: null })) });
+  return json(out);
+}
+
+/** POST /api/photos/:id/edit { field: change, ... }  and  POST /api/edit { ids: [...], changes: {...} } */
+export async function editPhotos(request, env, device, id) {
+  const b = await body(request);
+  const ids = id ? [id] : (b.ids || []).map(Number).filter(Number.isInteger);
+  const changes = id ? b : b.changes || {};
+  if (!ids.length) throw new HttpError(400, "No photos");
+  const count = await applyPhotoEdits(env, device, ids, changes);
+  return json({ ok: true, edits: count, rev: await getRev(env) });
+}
+
+// ---------- download with metadata written in ----------
+export async function exportRecord(env, p) {
+  const ids = parseJson(p.people_json, []);
+  const [people, faces] = await Promise.all([
+    peopleFor(env, ids),
+    env.DB.prepare("SELECT f.x, f.y, f.w, f.h, pe.name FROM faces f JOIN people pe ON pe.id = f.person_id WHERE f.photo_id = ? AND f.status = 'named'").bind(p.id).all(),
+  ]);
+  const r = {
+    id: p.id, caption: p.caption, date_text: p.date_text, date_from: p.date_from, date_to: p.date_to, date_precision: p.date_precision, date_iso: p.date_iso,
+    place: p.place, city: p.city, state: p.state, country: p.country, lat: p.lat, lng: p.lng,
+    people: people.map((x) => x.name), tags: parseJson(p.tags_json, []), width: p.width, height: p.height, orientation: p.orientation,
+    // MWG regions are written relative to the upright (displayed) image.
+    faces: faces.results.map((f) => ({ ...toUpright(f, p.orientation), name: f.name })),
+    region_w: swapsAxes(p.orientation || 1) ? p.height : p.width,
+    region_h: swapsAxes(p.orientation || 1) ? p.width : p.height,
+  };
+  r.filename = photoFilename(r);
+  return r;
+}
+
+/** GET /api/photos/:id/download?size=original|display */
+export async function download(env, ctx, id, url) {
+  const p = await loadPhoto(env, id);
+  const display = url.searchParams.get("size") === "display";
+  const rec = { ...(await exportRecord(env, p)), source: url.host };
+  // The display copy is already upright: orientation 1, and the (upright) face regions apply to it as they are.
+  const ds = display && displaySize(p);
+  const header = buildHeader(display ? { ...rec, orientation: 1, ...ds, region_w: ds.width, region_h: ds.height } : rec);
+  const obj = await env.BUCKET.get(display ? p.display_key : p.orig_key, { range: { offset: 2 } });
+  if (!obj) throw new HttpError(404, "File missing from storage");
+  const total = header.length + obj.size - 2;
+  const { readable, writable } = new FixedLengthStream(total);
+  ctx.waitUntil((async () => {
+    const w = writable.getWriter();
+    await w.write(header);
+    w.releaseLock();
+    await obj.body.pipeTo(writable);
+  })());
+  const name = display ? rec.filename.replace(/\.jpg$/, "_2048.jpg") : rec.filename;
+  const inline = url.searchParams.get("inline") === "1";
+  return new Response(readable, {
+    headers: {
+      "content-type": "image/jpeg",
+      "content-length": String(total),
+      "content-disposition": `${inline ? "inline" : "attachment"}; filename="${name}"; filename*=UTF-8''${encodeURIComponent(name)}`,
+      "cache-control": "private, no-store",
+    },
+  });
+}
+
+// ---------- uploads ----------
+/** POST /api/upload/check { hashes: [sha256...] } -> { existing: { sha: { id, trashed } } } */
+export async function uploadCheck(request, env, device) {
+  requireUploader(device);
+  const { hashes = [] } = await body(request);
+  const list = hashes.filter((h) => /^[0-9a-f]{64}$/.test(h)).slice(0, 100);
+  const existing = {};
+  if (list.length) {
+    const { results } = await env.DB.prepare(`SELECT id, sha256, deleted_at FROM photos WHERE sha256 IN (${placeholders(list.length)})`).bind(...list).all();
+    for (const r of results) existing[r.sha256] = { id: r.id, trashed: !!r.deleted_at };
+  }
+  return json({ existing });
+}
+
+/**
+ * POST /api/upload/check-names { names: [file name...] } -> { matches: { name: [{ id, thumb_key, date_text, place, trashed }] } }
+ * Photos already here whose file had the same name (ignoring case and .jpg/.jpeg), so the uploader can skip them.
+ */
+export async function uploadCheckNames(request, env, device) {
+  requireUploader(device);
+  const { names = [] } = await body(request);
+  const byKey = new Map();
+  for (const n of names.slice(0, 2000)) { const k = nameKey(n); if (k) (byKey.get(k) || byKey.set(k, []).get(k)).push(String(n)); }
+  const matches = {};
+  if (byKey.size) {
+    const { results } = await env.DB.prepare(`SELECT id, name_key, thumb_key, date_text, place, deleted_at FROM photos
+      WHERE name_key IN (SELECT value FROM json_each(?)) ORDER BY id LIMIT 6000`).bind(JSON.stringify([...byKey.keys()])).all();
+    for (const r of results) for (const n of byKey.get(r.name_key) || []) {
+      const list = (matches[n] ||= []);
+      if (list.length < 3) list.push({ id: r.id, thumb_key: r.thumb_key, date_text: r.date_text, place: r.place, trashed: !!r.deleted_at });
+    }
+  }
+  return json({ matches });
+}
+
+/** PUT /api/upload/{o|d|t|f}/<sha256> — raw JPEG body streamed straight into R2 (R2 checks the hash). */
+export async function uploadBlob(request, env, device, kind, sha) {
+  if (kind === "f") { if (!device.is_admin && !device.can_upload) throw new HttpError(403, "Not allowed"); }
+  else requireUploader(device);
+  if (!/^[0-9a-f]{64}$/.test(sha) || !KEY_RE[kind]) throw new HttpError(400, "Bad upload path");
+  const len = Number(request.headers.get("content-length"));
+  if (!len || len > MAX_UPLOAD) throw new HttpError(413, "File too large (max 90 MB)");
+  const key = kind === "o" ? `o/${sha}.jpg` : `${kind}/${sha.slice(0, 20)}.jpg`;
+  if (await env.BUCKET.head(key)) { await request.body?.cancel(); return json({ key, existed: true }); }
+  try {
+    await env.BUCKET.put(key, request.body, { sha256: sha, httpMetadata: { contentType: "image/jpeg" } });
+  } catch (e) {
+    throw new HttpError(400, `Upload failed: ${e.message}`);
+  }
+  if (kind === "o") {
+    const head = await env.BUCKET.get(key, { range: { offset: 0, length: 262144 } });
+    const problem = checkStripped(new Uint8Array(await head.arrayBuffer()));
+    if (problem) {
+      await env.BUCKET.delete(key);
+      throw new HttpError(422, `Rejected: ${problem}`);
+    }
+  }
+  return json({ key });
+}
+
+/** POST /api/photos — register an uploaded photo once its three files are in R2. */
+export async function registerPhoto(request, env, device) {
+  requireUploader(device);
+  const b = await body(request);
+  const sha = String(b.sha256 || "");
+  if (!/^[0-9a-f]{64}$/.test(sha)) throw new HttpError(400, "Bad sha256");
+  const orig = `o/${sha}.jpg`;
+  if (!KEY_RE.d.test(b.display_key) || !KEY_RE.t.test(b.thumb_key)) throw new HttpError(400, "Bad keys");
+  const heads = await Promise.all([orig, b.display_key, b.thumb_key].map((k) => env.BUCKET.head(k)));
+  if (heads.some((h) => !h)) throw new HttpError(400, "Upload the files first");
+  const existing = await env.DB.prepare("SELECT id FROM photos WHERE sha256 = ?").bind(sha).first();
+  if (existing) return json({ id: existing.id, existed: true });
+  const ints = ["width", "height", "thumb_w", "thumb_h"].map((k) => Number(b[k]) | 0);
+  if (ints.some((n) => n <= 0 || n > 100000)) throw new HttpError(400, "Bad dimensions");
+  const orientation = Number(b.orientation) >= 1 && Number(b.orientation) <= 8 ? Number(b.orientation) : 1;
+  const scanned = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/.test(b.scanned_at || "") ? String(b.scanned_at).slice(0, 19) : null;
+  const batch = /^[0-9a-z-]{1,40}$/.test(b.batch_id || "") ? b.batch_id : null;
+  const row = await env.DB.prepare(
+    `INSERT INTO photos (sha256, orig_key, display_key, thumb_key, width, height, thumb_w, thumb_h, bytes, orientation, original_filename, name_key, scanned_at, uploaded_by, batch_id, rev)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT CAST(value AS INTEGER) + 1 FROM settings WHERE key = 'rev')) RETURNING id`
+  ).bind(sha, orig, b.display_key, b.thumb_key, ...ints, heads[0].size, orientation, String(b.original_filename || "").slice(0, 255) || null, nameKey(String(b.original_filename || "").slice(0, 255)), scanned, device.id, batch).first();
+  await env.DB.batch([bumpRev(env.DB), ...ftsStatements(env.DB, { id: row.id, people_json: "[]", tags_json: "[]" })]);
+  // The photo's first edits (so they show in its history and can be undone): on sites set to use camera data, the date taken
+  // and location; then any details the uploader set for the whole batch, which win over the camera's.
+  const camera = b.camera && (await uploadExif(env)) === "use" ? cameraChanges(b.camera) : {};
+  const batchEdits = batchChanges(b.edits);
+  const changes = { ...camera, ...batchEdits };
+  let editError = null;
+  if (Object.keys(changes).length) {
+    try { await applyPhotoEdits(env, device, [row.id], changes, { rateLimit: false }); }
+    catch (e) {
+      editError = e.message;
+      // Don't lose the camera data because of a bad batch value (or the other way round).
+      for (const part of [camera, batchEdits]) if (Object.keys(part).length) await applyPhotoEdits(env, device, [row.id], part, { rateLimit: false }).catch(() => {});
+    }
+  }
+  return json({ id: row.id, camera: Object.keys(camera).filter((k) => !(k in batchEdits)), batch: Object.keys(batchEdits), edit_error: editError }, { status: 201 });
+}
+
+/** Details set for a whole upload batch (the bulk-edit fields only; values are checked again by applyPhotoEdits). */
+export function batchChanges(e) {
+  const out = {};
+  if (!e || typeof e !== "object") return out;
+  for (const k of ["date_text", "place", "caption"]) if (typeof e[k]?.value === "string" && e[k].value.trim()) out[k] = { value: e[k].value.trim() };
+  if (Array.isArray(e.people?.add)) { const add = e.people.add.filter((x) => Number.isInteger(x) && x > 0).slice(0, 50); if (add.length) out.people = { add }; }
+  if (Array.isArray(e.tags?.add)) { const add = e.tags.add.filter((x) => typeof x === "string" && x.trim()).map((x) => x.trim()).slice(0, 50); if (add.length) out.tags = { add }; }
+  return out;
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** Camera metadata read by the uploading browser -> edits. Anything malformed is simply left out. */
+export function cameraChanges(c) {
+  const out = {};
+  const d = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(c.date || ""));
+  if (d && +d[1] >= 1826 && +d[2] >= 1 && +d[2] <= 12 && +d[3] >= 1 && +d[3] <= 31) out.date_text = { value: `${+d[3]} ${MONTHS[d[2] - 1]} ${d[1]}` };
+  const lat = Number(c.lat), lng = Number(c.lng);
+  if (c.lat !== null && c.lat !== undefined && Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && (lat || lng)) out.geo = { value: { lat, lng } };
+  const text = (v) => (typeof v === "string" && v.trim() ? v.trim().slice(0, 200) : null);
+  for (const k of ["city", "state", "country"]) if (text(c[k])) out[k] = { value: text(c[k]) };
+  const place = text(c.location) || text(c.city);
+  if (place) out.place = { value: place };
+  return out;
+}
+
+export const newBatchId = () => `${new Date().toISOString().slice(0, 10)}-${randomId(3)}`;
+
+// ---------- export ----------
+const EXPORT_SQL = `SELECT json_group_array(json_object(
+  'id', p.id, 'date_text', p.date_text, 'date_from', p.date_from, 'date_to', p.date_to, 'date_precision', p.date_precision, 'date_iso', p.date_iso,
+  'caption', p.caption, 'place', p.place, 'city', p.city, 'state', p.state, 'country', p.country, 'lat', p.lat, 'lng', p.lng,
+  'people', (SELECT json_group_array(pe.name) FROM (SELECT pe.name FROM photo_people pp JOIN people pe ON pe.id = pp.person_id WHERE pp.photo_id = p.id ORDER BY pp.pos) pe),
+  'tags', json(p.tags_json), 'width', p.width, 'height', p.height, 'orientation', p.orientation, 'sha256', p.sha256,
+  'bytes', p.bytes, 'updated_at', p.updated_at, 'provisional', json(p.provisional_json)
+)) AS j FROM (SELECT * FROM photos p WHERE %WHERE% ORDER BY p.id) p`;
+
+/** GET /api/export (admin: everything) or POST /api/export { ids } (anyone: a selection). JSON records; clients add file names. */
+export async function exportMetadata(request, env, device) {
+  let where = "p.deleted_at IS NULL", binds = [];
+  if (request.method === "POST") {
+    const { ids = [] } = await body(request);
+    const list = ids.map(Number).filter(Number.isInteger).slice(0, 5000);
+    if (!list.length) return rawJson("[]");
+    // D1 allows 100 bound parameters per statement, so inline the (validated integer) ids.
+    where += ` AND p.id IN (${list.join(",")})`;
+  } else requireAdmin(device);
+  const row = await env.DB.prepare(EXPORT_SQL.replace("%WHERE%", where)).bind(...binds).first();
+  return rawJson(row.j);
+}

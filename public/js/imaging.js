@@ -1,0 +1,88 @@
+// Browser-side image work: decode, orient, resize, encode JPEG, hash.
+import { orientationParts, swapsAxes, stripJpeg } from "./lib/jpeg.js";
+
+export const THUMB_H = 480;     // thumbnail height (upright)
+export const DISPLAY_MAX = 2048; // display copy long edge
+const QUALITY = 0.82;
+
+export async function sha256Hex(data) {
+  const buf = await crypto.subtle.digest("SHA-256", data);
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** Decode stripped JPEG bytes (no EXIF, so the browser won't rotate them). */
+async function decode(bytes) {
+  const blob = new Blob([bytes], { type: "image/jpeg" });
+  if (window.createImageBitmap) {
+    try { return await createImageBitmap(blob, { imageOrientation: "none" }); } catch {}
+  }
+  const img = new Image();
+  img.src = URL.createObjectURL(blob);
+  await img.decode();
+  return img;
+}
+
+/** Draw `src` upright (applying EXIF `orientation`) into a canvas no larger than the given box. */
+function drawOriented(src, orientation, maxW, maxH) {
+  const [turns, mirror] = orientationParts(orientation);
+  const sw = src.width, sh = src.height;
+  const uprightW = swapsAxes(orientation) ? sh : sw, uprightH = swapsAxes(orientation) ? sw : sh;
+  const scale = Math.min(1, maxW / uprightW, maxH / uprightH);
+  const cw = Math.max(1, Math.round(uprightW * scale)), ch = Math.max(1, Math.round(uprightH * scale));
+  const canvas = document.createElement("canvas");
+  canvas.width = cw; canvas.height = ch;
+  const ctx = canvas.getContext("2d");
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.translate(cw / 2, ch / 2);
+  ctx.rotate((turns * Math.PI) / 2);
+  if (mirror) ctx.scale(-1, 1);
+  const dw = turns % 2 ? ch : cw, dh = turns % 2 ? cw : ch; // destination size before rotation
+  ctx.drawImage(src, -dw / 2, -dh / 2, dw, dh);
+  return canvas;
+}
+
+/** Halve repeatedly before the final draw, so large downscales stay sharp. */
+function stepDown(src, targetLong) {
+  let cur = src;
+  while (Math.max(cur.width, cur.height) > targetLong * 2.5) {
+    const c = document.createElement("canvas");
+    c.width = Math.round(cur.width / 2); c.height = Math.round(cur.height / 2);
+    const ctx = c.getContext("2d");
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(cur, 0, 0, c.width, c.height);
+    cur = c;
+  }
+  return cur;
+}
+
+async function encode(canvas) {
+  const blob = await new Promise((res) => canvas.toBlob(res, "image/jpeg", QUALITY));
+  // Canvas encoders add a JFIF header; strip it so derived files carry no metadata either.
+  const { bytes } = stripJpeg(new Uint8Array(await blob.arrayBuffer()));
+  return { bytes, sha: await sha256Hex(bytes), w: canvas.width, h: canvas.height };
+}
+
+/** Make the upright display copy and thumbnail from stripped original bytes. */
+export async function renderDerivatives(bytes, orientation) {
+  const src = await decode(bytes);
+  const display = drawOriented(stepDown(src, DISPLAY_MAX), orientation, DISPLAY_MAX, DISPLAY_MAX);
+  const thumb = drawOriented(stepDown(display, THUMB_H * 2), 1, THUMB_H * 4, THUMB_H);
+  src.close?.();
+  return { display: await encode(display), thumb: await encode(thumb) };
+}
+
+/** Crop a region (normalised to the upright display copy) into a small square JPEG. Used for face crops. */
+export async function cropJpeg(source, box, size = 160) {
+  const canvas = document.createElement("canvas");
+  canvas.width = size; canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  ctx.imageSmoothingQuality = "high";
+  const W = source.width, H = source.height;
+  const side = Math.max(box.w * W, box.h * H) * 1.3;
+  const cx = (box.x + box.w / 2) * W, cy = (box.y + box.h / 2) * H;
+  ctx.fillStyle = "#888";
+  ctx.fillRect(0, 0, size, size);
+  ctx.drawImage(source, cx - side / 2, cy - side / 2, side, side, 0, 0, size, size);
+  return encode(canvas);
+}

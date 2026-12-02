@@ -1,0 +1,158 @@
+// Tiny DOM helpers: h() element builder, toasts, dialogs, chip inputs with autocomplete.
+
+/** h("div.cls#id", { attrs, onclick }, ...children) */
+export function h(tag, props, ...children) {
+  if (props instanceof Node || typeof props === "string" || Array.isArray(props) || props == null) { children.unshift(props); props = {}; }
+  const [, name = "div", rest = ""] = /^([a-z0-9-]*)(.*)$/i.exec(tag);
+  const el = document.createElement(name || "div");
+  for (const m of rest.matchAll(/([.#])([^.#]+)/g)) m[1] === "." ? el.classList.add(m[2]) : (el.id = m[2]);
+  for (const [k, v] of Object.entries(props)) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (k === "class") el.className += " " + v;
+    else if (k === "style" && typeof v === "object") Object.assign(el.style, v);
+    else if (k === "value" || (k in el && k !== "list" && typeof v !== "string")) el[k] = v;
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  append(el, children);
+  return el;
+}
+
+function append(el, children) {
+  for (const c of children.flat(Infinity)) {
+    if (c === null || c === undefined || c === false) continue;
+    el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  }
+}
+
+export const $ = (sel, root = document) => root.querySelector(sel);
+export const clear = (el, ...children) => { el.replaceChildren(); append(el, children); return el; };
+
+export function icon(name) {
+  const paths = {
+    close: "M6 6l12 12M18 6L6 18",
+    info: "M12 8h.01M11 12h1v5h1",
+    left: "M15 5l-7 7 7 7",
+    right: "M9 5l7 7-7 7",
+    download: "M12 4v11m0 0l-4-4m4 4l4-4M5 20h14",
+    trash: "M5 7h14M10 11v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3",
+    rotl: "M4 9a8 8 0 1 1 1.5 7M4 4v5h5",
+    rotr: "M20 9a8 8 0 1 0-1.5 7M20 4v5h-5",
+    search: "M11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14zm5-2l5 5",
+    check: "M5 12l5 5 9-10",
+    face: "M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M9 10v1M15 10v1M9.5 15.5a3.5 3.5 0 0 0 5 0",
+    select: "M4 4h16v16H4zM8 12l3 3 5-6",
+    menu: "M4 7h16M4 12h16M4 17h16",
+    edit: "M4 20h4L19 9l-4-4L4 16v4z",
+    photos: "M4 5h16v14H4zM8 15l3-3 3 3 2-2 3 3",
+    people: "M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm-6 9c0-3 3-5 6-5s6 2 6 5m1-9a3 3 0 1 0 0-6m2 15c0-2-1-4-3-5",
+    help: "M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14m0 3h.01",
+    upload: "M12 20V9m0 0l-4 4m4-4l4 4M5 4h14",
+    shield: "M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z",
+    filter: "M4 6h16M7 12h10M10 18h4",
+    share: "M12 15V4m0 0L8 8m4-4l4 4M7 10H5v10h14V10h-2",
+    sort: "M7 4v16m0 0l-3-3m3 3l3-3M17 20V4m0 0l-3 3m3-3l3 3",
+  };
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("class", "icon");
+  svg.setAttribute("aria-hidden", "true");
+  if (name === "info" || name === "help") {
+    const c = document.createElementNS(svg.namespaceURI, "circle");
+    Object.entries({ cx: 12, cy: 12, r: 9 }).forEach(([k, v]) => c.setAttribute(k, v));
+    svg.append(c);
+  }
+  const p = document.createElementNS(svg.namespaceURI, "path");
+  p.setAttribute("d", paths[name] || "");
+  svg.append(p);
+  return svg;
+}
+
+export function iconButton(name, label, onclick, cls = "") {
+  return h(`button.icon-btn${cls}`, { type: "button", title: label, "aria-label": label, onclick }, icon(name));
+}
+
+let toastTimer;
+export function toast(msg, { error = false, ms = 3500 } = {}) {
+  let el = $("#toast");
+  if (!el) { el = h("div#toast", { role: "status", "aria-live": "polite" }); document.body.append(el); }
+  el.textContent = msg;
+  el.className = error ? "show error" : "show";
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (el.className = ""), ms);
+}
+
+/** Modal dialog. content: Node or array; buttons: [{ label, value, primary, danger }]. Resolves with the button value or null. */
+export function dialog(title, content, buttons = [{ label: "OK", value: true, primary: true }], { onOpen } = {}) {
+  return new Promise((resolve) => {
+    const dlg = h("dialog.dlg");
+    const form = h("form", { method: "dialog" },
+      h("h2", title),
+      h("div.dlg-body", content),
+      h("div.dlg-actions", buttons.map((b) => h(`button${b.primary ? ".primary" : ""}${b.danger ? ".danger" : ""}`, { value: String(b.value), type: b.submit === false ? "button" : "submit" }, b.label))),
+    );
+    dlg.append(form);
+    document.body.append(dlg);
+    dlg.addEventListener("close", () => {
+      const v = dlg.returnValue;
+      dlg.remove();
+      const btn = buttons.find((b) => String(b.value) === v);
+      resolve(btn ? btn.value : null);
+    });
+    dlg.addEventListener("cancel", () => (dlg.returnValue = ""));
+    dlg.showModal();
+    onOpen?.(dlg);
+  });
+}
+
+export const confirmDialog = (title, text, label = "OK", danger = false) =>
+  dialog(title, h("p", text), [{ label: "Cancel", value: false }, { label, value: true, primary: !danger, danger }]);
+
+/**
+ * Chip input with autocomplete.
+ * opts: { values: [{ id, label }], suggest: (query) => [{ id, label, hint, create }], onAdd(item), onRemove(item), placeholder }
+ */
+export function chipInput({ values, suggest, onAdd, onRemove, placeholder, provisional }) {
+  const list = h("ul.suggest", { role: "listbox", hidden: true });
+  const input = h("input", { type: "text", placeholder, autocomplete: "off", autocapitalize: "words", enterkeyhint: "done" });
+  const chips = h("div.chips" + (provisional ? ".provisional" : ""));
+  let items = [], active = 0;
+  const render = () => clear(chips, values.map((v) =>
+    h("span.chip", v.label, h("button", { type: "button", "aria-label": `Remove ${v.label}`, onclick: () => onRemove(v) }, "×"))), input);
+  const close = () => { list.hidden = true; items = []; };
+  const pick = (it) => { if (!it) return; input.value = ""; close(); onAdd(it); };
+  const show = () => {
+    const q = input.value.trim();
+    items = q ? suggest(q) : [];
+    active = 0;
+    clear(list, items.map((it, i) => h(`li${i === active ? ".active" : ""}`, { role: "option", onmousedown: (e) => { e.preventDefault(); pick(it); } },
+      it.label, it.hint ? h("small", it.hint) : null)));
+    list.hidden = !items.length;
+  };
+  input.addEventListener("input", show);
+  input.addEventListener("blur", () => setTimeout(close, 150));
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      active = (active + (e.key === "ArrowDown" ? 1 : -1) + items.length) % Math.max(items.length, 1);
+      [...list.children].forEach((li, i) => li.classList.toggle("active", i === active));
+    } else if (e.key === "Enter") { e.preventDefault(); pick(items[active]); }
+    else if (e.key === "Backspace" && !input.value && values.length) onRemove(values[values.length - 1]);
+    else if (e.key === "Escape") { close(); e.stopPropagation(); }
+  });
+  render();
+  return h("div.chip-input", chips, list);
+}
+
+export function timeAgo(iso) {
+  if (!iso) return "";
+  const t = Date.parse(iso.includes("T") ? iso : iso.replace(" ", "T") + "Z");
+  const s = Math.max(0, (Date.now() - t) / 1000);
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  if (s < 86400 * 30) return `${Math.floor(s / 86400)} d ago`;
+  return new Date(t).toLocaleDateString();
+}
+
+export const fmtBytes = (n) => n > 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n > 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.round(n / 1e3)} KB`;

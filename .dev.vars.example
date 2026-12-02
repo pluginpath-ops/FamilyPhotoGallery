@@ -1,0 +1,4 @@
+# Copy to .dev.vars (git ignores it) for `npm run dev`. Local throwaway values only; real sites use `wrangler secret put`.
+FAMILY_PASSWORD=pick-a-local-family-password
+ADMIN_PASSWORD=pick-a-different-local-admin-password
+SESSION_SECRET=any-long-random-string

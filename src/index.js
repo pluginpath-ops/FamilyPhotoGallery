@@ -1,0 +1,115 @@
+// Family photo archive: one Worker + D1 + R2 per site (several sites can share this code; see wrangler.example.jsonc).
+// Static files in ./public are served directly; this Worker handles /api/* and /img/*.
+import { HttpError, json, body } from "./util.js";
+import { login, logout, elevate, requireDevice, viewMode, uploadExif } from "./auth.js";
+import * as shares from "./shares.js";
+import * as photos from "./photos.js";
+import * as people from "./people.js";
+import * as admin from "./admin.js";
+import * as faces from "./faces.js";
+
+/**
+ * [method, pattern, handler(ctx, ...captures), view?] — handlers get { request, env, ctx, url, device }.
+ * Only routes marked VIEW are open to view-only visitors (share links, public site); everything else needs the password.
+ */
+const VIEW = true;
+const routes = [
+  ["GET", /^\/api\/me$/, async ({ env, device }) => {
+    if (device.viewer) return json({ viewer: true, via: device.via, shared_by: device.shared_by, status: "viewer", can_upload: false, is_admin: false, view_mode: await viewMode(env) });
+    const mode = await env.DB.prepare("SELECT value FROM settings WHERE key = 'trust_mode'").first();
+    return json({ id: device.id, name: device.name, status: device.status, can_upload: !!device.can_upload, is_admin: !!device.is_admin, warmup: !!device.warmup, trust_mode: mode.value, view_mode: await viewMode(env), upload_exif: await uploadExif(env) });
+  }, VIEW],
+  ["POST", /^\/api\/me$/, async ({ request, env, device }) => {
+    const { name } = await body(request);
+    const clean = String(name || "").trim().replace(/\s+/g, " ").slice(0, 60);
+    if (!clean) throw new HttpError(400, "Please enter your name");
+    await env.DB.prepare("UPDATE devices SET name = ? WHERE id = ?").bind(clean, device.id).run();
+    return json({ ok: true });
+  }],
+  ["POST", /^\/api\/elevate$/, ({ request, env, device }) => elevate(request, env, device)],
+
+  ["GET", /^\/api\/photos$/, ({ request, env, device, url }) => photos.listPhotos(request, env, device, url), VIEW],
+  ["POST", /^\/api\/photos$/, ({ request, env, device }) => photos.registerPhoto(request, env, device)],
+  ["GET", /^\/api\/rev$/, ({ env }) => photos.revision(env), VIEW],
+  ["GET", /^\/api\/changes$/, ({ env, url }) => photos.changes(env, url), VIEW],
+  ["GET", /^\/api\/facets$/, ({ env }) => photos.facets(env), VIEW],
+  ["GET", /^\/api\/photos\/(\d+)$/, ({ env, device }, id) => photos.getPhoto(env, device, Number(id)), VIEW],
+  ["POST", /^\/api\/photos\/(\d+)\/edit$/, ({ request, env, device }, id) => photos.editPhotos(request, env, device, Number(id))],
+  ["POST", /^\/api\/edit$/, ({ request, env, device }) => photos.editPhotos(request, env, device, null)],
+  ["GET", /^\/api\/photos\/(\d+)\/download$/, ({ env, ctx, url }, id) => photos.download(env, ctx, Number(id), url), VIEW],
+  ["POST", /^\/api\/upload\/check$/, ({ request, env, device }) => photos.uploadCheck(request, env, device)],
+  ["POST", /^\/api\/upload\/check-names$/, ({ request, env, device }) => photos.uploadCheckNames(request, env, device)],
+  ["PUT", /^\/api\/upload\/([odtf])\/([0-9a-f]{64})$/, ({ request, env, device }, kind, sha) => photos.uploadBlob(request, env, device, kind, sha)],
+  ["GET", /^\/api\/upload\/batch$/, () => json({ batch_id: photos.newBatchId() })],
+  ["GET", /^\/api\/export$/, ({ request, env, device }) => photos.exportMetadata(request, env, device)],
+  ["POST", /^\/api\/export$/, ({ request, env, device }) => photos.exportMetadata(request, env, device), VIEW],
+
+  ["GET", /^\/api\/faces\/clusters$/, ({ env, device }) => faces.listClusters(env, device)],
+  ["GET", /^\/api\/faces\/clusters\/(\d+)$/, ({ env }, id) => faces.clusterFaces(env, Number(id))],
+  ["GET", /^\/api\/faces\/todo$/, ({ env, device, url }) => faces.todo(env, device, url)],
+  ["GET", /^\/api\/faces\/groups$/, ({ env, url }) => faces.groups(env, url)],
+  ["POST", /^\/api\/photos\/(\d+)\/faces$/, ({ request, env, device }, id) => faces.saveFaces(request, env, device, Number(id))],
+  ["POST", /^\/api\/faces\/name$/, ({ request, env, device }) => faces.nameFaces(request, env, device)],
+  ["POST", /^\/api\/faces\/reject$/, ({ request, env, device }) => faces.rejectFaces(request, env, device)],
+  ["POST", /^\/api\/faces\/split$/, ({ request, env }) => faces.splitFaces(request, env)],
+
+  ["GET", /^\/api\/people$/, ({ env }) => people.listPeople(env), VIEW],
+  ["POST", /^\/api\/people$/, ({ request, env, device }) => people.addPerson(request, env, device)],
+  ["POST", /^\/api\/people\/(\d+)$/, ({ request, env, device }, id) => people.editPerson(request, env, device, Number(id))],
+  ["POST", /^\/api\/people\/(\d+)\/delete$/, ({ env, device }, id) => people.deletePerson(env, device, Number(id))],
+  ["POST", /^\/api\/admin\/people\/merge$/, ({ request, env, device }) => people.mergePeople(request, env, device)],
+
+  ["POST", /^\/api\/shares$/, ({ request, env, device }) => shares.createShare(request, env, device)],
+  ["GET", /^\/api\/shares$/, ({ env, device }) => shares.myShares(env, device)],
+  ["POST", /^\/api\/shares\/(\d+)\/revoke$/, ({ env, device }, id) => shares.revokeShare(env, device, Number(id))],
+  ["GET", /^\/api\/admin\/shares$/, ({ env, device }) => shares.allShares(env, device)],
+
+  ["GET", /^\/api\/admin\/devices$/, ({ env, device }) => admin.listDevices(env, device)],
+  ["POST", /^\/api\/admin\/devices\/([0-9a-f]+)$/, ({ request, env, device }, id) => admin.deviceAction(request, env, device, id)],
+  ["GET", /^\/api\/admin\/edits$/, ({ env, device, url }) => admin.listEdits(env, device, url)],
+  ["POST", /^\/api\/admin\/edits\/(\d+)\/revert$/, ({ env, device }, id) => admin.revertEdit(env, device, Number(id))],
+  ["GET", /^\/api\/admin\/settings$/, ({ env, device }) => admin.getSettings(env, device)],
+  ["POST", /^\/api\/admin\/settings$/, ({ request, env, device }) => admin.putSettings(request, env, device)],
+  ["POST", /^\/api\/admin\/photos\/(\d+)\/restore$/, ({ env, device }, id) => admin.restorePhoto(env, device, Number(id))],
+  ["POST", /^\/api\/admin\/photos\/(\d+)\/purge$/, ({ request, env, device }, id) => admin.purgePhoto(request, env, device, Number(id))],
+  ["POST", /^\/api\/admin\/reindex$/, ({ request, env, device }) => admin.reindex(request, env, device)],
+];
+
+async function handleApi(request, env, ctx, url) {
+  const method = request.method;
+  // Simple CSRF guard on top of SameSite=Lax: state-changing requests must come from our own scripts.
+  if (method !== "GET" && method !== "HEAD" && request.headers.get("x-requested-with") !== "photos") {
+    throw new HttpError(403, "Missing X-Requested-With header");
+  }
+  // Public: the site's name for the sign-in page (set per site with `vars` in wrangler.jsonc).
+  if (url.pathname === "/api/site" && method === "GET") return json({ title: env.SITE_TITLE || "Family Photos", admin: env.ADMIN_NAME || "the admin" });
+  if (url.pathname === "/api/login" && method === "POST") return login(request, env);
+  if (url.pathname === "/api/logout" && method === "POST") return logout(request);
+  for (const [m, re, handler, viewOk] of routes) {
+    if (m !== method) continue;
+    const match = re.exec(url.pathname);
+    if (!match) continue;
+    const device = await requireDevice(request, env);
+    if (device.viewer && !viewOk) throw new HttpError(403, "View only. Sign in with the family password to make changes.");
+    return handler({ request, env, ctx, url, device }, ...match.slice(1));
+  }
+  throw new HttpError(404, "Not found");
+}
+
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    try {
+      if (url.pathname.startsWith("/img/")) return await photos.serveImage(request, env, url.pathname);
+      if (url.pathname.startsWith("/api/")) return await handleApi(request, env, ctx, url);
+      const share = /^\/s\/([^/]+)\/?$/.exec(url.pathname);
+      if (share && request.method === "GET") return await shares.visitShare(request, env, share[1]);
+      return env.ASSETS.fetch(request);
+    } catch (e) {
+      if (e instanceof HttpError) return json({ error: e.message }, { status: e.status });
+      console.error(e);
+      return json({ error: "Something went wrong" }, { status: 500 });
+    }
+  },
+};
+
