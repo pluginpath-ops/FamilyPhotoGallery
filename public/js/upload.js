@@ -7,7 +7,7 @@ import { nameKey } from "./lib/names.js";
 import { prepare, findMatches, words } from "./lib/phash.js";
 import { fingerprintList, remember, askLookalike } from "./dupes.js";
 import { renderDerivatives, sha256Hex } from "./imaging.js";
-import { scanAll, onScanProgress, isScanning } from "./faces.js";
+import { findFacesIn, freshLeft, onScanProgress } from "./faces.js";
 import { drawFaces } from "./people-page.js";
 import { detailsDialog, describeDetails, applyDetails } from "./editor.js";
 
@@ -67,7 +67,7 @@ export async function uploadFile(file, batch, onStatus = () => {}, edits = () =>
       dupes: look.dupes, // photos it looks like, uploaded anyway: [{ id, dist }]
     },
   });
-  return { id: r.id, existed: !!r.existed, removed: s.removed, camera: r.camera || [], batch: r.batch || [], editError: r.edit_error, version: r.edit_error ? -1 : e.version };
+  return { id: r.id, existed: !!r.existed, display: d.display.bytes, orientation: s.orientation, removed: s.removed, camera: r.camera || [], batch: r.batch || [], editError: r.edit_error, version: r.edit_error ? -1 : e.version };
 }
 
 export async function enqueue(files) {
@@ -120,7 +120,7 @@ async function pump() {
         if (item.phash) remember(r.id, item.phash);
         setStatus(item, doneText(item), "done");
         listeners.forEach((fn) => fn(r.id));
-        scheduleFaceScan();
+        if (!r.existed) findFacesIn(r.id, r.display, r.orientation); // straight away, from the copy still in memory
         // Details were set (or changed) while this one was on its way: apply the latest now.
         if (b.details && item.version < b.version) await catchUp(b);
       })
@@ -252,6 +252,7 @@ function renderSummary() {
     if (added) {
       toast(`Upload finished: ${added} new photo${added === 1 ? "" : "s"}`);
       batchFaces = { batch: last.id, el: h("section.faces-sec.batch-faces", h("p.muted", h("span.spinner"), " Looking for faces in these photos…")), ready: false };
+      whenFacesFound();
     }
     renderDetails();
   }
@@ -288,16 +289,11 @@ export function renderUploadPage(root) {
     detailsEl, drop, summaryEl, listEl));
 }
 
-// Look for faces in new uploads once the queue settles (one scan run picks up every unscanned photo).
-// When that scan finishes, offer to name the faces from the batch right here.
-let faceTimer = null;
-function scheduleFaceScan() {
-  clearTimeout(faceTimer);
-  faceTimer = setTimeout(() => {
-    if (running || queue.some((i) => i.state === "wait" || i.state === "busy")) return scheduleFaceScan();
-    const off = onScanProgress((s) => { if (!s.running) { off(); showBatchFaces(); } });
-    scanAll().then(() => { if (!isScanning()) { off(); showBatchFaces(); } });
-  }, 3000);
+// Faces are looked for in each photo as soon as it's uploaded (faces.js, findFacesIn). Once the batch has finished
+// and the face finder has caught up with it, offer to name the batch's faces right here.
+function whenFacesFound() {
+  if (!freshLeft()) return showBatchFaces();
+  const off = onScanProgress((s) => { if (!freshLeft() || !s.running) { off(); showBatchFaces(); } });
 }
 function showBatchFaces() {
   const bf = batchFaces;

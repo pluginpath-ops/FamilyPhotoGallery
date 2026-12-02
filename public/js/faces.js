@@ -55,11 +55,27 @@ async function loadClusters() {
   return rows.map(([id, count, person, hex]) => ({ id, count, person, centroid: hexToF32(hex) }));
 }
 
+// Display copies made by this tab's uploads, kept until their faces have been looked for, so the face finder
+// doesn't download what this browser just uploaded (id -> { blob, orientation }; the blob is the stored display copy).
+// They're looked at first, before any older photos still waiting for the face finder.
+const fresh = new Map();
+
+/** A photo this tab just uploaded: look for its faces now, from the display copy still in memory. */
+export function findFacesIn(id, displayBytes, orientation) {
+  if (!(state.me?.can_upload || state.me?.is_admin)) return;
+  fresh.set(id, { blob: new Blob([displayBytes], { type: "image/jpeg" }), orientation });
+  scanAll();
+}
+
 /** Scan one photo ([id, display_key, orientation]); returns the number of faces found. */
 async function scanPhoto(faceapi, clusters, [id, displayKey, orientation]) {
-  const res = await fetch(imgUrl(displayKey), { credentials: "same-origin" });
-  if (!res.ok) throw new Error(`image ${res.status}`);
-  const bmp = await createImageBitmap(await res.blob());
+  let blob = fresh.get(id)?.blob;
+  if (!blob) {
+    const res = await fetch(imgUrl(displayKey), { credentials: "same-origin" });
+    if (!res.ok) throw new Error(`image ${res.status}`);
+    blob = await res.blob();
+  }
+  const bmp = await createImageBitmap(blob);
   try {
     const found = await detect(faceapi, bmp);
     const faces = [];
@@ -84,8 +100,11 @@ async function scanPhoto(faceapi, clusters, [id, displayKey, orientation]) {
       else clusters.push({ id: cid, count: 1, person: null, centroid: Float32Array.from(faces[i].desc) });
     });
     return faces.length;
-  } finally { bmp.close?.(); }
+  } finally { bmp.close?.(); fresh.delete(id); }
 }
+
+/** How many photos uploaded in this tab are still waiting for the face finder. */
+export const freshLeft = () => fresh.size;
 
 // ---------- the scan queue (one per tab) ----------
 const scan = { running: false, stop: false, done: 0, total: 0, faces: 0, failed: 0 };
@@ -103,22 +122,40 @@ function emit() {
     h("button.link", { type: "button", onclick: () => { scan.stop = true; } }, "Stop"));
 }
 
-/** Scan every photo that hasn't been scanned yet. Safe to call repeatedly: one run at a time. */
+/**
+ * Scan every photo that hasn't been scanned yet. Safe to call repeatedly: one run at a time, and a call during a run
+ * (a new upload) makes it look for more work before it stops.
+ */
 export const isScanning = () => scan.running;
 export async function scanAll() {
-  if (scan.running) return;
+  if (scan.running) { scan.again = true; return; }
   if (!(state.me?.can_upload || state.me?.is_admin)) return;
-  Object.assign(scan, { running: true, stop: false, done: 0, total: 0, faces: 0, failed: 0 });
+  Object.assign(scan, { running: true, stop: false, again: false, done: 0, total: 0, faces: 0, failed: 0 });
   emit();
   try {
     const faceapi = await loadFaceApi();
     const clusters = await loadClusters();
     let after = 0;
     for (;;) {
+      scan.again = false;
+      if (fresh.size) { // just uploaded here
+        scan.total = scan.done + fresh.size;
+        emit();
+        for (const [id, f] of [...fresh]) {
+          if (scan.stop) break;
+          try { scan.faces += await scanPhoto(faceapi, clusters, [id, null, f.orientation]); }
+          catch (e) { scan.failed++; console.warn(`Face scan failed for photo ${id}:`, e); }
+          scan.done++;
+          emit();
+        }
+        if (scan.stop) break;
+        continue;
+      }
       const todo = await api(`/api/faces/todo?after=${after}`);
       scan.total = scan.done + todo.remaining;
       emit();
-      if (!todo.photos.length || scan.stop) break;
+      if (scan.stop) break;
+      if (!todo.photos.length) { if (scan.again) continue; break; }
       for (const p of todo.photos) {
         if (scan.stop) break;
         after = p[0];

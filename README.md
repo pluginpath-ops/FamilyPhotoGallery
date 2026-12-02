@@ -79,7 +79,7 @@ Export JPEG only (RAW stays on your disk): **sRGB, full size (no resize), qualit
 
 ### Faces
 
-- **Finding faces** runs on browsers that may upload: automatically after an upload, or from **People → Find faces now**. It takes about 1–5 s per photo on a laptop. The first photo is slower while the ~13 MB models load. Keep the tab open; a small progress pill has a Stop button.
+- **Finding faces** runs on browsers that may upload: automatically for each photo as soon as it has uploaded (using the copy already in the browser, so nothing is downloaded again), or from **People → Find faces now** for older photos. It takes about 1–5 s per photo on a laptop. The first photo is slower while the ~13 MB models load. Keep the tab open; a small progress pill has a Stop button.
 - **Naming:** People → **Faces to name** shows groups of similar faces. Remove any that don't belong, then type the name. New faces that match a named group are then suggested ("Bob?").
 - Face naming is an ordinary edit, so it can be undone. Downloads include named faces as MWG face regions.
 - The detector is made for human faces. It also catches some dog faces, and the odd pattern in rocks or clouds; use "Not a face" for those.
