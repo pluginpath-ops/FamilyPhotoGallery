@@ -1,6 +1,6 @@
 // Duplicates by appearance, in the browser: the list of every photo's fingerprint, the "this looks like a photo
-// that's already here" question during upload, and the scan that fingerprints older photos from their thumbnails
-// (about 40 KB each, no model to download). The maths is in lib/phash.js; the Worker side is src/dupes.js.
+// that's already here" question during upload, and the scan that fingerprints older photos (no model to download).
+// The maths is in lib/phash.js; the Worker side is src/dupes.js.
 import { api, state, imgUrl } from "./api.js";
 import { h, clear, toast, dialog } from "./ui.js";
 import { prepare, findMatches, words } from "./lib/phash.js";
@@ -86,6 +86,10 @@ async function lookalikeDialog({ file, preview, matches, inBatch, batch }) {
 }
 
 // ---------- fingerprinting older photos ----------
+// Which copy older photos are fingerprinted from: "display" (2048 px, about 400 KB each, the sharper source) or
+// "thumb" (480 px high, about 45 KB each, for big archives on slow connections). Either matches uploads well.
+export const BACKFILL_FROM = "display";
+export const BACKFILL_KB = BACKFILL_FROM === "display" ? 400 : 45;
 const scan = { running: false, stop: false, done: 0, total: 0, found: 0, failed: 0 };
 const scanListeners = new Set();
 export const onCheckProgress = (fn) => (scanListeners.add(fn), () => scanListeners.delete(fn));
@@ -99,16 +103,16 @@ function emit() {
     h("button.link", { type: "button", onclick: () => { scan.stop = true; } }, "Stop"));
 }
 
-/** Fingerprint one older photo from its thumbnail and record what it looks like. Returns the number of new pairs. */
-async function checkPhoto(list, [id, thumbKey]) {
-  const res = await fetch(imgUrl(thumbKey), { credentials: "same-origin" });
-  if (!res.ok) throw new Error(`thumbnail ${res.status}`);
+/** Fingerprint one older photo from its display copy or thumbnail and record what it looks like. Returns the number of new pairs. */
+async function checkPhoto(list, [id, displayKey, thumbKey]) {
+  const res = await fetch(imgUrl(BACKFILL_FROM === "display" ? displayKey : thumbKey), { credentials: "same-origin" });
+  if (!res.ok) throw new Error(`image ${res.status}`);
   let gr;
   try {
     const bmp = await createImageBitmap(await res.blob());
     try { gr = appearanceGrid(bmp); } finally { bmp.close?.(); }
   } catch (e) {
-    // A thumbnail the browser can't decode won't get better: mark it so it isn't tried again.
+    // An image the browser can't decode won't get better: mark it so it isn't tried again.
     await api(`/api/photos/${id}/dupes`, { method: "POST", body: { phash: "", matches: [], source: "scan" } });
     throw e;
   }

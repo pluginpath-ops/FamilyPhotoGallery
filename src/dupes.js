@@ -42,13 +42,13 @@ export async function fingerprints(request, env, device) {
   return rawJson(`{"n":${row.n},"fps":${row.j}}`, headers);
 }
 
-/** GET /api/dupes/todo?after=N — photos not fingerprinted yet: { remaining, photos: [[id, thumb_key]] }. */
+/** GET /api/dupes/todo?after=N — photos not fingerprinted yet: { remaining, photos: [[id, display_key, thumb_key]] }. */
 export async function todo(env, device, url) {
   requireUploader(device);
   const after = Number(url.searchParams.get("after")) || 0; // lets a scanner skip photos that failed
   const [list, n] = await env.DB.batch([
-    env.DB.prepare(`SELECT json_group_array(json_array(id, thumb_key)) AS j FROM
-      (SELECT id, thumb_key FROM photos WHERE phash IS NULL AND deleted_at IS NULL AND id > ? ORDER BY id LIMIT 50)`).bind(after),
+    env.DB.prepare(`SELECT json_group_array(json_array(id, display_key, thumb_key)) AS j FROM
+      (SELECT id, display_key, thumb_key FROM photos WHERE phash IS NULL AND deleted_at IS NULL AND id > ? ORDER BY id LIMIT 50)`).bind(after),
     env.DB.prepare("SELECT COUNT(*) AS n FROM photos WHERE phash IS NULL AND deleted_at IS NULL"),
   ]);
   return rawJson(`{"remaining":${n.results[0].n},"photos":${list.results[0].j}}`);

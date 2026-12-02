@@ -1,6 +1,6 @@
 -- Duplicates by appearance: the same photo after editing, re-scanning or re-exporting (see public/js/lib/phash.js).
--- Fingerprints are made in the uploading browser; older photos are fingerprinted from their thumbnails by an
--- uploader's browser (Admin → Duplicates).
+-- Fingerprints are made in the uploading browser; older photos are fingerprinted by an admin's browser
+-- (Admin → Duplicates).
 
 -- 32 hex digits (128 bits) of the photo's central part. NULL = not fingerprinted yet; '' = couldn't be (bad image).
 ALTER TABLE photos ADD COLUMN phash TEXT;

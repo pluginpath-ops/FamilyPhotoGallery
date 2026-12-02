@@ -2,7 +2,7 @@
 import { api, state, thumbUrl, imgUrl, untilDone } from "./api.js";
 import { h, clear, toast, confirmDialog, dialog, timeAgo, fmtBytes } from "./ui.js";
 import { downloadAllMetadata } from "./download.js";
-import { checkAll, onCheckProgress, isChecking, closeness } from "./dupes.js";
+import { checkAll, onCheckProgress, isChecking, closeness, BACKFILL_FROM, BACKFILL_KB } from "./dupes.js";
 
 export async function renderAdminPage(root, tab = "devices") {
   if (!state.me.is_admin) return renderElevate(root);
@@ -157,7 +157,7 @@ async function duplicates(body) {
   const check = r.unchecked ? h("section.card",
     h("h2", "Check older photos"),
     h("p.muted", `${r.unchecked} photo${r.unchecked === 1 ? " hasn't" : "s haven't"} been checked for look-alikes yet (new uploads are checked as they go up). ` +
-      `This runs in this browser: it downloads each photo's thumbnail (about ${Math.max(1, Math.round(r.unchecked * 0.045))} MB in all) and compares it with every other photo. ` +
+      `This runs in this browser: it downloads each photo's ${BACKFILL_FROM === "display" ? "2048 px copy" : "thumbnail"} (about ${Math.max(1, Math.round((r.unchecked * BACKFILL_KB) / 1000))} MB in all) and compares it with every other photo. ` +
       "Keep the tab open; you can stop and carry on later."),
     h("button.primary", { type: "button", disabled: isChecking(), onclick: (e) => { e.target.disabled = true; watch(); checkAll(); } }, isChecking() ? "Checking…" : `Check ${r.unchecked} photo${r.unchecked === 1 ? "" : "s"}`))
     : null;
