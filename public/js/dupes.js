@@ -33,7 +33,7 @@ export async function fingerprintList({ fresh = false } = {}) {
 export const remember = (id, fp) => { const w = words(fp); if (w) local.set(id, w); };
 
 /** How alike, in words, from the distance findMatches gives (0–128 bits). */
-export const closeness = (dist) => (dist <= 4 ? "looks identical" : dist <= 14 ? "looks very similar" : "looks similar");
+export const closeness = (dist) => (dist <= 4 ? "looks identical" : dist <= 14 ? "looks very similar" : "looks similar, could be another shot");
 
 /** Why a file was flagged: { look, name, dist } → "same file name · looks very similar" and the like. */
 export const reasons = (m) => [m.name && "same file name", m.look ? closeness(m.dist) : m.dist != null && m.dist < 128 ? "looks different" : null].filter(Boolean).join(" · ");
@@ -96,11 +96,16 @@ async function lookalikeDialog({ file, preview, matches, inBatch, batch }) {
 }
 
 // ---------- fingerprinting older photos ----------
-// Which copy older photos are fingerprinted from: "display" (2048 px, about 400 KB each, the sharper source) or
-// "thumb" (480 px high, about 45 KB each, for big archives on slow connections). Either matches uploads well.
-export const BACKFILL_FROM = "display";
-export const BACKFILL_KB = BACKFILL_FROM === "display" ? 400 : 45;
-const scan = { running: false, stop: false, done: 0, total: 0, found: 0, failed: 0 };
+// Which copy older photos are fingerprinted from. Either matches uploads well; the choice is about download size,
+// so it's remembered per browser (Admin → Duplicates).
+export const BACKFILL_SOURCES = {
+  display: { label: "2048 px copies (sharper)", kb: 400 },
+  thumb: { label: "Thumbnails (for slow connections)", kb: 45 },
+};
+const SOURCE_KEY = "dupes-backfill-source";
+export const backfillSource = () => (BACKFILL_SOURCES[localStorage.getItem(SOURCE_KEY)] ? localStorage.getItem(SOURCE_KEY) : "display");
+export const setBackfillSource = (v) => { if (BACKFILL_SOURCES[v]) localStorage.setItem(SOURCE_KEY, v); };
+const scan = { running: false, stop: false, done: 0, total: 0, found: 0, failed: 0, from: "display" };
 const scanListeners = new Set();
 export const onCheckProgress = (fn) => (scanListeners.add(fn), () => scanListeners.delete(fn));
 export const isChecking = () => scan.running;
@@ -115,7 +120,7 @@ function emit() {
 
 /** Fingerprint one older photo from its display copy or thumbnail and record what it looks like. Returns the number of new pairs. */
 async function checkPhoto(list, [id, displayKey, thumbKey]) {
-  const res = await fetch(imgUrl(BACKFILL_FROM === "display" ? displayKey : thumbKey), { credentials: "same-origin" });
+  const res = await fetch(imgUrl(scan.from === "thumb" ? thumbKey : displayKey), { credentials: "same-origin" });
   if (!res.ok) throw new Error(`image ${res.status}`);
   let gr;
   try {
@@ -136,10 +141,10 @@ async function checkPhoto(list, [id, displayKey, thumbKey]) {
 }
 
 /** Fingerprint every photo that hasn't been yet (resumable: it picks up where any earlier run stopped). One run per tab. */
-export async function checkAll() {
+export async function checkAll({ from = backfillSource() } = {}) {
   if (scan.running) return;
   if (!(state.me?.can_upload || state.me?.is_admin)) return;
-  Object.assign(scan, { running: true, stop: false, done: 0, total: 0, found: 0, failed: 0 });
+  Object.assign(scan, { running: true, stop: false, done: 0, total: 0, found: 0, failed: 0, from: BACKFILL_SOURCES[from] ? from : "display" });
   emit();
   try {
     const list = await fingerprintList({ fresh: true });

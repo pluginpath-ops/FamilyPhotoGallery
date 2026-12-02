@@ -93,7 +93,7 @@ export async function listPairs(env, device) {
     env.DB.prepare(`SELECT json_group_array(json(r)) AS j FROM (SELECT json_object('a', ${SUMMARY("pa")}, 'b', ${SUMMARY("pb")},
         'dist', d.dist, 'source', d.source, 'created_at', d.created_at) AS r
       FROM dupe_pairs d JOIN photos pa ON pa.id = d.a JOIN photos pb ON pb.id = d.b
-      WHERE d.status = 'open' AND pa.deleted_at IS NULL AND pb.deleted_at IS NULL ORDER BY d.created_at DESC, d.b DESC LIMIT 200)`),
+      WHERE d.status = 'open' AND pa.deleted_at IS NULL AND pb.deleted_at IS NULL ORDER BY d.source = 'name', d.dist, d.created_at DESC, d.b DESC LIMIT 200)`),
     env.DB.prepare(`SELECT (SELECT COUNT(*) FROM photos WHERE phash IS NULL AND deleted_at IS NULL) AS unchecked,
       (SELECT COUNT(*) FROM dupe_pairs d JOIN photos pa ON pa.id = d.a JOIN photos pb ON pb.id = d.b
         WHERE d.status = 'open' AND pa.deleted_at IS NULL AND pb.deleted_at IS NULL) AS open,

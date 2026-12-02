@@ -2,7 +2,7 @@
 import { api, state, thumbUrl, imgUrl, untilDone } from "./api.js";
 import { h, clear, toast, confirmDialog, dialog, timeAgo, fmtBytes } from "./ui.js";
 import { downloadAllMetadata } from "./download.js";
-import { checkAll, onCheckProgress, isChecking, closeness, reasons, BACKFILL_FROM, BACKFILL_KB } from "./dupes.js";
+import { checkAll, onCheckProgress, isChecking, closeness, reasons, BACKFILL_SOURCES, backfillSource, setBackfillSource } from "./dupes.js";
 
 export async function renderAdminPage(root, tab = "devices") {
   if (!state.me.is_admin) return renderElevate(root);
@@ -154,12 +154,20 @@ async function duplicates(body) {
   let off = null;
   const watch = () => { off?.(); off = onCheckProgress((s) => { if (!s.running) { off(); again(); } }); };
   if (isChecking()) watch();
+  const size = h("span");
+  const showSize = () => (size.textContent = `about ${Math.max(1, Math.round((r.unchecked * BACKFILL_SOURCES[backfillSource()].kb) / 1000))} MB`);
+  const source = h("select", { disabled: isChecking(), onchange: () => { setBackfillSource(source.value); showSize(); } },
+    Object.entries(BACKFILL_SOURCES).map(([v, s]) => h("option", { value: v, selected: v === backfillSource() }, `${s.label}, about ${s.kb} KB each`)));
+  showSize();
   const check = r.unchecked ? h("section.card",
     h("h2", "Check older photos"),
     h("p.muted", `${r.unchecked} photo${r.unchecked === 1 ? " hasn't" : "s haven't"} been checked for look-alikes yet (new uploads are checked as they go up). ` +
-      `This runs in this browser: it downloads each photo's ${BACKFILL_FROM === "display" ? "2048 px copy" : "thumbnail"} (about ${Math.max(1, Math.round((r.unchecked * BACKFILL_KB) / 1000))} MB in all) and compares it with every other photo. ` +
-      "Keep the tab open; you can stop and carry on later."),
-    h("button.primary", { type: "button", disabled: isChecking(), onclick: (e) => { e.target.disabled = true; watch(); checkAll(); } }, isChecking() ? "Checking…" : `Check ${r.unchecked} photo${r.unchecked === 1 ? "" : "s"}`))
+      "This runs in this browser: it downloads a copy of each photo and compares it with every other photo. Keep the tab open; you can stop and carry on later."),
+    h("label.field", h("span.lbl", "Check from"), source),
+    h("div.row-buttons",
+      h("button.primary", { type: "button", disabled: isChecking(), onclick: (e) => { e.target.disabled = true; source.disabled = true; watch(); checkAll({ from: source.value }); } },
+        isChecking() ? "Checking…" : `Check ${r.unchecked} photo${r.unchecked === 1 ? "" : "s"}`),
+      h("small.muted", size)))
     : null;
   const photoBox = (p, other, pair) => {
     const bigger = p.width * p.height > other.width * other.height ? "larger" : p.width * p.height < other.width * other.height ? null : p.bytes > other.bytes ? "larger file" : null;
@@ -190,6 +198,7 @@ async function duplicates(body) {
   };
   clear(body,
     h("p.muted", "Pairs of photos that may be the same picture: the same shot edited, cropped, re-exported or scanned twice, or uploaded anyway with a file name that was already here. " +
+      "Closest look-alikes come first; the last of those are often just two shots of the same scene, and pairs that only share a file name come after them. " +
       "Delete the one you don't want (it goes to the trash, so it can be restored), or keep both if they're different photos."),
     check,
     r.pairs.length
@@ -203,7 +212,7 @@ async function duplicates(body) {
           return pair;
         }))
       : h("p.muted", r.unchecked ? "No possible duplicates among the photos checked so far." : "No possible duplicates."),
-    r.open > r.pairs.length ? h("p.muted", `Showing the newest ${r.pairs.length} of ${r.open}.`) : null,
+    r.open > r.pairs.length ? h("p.muted", `Showing the closest ${r.pairs.length} of ${r.open}.`) : null,
     r.kept ? h("p.muted", `${r.kept} pair${r.kept === 1 ? "" : "s"} marked “keep both”.`) : null);
 }
 
