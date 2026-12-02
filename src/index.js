@@ -7,6 +7,7 @@ import * as photos from "./photos.js";
 import * as people from "./people.js";
 import * as admin from "./admin.js";
 import * as faces from "./faces.js";
+import * as dupes from "./dupes.js";
 
 /**
  * [method, pattern, handler(ctx, ...captures), view?] — handlers get { request, env, ctx, url, device }.
@@ -52,6 +53,12 @@ const routes = [
   ["POST", /^\/api\/faces\/name$/, ({ request, env, device }) => faces.nameFaces(request, env, device)],
   ["POST", /^\/api\/faces\/reject$/, ({ request, env, device }) => faces.rejectFaces(request, env, device)],
   ["POST", /^\/api\/faces\/split$/, ({ request, env }) => faces.splitFaces(request, env)],
+
+  ["GET", /^\/api\/dupes\/fingerprints$/, ({ request, env, device }) => dupes.fingerprints(request, env, device)],
+  ["GET", /^\/api\/dupes\/todo$/, ({ env, device, url }) => dupes.todo(env, device, url)],
+  ["POST", /^\/api\/photos\/(\d+)\/dupes$/, ({ request, env, device }, id) => dupes.saveDupes(request, env, device, Number(id))],
+  ["GET", /^\/api\/dupes$/, ({ env, device }) => dupes.listPairs(env, device)],
+  ["POST", /^\/api\/dupes\/keep$/, ({ request, env, device }) => dupes.keepBoth(request, env, device)],
 
   ["GET", /^\/api\/people$/, ({ env }) => people.listPeople(env), VIEW],
   ["POST", /^\/api\/people$/, ({ request, env, device }) => people.addPerson(request, env, device)],

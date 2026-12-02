@@ -238,7 +238,10 @@ export function renderInfo(photo, { onChange, onDeleted }) {
     me.is_admin && photo.original_filename ? h("span", ` · ${photo.original_filename}`) : null,
     me.is_admin && photo.scanned_at ? h("span", ` · scanned ${photo.scanned_at.replace("T", " ")}`) : null);
 
-  return h("div.info", banner, dateField, peopleField, facesRow, placeField, caption, tagsField, actions, hist, meta);
+  const dupes = photo.dupes?.length ? h("p.hint.dupe-hint", "Looks like ",
+    photo.dupes.map((d, i) => [i ? ", " : "", h("a", { href: `#/?photo=${d.id}` }, `#${d.id}`)]),
+    ": possibly the same photo", me.is_admin ? [" (", h("a", { href: "#/admin/dupes" }, "sort it out"), ")"] : null) : null;
+  return h("div.info", banner, dateField, peopleField, facesRow, placeField, caption, tagsField, actions, dupes, hist, meta);
 }
 
 /** What a view-only visitor sees: the information, as text, and the download buttons. */

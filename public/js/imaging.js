@@ -1,5 +1,6 @@
 // Browser-side image work: decode, orient, resize, encode JPEG, hash.
 import { orientationParts, swapsAxes, stripJpeg } from "./lib/jpeg.js";
+import { grid } from "./lib/phash.js";
 
 export const THUMB_H = 480;     // thumbnail height (upright)
 export const DISPLAY_MAX = 2048; // display copy long edge
@@ -64,13 +65,28 @@ async function encode(canvas) {
   return { bytes, sha: await sha256Hex(bytes), w: canvas.width, h: canvas.height };
 }
 
-/** Make the upright display copy and thumbnail from stripped original bytes. */
+/**
+ * The grey grid that appearance fingerprints are made from (lib/phash.js), from a canvas or decoded image.
+ * Uploads use the thumbnail canvas and older photos their thumbnail file, so both see the same picture.
+ */
+export function appearanceGrid(src) {
+  const scale = Math.min(1, 640 / Math.max(src.width, src.height));
+  const w = Math.max(1, Math.round(src.width * scale)), h = Math.max(1, Math.round(src.height * scale));
+  const c = document.createElement("canvas");
+  c.width = w; c.height = h;
+  const ctx = c.getContext("2d", { willReadFrequently: true });
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(src, 0, 0, w, h);
+  return grid(ctx.getImageData(0, 0, w, h).data, w, h);
+}
+
+/** Make the upright display copy and thumbnail from stripped original bytes, and the thumbnail's appearance grid. */
 export async function renderDerivatives(bytes, orientation) {
   const src = await decode(bytes);
   const display = drawOriented(stepDown(src, DISPLAY_MAX), orientation, DISPLAY_MAX, DISPLAY_MAX);
   const thumb = drawOriented(stepDown(display, THUMB_H * 2), 1, THUMB_H * 4, THUMB_H);
   src.close?.();
-  return { display: await encode(display), thumb: await encode(thumb) };
+  return { display: await encode(display), thumb: await encode(thumb), grid: appearanceGrid(thumb) };
 }
 
 /** Crop a region (normalised to the upright display copy) into a small square JPEG. Used for face crops. */

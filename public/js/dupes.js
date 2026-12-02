@@ -1,0 +1,154 @@
+// Duplicates by appearance, in the browser: the list of every photo's fingerprint, the "this looks like a photo
+// that's already here" question during upload, and the scan that fingerprints older photos from their thumbnails
+// (about 40 KB each, no model to download). The maths is in lib/phash.js; the Worker side is src/dupes.js.
+import { api, state, imgUrl } from "./api.js";
+import { h, clear, toast, dialog } from "./ui.js";
+import { prepare, findMatches, words } from "./lib/phash.js";
+import { appearanceGrid } from "./imaging.js";
+
+// ---------- every photo's fingerprint ----------
+let server = null, serverAt = 0, loading = null;
+const local = new Map(); // id -> words: fingerprinted in this tab, maybe not in `server` yet
+
+function refresh() {
+  loading ||= api("/api/dupes/fingerprints")
+    .then((r) => { server = new Map(r.fps.map(([id, fp]) => [id, words(fp)]).filter(([, w]) => w)); serverAt = Date.now(); })
+    .finally(() => (loading = null));
+  return loading;
+}
+
+/** [[id, words]] for every photo not in the trash. Rechecked at most once a minute (a 304 when nothing changed). */
+export async function fingerprintList({ fresh = false } = {}) {
+  try {
+    if (!server || fresh || Date.now() - serverAt > 60_000) await refresh();
+  } catch (e) {
+    if (!server) { console.warn("Fingerprint list unavailable:", e); server = new Map(); serverAt = Date.now(); }
+  }
+  const out = [...server];
+  for (const [id, w] of local) if (!server.has(id)) out.push([id, w]);
+  return out;
+}
+
+/** Note a photo fingerprinted in this tab, so later checks see it straight away. */
+export const remember = (id, fp) => { const w = words(fp); if (w) local.set(id, w); };
+
+/** How alike, in words, from the distance findMatches gives (0–128 bits). */
+export const closeness = (dist) => (dist <= 4 ? "looks identical" : dist <= 14 ? "looks very similar" : "looks similar");
+
+// ---------- the question at upload ----------
+let chain = Promise.resolve();
+let sticky = null; // { batch, answer }: "do the same for the rest of this upload"
+let waiting = 0;
+
+/**
+ * Ask whether to upload `file` although it looks like `matches` (photos here: [{ id, dist }]) and/or `inBatch`
+ * (other files in this upload: [{ file, preview, dist, gone() }]). `preview` is the new file's thumbnail (a Blob).
+ * One question at a time; resolves "skip", "upload", or "none" when nothing is left to ask about (the other files
+ * in this upload it looked like were skipped meanwhile).
+ */
+export function askLookalike({ file, preview, matches, inBatch, batch }) {
+  waiting++;
+  const run = async () => {
+    try {
+      inBatch = inBatch.filter((m) => !m.gone?.());
+      if (!matches.length && !inBatch.length) return "none";
+      if (sticky && sticky.batch === batch) return sticky.answer;
+      return await lookalikeDialog({ file, preview, matches, inBatch, batch });
+    } finally { waiting--; }
+  };
+  const p = chain.then(run, run);
+  chain = p.catch(() => {});
+  return p;
+}
+
+async function lookalikeDialog({ file, preview, matches, inBatch, batch }) {
+  const urls = [];
+  const blobImg = (b) => { const u = URL.createObjectURL(b); urls.push(u); return h("img", { src: u, alt: "" }); };
+  const here = await Promise.all(matches.slice(0, 3).map((m) => api(`/api/photos/${m.id}`).then((p) => ({ ...m, p })).catch(() => null)));
+  const old = [
+    ...here.filter(Boolean).map((m) => h("a", { href: `#/?photo=${m.id}`, target: "_blank", title: [m.p.date_text, m.p.place].filter(Boolean).join(" · ") || "Open in a new tab" },
+      h("img", { src: imgUrl(m.p.thumb_key), alt: "" }),
+      h("small", `#${m.id} · ${closeness(m.dist)}`))),
+    ...inBatch.slice(0, 2).map((m) => h("div", m.preview ? blobImg(m.preview) : null, h("small", `${m.file.name} (this upload) · ${closeness(m.dist)}`))),
+  ];
+  const more = waiting > 1 ? h("input", { type: "checkbox" }) : null;
+  const r = await dialog("This looks like a photo that's already here", h("div.name-dups.look-dups",
+    h("p.muted", "It may be the same picture edited, cropped, re-exported or scanned again. Skip it, or upload it anyway: it will be marked as a possible duplicate, so it can be sorted out later (Admin → Duplicates)."),
+    h("div.look-dup",
+      h("div.look-dup-new", blobImg(preview), h("small", h("strong", file.name), h("br"), "New")),
+      h("div.look-dup-old", old)),
+    more ? h("label.name-dup-all", more, ` Do the same for the rest of this upload (${waiting - 1} more waiting)`) : null),
+    [{ label: "Upload anyway", value: "upload" }, { label: "Skip it", value: "skip", primary: true }]);
+  setTimeout(() => urls.forEach((u) => URL.revokeObjectURL(u)), 1000);
+  const answer = r === "upload" ? "upload" : "skip"; // closing the dialog skips, the safe choice
+  if (more?.checked) sticky = { batch, answer };
+  return answer;
+}
+
+// ---------- fingerprinting older photos ----------
+const scan = { running: false, stop: false, done: 0, total: 0, found: 0, failed: 0 };
+const scanListeners = new Set();
+export const onCheckProgress = (fn) => (scanListeners.add(fn), () => scanListeners.delete(fn));
+export const isChecking = () => scan.running;
+let pill = null;
+function emit() {
+  scanListeners.forEach((fn) => fn({ ...scan }));
+  if (!scan.running) { pill?.remove(); pill = null; return; }
+  if (!pill) { pill = h("div.scan-pill.dupe-scan", { role: "status" }); document.body.append(pill); }
+  clear(pill, h("span.spinner"), h("span", scan.total ? `Checking for duplicates ${scan.done} / ${scan.total}` : "Checking for duplicates…"),
+    h("button.link", { type: "button", onclick: () => { scan.stop = true; } }, "Stop"));
+}
+
+/** Fingerprint one older photo from its thumbnail and record what it looks like. Returns the number of new pairs. */
+async function checkPhoto(list, [id, thumbKey]) {
+  const res = await fetch(imgUrl(thumbKey), { credentials: "same-origin" });
+  if (!res.ok) throw new Error(`thumbnail ${res.status}`);
+  let gr;
+  try {
+    const bmp = await createImageBitmap(await res.blob());
+    try { gr = appearanceGrid(bmp); } finally { bmp.close?.(); }
+  } catch (e) {
+    // A thumbnail the browser can't decode won't get better: mark it so it isn't tried again.
+    await api(`/api/photos/${id}/dupes`, { method: "POST", body: { phash: "", matches: [], source: "scan" } });
+    throw e;
+  }
+  const q = prepare(gr);
+  const matches = findMatches(q, list, { exclude: id }).slice(0, 10).map(({ id, dist }) => ({ id, dist }));
+  const r = await api(`/api/photos/${id}/dupes`, { method: "POST", body: { phash: q.stored, matches, source: "scan" } });
+  if (r.already) return 0;
+  list.push([id, words(q.stored)]);
+  remember(id, q.stored);
+  return r.added || 0;
+}
+
+/** Fingerprint every photo that hasn't been yet (resumable: it picks up where any earlier run stopped). One run per tab. */
+export async function checkAll() {
+  if (scan.running) return;
+  if (!(state.me?.can_upload || state.me?.is_admin)) return;
+  Object.assign(scan, { running: true, stop: false, done: 0, total: 0, found: 0, failed: 0 });
+  emit();
+  try {
+    const list = await fingerprintList({ fresh: true });
+    let after = 0;
+    for (;;) {
+      const todo = await api(`/api/dupes/todo?after=${after}`);
+      scan.total = scan.done + todo.remaining;
+      emit();
+      if (!todo.photos.length || scan.stop) break;
+      for (const p of todo.photos) {
+        if (scan.stop) break;
+        after = p[0];
+        try { scan.found += await checkPhoto(list, p); }
+        catch (e) { scan.failed++; console.warn(`Duplicate check failed for photo ${p[0]}:`, e); }
+        scan.done++;
+        emit();
+      }
+    }
+    if (scan.done) toast(`Duplicate check ${scan.stop ? "stopped" : "finished"}: ${scan.done} photo${scan.done === 1 ? "" : "s"} checked, ${scan.found} possible duplicate${scan.found === 1 ? "" : "s"}${scan.failed ? `, ${scan.failed} failed` : ""}`);
+  } catch (e) {
+    toast(`Duplicate check couldn't run: ${e.message}`, { error: true });
+  } finally {
+    scan.running = false;
+    emit();
+  }
+}

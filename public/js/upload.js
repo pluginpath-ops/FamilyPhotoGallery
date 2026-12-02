@@ -4,6 +4,8 @@ import { api, state } from "./api.js";
 import { h, clear, toast, fmtBytes, dialog } from "./ui.js";
 import { stripJpeg, isJpeg } from "./lib/jpeg.js";
 import { nameKey } from "./lib/names.js";
+import { prepare, findMatches, words } from "./lib/phash.js";
+import { fingerprintList, remember, askLookalike } from "./dupes.js";
 import { renderDerivatives, sha256Hex } from "./imaging.js";
 import { scanAll, onScanProgress, isScanning } from "./faces.js";
 import { drawFaces } from "./people-page.js";
@@ -14,7 +16,7 @@ const queue = [];
 let running = 0;
 // A batch is one drop (or several drops in a row) of files. Details set for it (date, place, people, tags, caption) go
 // with every photo as it is registered; photos that finished before the details were set get them straight away.
-const newBatch = () => ({ id: null, idP: null, details: null, version: 0, items: [] });
+const newBatch = () => ({ id: null, idP: null, details: null, version: 0, items: [], looks: [] }); // looks: [item, words] fingerprinted so far
 let cur = newBatch(), last = null;
 let listEl = null, summaryEl = null, detailsEl = null;
 let batchFaces = null; // { batch, el, ready }: the "who's in this upload" section for the last finished batch
@@ -26,8 +28,12 @@ async function putBlob(kind, sha, bytes) {
   return res.key;
 }
 
-/** Upload one file. `edits()` gives the batch details to apply at registration. Returns { id, existed, camera, batch, version }. */
-export async function uploadFile(file, batch, onStatus = () => {}, edits = () => ({})) {
+/**
+ * Upload one file. `edits()` gives the batch details to apply at registration. `lookalike(d)` checks the rendered
+ * copies against the photos already here and returns { skip } or { phash, dupes }.
+ * Returns { id, existed, skipped, camera, batch, version }.
+ */
+export async function uploadFile(file, batch, onStatus = () => {}, edits = () => ({}), lookalike = async () => ({})) {
   const raw = new Uint8Array(await file.arrayBuffer());
   if (!isJpeg(raw)) throw new Error("Not a JPEG. Export JPEG from Lightroom (RAW, HEIC and PNG aren't accepted).");
   onStatus("Stripping metadata");
@@ -37,6 +43,8 @@ export async function uploadFile(file, batch, onStatus = () => {}, edits = () =>
   if (existing[sha]) return { id: existing[sha].id, existed: true, trashed: existing[sha].trashed };
   onStatus("Making preview");
   const d = await renderDerivatives(s.bytes, s.orientation);
+  const look = await lookalike(d);
+  if (look.skip) return { skipped: true, like: look.like };
   onStatus(`Uploading ${fmtBytes(s.bytes.length)}`);
   const [, displayKey, thumbKey] = await Promise.all([
     putBlob("o", sha, s.bytes),
@@ -55,6 +63,8 @@ export async function uploadFile(file, batch, onStatus = () => {}, edits = () =>
       batch_id: batch,
       camera: s.camera, // used only if the site is set to fill date and place from the camera
       edits: e.changes,
+      phash: look.phash, // appearance fingerprint (lib/phash.js)
+      dupes: look.dupes, // photos it looks like, uploaded anyway: [{ id, dist }]
     },
   });
   return { id: r.id, existed: !!r.existed, removed: s.removed, camera: r.camera || [], batch: r.batch || [], editError: r.edit_error, version: r.edit_error ? -1 : e.version };
@@ -66,6 +76,8 @@ export async function enqueue(files) {
   for (const f of files) {
     const dup = skip.get(f);
     const item = { file: f, status: dup ? dup.text : "Waiting", state: dup ? "skip" : "wait", el: null, batch: cur, version: 0 };
+    item.idP = new Promise((res) => (item.gotId = res)); // its photo id once registered (null if it never is)
+    if (dup) item.gotId(null);
     cur.items.push(item);
     item.el = h(`li.up-item${dup ? ".skip" : ""}`, h("span.name", f.name), h("span.status", item.status),
       dup?.id ? h("a.see", { href: `#/?photo=${dup.id}` }, "see it") : null);
@@ -147,21 +159,63 @@ async function pump() {
     running++;
     setStatus(item, "Reading", "busy");
     b.idP ||= api("/api/upload/batch").then((r) => (b.id = r.batch_id)).catch((e) => { b.idP = null; throw e; });
-    b.idP.then(() => uploadFile(item.file, b.id, (s) => setStatus(item, s), () => ({ changes: b.details?.changes, version: b.version })))
+    b.idP.then(() => uploadFile(item.file, b.id, (s) => setStatus(item, s), () => ({ changes: b.details?.changes, version: b.version }), (d) => lookalike(item, d)))
       .then(async (r) => {
         item.id = r.id;
+        item.gotId(r.skipped || r.existed ? null : r.id);
+        if (r.skipped) {
+          setStatus(item, "Skipped: looks like a photo already here", "skip");
+          if (r.like) item.el.append(h("a.see", { href: `#/?photo=${r.like}` }, "see it"));
+          return;
+        }
         if (r.existed) return setStatus(item, r.trashed ? "Already uploaded (in trash)" : "Already uploaded – skipped", "skip");
         item.version = r.version;
         item.camera = r.camera;
+        if (item.phash) remember(r.id, item.phash);
         setStatus(item, doneText(item), "done");
         listeners.forEach((fn) => fn(r.id));
         scheduleFaceScan();
         // Details were set (or changed) while this one was on its way: apply the latest now.
         if (b.details && item.version < b.version) await catchUp(b);
       })
-      .catch((e) => setStatus(item, e.message, "error"))
+      .catch((e) => { item.gotId(null); setStatus(item, e.message, "error"); })
       .finally(() => { running--; renderSummary(); pump(); });
   }
+}
+
+/**
+ * Before a file goes up: does it look like a photo already here, or an earlier file in this upload? If so, ask.
+ * Returns what uploadFile needs: { skip, like } or { phash, dupes }.
+ */
+async function lookalike(item, d) {
+  const q = prepare(d.grid);
+  const b = item.batch;
+  const list = await fingerprintList();
+  const mine = new Set(b.items.map((i) => i.id).filter(Boolean)); // finished files of this upload count as "in this upload"
+  const here = findMatches(q, list).filter((m) => !mine.has(m.id)).slice(0, 5);
+  // Earlier files in this upload (checked and added in one step, so two look-alikes in flight see each other once).
+  const inBatch = findMatches(q, b.looks, { exclude: item }).slice(0, 3).map((m) => ({ item: m.id, file: m.id.file, preview: m.id.preview, dist: m.dist, gone: () => ["skip", "error"].includes(m.id.state) }));
+  b.looks.push([item, words(q.stored)]);
+  item.phash = q.stored;
+  item.preview = new Blob([d.thumb.bytes], { type: "image/jpeg" });
+  if (!here.length && !inBatch.length) return { phash: q.stored };
+  setStatus(item, "Looks like a photo already here: waiting for you to choose");
+  const answer = await askLookalike({ file: item.file, preview: item.preview, matches: here, inBatch, batch: b });
+  if (answer === "none") return { phash: q.stored };
+  if (answer === "skip") {
+    b.looks = b.looks.filter(([it]) => it !== item);
+    return { skip: true, like: here[0]?.id };
+  }
+  setStatus(item, "Uploading anyway");
+  item.maybeDup = true;
+  // Pairs with files in this upload are recorded once both have ids.
+  if (inBatch.length) {
+    Promise.all([item.idP, ...inBatch.map((m) => m.item.idP)]).then(([id, ...others]) => {
+      const matches = inBatch.map((m, i) => ({ id: others[i], dist: m.dist })).filter((m) => m.id);
+      if (id && matches.length) api(`/api/photos/${id}/dupes`, { method: "POST", body: { matches, source: "upload" } }).catch(() => {});
+    });
+  }
+  return { phash: q.stored, dupes: here.map(({ id, dist }) => ({ id, dist })) };
 }
 
 function doneText(item) {
@@ -170,6 +224,7 @@ function doneText(item) {
   if (c.length) bits.push(`${[c.includes("date_text") && "date", (c.includes("geo") || c.includes("place")) && "place"].filter(Boolean).join(" and ") || "details"} from camera`);
   if (item.version > 0 && item.version === item.batch.version) bits.push("batch details added");
   if (item.version < 0) bits.push("batch details not saved yet");
+  if (item.maybeDup) bits.push("marked as a possible duplicate");
   return ["Done", ...bits].join(" · ");
 }
 
@@ -253,7 +308,7 @@ export function renderUploadPage(root) {
   renderDetails();
   clear(root, h("div.page",
     h("h1", "Upload"),
-    h("p.muted", "Export from Lightroom as JPEG: sRGB, full size, quality 85–90. Exact copies are skipped automatically, and you're asked about files whose name is already here."),
+    h("p.muted", "Export from Lightroom as JPEG: sRGB, full size, quality 85–90. Exact copies are skipped automatically, and you're asked about files whose name is already here or that look like a photo already here (even edited, cropped or scanned again)."),
     h("p.muted", state.me.upload_exif === "use"
       ? "Each photo's date taken and location (GPS, plus the city, state and country if Lightroom filled them in) become its date and place, which you can still edit. All camera and Lightroom metadata is then removed from the stored file, without recompressing it."
       : "Camera and Lightroom metadata are removed here before upload, without recompressing the photo. The camera's date isn't used, because for scans it's the date of the scan."),

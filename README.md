@@ -21,6 +21,7 @@ It runs entirely on Cloudflare: one Worker, a D1 database for the metadata and a
 - Upload. Admin browsers can always upload. Other browsers can be allowed one by one, or everyone can be allowed in Settings.
 - See every browser that has signed in, undo everything one of them did, block it, or make its edits wait for approval.
 - Restore or purge from the Trash, turn off share links, make the site public (view only), and export all metadata.
+- Review **possible duplicates**: pairs that look like the same picture. Keep both, or delete one (to the Trash).
 - **Warm-up mode**: while getting the family started, the family password alone can upload, find faces and merge people.
 
 **Privacy by design:**
@@ -28,7 +29,7 @@ It runs entirely on Cloudflare: one Worker, a D1 database for the metadata and a
 - Uploads are stripped of all camera, GPS and Lightroom metadata in the browser before they leave the computer. The only exception is the colour profile, and the image isn't re-compressed.
 - Optionally, the camera's date and location become ordinary, editable fields first. This is set per site.
 - Face detection runs in the browser (face-api / TensorFlow.js), so no photo is sent to any outside service.
-- Uploads are de-duplicated by content. Files whose name is already on the site are shown side by side with the existing photo, so you can decide whether to upload them.
+- Uploads are de-duplicated by content. Files whose name is already on the site, or that look like a photo already there (even edited or re-scanned), are shown side by side with the existing photo, so you can decide whether to upload them.
 
 ## Set up your own site
 
@@ -74,6 +75,7 @@ Export JPEG only (RAW stays on your disk): **sRGB, full size (no resize), qualit
 
 - **Batch details:** **Add details…** on the Upload page sets the date, place, people, tags or caption for the whole batch, such as a trip name or roll number. You can set them before, during or after the upload. When a batch finishes, **Review this batch** opens those photos, all selected, ready to edit. **Who's in this upload?** then offers that batch's faces to name.
 - **Same file name:** files whose name matches a photo already on the site, ignoring case and .jpg/.jpeg, are shown next to it. You choose which to skip.
+- **Looks the same:** files that look like a photo already on the site, or like another file in the same upload, are shown next to it with **Skip it** or **Upload anyway**. See [Duplicates by appearance](#duplicates-by-appearance).
 - **Camera date and location** (Admin → Settings): *use* gives each upload the date it was taken and its GPS position, plus the location, city, state and country if Lightroom filled them in. *Ignore* is for scans, where the camera date is just the scan date. The default per site is `UPLOAD_EXIF` in `wrangler.jsonc`.
 
 ### Faces
@@ -82,6 +84,16 @@ Export JPEG only (RAW stays on your disk): **sRGB, full size (no resize), qualit
 - **Naming:** People → **Faces to name** shows groups of similar faces. Remove any that don't belong, then type the name. New faces that match a named group are then suggested ("Bob?").
 - Face naming is an ordinary edit, so it can be undone. Downloads include named faces as MWG face regions.
 - The detector is made for human faces. It also catches some dog faces, and the odd pattern in rocks or clouds; use "Not a face" for those.
+
+### Duplicates by appearance
+
+The same picture often arrives twice: re-exported at another size or quality, cropped, brightened, turned to black and white, or a print scanned again. Exact copies are skipped by their content hash; for the rest, each photo gets an appearance fingerprint, made in the uploading browser from its thumbnail with no extra download. It is a 64-bit DCT hash (pHash) plus a 64-bit gradient hash (dHash) of the photo's central 80%, in greys, so brightness, contrast and colour don't change it. A new photo is checked at a few crop sizes and positions and in all eight turns and mirror images, so crops of up to about 10% and sideways or back-to-front scans are still caught. In tests on about 300 sample photos, 99% of edited copies of ordinary photos were caught, as were 86% of pairs of Lightroom's own heavier edits (exposure, profiles, vignettes). Unrelated photos didn't match, except near-featureless ones such as two colour gradients or two grainy blanks. Plain skies, colour gradients and blank scans give weak fingerprints, so they only match near-identical copies. Some false alarms remain, such as bursts of almost identical shots; that's why it asks instead of skipping.
+
+- **At upload** a look-alike is shown beside the photo it resembles, with **Skip it** or **Upload anyway**. Uploading anyway marks the new photo as a possible duplicate; its info panel then says "Looks like #12".
+- **Older photos** (uploaded before this existed) are checked from **Admin → Duplicates → Check N photos**. That runs in that browser and downloads each thumbnail, about 45 KB a photo. A pill shows the progress and has a Stop button, and the next run carries on where it stopped.
+- **Admin → Duplicates** lists the pairs side by side, with sizes and file names. **Keep both** takes a pair off the list. **Delete this one** is an ordinary delete, so it goes to the Trash and can be undone.
+- Comparing happens in the browser: it fetches every fingerprint once (16 bytes a photo), so 10,000 photos is about 450 KB, and checking one photo against them takes about 15 ms. The Worker only stores fingerprints and pairs.
+- To re-tune: `public/js/lib/phash.js` holds the rule (`MATCH`). `npm test` checks it against edited copies; `node scripts/make-phash-fixtures.mjs` (macOS, uses `sips`) rebuilds those copies.
 
 ### Sharing
 
@@ -117,7 +129,7 @@ How it's built:
 
 - `src/` is the Worker: routing, auth, edits, uploads, downloads, faces and sharing.
 - `public/` is the app: plain ES modules, no framework and no build step.
-- `public/js/lib/` holds pure helpers (JPEG stripping, date parsing, file names) shared by the browser, the Worker and the archive script.
+- `public/js/lib/` holds pure helpers (JPEG stripping, date parsing, file names, appearance fingerprints) shared by the browser, the Worker and the archive script.
 - `migrations/` holds the D1 schema.
 
 Edits are stored as an append-only log, which is what makes per-edit and per-browser undo possible. Full-text search uses SQLite FTS5.

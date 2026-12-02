@@ -5,6 +5,7 @@ import { buildHeader } from "./metadata.js";
 import { checkStripped, swapsAxes } from "../public/js/lib/jpeg.js";
 import { photoFilename, nameKey } from "../public/js/lib/names.js";
 import { toUpright } from "../public/js/lib/faces.js";
+import { cleanFingerprint, cleanMatches, pairStatements, lookalikes } from "./dupes.js";
 
 /** Pixel size of the upright display copy (same arithmetic as imaging.js drawOriented, 2048 px box). */
 function displaySize(p) {
@@ -136,13 +137,14 @@ export async function getPhoto(env, device, id) {
   const p = await loadPhoto(env, id);
   if (p.deleted_at && !device.is_admin) throw new HttpError(404, "This photo is in the trash");
   const ids = parseJson(p.people_json, []);
-  const [people, history, faces] = await Promise.all([
+  const [people, history, faces, dupes] = await Promise.all([
     peopleFor(env, ids),
     env.DB.prepare("SELECT id, field, old_value, new_value, author_name, status, created_at FROM edits WHERE entity = 'photo' AND entity_id = ? ORDER BY id DESC LIMIT 40").bind(id).all(),
     env.DB.prepare(`SELECT f.id, f.x, f.y, f.w, f.h, f.status, f.crop_key, f.person_id, pe.name, ps.id AS suggest_id, ps.name AS suggest_name
       FROM faces f LEFT JOIN people pe ON pe.id = f.person_id
       LEFT JOIN face_clusters c ON c.id = f.cluster_id LEFT JOIN people ps ON ps.id = c.person_id AND ps.hidden = 0 AND f.status = 'detected'
       WHERE f.photo_id = ? AND f.status != 'rejected' ORDER BY f.x`).bind(id).all(),
+    device.viewer ? [] : lookalikes(env, id),
   ]);
   const out = {
     id: p.id, sha256: p.sha256, width: p.width, height: p.height, bytes: p.bytes, orientation: p.orientation,
@@ -151,12 +153,12 @@ export async function getPhoto(env, device, id) {
     place: p.place, city: p.city, state: p.state, country: p.country, lat: p.lat, lng: p.lng,
     people, tags: parseJson(p.tags_json, []), provisional: parseJson(p.provisional_json, {}),
     deleted_at: p.deleted_at, delete_flagged_by: p.delete_flagged_by, uploaded_at: p.uploaded_at, batch_id: p.batch_id, faces_scanned: p.faces_scanned,
-    history: history.results, faces: faces.results,
+    history: history.results, faces: faces.results, dupes,
   };
   out.filename = photoFilename({ ...out, people: people.map((x) => x.name) });
   if (device.is_admin) Object.assign(out, { original_filename: p.original_filename, scanned_at: p.scanned_at });
   // View-only visitors don't see who edited what, or unconfirmed suggestions.
-  if (device.viewer) Object.assign(out, { history: [], provisional: {}, faces: out.faces.filter((f) => f.status === "named").map((f) => ({ ...f, suggest_id: null, suggest_name: null })) });
+  if (device.viewer) Object.assign(out, { history: [], provisional: {}, dupes: [], faces: out.faces.filter((f) => f.status === "named").map((f) => ({ ...f, suggest_id: null, suggest_name: null })) });
   return json(out);
 }
 
@@ -298,10 +300,12 @@ export async function registerPhoto(request, env, device) {
   const scanned = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/.test(b.scanned_at || "") ? String(b.scanned_at).slice(0, 19) : null;
   const batch = /^[0-9a-z-]{1,40}$/.test(b.batch_id || "") ? b.batch_id : null;
   const row = await env.DB.prepare(
-    `INSERT INTO photos (sha256, orig_key, display_key, thumb_key, width, height, thumb_w, thumb_h, bytes, orientation, original_filename, name_key, scanned_at, uploaded_by, batch_id, rev)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT CAST(value AS INTEGER) + 1 FROM settings WHERE key = 'rev')) RETURNING id`
-  ).bind(sha, orig, b.display_key, b.thumb_key, ...ints, heads[0].size, orientation, String(b.original_filename || "").slice(0, 255) || null, nameKey(String(b.original_filename || "").slice(0, 255)), scanned, device.id, batch).first();
-  await env.DB.batch([bumpRev(env.DB), ...ftsStatements(env.DB, { id: row.id, people_json: "[]", tags_json: "[]" })]);
+    `INSERT INTO photos (sha256, orig_key, display_key, thumb_key, width, height, thumb_w, thumb_h, bytes, orientation, original_filename, name_key, scanned_at, uploaded_by, batch_id, phash, rev)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT CAST(value AS INTEGER) + 1 FROM settings WHERE key = 'rev')) RETURNING id`
+  ).bind(sha, orig, b.display_key, b.thumb_key, ...ints, heads[0].size, orientation, String(b.original_filename || "").slice(0, 255) || null, nameKey(String(b.original_filename || "").slice(0, 255)), scanned, device.id, batch, cleanFingerprint(b.phash)).first();
+  // `dupes`: photos this one looks like, which the uploader chose to upload anyway ("possible duplicate of #id").
+  await env.DB.batch([bumpRev(env.DB), ...ftsStatements(env.DB, { id: row.id, people_json: "[]", tags_json: "[]" }),
+    ...pairStatements(env.DB, row.id, cleanMatches(b.dupes, row.id), "upload", device.id)]);
   // The photo's first edits (so they show in its history and can be undone): on sites set to use camera data, the date taken
   // and location; then any details the uploader set for the whole batch, which win over the camera's.
   const camera = b.camera && (await uploadExif(env)) === "use" ? cameraChanges(b.camera) : {};

@@ -1,11 +1,12 @@
-// Admin: devices (trust, revert, block, uploads), edit log, trash, settings and exports.
-import { api, state, thumbUrl, untilDone } from "./api.js";
-import { h, clear, toast, confirmDialog, dialog, timeAgo } from "./ui.js";
+// Admin: devices (trust, revert, block, uploads), edit log, possible duplicates, trash, settings and exports.
+import { api, state, thumbUrl, imgUrl, untilDone } from "./api.js";
+import { h, clear, toast, confirmDialog, dialog, timeAgo, fmtBytes } from "./ui.js";
 import { downloadAllMetadata } from "./download.js";
+import { checkAll, onCheckProgress, isChecking, closeness } from "./dupes.js";
 
 export async function renderAdminPage(root, tab = "devices") {
   if (!state.me.is_admin) return renderElevate(root);
-  const tabs = [["devices", "Devices"], ["edits", "Edit log"], ["sharing", "Sharing"], ["trash", "Trash"], ["settings", "Settings & export"]];
+  const tabs = [["devices", "Devices"], ["edits", "Edit log"], ["sharing", "Sharing"], ["dupes", "Duplicates"], ["trash", "Trash"], ["settings", "Settings & export"]];
   const body = h("div.admin-body", h("p.muted", "Loading…"));
   clear(root, h("div.page.wide",
     h("h1", "Admin"),
@@ -16,6 +17,7 @@ export async function renderAdminPage(root, tab = "devices") {
     else if (tab === "edits") await edits(body);
     else if (tab === "trash") await trash(body);
     else if (tab === "sharing") await sharing(body);
+    else if (tab === "dupes") await duplicates(body);
     else await settings(body);
   } catch (e) { clear(body, h("p.error", e.message)); }
 }
@@ -143,6 +145,66 @@ async function sharing(body) {
           h("td", l.revoked_at ? h("small.muted", `off ${timeAgo(l.revoked_at)}${l.revoked_by ? ` (${l.revoked_by})` : ""}`)
             : h("button.danger", { onclick: () => revoke(l) }, "Turn off")))))))
         : h("p.muted", "Nobody has made a link yet.")));
+}
+
+// Pairs of photos that look alike (lib/phash.js): keep both, or delete one (an ordinary delete: it goes to the trash).
+async function duplicates(body) {
+  const r = await api("/api/dupes");
+  const again = () => duplicates(body).catch((e) => clear(body, h("p.error", e.message)));
+  let off = null;
+  const watch = () => { off?.(); off = onCheckProgress((s) => { if (!s.running) { off(); again(); } }); };
+  if (isChecking()) watch();
+  const check = r.unchecked ? h("section.card",
+    h("h2", "Check older photos"),
+    h("p.muted", `${r.unchecked} photo${r.unchecked === 1 ? " hasn't" : "s haven't"} been checked for look-alikes yet (new uploads are checked as they go up). ` +
+      `This runs in this browser: it downloads each photo's thumbnail (about ${Math.max(1, Math.round(r.unchecked * 0.045))} MB in all) and compares it with every other photo. ` +
+      "Keep the tab open; you can stop and carry on later."),
+    h("button.primary", { type: "button", disabled: isChecking(), onclick: (e) => { e.target.disabled = true; watch(); checkAll(); } }, isChecking() ? "Checking…" : `Check ${r.unchecked} photo${r.unchecked === 1 ? "" : "s"}`))
+    : null;
+  const photoBox = (p, other, pair) => {
+    const bigger = p.width * p.height > other.width * other.height ? "larger" : p.width * p.height < other.width * other.height ? null : p.bytes > other.bytes ? "larger file" : null;
+    const facts = [p.date_text, p.place].filter(Boolean).join(" · ");
+    const box = h("div.dupe-photo",
+      h("a", { href: `#/?photo=${p.id}`, target: "_blank", title: "Open in a new tab" }, h("img", { src: imgUrl(p.thumb_key), alt: "", loading: "lazy" })),
+      h("div.dupe-facts",
+        h("strong", `#${p.id}`), bigger ? h("span.tag", bigger) : null, p.flagged ? h("span.tag", `flagged by ${p.flagged}`) : null,
+        h("br"), h("small", `${p.width} × ${p.height} · ${fmtBytes(p.bytes)} · added ${timeAgo(p.uploaded_at.replace(" ", "T") + "Z")}`),
+        p.original_filename ? [h("br"), h("small.muted", p.original_filename)] : null,
+        facts ? [h("br"), h("small", facts)] : null,
+        p.people || p.tags || p.caption ? [h("br"), h("small.muted", [p.people && `${p.people} ${p.people === 1 ? "person" : "people"}`, p.tags && `${p.tags} tag${p.tags === 1 ? "" : "s"}`, p.caption && "caption"].filter(Boolean).join(", "))] : null),
+      h("button.danger", { type: "button", onclick: () => deleteOne(p, pair) }, "Delete this one"));
+    return box;
+  };
+  const deleteOne = async (p, pair) => {
+    try {
+      await api(`/api/photos/${p.id}/edit`, { method: "POST", body: { deleted: { value: true } } });
+      clear(pair, h("p", `#${p.id} moved to the trash. `,
+        h("button.link", { type: "button", onclick: async () => { await api(`/api/admin/photos/${p.id}/restore`, { method: "POST" }); toast("Restored"); again(); } }, "Undo")));
+    } catch (e) { toast(e.message, { error: true }); }
+  };
+  const keep = async (x, pair) => {
+    try {
+      await api("/api/dupes/keep", { method: "POST", body: { a: x.a.id, b: x.b.id } });
+      clear(pair, h("p.muted", `Kept both #${x.a.id} and #${x.b.id}.`));
+    } catch (e) { toast(e.message, { error: true }); }
+  };
+  clear(body,
+    h("p.muted", "Pairs of photos that look like the same picture: the same shot edited, cropped, re-exported or scanned twice. " +
+      "Delete the one you don't want (it goes to the trash, so it can be restored), or keep both if they're different photos."),
+    check,
+    r.pairs.length
+      ? h("div.dupe-list", r.pairs.map((x) => {
+          const pair = h("section.card.dupe-pair");
+          clear(pair,
+            h("p.dupe-head", h("strong", closeness(x.dist).replace(/^./, (c) => c.toUpperCase())),
+              h("small.muted", ` · ${x.source === "upload" ? `#${x.b.id} was uploaded anyway after a warning` : "found by the duplicate check"} · ${timeAgo(x.created_at.replace(" ", "T") + "Z")}`)),
+            h("div.dupe-photos", photoBox(x.a, x.b, pair), photoBox(x.b, x.a, pair)),
+            h("div.row-buttons", h("button", { type: "button", onclick: () => keep(x, pair) }, "Keep both")));
+          return pair;
+        }))
+      : h("p.muted", r.unchecked ? "No possible duplicates among the photos checked so far." : "No possible duplicates."),
+    r.open > r.pairs.length ? h("p.muted", `Showing the newest ${r.pairs.length} of ${r.open}.`) : null,
+    r.kept ? h("p.muted", `${r.kept} pair${r.kept === 1 ? "" : "s"} marked “keep both”.`) : null);
 }
 
 async function trash(body) {
