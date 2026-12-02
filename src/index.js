@@ -96,15 +96,30 @@ async function handleApi(request, env, ctx, url) {
   throw new HttpError(404, "Not found");
 }
 
+/** Tell browsers to use https for this site from now on (only sent over https, never for local dev). */
+function hsts(res) {
+  const out = new Response(res.body, res);
+  out.headers.set("strict-transport-security", "max-age=31536000");
+  return out;
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    // Plain http would send the password unencrypted, and browsers turn off the crypto the uploader needs.
+    // (`wrangler dev` presents local requests as http://<your domain>, so .dev.vars sets ALLOW_HTTP=1.)
+    const local = env.ALLOW_HTTP === "1";
+    if (url.protocol === "http:" && !local) {
+      url.protocol = "https:";
+      return new Response(null, { status: ["GET", "HEAD"].includes(request.method) ? 301 : 308, headers: { location: url.href } });
+    }
+    const secure = local ? (r) => r : hsts;
     try {
-      if (url.pathname.startsWith("/img/")) return await photos.serveImage(request, env, url.pathname);
-      if (url.pathname.startsWith("/api/")) return await handleApi(request, env, ctx, url);
+      if (url.pathname.startsWith("/img/")) return secure(await photos.serveImage(request, env, url.pathname));
+      if (url.pathname.startsWith("/api/")) return secure(await handleApi(request, env, ctx, url));
       const share = /^\/s\/([^/]+)\/?$/.exec(url.pathname);
-      if (share && request.method === "GET") return await shares.visitShare(request, env, share[1]);
-      return env.ASSETS.fetch(request);
+      if (share && request.method === "GET") return secure(await shares.visitShare(request, env, share[1]));
+      return secure(await env.ASSETS.fetch(request));
     } catch (e) {
       if (e instanceof HttpError) return json({ error: e.message }, { status: e.status });
       console.error(e);

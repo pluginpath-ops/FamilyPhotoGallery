@@ -17,7 +17,8 @@
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
     // The app shell is public (it contains no photos or data); everything else goes through the Worker.
-    "run_worker_first": ["/api/*", "/img/*", "/s/*"]
+    // "/" and "/index.html" go through it too, so visits over plain http are redirected to https.
+    "run_worker_first": ["/", "/index.html", "/api/*", "/img/*", "/s/*"]
   },
   // SITE_TITLE: shown in the header and browser tab. ADMIN_NAME: who family members are told to ask ("Ask Sam to…").
   // UPLOAD_EXIF: "use" fills each new photo's date and location from the camera's EXIF (photos from cameras and phones);

@@ -6,6 +6,7 @@ export const DISPLAY_MAX = 2048; // display copy long edge
 const QUALITY = 0.82;
 
 export async function sha256Hex(data) {
+  if (!globalThis.crypto?.subtle) throw new Error("Uploading needs a secure connection: open this site with https:// at the start of the address.");
   const buf = await crypto.subtle.digest("SHA-256", data);
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }

@@ -2,3 +2,5 @@
 FAMILY_PASSWORD=pick-a-local-family-password
 ADMIN_PASSWORD=pick-a-different-local-admin-password
 SESSION_SECRET=any-long-random-string
+# Local dev serves plain http; this turns off the redirect to https (never set it on a real site).
+ALLOW_HTTP=1
