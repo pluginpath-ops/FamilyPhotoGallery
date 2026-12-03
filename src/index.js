@@ -37,6 +37,7 @@ const routes = [
   ["GET", /^\/api\/photos\/(\d+)$/, ({ env, device }, id) => photos.getPhoto(env, device, Number(id)), VIEW],
   ["POST", /^\/api\/photos\/(\d+)\/edit$/, ({ request, env, device }, id) => photos.editPhotos(request, env, device, Number(id))],
   ["POST", /^\/api\/edit$/, ({ request, env, device }) => photos.editPhotos(request, env, device, null)],
+  ["POST", /^\/api\/photos\/(\d+)\/take-over$/, ({ request, env, device }, id) => photos.takeOver(request, env, device, Number(id))],
   ["GET", /^\/api\/photos\/(\d+)\/download$/, ({ env, ctx, url }, id) => photos.download(env, ctx, Number(id), url), VIEW],
   ["POST", /^\/api\/upload\/check$/, ({ request, env, device }) => photos.uploadCheck(request, env, device)],
   ["POST", /^\/api\/upload\/check-names$/, ({ request, env, device }) => photos.uploadCheckNames(request, env, device)],

@@ -5,7 +5,7 @@ import { h, clear, toast, fmtBytes } from "./ui.js";
 import { stripJpeg, isJpeg } from "./lib/jpeg.js";
 import { nameKey } from "./lib/names.js";
 import { prepare, findMatches, words } from "./lib/phash.js";
-import { fingerprintList, remember, conflictView } from "./dupes.js";
+import { fingerprintList, remember, forget, conflictView } from "./dupes.js";
 import { renderDerivatives, sha256Hex } from "./imaging.js";
 import { findFacesIn, freshLeft, onScanProgress } from "./faces.js";
 import { drawFaces } from "./people-page.js";
@@ -19,7 +19,7 @@ let running = 0;
 // looks: [item, words] fingerprinted so far; sticky: "skip" | "upload" once "do the same for the rest" was ticked.
 const newBatch = () => ({ id: null, idP: null, details: null, version: 0, items: [], looks: [], sticky: null });
 let cur = newBatch(), last = null;
-let listEl = null, summaryEl = null, detailsEl = null, askEl = null;
+let listEl = null, summaryEl = null, detailsEl = null, askEl = null, clearBtn = null;
 // Files waiting for a decision (possible duplicates), oldest first. They don't hold up the rest of the upload:
 // each one steps out of the queue, and goes back in (read again from disk) if the answer is "upload anyway".
 const asks = [];
@@ -42,7 +42,7 @@ async function putBlob(kind, sha, bytes) {
  */
 export async function uploadFile(file, batch, onStatus = () => {}, edits = () => ({}), lookalike = async () => ({}), keepCamera = state.me.upload_exif === "use") {
   const raw = new Uint8Array(await file.arrayBuffer());
-  if (!isJpeg(raw)) throw new Error("Not a JPEG. Export JPEG from Lightroom (RAW, HEIC and PNG aren't accepted).");
+  if (!isJpeg(raw)) throw Object.assign(new Error("Not a JPEG. Export JPEG from Lightroom (RAW, HEIC and PNG aren't accepted)."), { final: true });
   onStatus("Stripping metadata");
   const s = stripJpeg(raw);
   const sha = await sha256Hex(s.bytes);
@@ -77,7 +77,7 @@ export async function uploadFile(file, batch, onStatus = () => {}, edits = () =>
       dupes: look.dupes, // photos it looks like, uploaded anyway: [{ id, dist }]
     },
   });
-  return { id: r.id, existed: !!r.existed, display: d.display.bytes, orientation: s.orientation, removed: s.removed, camera: r.camera || [], batch: r.batch || [], editError: r.edit_error, version: r.edit_error ? -1 : e.version };
+  return { id: r.id, existed: !!r.existed, replace: look.replace, display: d.display.bytes, orientation: s.orientation, removed: s.removed, camera: r.camera || [], batch: r.batch || [], editError: r.edit_error, version: r.edit_error ? -1 : e.version };
 }
 
 export async function enqueue(files) {
@@ -129,15 +129,50 @@ async function pump() {
         item.version = r.version;
         item.camera = r.camera;
         if (item.phash) remember(r.id, item.phash);
+        if (r.replace?.length) { setStatus(item, "Copying details from the old one"); await replaceOld(item, r.replace); }
         setStatus(item, doneText(item), "done");
         listeners.forEach((fn) => fn(r.id));
         if (!r.existed) findFacesIn(r.id, r.display, r.orientation); // straight away, from the copy still in memory
         // Details were set (or changed) while this one was on its way: apply the latest now.
         if (b.details && item.version < b.version) await catchUp(b);
       })
-      .catch((e) => { item.gotId(null); setStatus(item, e.message, "error"); })
+      .catch((e) => {
+        item.gotId(null);
+        // fetch() failing outright ("Failed to fetch", "Load failed", "NetworkError…") means the connection dropped.
+        setStatus(item, e instanceof TypeError && /fetch|load failed|network/i.test(e.message) ? "Failed: the connection dropped" : e.message, "error");
+        // A dropped connection or a server hiccup is worth another go; a file that isn't a JPEG isn't.
+        item.retryable = !e.final;
+        if (item.retryable) item.el.append(h("button.link.retry", { type: "button", onclick: () => retry([item]) }, "Retry"));
+      })
       .finally(() => { running--; renderSummary(); pump(); });
   }
+}
+
+/** Put failed files back in the queue, in their own batch (so they get its details and its review link). */
+function retry(items) {
+  for (const item of items) {
+    if (item.state !== "error") continue;
+    item.el.querySelector(".retry")?.remove();
+    item.idP = new Promise((res) => (item.gotId = res));
+    setStatus(item, "Waiting to try again", "wait");
+  }
+  renderSummary();
+  pump();
+}
+const failed = () => queue.filter((i) => i.state === "error" && i.retryable);
+const inFlight = () => queue.some((i) => ["wait", "busy", "ask"].includes(i.state));
+
+/** Empty the list, so the next files dropped start a batch of their own with nothing from before on screen. */
+function clearList() {
+  if (inFlight()) return;
+  queue.length = 0;
+  last = null;
+  batchFaces = null;
+  if (cur.items.length) cur = newBatch(); // (details already set for the next upload are kept)
+  clear(listEl);
+  renderSummary();
+  renderDetails();
+  toast("List cleared. The next files you add start a new batch.");
 }
 
 /** How far apart two fingerprints may be and still be compared at all (used only to say "looks different"). */
@@ -184,10 +219,12 @@ async function lookalike(item, d) {
     b.looks = b.looks.filter(([it]) => it !== item);
     return { skip: true, like: here[0]?.id, why: whyFlagged(item.conflict) };
   }
-  setStatus(item, "Uploading anyway");
+  // Replacing: the photos here it was shown with (at most 3) give it their details and go to the trash once it's in.
+  const replace = answer === "replace" ? here.slice(0, 3).map((m) => m.id) : [];
+  setStatus(item, replace.length ? "Uploading to replace the one here" : "Uploading anyway");
   // Uploaded anyway: mark it as a possible duplicate of each match, unless the only reason was the file name and the
   // pictures plainly look different (cameras reuse names like IMG_0001).
-  const doubt = (m) => m.look || m.dist === null;
+  const doubt = (m) => (m.look || m.dist === null) && !replace.includes(m.id);
   const pair = (m, id) => ({ id, dist: m.dist ?? 128, source: m.look ? "upload" : "name" });
   item.maybeDup = [...here, ...inBatch].some(doubt);
   const later = inBatch.filter(doubt);
@@ -198,7 +235,21 @@ async function lookalike(item, d) {
       if (id && matches.length) api(`/api/photos/${id}/dupes`, { method: "POST", body: { matches, source: "upload" } }).catch(() => {});
     });
   }
-  return { phash: q.stored, dupes: here.filter(doubt).map((m) => pair(m, m.id)) };
+  return { phash: q.stored, dupes: here.filter(doubt).map((m) => pair(m, m.id)), replace };
+}
+
+/** The new photo takes over from the old ones: their details are copied onto it, then they go to the trash. */
+async function replaceOld(item, ids) {
+  const done = [];
+  for (const from of ids) {
+    try {
+      await api(`/api/photos/${item.id}/take-over`, { method: "POST", body: { from, prefer: "from" } });
+      forget(from);
+      done.push(from);
+    } catch (e) { toast(`Couldn't replace #${from}: ${e.message}`, { error: true }); }
+  }
+  item.replaced = done;
+  if (done.length) listeners.forEach((fn) => fn(null));
 }
 
 const whyFlagged = ({ matches, inBatch }) =>
@@ -225,8 +276,8 @@ function decide(item, answer, rest) {
       const like = it.conflict.matches[0]?.id;
       if (like) it.el.append(h("a.see", { href: `#/?photo=${like}` }, "see it"));
     } else {
-      it.answer = "upload";
-      setStatus(it, "Uploading anyway: waiting", "wait");
+      it.answer = answer; // "upload" or "replace"
+      setStatus(it, answer === "replace" && it.conflict.matches.length ? "Replacing the one here: waiting" : "Uploading anyway: waiting", "wait");
     }
   }
   renderAsk();
@@ -259,7 +310,10 @@ async function renderAsk() {
     h("div.dup-ask-head", h("h2", v.title), h("span.dup-ask-count")),
     v.body,
     h("label.name-dup-all", rest, h("span.dup-ask-rest")),
-    h("div.row-buttons", h("button", { type: "button", onclick: () => answer("upload") }, "Upload anyway"),
+    h("div.row-buttons",
+      h("button", { type: "button", onclick: () => answer("upload") }, "Upload anyway, keep both"),
+      item.conflict.matches.length ? h("button", { type: "button", onclick: () => answer("replace") },
+        item.conflict.matches.length === 1 ? "Replace the one here" : `Replace the ${Math.min(3, item.conflict.matches.length)} here`) : null,
       h("button.primary", { type: "button", onclick: () => answer("skip") }, "Skip it")));
   askEl.hidden = false;
   updateAskCount();
@@ -279,6 +333,7 @@ function doneText(item) {
   if (item.version > 0 && item.version === item.batch.version) bits.push("batch details added");
   if (item.version < 0) bits.push("batch details not saved yet");
   if (item.maybeDup) bits.push("marked as a possible duplicate");
+  if (item.replaced?.length) bits.push(`replaced ${item.replaced.map((id) => `#${id}`).join(", ")} (details copied, old one in the trash)`);
   return ["Done", ...bits].join(" · ");
 }
 
@@ -329,17 +384,28 @@ function renderSummary() {
   if (!left && cur.items.length) {
     last = cur;
     cur = newBatch(); // the next drop starts a new batch
+  }
+  // Finished, or finished again after retrying failed files: announce what's new and offer its faces.
+  if (!left && last) {
     const added = last.items.filter((i) => i.state === "done").length;
-    if (added) {
-      toast(`Upload finished: ${added} new photo${added === 1 ? "" : "s"}`);
+    if (added > (last.announced || 0)) {
+      toast(`Upload finished: ${added - (last.announced || 0)} new photo${added - (last.announced || 0) === 1 ? "" : "s"}`);
+      last.announced = added;
       batchFaces = { batch: last.id, el: h("section.faces-sec.batch-faces", h("p.muted", h("span.spinner"), " Looking for faces in these photos…")), ready: false };
       whenFacesFound();
     }
     renderDetails();
   }
+  if (clearBtn) {
+    clearBtn.hidden = !queue.length;
+    clearBtn.disabled = left > 0;
+    clearBtn.title = left ? "You can start a new batch once this upload has finished" : "";
+  }
+  const retryable = failed().length;
   const lastId = last?.id;
   clear(summaryEl,
     queue.length ? h("p", `${done} uploaded · ${skip} skipped · ${err} failed${left ? ` · ${left} to go` : ""}${ask ? ` (${ask} waiting for you)` : ""}`) : null,
+    retryable > 1 ? h("button", { type: "button", onclick: () => retry(failed()) }, `Retry the ${retryable} that failed`) : null,
     !left && lastId ? h("a.button.primary", { href: `#/?batch=${lastId}&select=all` }, "Review this batch (all selected) →") : null,
     !left && lastId && batchFaces?.batch === lastId ? batchFaces.el : null);
 }
@@ -361,6 +427,7 @@ export function renderUploadPage(root) {
   detailsEl = h("div.batch-details.card");
   askEl = h("section.card.dup-ask", { hidden: true });
   askShown = null;
+  clearBtn = h("button.up-clear", { type: "button", onclick: clearList }, "Clear list and start a new batch");
   keepCamera = state.me.upload_exif === "use";
   const siteDefault = keepCamera ? "keep" : "remove";
   const cameraNote = h("p.muted.camera-note");
@@ -379,7 +446,7 @@ export function renderUploadPage(root) {
   renderSummary();
   renderDetails();
   clear(root, h("div.page",
-    h("h1", "Upload"),
+    h("div.up-head", h("h1", "Upload"), clearBtn),
     h("p.muted", "Export from Lightroom as JPEG: sRGB, full size, quality 85–90. Exact copies are skipped automatically, and you're asked about files whose name is already here or that look like a photo already here (even edited, cropped or scanned again)."),
     askEl, detailsEl, cameraCard, drop, summaryEl, listEl));
   renderAsk();

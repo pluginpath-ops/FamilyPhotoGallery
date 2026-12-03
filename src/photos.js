@@ -1,6 +1,6 @@
 import { HttpError, json, rawJson, body, parseJson, placeholders, randomId } from "./util.js";
 import { requireUploader, requireAdmin, canView, uploadExif } from "./auth.js";
-import { buildFtsQuery, applyPhotoEdits, ftsStatements, bumpRev } from "./edits.js";
+import { buildFtsQuery, applyPhotoEdits, ftsStatements, bumpRev, currentValue } from "./edits.js";
 import { buildHeader } from "./metadata.js";
 import { checkStripped, swapsAxes } from "../public/js/lib/jpeg.js";
 import { photoFilename, nameKey } from "../public/js/lib/names.js";
@@ -170,6 +170,37 @@ export async function editPhotos(request, env, device, id) {
   if (!ids.length) throw new HttpError(400, "No photos");
   const count = await applyPhotoEdits(env, device, ids, changes);
   return json({ ok: true, edits: count, rev: await getRev(env) });
+}
+
+const COPY_FIELDS = ["date_text", "place", "city", "state", "country", "geo", "caption"];
+
+/**
+ * POST /api/photos/:id/take-over { from, prefer: 'from' | 'keep' }
+ * Of two copies of the same picture, photo :id stays and `from` goes: its details are copied over first, then it's
+ * deleted (to the trash, or flagged for deletion from an untrusted browser). People and tags are added together; for
+ * the other fields `prefer` says whose value wins when both have one ('from' when a new upload replaces an older copy,
+ * whose details were filled in by hand; 'keep' fills only what the kept photo is missing). Both steps are ordinary
+ * edits, so they show in each photo's history and can be undone.
+ */
+export async function takeOver(request, env, device, id) {
+  const b = await body(request);
+  const from = Number(b.from);
+  if (!Number.isInteger(from) || from === id) throw new HttpError(400, "Which photo should it take over from?");
+  const [keep, old] = await Promise.all([loadPhoto(env, id), loadPhoto(env, from)]);
+  if (keep.deleted_at) throw new HttpError(409, `#${id} is in the trash`);
+  const preferOld = b.prefer === "from";
+  const changes = {};
+  for (const f of COPY_FIELDS) {
+    const o = currentValue(old, f), k = currentValue(keep, f);
+    if (o !== null && (k === null || preferOld)) changes[f] = { value: o };
+  }
+  for (const f of ["people", "tags"]) {
+    const add = currentValue(old, f);
+    if (add.length) changes[f] = { add };
+  }
+  const copied = await applyPhotoEdits(env, device, [id], changes);
+  if (!old.deleted_at) await applyPhotoEdits(env, device, [from], { deleted: { value: true } });
+  return json({ ok: true, copied: Object.keys(changes), rev: await getRev(env), edits: copied });
 }
 
 // ---------- download with metadata written in ----------

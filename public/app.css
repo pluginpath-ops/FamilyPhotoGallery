@@ -166,16 +166,38 @@ nav.bottom { display: none; }
 .lb-top .icon-btn:hover { background: rgba(255,255,255,.15); }
 .lb-nav { position: absolute; top: 50%; transform: translateY(-50%); color: #fff; background: rgba(0,0,0,.35) !important; }
 .lb-nav.prev { left: 10px; } .lb-nav.next { right: 10px; }
-.lb-caption { position: absolute; left: 0; right: 0; bottom: 0; padding: 30px 16px max(14px, env(safe-area-inset-bottom)); background: linear-gradient(transparent, rgba(0,0,0,.6)); display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 14px; pointer-events: none; }
+/* Under the photo: what's known (each a button that opens that field) and "+ When?" style prompts for the rest. */
+.lb-caption { position: absolute; left: 0; right: 0; bottom: 0; padding: 30px 16px max(14px, env(safe-area-inset-bottom)); background: linear-gradient(transparent, rgba(0,0,0,.6)); display: flex; align-items: flex-end; gap: 10px; font-size: 14px; pointer-events: none; }
 .lb-caption:empty { display: none; }
+.lb-caption button { pointer-events: auto; }
+.lb-facts { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.lb-fact { min-height: 34px; padding: 5px 12px; border-radius: 999px; font-size: 14px; color: #fff; background: rgba(0,0,0,.35); border: 1px solid rgba(255,255,255,.28); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lb-fact.when { font-weight: 600; }
+.lb-fact.empty { border-style: dashed; color: rgba(255,255,255,.85); }
+.lb-fact:hover { background: rgba(255,255,255,.18); }
+/* Edit: a labelled accent button in the top bar (opens/closes the details panel). */
+.lb-edit { flex: none; align-self: center; display: inline-flex; align-items: center; gap: 6px; height: 38px; margin-left: 6px; padding: 0 16px 0 12px; border-radius: 999px; border: 0; background: var(--accent); color: var(--accent-fg); font-size: 15px; font-weight: 600; box-shadow: 0 2px 8px rgba(0,0,0,.35); }
+.lb-edit .icon { width: 18px; height: 18px; }
+.lb-edit:hover { filter: brightness(1.08); }
+.lb-edit.on { background: rgba(255,255,255,.2); color: #fff; box-shadow: none; }
 .lb-info { width: 380px; flex: none; background: var(--bg); color: var(--fg); overflow-y: auto; display: none; border-left: 1px solid var(--line); }
 .lb.info-open .lb-info { display: block; }
 .lb.info-open .lb-caption { display: none; }
+.lb-sheet-head { display: none; }
 @media (hover: none) { .lb-nav { display: none; } }
 @media (max-width: 860px) {
   .lb { flex-direction: column; }
-  .lb-info { width: auto; max-height: 58vh; border-left: 0; border-radius: 16px 16px 0 0; padding-bottom: env(safe-area-inset-bottom); }
+  .lb-info { width: auto; max-height: 62vh; border-left: 0; border-radius: 16px 16px 0 0; padding-bottom: env(safe-area-inset-bottom); }
   .lb.info-open .lb-main { flex: 1; }
+  /* The bar sits below the photo instead of over it, so it never hides part of the picture. */
+  .lb-main { display: flex; flex-direction: column; }
+  .lb-stage { position: relative; inset: auto; flex: 1; min-height: 0; }
+  .lb-caption { position: static; padding: 10px 12px max(12px, env(safe-area-inset-bottom)); background: #111; border-top: 1px solid #262626; }
+  .lb-fact { min-height: 40px; font-size: 15px; }
+  .lb-sheet-head { display: flex; align-items: center; gap: 10px; position: sticky; top: 0; z-index: 2; padding: 14px 16px 10px; background: var(--bg); border-bottom: 1px solid var(--line); touch-action: none; }
+  .lb-sheet-head .grab { position: absolute; top: 5px; left: 50%; width: 40px; height: 4px; margin-left: -20px; border-radius: 2px; background: var(--line); }
+  .lb-sheet-title { flex: 1; font-size: 16px; }
+  .lb-done { min-height: 36px; padding: 4px 18px; border-radius: 999px; }
 }
 .info { padding: 16px; display: grid; gap: 14px; }
 .field { display: grid; gap: 4px; }
@@ -255,6 +277,9 @@ dialog.dlg h2 { margin: 0; font-size: 18px; }
 .up-item.done .status { color: #2a9d55; }
 .up-item.error .status { color: var(--danger); white-space: normal; }
 .up-item .see { white-space: nowrap; }
+.up-item .retry { white-space: nowrap; font-weight: 600; }
+.up-head { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; }
+.up-head h1 { margin-right: auto; }
 .name-dup-all { display: inline-flex; gap: 6px; align-items: center; }
 
 .people-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 18px 12px; }

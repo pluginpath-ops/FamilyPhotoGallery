@@ -180,13 +180,14 @@ async function duplicates(body) {
         p.original_filename ? [h("br"), h("small.muted", p.original_filename)] : null,
         facts ? [h("br"), h("small", facts)] : null,
         p.people || p.tags || p.caption ? [h("br"), h("small.muted", [p.people && `${p.people} ${p.people === 1 ? "person" : "people"}`, p.tags && `${p.tags} tag${p.tags === 1 ? "" : "s"}`, p.caption && "caption"].filter(Boolean).join(", "))] : null),
-      h("button.danger", { type: "button", onclick: () => deleteOne(p, pair) }, "Delete this one"));
+      h("button.danger", { type: "button", onclick: () => deleteOne(p, other, pair) }, "Delete this one"));
     return box;
   };
-  const deleteOne = async (p, pair) => {
+  // The one kept gets what only the deleted one knew (date, place, caption where it has none; people and tags added).
+  const deleteOne = async (p, other, pair) => {
     try {
-      await api(`/api/photos/${p.id}/edit`, { method: "POST", body: { deleted: { value: true } } });
-      clear(pair, h("p", `#${p.id} moved to the trash. `,
+      const r = await api(`/api/photos/${other.id}/take-over`, { method: "POST", body: { from: p.id, prefer: "keep" } });
+      clear(pair, h("p", `#${p.id} moved to the trash${r.edits ? `; its details were copied to #${other.id}` : ""}. `,
         h("button.link", { type: "button", onclick: async () => { await api(`/api/admin/photos/${p.id}/restore`, { method: "POST" }); toast("Restored"); again(); } }, "Undo")));
     } catch (e) { toast(e.message, { error: true }); }
   };
@@ -199,7 +200,8 @@ async function duplicates(body) {
   clear(body,
     h("p.muted", "Pairs of photos that may be the same picture: the same shot edited, cropped, re-exported or scanned twice, or uploaded anyway with a file name that was already here. " +
       "Closest look-alikes come first; the last of those are often just two shots of the same scene, and pairs that only share a file name come after them. " +
-      "Delete the one you don't want (it goes to the trash, so it can be restored), or keep both if they're different photos."),
+      "Delete the one you don't want (it goes to the trash, so it can be restored), or keep both if they're different photos. " +
+      "Whatever only the deleted one had (date, place, caption, people, tags) is copied to the one you keep."),
     check,
     r.pairs.length
       ? h("div.dupe-list", r.pairs.map((x) => {

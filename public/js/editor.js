@@ -179,6 +179,7 @@ export function renderInfo(photo, { onChange, onDeleted }) {
       onAdd: chipSaver(peopleStatus, async (it) => chipDone("people", await save(id, { people: { add: [it.create ? { name: it.create } : it.id] } }), it.create ? loadPeople : null)),
       onRemove: chipSaver(peopleStatus, async (it) => chipDone("people", await save(id, { people: { remove: [it.id] } }))),
     }), provNote(photo, "people"));
+  peopleField.dataset.field = "people";
 
   // Faces found in the photo: tap one to name it (or confirm a suggestion).
   const canScan = me.can_upload || me.is_admin;

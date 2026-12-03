@@ -31,6 +31,8 @@ export async function fingerprintList({ fresh = false } = {}) {
 
 /** Note a photo fingerprinted in this tab, so later checks see it straight away. */
 export const remember = (id, fp) => { const w = words(fp); if (w) local.set(id, w); };
+/** A photo deleted in this tab: don't compare later files with it. */
+export const forget = (id) => { server?.delete(id); local.delete(id); };
 
 /** How alike, in words, from the distance findMatches gives (0–128 bits). */
 export const closeness = (dist) => (dist <= 4 ? "looks identical" : dist <= 14 ? "looks very similar" : "looks similar, could be another shot");
@@ -62,7 +64,8 @@ export async function conflictView({ file, preview, matches, inBatch }) {
   const body = h("div.look-dups",
     h("p.muted", look
       ? "It may be the same picture edited, cropped, re-exported or scanned again. Skip it, or upload it anyway: it will be marked as a possible duplicate, so it can be sorted out later (Admin → Duplicates)."
-      : "Usually that means it's already uploaded, but cameras reuse names like IMG_0001, so compare the pictures. Skip it, or upload it anyway; unless they plainly look different, it's marked as a possible duplicate (Admin → Duplicates)."),
+      : "Usually that means it's already uploaded, but cameras reuse names like IMG_0001, so compare the pictures. Skip it, or upload it anyway; unless they plainly look different, it's marked as a possible duplicate (Admin → Duplicates).",
+      matches.length ? ` Or replace ${matches.length === 1 ? "the one" : "the ones"} here with the new file: date, people, place, caption and tags are copied over to it, and the old ${matches.length === 1 ? "one goes" : "ones go"} to the trash.` : ""),
     h("div.look-dup",
       h("div.look-dup-new", blobImg(preview), h("small", h("strong", file.name), h("br"), "New")),
       h("div.look-dup-old", old)));

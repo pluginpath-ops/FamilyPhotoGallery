@@ -1,6 +1,6 @@
 // Full-screen viewer: swipe/arrow navigation, double-tap and pinch zoom, info panel with editors.
 import { api, state, imgUrl, thumbUrl } from "./api.js";
-import { h, clear, iconButton, toast } from "./ui.js";
+import { h, clear, icon, iconButton, toast } from "./ui.js";
 import { renderInfo } from "./editor.js";
 import { downloadOne } from "./download.js";
 import { formatRange } from "./lib/dates.js";
@@ -14,8 +14,9 @@ export class Lightbox {
     this.o = opts;
     this.cache = new Map();
     this.id = null;
-    // Info panel: open by default on wide screens, closed on phones; remembered per browser.
-    this.infoOpen = (() => { try { const v = localStorage.getItem("lb-info"); return v === null ? innerWidth > 860 : v === "1"; } catch { return innerWidth > 860; } })();
+    // Info panel: on wide screens open by default and remembered per browser; on phones it starts closed, and the
+    // bar under the photo (what's known, or "+ When?" "+ Who?" "+ Where?") opens it.
+    this.infoOpen = this.phone() ? false : (() => { try { return localStorage.getItem("lb-info") !== "0"; } catch { return true; } })();
     this.el = h("div.lb", { hidden: true, role: "dialog", "aria-modal": "true", "aria-label": "Photo viewer" });
     this.stage = h("div.lb-stage");
     this.thumb = h("img.lb-thumb", { alt: "" });
@@ -24,19 +25,28 @@ export class Lightbox {
     this.stage.append(this.thumb, this.img, this.faceLayer);
     this.showFaces = (() => { try { return localStorage.getItem("lb-faces") === "1"; } catch { return false; } })();
     this.caption = h("div.lb-caption");
-    this.info = h("aside.lb-info");
+    // The info panel: a side panel on wide screens, a sheet over the lower part of the photo on phones (with a
+    // handle and Done, and it can be dragged down to close).
+    this.infoBody = h("div.lb-info-body");
+    const sheetHead = h("div.lb-sheet-head", h("span.grab", { "aria-hidden": "true" }), h("strong.lb-sheet-title", "Details"),
+      h("button.primary.lb-done", { type: "button", onclick: () => this.setInfo(false) }, "Done"));
+    this.info = h("aside.lb-info", sheetHead, this.infoBody);
+    let drag = null;
+    sheetHead.addEventListener("pointerdown", (e) => { if (!e.target.closest("button")) drag = e.clientY; });
+    sheetHead.addEventListener("pointerup", (e) => { if (drag !== null && e.clientY - drag > 50) this.setInfo(false); drag = null; });
     const top = h("div.lb-top",
       iconButton("close", "Close (Esc)", () => this.o.onClose()),
       h("span.spacer"),
       this.faceBtn = iconButton("face", "Show faces (f)", () => this.toggleFaces()),
       this.shareBtn = iconButton("share", "Share a view-only link to this photo", () => this.id && shareDialog(this.id)),
       iconButton("download", "Download", () => this.id && downloadOne(this.id)),
-      this.infoBtn = iconButton("info", "Info and edit (i)", () => this.toggleInfo()));
+      this.infoBtn = h("button.lb-edit", { type: "button", title: "Info and edit (i)", onclick: () => this.toggleInfo() }, icon("edit"), h("span", "Edit")));
     this.prevBtn = iconButton("left", "Previous", () => this.step(-1), ".lb-nav.prev");
     this.nextBtn = iconButton("right", "Next", () => this.step(1), ".lb-nav.next");
     this.el.append(h("div.lb-main", this.stage, top, this.prevBtn, this.nextBtn, this.caption), this.info);
     document.body.append(this.el);
     this.el.classList.toggle("info-open", this.infoOpen);
+    this.infoBtn.classList.toggle("on", this.infoOpen);
     new ResizeObserver(() => this.drawFaces()).observe(this.stage);
     this.setupGestures();
     document.addEventListener("keydown", (e) => {
@@ -51,10 +61,26 @@ export class Lightbox {
 
   get isOpen() { return !this.el.hidden; }
 
-  toggleInfo() {
-    this.infoOpen = !this.infoOpen;
-    try { localStorage.setItem("lb-info", this.infoOpen ? "1" : "0"); } catch {}
-    this.el.classList.toggle("info-open", this.infoOpen);
+  toggleInfo() { this.setInfo(!this.infoOpen); }
+
+  setInfo(open) {
+    if (!open) this.flushEdits();
+    this.infoOpen = open;
+    this.infoBtn.classList.toggle("on", open);
+    // Remembered on wide screens only: on a phone the sheet covers the photo, so each visit starts with it closed.
+    if (!this.phone()) try { localStorage.setItem("lb-info", open ? "1" : "0"); } catch {}
+    this.el.classList.toggle("info-open", open);
+  }
+
+  phone() { return matchMedia("(max-width: 860px)").matches; }
+
+  /** Open the panel at one field ("date_text", "people", "place"), ready to type. */
+  editField(key) {
+    this.setInfo(true);
+    const f = this.info.querySelector(`[data-key="${key}"]`) || this.info.querySelector(`[data-field="${key}"] input`);
+    if (!f) return;
+    f.focus({ preventScroll: true });
+    f.closest(".field")?.scrollIntoView({ block: "nearest" });
   }
 
   toggleFaces() {
@@ -104,6 +130,7 @@ export class Lightbox {
     if (this.id !== id) this.flushEdits();
     this.shareBtn.hidden = !!state.me?.viewer;
     this.infoBtn.title = state.me?.viewer ? "Info (i)" : "Info and edit (i)";
+    clear(this.infoBtn, icon(state.me?.viewer ? "info" : "edit"), h("span", state.me?.viewer ? "Info" : "Edit"));
     const wasHidden = this.el.hidden;
     this.el.hidden = false;
     document.documentElement.classList.add("lb-lock");
@@ -117,7 +144,7 @@ export class Lightbox {
     clear(this.caption);
     this.photo = null;
     this.drawFaces();
-    clear(this.info, h("p.muted", "Loading…"));
+    clear(this.infoBody, h("p.muted", "Loading…"));
     const ids = this.o.getIds();
     const i = ids.indexOf(id);
     this.prevBtn.hidden = i <= 0;
@@ -129,7 +156,7 @@ export class Lightbox {
   async render(id, force = false) {
     const seq = (this.seq = (this.seq || 0) + 1);
     let p;
-    try { p = await this.load(id, force); } catch (e) { if (this.id === id) clear(this.info, h("p.error", e.message)); return; }
+    try { p = await this.load(id, force); } catch (e) { if (this.id === id) clear(this.infoBody, h("p.error", e.message)); return; }
     if (this.id !== id || seq !== this.seq) return; // a newer render is on its way
     const src = imgUrl(p.display_key);
     if (this.img.getAttribute("src") !== src) {
@@ -139,17 +166,23 @@ export class Lightbox {
     this.photo = p;
     this.drawFaces();
     const when = p.date_from ? (p.date_text || formatRange(p.date_from, p.date_to)) : null;
+    // Under the photo: what's known, each one a button to edit it, and big "+ When?" prompts for what isn't.
+    const editable = !state.me?.viewer;
+    const fact = (key, value, prompt) => value
+      ? h(`button.lb-fact${key === "date_text" ? ".when" : ""}`, { type: "button", onclick: () => this.editField(key) }, value)
+      : editable ? h("button.lb-fact.empty", { type: "button", onclick: () => this.editField(key) }, `+ ${prompt}`) : null;
     clear(this.caption,
-      when ? h("strong", when) : null,
-      p.people.length ? h("span", p.people.map((x) => x.name).join(", ")) : null,
-      p.place ? h("span", p.place) : null);
+      h("div.lb-facts",
+        fact("date_text", when, "When?"),
+        fact("people", p.people.map((x) => x.name).join(", "), "Who?"),
+        fact("place", p.place || [p.city, p.state, p.country].filter(Boolean).join(", "), "Where?")));
     // Keep focus on the same field across the re-render (saving one field happens when you tap the next).
     const fields = () => [...this.info.querySelectorAll("input, textarea")];
     const focused = fields().indexOf(document.activeElement);
     const scroll = this.info.scrollTop;
     // Text typed into another field while this save was in flight must survive the rebuild.
     const unsaved = fields().filter((f) => f.isDirty?.()).map((f) => [f.dataset.key, f.value]);
-    clear(this.info, renderInfo(p, {
+    clear(this.infoBody, renderInfo(p, {
       onChange: async () => { await this.render(id, true); this.o.onChanged(id); },
       onDeleted: () => { this.cache.delete(id); this.o.onChanged(id); const ids = this.o.getIds(); ids.length > 1 ? this.step(1) || this.step(-1) : this.o.onClose(); },
     }));
@@ -249,7 +282,8 @@ export class Lightbox {
       if (this.z.s === 1) {
         this.img.style.transform = this.thumb.style.transform = "";
         if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy)) this.step(dx < 0 ? 1 : -1);
-        else if (dy > 90 && e.pointerType === "touch") this.o.onClose();
+        else if (dy > 90 && e.pointerType === "touch") this.infoOpen && this.phone() ? this.setInfo(false) : this.o.onClose();
+        else if (dy < -70 && e.pointerType === "touch") this.setInfo(true); // swipe up for the details
       }
       // Double-tap to zoom on touch screens.
       if (e.pointerType === "touch" && Math.abs(dx) < 10 && Math.abs(dy) < 10) {
