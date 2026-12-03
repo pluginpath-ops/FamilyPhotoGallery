@@ -631,6 +631,40 @@ export function cameraChanges(c) {
   return out;
 }
 
+// ---------- "When" from each file's own date ----------
+/** A file's date (its camera's "date taken", or else when the file was last changed) as a When value: "4 Jul 1998". */
+export function fileDay(s) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s || "");
+  return m && +m[1] >= 1826 && +m[2] >= 1 && +m[2] <= 12 && +m[3] >= 1 && +m[3] <= 31 ? `${+m[3]} ${MONTHS[m[2] - 1]} ${m[1]}` : null;
+}
+
+/**
+ * POST /api/photos/file-dates { ids (≤ 100), apply: bool, replace: bool } — set When from each photo's file date.
+ * Only the admin's photos, or the uploader's own (the file dates are theirs; nobody else sees them).
+ * Without `apply`: { asked, usable, without_when, from, to, years: { "2023": n } } to show first. With it: { changed }.
+ * `replace` also overwrites a When that's already set. Each change is an ordinary edit, so it can be undone.
+ */
+export async function useFileDates(request, env, device) {
+  requireUploader(device);
+  const b = await body(request);
+  const ids = [...new Set((Array.isArray(b.ids) ? b.ids : []).map(Number).filter(Number.isInteger))].slice(0, 100);
+  if (!ids.length) throw new HttpError(400, "No photos");
+  const { results } = await env.DB.prepare(`SELECT id, scanned_at, date_text, uploaded_by, replaced_by FROM photos WHERE deleted_at IS NULL AND id IN (${placeholders(ids.length)})`).bind(...ids).all();
+  const usable = results.filter((p) => (device.is_admin || (p.replaced_by || p.uploaded_by) === device.id) && fileDay(p.scanned_at));
+  const todo = usable.filter((p) => b.replace || !p.date_text);
+  if (!b.apply) {
+    const days = usable.map((p) => p.scanned_at.slice(0, 10)).sort();
+    const years = {};
+    for (const d of days) years[d.slice(0, 4)] = (years[d.slice(0, 4)] || 0) + 1;
+    return json({ asked: ids.length, usable: usable.length, without_when: usable.filter((p) => !p.date_text).length, from: days[0] || null, to: days.at(-1) || null, years });
+  }
+  const byDay = new Map();
+  for (const p of todo) { const d = fileDay(p.scanned_at); (byDay.get(d) || byDay.set(d, []).get(d)).push(p.id); }
+  let changed = 0;
+  for (const [day, list] of byDay) changed += await applyPhotoEdits(env, device, list, { date_text: { value: day } });
+  return json({ changed });
+}
+
 export const newBatchId = () => `${new Date().toISOString().slice(0, 10)}-${randomId(3)}`;
 
 // ---------- export ----------

@@ -32,6 +32,9 @@ let batchFaces = null; // { batch, el, ready }: the "who's in this upload" secti
 const listeners = new Set();
 export const onUploaded = (fn) => listeners.add(fn);
 
+/** A time as local wall-clock ISO (like camera dates), so a file changed late in the evening keeps its own day. */
+const localIso = (ms) => new Date(ms - new Date(ms).getTimezoneOffset() * 60000).toISOString().slice(0, 19);
+
 async function putBlob(kind, sha, bytes) {
   const res = await api(`/api/upload/${kind}/${sha}`, { method: "PUT", body: bytes, headers: { "content-type": "image/jpeg" } });
   return res.key;
@@ -71,7 +74,7 @@ export async function uploadFile(file, batch, onStatus = () => {}, edits = () =>
       orientation: s.orientation,
       original_filename: file.name,
       source: s.source, // the raw file it was developed from, if Lightroom recorded it (admin only; not in downloads)
-      scanned_at: s.scannedAt || new Date(file.lastModified).toISOString().slice(0, 19),
+      scanned_at: s.scannedAt || localIso(file.lastModified),
       batch_id: batch,
       // The camera's date and place are only sent when they're to be kept; otherwise they never leave this computer.
       camera: keepCamera ? s.camera : undefined,
@@ -112,7 +115,7 @@ export async function replaceWithFile(id, file, onStatus = () => {}) {
       sha256: sha, display_key: displayKey, mid_key: midKey, mid_edge: d.mid.edge, mid_quality: d.mid.quality, thumb_key: thumbKey,
       width: s.width, height: s.height, thumb_w: d.thumb.w, thumb_h: d.thumb.h, orientation: s.orientation,
       original_filename: file.name, source: s.source,
-      scanned_at: s.scannedAt || new Date(file.lastModified).toISOString().slice(0, 19),
+      scanned_at: s.scannedAt || localIso(file.lastModified),
       phash,
     },
   });

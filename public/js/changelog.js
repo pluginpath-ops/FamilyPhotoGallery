@@ -2,6 +2,13 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 12, date: "2026-12-04", title: "Dates from the files, and faces that turn",
+    items: [
+      "Whoever uploaded photos can fill in their When from the files' own dates: select them, Edit, then Use file dates… It shows the dates first, and only fills photos without a When unless you say so.",
+      "Rotating a photo now turns the faces' pictures with it (ones already sideways are fixed as well).",
+    ],
+  },
+  {
     id: 11, date: "2026-12-03", title: "Ask for a better copy, and rotate several at once",
     items: [
       "In a photo's details: Ask for… a better copy (if it's blurry, faded, crooked or cut off, it can be scanned or edited again), or for the slide or print itself to be found and kept. Add a note if it helps.",

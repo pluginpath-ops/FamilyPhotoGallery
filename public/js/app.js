@@ -7,6 +7,7 @@ import { h, clear, $, icon, iconButton, toast, dialog, confirmDialog, chipInput 
 import { Grid, R } from "./grid.js";
 import { Lightbox } from "./lightbox.js";
 import { bulkEdit, rotateMany } from "./editor.js";
+import { fixCrops } from "./faces.js";
 import { downloadZip, downloadFiles } from "./download.js";
 import { renderUploadPage, onUploaded } from "./upload.js";
 import { renderPeoplePage, leaderboardDialog } from "./people-page.js";
@@ -526,6 +527,8 @@ async function boot() {
   onRoute();
   poll();
   if (!state.me.viewer && !state.me.name) askName();
+  // Face crops of photos rotated since their faces were found are re-cut quietly (browsers that can upload).
+  setTimeout(() => fixCrops(), 5000);
 }
 
 // Your own uploads aren't news to you.

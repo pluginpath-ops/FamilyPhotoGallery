@@ -4,7 +4,7 @@
 // rows and does tiny running-average updates. Naming a face is logged in `edits` (entity 'face', field
 // 'person', value { p: personId|null, s: status }) and also adds the person to the photo through a normal
 // photo edit, so revert and trust work exactly as for typed edits.
-import { HttpError, json, rawJson, body, placeholders } from "./util.js";
+import { HttpError, json, rawJson, body, placeholders, forgetCachedJson } from "./util.js";
 import { requireUploader } from "./auth.js";
 import { applyPhotoEdits, createPerson, bumpRev, editStatus, checkRate } from "./edits.js";
 import { hexToF32, bytesToF32, addToCentroid, removeFromCentroid } from "../public/js/lib/faces.js";
@@ -50,7 +50,7 @@ export async function saveFaces(request, env, device, photoId) {
   const b = await body(request);
   const source = String(b.source || "").slice(0, 60);
   if (!source) throw new HttpError(400, "source required");
-  const photo = await env.DB.prepare("SELECT id, faces_scanned FROM photos WHERE id = ?").bind(photoId).first();
+  const photo = await env.DB.prepare("SELECT id, faces_scanned, orientation FROM photos WHERE id = ?").bind(photoId).first();
   if (!photo) throw new HttpError(404, "No such photo");
   if (photo.faces_scanned) return json({ already: true, clusters: [] }, { status: 409 });
 
@@ -79,14 +79,60 @@ export async function saveFaces(request, env, device, photoId) {
     const made = await env.DB.batch(fresh.map((f) => env.DB.prepare("INSERT INTO face_clusters (centroid, count) VALUES (?, 1) RETURNING id").bind(blob(f.emb))));
     fresh.forEach((f, i) => (f.cluster = made[i].results[0].id));
   }
+  // The orientation the crops were cut at (the browser's copy of the photo); if it's since been rotated, they're re-cut.
+  const cropO = Number.isInteger(b.orientation) && b.orientation >= 1 && b.orientation <= 8 ? b.orientation : photo.orientation;
   const stmts = faces.map((f) => env.DB.prepare(
-    "INSERT INTO faces (photo_id, x, y, w, h, embedding, source, score, crop_key, cluster_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-    .bind(photoId, f.x, f.y, f.w, f.h, blob(f.emb), source, f.score, f.crop_key, f.cluster));
+    "INSERT INTO faces (photo_id, x, y, w, h, embedding, source, score, crop_key, cluster_id, crop_o) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .bind(photoId, f.x, f.y, f.w, f.h, blob(f.emb), source, f.score, f.crop_key, f.cluster, cropO));
   for (const [id, c] of clusters) stmts.push(env.DB.prepare("UPDATE face_clusters SET centroid = ?, count = ?, updated_at = datetime('now') WHERE id = ?").bind(blob(c.centroid), c.count, id));
   stmts.push(bumpRev(env.DB), bumpFaces(env.DB));
   stmts.push(env.DB.prepare("UPDATE photos SET faces_scanned = ?, rev = (SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'rev') WHERE id = ?").bind(source, photoId));
   await env.DB.batch(stmts);
   return json({ clusters: faces.map((f) => f.cluster) });
+}
+
+// ---------- re-cutting face crops after a rotation ----------
+const STALE = "f.crop_key IS NOT NULL AND f.crop_o IS NOT p.orientation AND p.deleted_at IS NULL";
+
+/** GET /api/faces/recrop — photos whose face crops show it the way it stood before a rotation: { remaining, photos: [[id, display_key, orientation, [[face, x, y, w, h]]]] }. */
+export async function recropTodo(env, device) {
+  requireUploader(device);
+  const [list, n] = await env.DB.batch([
+    env.DB.prepare(`SELECT json_group_array(json_array(p.id, p.display_key, p.orientation,
+        (SELECT json_group_array(json_array(f.id, f.x, f.y, f.w, f.h)) FROM faces f WHERE f.photo_id = p.id AND ${STALE}))) AS j
+      FROM (SELECT DISTINCT f.photo_id AS id FROM faces f JOIN photos p ON p.id = f.photo_id WHERE ${STALE} LIMIT 20) t JOIN photos p ON p.id = t.id`),
+    env.DB.prepare(`SELECT COUNT(DISTINCT f.photo_id) AS n FROM faces f JOIN photos p ON p.id = f.photo_id WHERE ${STALE}`),
+  ]);
+  const photos = JSON.parse(list.results[0].j).map(([id, d, o, faces]) => [id, d, o, typeof faces === "string" ? JSON.parse(faces) : faces]);
+  return json({ remaining: n.results[0].n, photos });
+}
+
+/**
+ * POST /api/faces/recrop { photo, orientation, crops: [{ id, crop_key }] } — new crops cut at `orientation`. Ignored
+ * if the photo has been turned again meanwhile. The old crops are deleted from storage.
+ */
+export async function saveRecrop(request, env, device) {
+  requireUploader(device);
+  const b = await body(request);
+  const photoId = Number(b.photo), o = Number(b.orientation);
+  const crops = (Array.isArray(b.crops) ? b.crops : []).filter((c) => Number.isInteger(c?.id) && CROP_RE.test(c.crop_key || "")).slice(0, MAX_FACES_PER_PHOTO);
+  if (!Number.isInteger(photoId) || !crops.length) throw new HttpError(400, "Nothing to save");
+  const p = await env.DB.prepare("SELECT orientation FROM photos WHERE id = ?").bind(photoId).first();
+  if (!p || p.orientation !== o) return json({ ok: true, saved: 0 }); // turned again: the next round re-cuts them
+  const heads = await Promise.all(crops.map((c) => env.BUCKET.head(c.crop_key)));
+  if (heads.some((x) => !x)) throw new HttpError(400, "Upload the crops first");
+  const ids = crops.map((c) => c.id);
+  const { results: old } = await env.DB.prepare(`SELECT id, crop_key FROM faces WHERE photo_id = ? AND id IN (${placeholders(ids.length)})`).bind(photoId, ...ids).all();
+  const known = new Map(old.map((r) => [r.id, r.crop_key]));
+  const mine = crops.filter((c) => known.has(c.id));
+  if (!mine.length) return json({ ok: true, saved: 0 });
+  await env.DB.batch([
+    ...mine.map((c) => env.DB.prepare("UPDATE faces SET crop_key = ?, crop_o = ? WHERE id = ? AND photo_id = ?").bind(c.crop_key, o, c.id, photoId)),
+    setPhotoRev(env.DB, [photoId]), bumpRev(env.DB), forgetCachedJson(env.DB, "people"),
+  ]);
+  const gone = mine.map((c) => known.get(c.id)).filter((k) => k && !mine.some((c) => c.crop_key === k));
+  if (gone.length) await env.BUCKET.delete(gone).catch(() => {});
+  return json({ ok: true, saved: mine.length });
 }
 
 /** GET /api/faces/groups — groups with unconfirmed faces, biggest first, plus how many photos await scanning. */

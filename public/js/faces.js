@@ -3,7 +3,7 @@
 // boxes, 128-number descriptors and small crops. face-api and its models (~13 MB) load only when scanning.
 import { api, state, loadPeople, imgUrl, matchPeople, ApiError } from "./api.js";
 import { h, clear, toast, dialog, chipInput } from "./ui.js";
-import { fromUpright, nearestCluster, addToCentroid, f32ToHex, hexToF32, nms, regroup } from "./lib/faces.js";
+import { fromUpright, toUpright, nearestCluster, addToCentroid, f32ToHex, hexToF32, nms, regroup } from "./lib/faces.js";
 import { cropJpeg } from "./imaging.js";
 
 export const SOURCE = "face-api-1.7.15-ssd";
@@ -95,7 +95,7 @@ async function scanPhoto(faceapi, clusters, [id, displayKey, orientation]) {
     }
     let r;
     try {
-      r = await api(`/api/photos/${id}/faces`, { method: "POST", body: { source: SOURCE, faces: faces.map(({ desc, ...x }) => x) } });
+      r = await api(`/api/photos/${id}/faces`, { method: "POST", body: { source: SOURCE, orientation, faces: faces.map(({ desc, ...x }) => x) } });
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) return 0; // someone else scanned it meanwhile
       throw e;
@@ -108,6 +108,50 @@ async function scanPhoto(faceapi, clusters, [id, displayKey, orientation]) {
     });
     return faces.length;
   } finally { bmp.close?.(); fresh.delete(id); }
+}
+
+/**
+ * Re-cut the face crops of photos rotated since their faces were found (the crops are cut from the upright copy, so
+ * they'd still lie on their side). Runs quietly in a browser that can upload: after a rotation, and once per visit.
+ */
+let recropping = null;
+export function fixCrops() {
+  if (!(state.me?.can_upload || state.me?.is_admin)) return Promise.resolve(0);
+  if (recropping) { recropping.again = true; return recropping.done; }
+  const run = { again: false };
+  run.done = (async () => {
+    let fixed = 0;
+    try {
+      for (let round = 0; round < 50; round++) {
+        run.again = false;
+        const { photos } = await api("/api/faces/recrop");
+        if (!photos.length) { if (run.again) continue; break; }
+        let saved = 0;
+        for (const [id, displayKey, orientation, faces] of photos) {
+          try {
+            const res = await fetch(imgUrl(displayKey), { credentials: "same-origin" });
+            if (!res.ok) continue;
+            const bmp = await createImageBitmap(await res.blob());
+            try {
+              const crops = [];
+              for (const [faceId, x, y, w, h] of faces) {
+                const crop = await cropJpeg(bmp, toUpright({ x, y, w, h }, orientation), 160);
+                const { key } = await api(`/api/upload/f/${crop.sha}`, { method: "PUT", body: crop.bytes, headers: { "content-type": "image/jpeg" } });
+                crops.push({ id: faceId, crop_key: key });
+              }
+              const r = await api("/api/faces/recrop", { method: "POST", body: { photo: id, orientation, crops } });
+              saved += r.saved; fixed += r.saved;
+            } finally { bmp.close?.(); }
+          } catch (e) { console.warn(`Couldn't re-cut the faces of photo ${id}:`, e); }
+        }
+        if (!saved && !run.again) break; // nothing could be done this round (e.g. images failing): don't spin
+      }
+    } catch (e) { console.warn("Face crop check failed:", e); }
+    finally { recropping = null; }
+    return fixed;
+  })();
+  recropping = run;
+  return run.done;
 }
 
 /** How many photos uploaded in this tab are still waiting for the face finder. */

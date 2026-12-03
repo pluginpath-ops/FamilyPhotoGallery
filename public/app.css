@@ -617,3 +617,4 @@ dialog.dlg:has(.replace-compare) { width: min(760px, calc(100% - 24px)); }
   background: var(--ok); color: #0b2416; font-weight: 800; font-size: 14px; line-height: 1; display: grid; place-items: center; cursor: pointer; }
 .face-yes:hover { filter: brightness(1.1); }
 .face-yes:disabled { opacity: .5; }
+.opt-check { display: flex; gap: 8px; align-items: center; cursor: pointer; } .opt-check input { width: auto; }

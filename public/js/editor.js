@@ -5,7 +5,7 @@ import { parseDate, formatRange } from "./lib/dates.js";
 import { rotateOrientation } from "./lib/jpeg.js";
 import { renderTurned } from "./imaging.js";
 import { downloadOne } from "./download.js";
-import { nameFace, acceptSuggestion, faceLabel, scanAll } from "./faces.js";
+import { nameFace, acceptSuggestion, faceLabel, scanAll, fixCrops } from "./faces.js";
 import { addToAlbumDialog } from "./collections.js";
 import { requestsField } from "./requests.js";
 
@@ -166,6 +166,11 @@ async function rotate(photo, delta, { quiet = false } = {}) {
   }
 }
 
+/** Its face crops still show it the old way round: re-cut them, then show the new ones. */
+async function afterRotate(photo, onChange) {
+  if (photo.faces?.length && (await fixCrops())) onChange();
+}
+
 async function saveRotation(id, value, quiet) {
   if (!quiet) return save(id, { rotation: { value } });
   await api(`/api/photos/${id}/edit`, { method: "POST", body: { rotation: { value } } });
@@ -187,6 +192,7 @@ export async function rotateMany(ids, delta, onProgress = () => {}) {
     }
   };
   await Promise.all([work(), work()]);
+  if (done) fixCrops(); // their face crops, in the background
   if (failed) toast(`Rotated ${done}, but couldn't rotate ${failed}. Try those again.`, { error: true });
   return done;
 }
@@ -278,8 +284,8 @@ export function renderInfo(photo, { onChange, onDeleted }) {
   const actions = h("div.info-actions",
     downloadButtons(photo),
     h("div.tool-group",
-      canRotate ? iconButton("rotl", "Rotate left", async () => { if (await rotate(photo, -1)) onChange(); }) : null,
-      canRotate ? iconButton("rotr", "Rotate right", async () => { if (await rotate(photo, 1)) onChange(); }) : null,
+      canRotate ? iconButton("rotl", "Rotate left", async () => { if (await rotate(photo, -1)) { onChange(); afterRotate(photo, onChange); } }) : null,
+      canRotate ? iconButton("rotr", "Rotate right", async () => { if (await rotate(photo, 1)) { onChange(); afterRotate(photo, onChange); } }) : null,
       photo.deleted_at || photo.delete_flagged_by ? null : iconButton("trash", "Delete", async () => {
         if (!(await confirmDialog("Delete this photo?", me.status === "trusted" ? `It goes to the trash, where ${state.site.admin} can restore it.` : `It will be flagged for deletion. ${state.site.admin.charAt(0).toUpperCase() + state.site.admin.slice(1)} decides.`, "Delete", true))) return;
         if (await save(id, { deleted: { value: true } })) { toast(me.status === "trusted" ? "Moved to trash" : "Flagged for deletion"); onDeleted(); }
@@ -359,7 +365,7 @@ function renderReadOnly(photo) {
  * The details form used for a selection and for an upload batch: set date/place/caption, add people/tags.
  * `values` prefills it (from a previous call). Returns { changes, values } with new people already created, or null.
  */
-export async function detailsDialog(title, values = {}, { intro = null, applyLabel = "Apply" } = {}) {
+export async function detailsDialog(title, values = {}, { intro = null, applyLabel = "Apply", fileDates = false } = {}) {
   const people = [...(values.people || [])], tags = [...(values.tags || [])];
   let peopleBox, tagsBox;
   const date = h("input", { type: "text", value: values.date || "", placeholder: "Leave empty to keep each photo's date" });
@@ -388,8 +394,9 @@ export async function detailsDialog(title, values = {}, { intro = null, applyLab
     h("div.field", h("span.lbl", "Add people"), peopleBox),
     h("div.field", h("span.lbl", "Add tags"), tagsBox),
     h("label.field", h("span.lbl", "Caption"), caption)),
-    [{ label: "Cancel", value: false }, { label: applyLabel, value: true, primary: true }],
+    [{ label: "Cancel", value: false }, ...(fileDates ? [{ label: "Use file dates…", value: "filedates" }] : []), { label: applyLabel, value: true, primary: true }],
     { onOpen: () => (values.date || values.place ? null : date.focus()) });
+  if (ok === "filedates") return { fileDates: true };
   if (!ok) return null;
   // Create new people once, then reuse their ids everywhere.
   try {
@@ -431,7 +438,54 @@ export async function applyDetails(ids, changes, { quiet = false } = {}) {
 
 /** Bulk edit for a selection. */
 export async function bulkEdit(ids) {
-  const r = await detailsDialog(`Edit ${ids.length} photo${ids.length === 1 ? "" : "s"}`);
+  const canFile = !!(state.me.is_admin || state.me.can_upload);
+  const r = await detailsDialog(`Edit ${ids.length} photo${ids.length === 1 ? "" : "s"}`, {}, { fileDates: canFile });
+  if (r?.fileDates) return useFileDates(ids);
   if (!r || !Object.keys(r.changes).length) return false;
   return applyDetails(ids, r.changes);
+}
+
+const fmtDay = (d) => new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+
+/**
+ * "When" from each photo's own file date: the camera's "date taken", or, if the file doesn't say, when it was last
+ * changed. Shows what that would give first. Only for photos this browser uploaded (or any, for the admin).
+ */
+export async function useFileDates(ids) {
+  const chunks = [];
+  for (let i = 0; i < ids.length; i += 100) chunks.push(ids.slice(i, i + 100));
+  let sum;
+  try {
+    const parts = await Promise.all(chunks.map((c) => api("/api/photos/file-dates", { method: "POST", body: { ids: c } })));
+    sum = parts.reduce((a, p) => ({
+      usable: a.usable + p.usable, without: a.without + p.without_when,
+      from: [a.from, p.from].filter(Boolean).sort()[0] || null, to: [a.to, p.to].filter(Boolean).sort().at(-1) || null,
+      years: Object.entries(p.years).reduce((y, [k, n]) => ({ ...y, [k]: (y[k] || 0) + n }), a.years),
+    }), { usable: 0, without: 0, from: null, to: null, years: {} });
+  } catch (e) { toast(e.message, { error: true }); return false; }
+  const n = ids.length;
+  if (!sum.usable) {
+    await dialog("No file dates", h("p", state.me.is_admin ? "None of these photos has a file date." : "None of these photos has a file date you can use (only the photos you uploaded yourself)."));
+    return false;
+  }
+  const replace = h("input", { type: "checkbox" });
+  const withWhen = sum.usable - sum.without;
+  const years = Object.entries(sum.years).sort(([a], [b]) => a.localeCompare(b));
+  const ok = await dialog("Use the files' dates?", h("div.bulk",
+    h("p", `${sum.usable === n ? (n === 1 ? "This photo's file" : `All ${n} files`) : `${sum.usable} of these ${n} files`} ${sum.from === sum.to ? `say ${fmtDay(sum.from)}` : `range from ${fmtDay(sum.from)} to ${fmtDay(sum.to)}`}.`),
+    years.length > 1 ? h("p.muted", years.map(([y, k]) => `${y}: ${k}`).join(" · ")) : null,
+    h("p.muted", "That's the date the camera recorded or, if the file doesn't say, when the file was last changed. For scans it's the scan date, so check the years look right."),
+    withWhen ? h("label.opt-check", replace, ` Also replace the When on the ${withWhen} that already have one`) : null,
+    h("p.muted", "Each change shows in the photo's history and can be undone.")),
+  [{ label: "Cancel", value: false }, { label: "Set When", value: true, primary: true }]);
+  if (!ok) return false;
+  let changed = 0;
+  try {
+    for (const [i, c] of chunks.entries()) {
+      if (chunks.length > 1) toast(`Setting dates… ${i * 100} of ${n}`, { ms: 60000 });
+      changed += (await api("/api/photos/file-dates", { method: "POST", body: { ids: c, apply: true, replace: replace.checked } })).changed;
+    }
+  } catch (e) { toast(e.message, { error: true }); }
+  toast(`Set the When on ${changed} photo${changed === 1 ? "" : "s"}`);
+  return changed > 0;
 }
