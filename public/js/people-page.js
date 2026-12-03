@@ -1,7 +1,7 @@
 // People page: everyone with a cover photo and count; rename, aliases, merge (admin, or anyone in warm-up mode).
 import { api, state, loadPeople, imgUrl, untilDone } from "./api.js";
 import { h, clear, dialog, toast, confirmDialog } from "./ui.js";
-import { reviewGroup, scanAll, onScanProgress, regroupNow, canRegroup } from "./faces.js";
+import { reviewGroup, scanAll, onScanProgress, regroupNow, canRegroup, choosePicture } from "./faces.js";
 import { groupsSection, groupDialog } from "./collections.js";
 
 export async function renderPeoplePage(root) {
@@ -123,10 +123,16 @@ async function editPerson(p) {
   if (state.me.is_admin || state.me.status === "trusted") buttons.push({ label: "Delete…", value: "delete", danger: true });
   if (state.me.is_admin || state.me.warmup) buttons.push({ label: "Merge into…", value: "merge" });
   buttons.push({ label: "Save", value: true, primary: true });
+  let dlg = null;
   const r = await dialog(`Edit ${p.name}`, h("div",
+    h("div.field.cover-row", h("span.lbl", "Picture"),
+      h("span.cover-now", h("span.avatar.small", p.cover ? h("img", { src: imgUrl(p.cover), alt: "" }) : h("span", p.name[0])),
+        h("button", { type: "button", onclick: () => dlg?.close("picture") }, "Choose picture…"))),
     h("label.field", h("span.lbl", "Name"), name),
     h("label.field", h("span.lbl", "Also known as"), aliases),
-    h("p.muted", "Searching for any of these names finds this person.")), buttons);
+    h("p.muted", "Searching for any of these names finds this person.")), [...buttons, { label: "Picture", value: "picture", hidden: true }],
+    { onOpen: (d) => { dlg = d; d.querySelector('.dlg-actions button[value="picture"]').hidden = true; } });
+  if (r === "picture") return choosePicture(p);
   if (r === "merge") return mergePerson(p);
   if (r === "delete") return deletePerson(p);
   if (!r) return;

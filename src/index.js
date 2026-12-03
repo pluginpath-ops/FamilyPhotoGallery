@@ -68,6 +68,7 @@ const routes = [
   ["POST", /^\/api\/dupes\/keep$/, ({ request, env, device }) => dupes.keepBoth(request, env, device)],
 
   ["GET", /^\/api\/people$/, ({ env, url }) => people.listPeople(env, url), VIEW],
+  ["GET", /^\/api\/people\/(\d+)\/faces$/, ({ env }, id) => people.personFaces(env, Number(id))],
   ["GET", /^\/api\/leaderboard$/, ({ env }) => people.leaderboard(env)],
   ["GET", /^\/api\/collections$/, ({ env }) => coll.collections(env), VIEW],
   ["POST", /^\/api\/star$/, ({ request, env, device }) => coll.vote(request, env, device, "star")],

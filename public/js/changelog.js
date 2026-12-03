@@ -2,11 +2,12 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
-    id: 9, date: "2026-12-03", title: "Selecting lots at once, and \"Not this person\"",
+    id: 9, date: "2026-12-03", title: "Selecting lots at once, \"Not this person\" and choosing pictures",
     items: [
       "On a phone: press and hold a photo, then without lifting your finger slide across the others to select them all. Slide to the top or bottom edge to keep going.",
       "On a computer: click and drag from one photo to another, or click one and shift-click another, to select everything in between.",
       "\"Are these …?\" has a Not … button: those faces stop being suggested as that person (they stay unnamed, so someone can still say who they are).",
+      "Choose each person's picture on the People page: Edit → Choose picture… shows all their named faces by decade. Or tap a named face on a photo → Use as their picture.",
     ],
   },
   {

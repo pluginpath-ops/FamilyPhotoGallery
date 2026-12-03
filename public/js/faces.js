@@ -240,7 +240,7 @@ export async function nameFace(face) {
   const picker = chipInput({ values: [], placeholder: "Type a name", suggest: personSuggest, onAdd: (it) => { picked = it; dlg?.close(""); }, onRemove: () => {} });
   const suggest = face.status === "detected" && face.suggest_name;
   const buttons = [{ label: "Cancel", value: false }];
-  if (face.status === "named") buttons.push({ label: "Remove name", value: "clear" });
+  if (face.status === "named") buttons.push({ label: "Remove name", value: "clear" }, { label: `Use as ${face.name}'s picture`, value: "cover" });
   buttons.push({ label: "Not a face / ignore", value: "reject" });
   if (suggest) buttons.push({ label: `Not ${face.suggest_name}`, value: "not" });
   if (suggest) buttons.push({ label: `Yes, ${face.suggest_name}`, value: "yes", primary: true });
@@ -252,6 +252,10 @@ export async function nameFace(face) {
   if (picked) { await loadPeopleIfNew(picked); return !!(await post("/api/faces/name", { faces: [face.id], person: personBody(picked) })); }
   if (r === "yes") return !!(await post("/api/faces/name", { faces: [face.id], person: face.suggest_id }));
   if (r === "clear") return !!(await post("/api/faces/name", { faces: [face.id], person: null }));
+  if (r === "cover") {
+    if (await post(`/api/people/${face.person_id}`, { cover: face.id })) { loadPeople(); toast(`${face.name}'s picture on the People page changed`); }
+    return false;
+  }
   if (r === "reject") return !!(await post("/api/faces/reject", { faces: [face.id] }));
   if (r === "not") return !!(await post("/api/faces/split", { faces: [face.id], not: face.suggest_id }));
   return false;
@@ -321,6 +325,36 @@ export async function reviewGroup([clusterId, personId]) {
     return !!ok;
   }
   return false;
+}
+
+/**
+ * Choose which of a person's named faces is their picture on the People page (oldest photo first, by decade).
+ * Resolves true if it changed.
+ */
+export async function choosePicture(person) {
+  let data;
+  try { data = await api(`/api/people/${person.id}/faces`); } catch (e) { toast(e.message, { error: true }); return false; }
+  if (!data.faces.length) { toast(`None of ${person.name}'s faces are named yet. Name some (People → Faces to name, or tap a face on a photo), then pick one here.`); return false; }
+  const decades = new Map();
+  for (const [id, crop, from] of data.faces) {
+    const k = from ? `${from.slice(0, 3)}0s` : "Undated";
+    (decades.get(k) || decades.set(k, []).get(k)).push({ id, crop, year: from ? from.slice(0, 4) : "" });
+  }
+  let chosen = null, dlg = null;
+  const body = h("div.cover-pick",
+    h("p.muted", "Tap the one to show on the People page."),
+    [...decades].map(([k, faces]) => [h("h3.cover-dec", k, " ", h("small.muted", `${faces.length}`)),
+      h("div.face-grid.cover-grid", faces.map((f) => h(`button.face-pick.cover-face${f.id === data.cover ? ".current" : ""}`, {
+        type: "button", title: f.year || "Undated", onclick: () => { chosen = f.id; dlg?.close("pick"); } },
+        h("img", { src: imgUrl(f.crop), alt: "", loading: "lazy" }), f.year ? h("small", f.year) : null)))]));
+  const r = await dialog(`${person.name}'s picture`, body,
+    [{ label: "Cancel", value: false }, { label: "Automatic", value: "auto" }], { onOpen: (d) => { dlg = d; } });
+  const next = r === "auto" ? null : chosen; // a tapped face sets `chosen` and closes the dialog
+  if ((r !== "auto" && chosen === null) || next === data.cover) return false;
+  if (!(await post(`/api/people/${person.id}`, { cover: next }))) return false;
+  await loadPeople();
+  toast(next === null ? "Back to automatic" : "Picture changed");
+  return true;
 }
 
 /** Label for a face chip/box: the confirmed name, "Name?" for a suggestion, or "?" */

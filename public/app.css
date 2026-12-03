@@ -396,6 +396,14 @@ dialog.dlg:has(.face-grid) { width: min(720px, calc(100% - 24px)); }
 dialog.dlg:has(.leaders) { width: min(560px, calc(100% - 24px)); }
 .face-pick { padding: 0; min-height: 0; border: 3px solid var(--accent); border-radius: 10px; overflow: hidden; background: var(--bg-3); aspect-ratio: 1; }
 .face-pick img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cover-pick { max-height: 62vh; overflow: auto; }
+.cover-pick .cover-grid { max-height: none; overflow: visible; }
+.cover-dec { margin: 12px 0 6px; font-size: 15px; }
+.cover-face { position: relative; border-color: transparent; }
+.cover-face.current { border-color: var(--accent); }
+.cover-face small { position: absolute; left: 0; right: 0; bottom: 0; padding: 1px 0; background: rgb(0 0 0 / .55); color: #fff; font-size: 11px; text-align: center; }
+.cover-row .cover-now { display: flex; align-items: center; gap: 12px; }
+.avatar.small { width: 56px; height: 56px; font-size: 22px; }
 .face-pick.off { border-color: transparent; opacity: .35; filter: grayscale(1); }
 .faces-sec { display: grid; gap: 10px; margin-bottom: 28px; }
 .faces-sec:empty { display: none; }

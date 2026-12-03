@@ -16,6 +16,8 @@ async function computePeople(env) {
   const { results } = await env.DB.prepare(`
     SELECT pe.id, pe.name, pe.aliases, COUNT(p.id) AS n,
       COALESCE(
+        (SELECT f.crop_key FROM faces f JOIN photos p4 ON p4.id = f.photo_id AND p4.deleted_at IS NULL
+          WHERE f.id = pe.cover_face_id AND f.person_id = pe.id AND f.status = 'named'),
         (SELECT f.crop_key FROM faces f JOIN photos p3 ON p3.id = f.photo_id AND p3.deleted_at IS NULL
           WHERE f.person_id = pe.id AND f.status = 'named' ORDER BY f.score DESC LIMIT 1),
         (SELECT p2.thumb_key FROM photo_people pp2 JOIN photos p2 ON p2.id = pp2.photo_id
@@ -39,7 +41,20 @@ export async function editPerson(request, env, device, id) {
   const b = await body(request);
   if (b.name !== undefined) await applyPersonEdit(env, device, id, "name", b.name);
   if (b.aliases !== undefined) await applyPersonEdit(env, device, id, "aliases", b.aliases);
+  if (b.cover !== undefined) await applyPersonEdit(env, device, id, "cover", b.cover);
   return json({ ok: true });
+}
+
+/** GET /api/people/:id/faces — their named faces, oldest photo first, to pick the one shown on the People page. */
+export async function personFaces(env, id) {
+  const row = await env.DB.prepare(`
+    SELECT pe.cover_face_id AS cover, (SELECT json_group_array(json_array(id, crop_key, date_from, date_text)) FROM (
+      SELECT f.id, f.crop_key, p.date_from, p.date_text FROM faces f JOIN photos p ON p.id = f.photo_id AND p.deleted_at IS NULL
+      WHERE f.person_id = pe.id AND f.status = 'named' AND f.crop_key IS NOT NULL
+      ORDER BY p.date_from IS NULL, p.date_from, p.id LIMIT 400)) AS faces
+    FROM people pe WHERE pe.id = ?`).bind(id).first();
+  if (!row) throw new HttpError(404, "No such person");
+  return json({ cover: row.cover, faces: parseJson(row.faces, []) });
 }
 
 /**

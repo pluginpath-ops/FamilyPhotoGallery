@@ -304,17 +304,33 @@ export async function recomputePeople(env, ids) {
     const sets = ["hidden = CASE WHEN merged_into IS NULL THEN ? ELSE 1 END"], binds = [hidden];
     if (name) { sets.push("name = ?"); binds.push(name); }
     if (s.aliases) { sets.push("aliases = ?"); binds.push(val(s.aliases) || ""); }
+    if (s.cover) { sets.push("cover_face_id = ?"); binds.push(Number.isInteger(val(s.cover)) ? val(s.cover) : null); }
     stmts.push(db.prepare(`UPDATE people SET ${sets.join(", ")} WHERE id = ?`).bind(...binds, id));
   }
   stmts.push(bumpRev(db), forgetCachedJson(db, "people"));
   await db.batch(stmts);
 }
 
-/** Apply a person field edit (name or aliases). */
+/** Apply a person field edit: name, aliases, or cover (one of their named faces; null = automatic). */
 export async function applyPersonEdit(env, device, id, field, value) {
-  if (!["name", "aliases"].includes(field)) throw new HttpError(400, "Unknown field");
+  if (!["name", "aliases", "cover"].includes(field)) throw new HttpError(400, "Unknown field");
   const person = await env.DB.prepare("SELECT * FROM people WHERE id = ?").bind(id).first();
   if (!person) throw new HttpError(404, "No such person");
+  if (field === "cover") {
+    const face = Number.isInteger(value) ? value : null;
+    if (face !== null && !(await env.DB.prepare("SELECT 1 FROM faces WHERE id = ? AND person_id = ? AND status = 'named'").bind(face, id).first()))
+      throw new HttpError(400, "That face isn't named as this person");
+    if (face === person.cover_face_id) return;
+    await checkRate(env, device, 1);
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO edits (entity, entity_id, field, old_value, new_value, device_id, author_name, status) VALUES ('person', ?, 'cover', ?, ?, ?, ?, ?)")
+        .bind(id, JSON.stringify(person.cover_face_id), JSON.stringify(face), device.id, device.name, editStatus(device)),
+      env.DB.prepare("UPDATE people SET cover_face_id = ? WHERE id = ?").bind(face, id),
+      bumpRev(env.DB),
+      forgetCachedJson(env.DB, "people"),
+    ]);
+    return;
+  }
   let next = String(value ?? "").trim().replace(/\s+/g, " ");
   if (field === "aliases") next = next.split(/\s*,\s*/).filter(Boolean).join(", ").slice(0, 500);
   else if (!next) throw new HttpError(400, "Name required");
