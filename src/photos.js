@@ -1,5 +1,5 @@
-import { HttpError, json, rawJson, body, parseJson, placeholders, randomId } from "./util.js";
-import { requireUploader, requireAdmin, canView, uploadExif } from "./auth.js";
+import { HttpError, json, rawJson, body, parseJson, placeholders, randomId, cleanMidSpec } from "./util.js";
+import { requireUploader, requireAdmin, canView, uploadExif, midSpec } from "./auth.js";
 import { buildFtsQuery, applyPhotoEdits, ftsStatements, bumpRev, currentValue } from "./edits.js";
 import { buildHeader } from "./metadata.js";
 import { checkStripped, swapsAxes } from "../public/js/lib/jpeg.js";
@@ -17,13 +17,13 @@ function displaySize(p) {
 }
 
 const IMMUTABLE = "private, max-age=31536000, immutable";
-const KEY_RE = { o: /^o\/[0-9a-f]{64}\.jpg$/, d: /^d\/[0-9a-f]{20}\.jpg$/, t: /^t\/[0-9a-f]{20}\.jpg$/, f: /^f\/[0-9a-f]{20}\.jpg$/ };
+const KEY_RE = { o: /^o\/[0-9a-f]{64}\.jpg$/, d: /^d\/[0-9a-f]{20}\.jpg$/, m: /^m\/[0-9a-f]{20}\.jpg$/, t: /^t\/[0-9a-f]{20}\.jpg$/, f: /^f\/[0-9a-f]{20}\.jpg$/ };
 const MAX_UPLOAD = 90 * 1024 * 1024;
 
 export const getRev = async (env) => Number((await env.DB.prepare("SELECT value FROM settings WHERE key = 'rev'").first()).value);
 
 // ---------- images ----------
-/** GET /img/{o|d|t|f}/<hash>.jpg — cookie signature check only (no database), cached forever. */
+/** GET /img/{o|d|m|t|f}/<hash>.jpg — cookie signature check only (no database), cached forever. */
 export async function serveImage(request, env, path) {
   if (!(await canView(request, env))) return new Response("Sign in required", { status: 401 });
   const key = path.slice("/img/".length);
@@ -148,7 +148,7 @@ export async function getPhoto(env, device, id) {
   ]);
   const out = {
     id: p.id, sha256: p.sha256, width: p.width, height: p.height, bytes: p.bytes, orientation: p.orientation,
-    orig_key: p.orig_key, display_key: p.display_key, thumb_key: p.thumb_key, thumb_w: p.thumb_w, thumb_h: p.thumb_h,
+    orig_key: p.orig_key, display_key: p.display_key, mid_key: p.mid_key, mid_edge: p.mid_edge, thumb_key: p.thumb_key, thumb_w: p.thumb_w, thumb_h: p.thumb_h,
     caption: p.caption, date_text: p.date_text, date_from: p.date_from, date_to: p.date_to, date_precision: p.date_precision, date_iso: p.date_iso,
     place: p.place, city: p.city, state: p.state, country: p.country, lat: p.lat, lng: p.lng,
     people, tags: parseJson(p.tags_json, []), provisional: parseJson(p.provisional_json, {}),
@@ -288,7 +288,7 @@ export async function uploadCheckNames(request, env, device) {
   return json({ matches });
 }
 
-/** PUT /api/upload/{o|d|t|f}/<sha256> — raw JPEG body streamed straight into R2 (R2 checks the hash). */
+/** PUT /api/upload/{o|d|m|t|f}/<sha256> — raw JPEG body streamed straight into R2 (R2 checks the hash). */
 export async function uploadBlob(request, env, device, kind, sha) {
   if (kind === "f") { if (!device.is_admin && !device.can_upload) throw new HttpError(403, "Not allowed"); }
   else requireUploader(device);
@@ -313,6 +313,60 @@ export async function uploadBlob(request, env, device, kind, sha) {
   return json({ key });
 }
 
+// ---------- phone-size copies (made in a browser for photos that don't have one at the current setting) ----------
+/** SQL for "made at a different setting than the current one" (binds: edge, quality). */
+const OUTDATED = "(mid_key IS NOT NULL AND (mid_edge IS NOT ? OR mid_quality IS NULL OR abs(mid_quality - ?) > 0.001))";
+
+/**
+ * GET /api/mid/todo?after=N[&outdated=1] — photos needing a phone-size copy: those without one, plus (with outdated=1)
+ * those made at an older setting. { missing, outdated, spec, photos: [[id, display_key]] }
+ */
+export async function midTodo(env, device, url) {
+  requireUploader(device);
+  const after = Number(url.searchParams.get("after")) || 0; // lets a run skip photos that failed
+  const spec = await midSpec(env);
+  const all = url.searchParams.get("outdated") === "1";
+  const which = all ? `(mid_key IS NULL OR ${OUTDATED})` : "mid_key IS NULL";
+  const [list, n] = await env.DB.batch([
+    env.DB.prepare(`SELECT json_group_array(json_array(id, display_key)) AS j FROM
+      (SELECT id, display_key FROM photos WHERE ${which} AND deleted_at IS NULL AND id > ? ORDER BY id LIMIT 50)`).bind(...(all ? [spec.edge, spec.quality] : []), after),
+    env.DB.prepare(`SELECT SUM(mid_key IS NULL) AS missing, SUM(${OUTDATED}) AS outdated, COUNT(*) AS total FROM photos WHERE deleted_at IS NULL`).bind(spec.edge, spec.quality),
+  ]);
+  const c = n.results[0];
+  return rawJson(`{"missing":${c.missing || 0},"outdated":${c.outdated || 0},"total":${c.total || 0},"spec":${JSON.stringify(spec)},"photos":${list.results[0].j}}`);
+}
+
+/** GET /api/mid/sample?n=6 — random photos for trying settings out (admin): [{ id, display_key, mid_key, mid_edge, mid_quality }]. */
+export async function midSample(env, device, url) {
+  requireAdmin(device);
+  const n = Math.min(24, Math.max(1, Number(url.searchParams.get("n")) || 6));
+  const { results } = await env.DB.prepare("SELECT id, display_key, mid_key, mid_edge, mid_quality FROM photos WHERE deleted_at IS NULL ORDER BY random() LIMIT ?").bind(n).all();
+  return json(results);
+}
+
+/**
+ * POST /api/photos/:id/mid { display_key, mid_key, mid_edge, mid_quality } — record a phone-size copy made from that
+ * display copy. Not an edit (nothing about the photo changes), so it isn't logged. Ignored if the photo was rotated
+ * meanwhile. A copy it replaces is deleted from storage unless the photo's rotation history still points at it.
+ */
+export async function saveMid(request, env, device, id) {
+  requireUploader(device);
+  const b = await body(request);
+  if (!KEY_RE.d.test(b.display_key || "") || !KEY_RE.m.test(b.mid_key || "")) throw new HttpError(400, "Bad keys");
+  const spec = cleanMidSpec(b.mid_edge, b.mid_quality);
+  if (!(await env.BUCKET.head(b.mid_key))) throw new HttpError(400, "Upload the file first");
+  const old = await env.DB.prepare("SELECT mid_key FROM photos WHERE id = ? AND display_key = ?").bind(id, b.display_key).first();
+  if (!old) return json({ ok: true, saved: false });
+  await env.DB.prepare("UPDATE photos SET mid_key = ?, mid_edge = ?, mid_quality = ? WHERE id = ? AND display_key = ?")
+    .bind(b.mid_key, spec.edge, spec.quality, id, b.display_key).run();
+  if (old.mid_key && old.mid_key !== b.mid_key) {
+    const used = await env.DB.prepare("SELECT 1 FROM edits WHERE entity = 'photo' AND entity_id = ? AND field = 'rotation' AND (old_value LIKE ? OR new_value LIKE ?) LIMIT 1")
+      .bind(id, `%${old.mid_key}%`, `%${old.mid_key}%`).first();
+    if (!used) await env.BUCKET.delete(old.mid_key);
+  }
+  return json({ ok: true, saved: true });
+}
+
 /** POST /api/photos — register an uploaded photo once its three files are in R2. */
 export async function registerPhoto(request, env, device) {
   requireUploader(device);
@@ -321,7 +375,10 @@ export async function registerPhoto(request, env, device) {
   if (!/^[0-9a-f]{64}$/.test(sha)) throw new HttpError(400, "Bad sha256");
   const orig = `o/${sha}.jpg`;
   if (!KEY_RE.d.test(b.display_key) || !KEY_RE.t.test(b.thumb_key)) throw new HttpError(400, "Bad keys");
-  const heads = await Promise.all([orig, b.display_key, b.thumb_key].map((k) => env.BUCKET.head(k)));
+  const mid = b.mid_key === undefined || b.mid_key === null ? null : String(b.mid_key); // optional: older upload pages don't send one
+  if (mid !== null && !KEY_RE.m.test(mid)) throw new HttpError(400, "Bad keys");
+  const midSpecUsed = mid ? cleanMidSpec(b.mid_edge, b.mid_quality) : { edge: null, quality: null };
+  const heads = await Promise.all([orig, b.display_key, b.thumb_key, ...(mid ? [mid] : [])].map((k) => env.BUCKET.head(k)));
   if (heads.some((h) => !h)) throw new HttpError(400, "Upload the files first");
   const existing = await env.DB.prepare("SELECT id FROM photos WHERE sha256 = ?").bind(sha).first();
   if (existing) return json({ id: existing.id, existed: true });
@@ -331,9 +388,9 @@ export async function registerPhoto(request, env, device) {
   const scanned = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/.test(b.scanned_at || "") ? String(b.scanned_at).slice(0, 19) : null;
   const batch = /^[0-9a-z-]{1,40}$/.test(b.batch_id || "") ? b.batch_id : null;
   const row = await env.DB.prepare(
-    `INSERT INTO photos (sha256, orig_key, display_key, thumb_key, width, height, thumb_w, thumb_h, bytes, orientation, original_filename, name_key, scanned_at, uploaded_by, batch_id, phash, rev)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT CAST(value AS INTEGER) + 1 FROM settings WHERE key = 'rev')) RETURNING id`
-  ).bind(sha, orig, b.display_key, b.thumb_key, ...ints, heads[0].size, orientation, String(b.original_filename || "").slice(0, 255) || null, nameKey(String(b.original_filename || "").slice(0, 255)), scanned, device.id, batch, cleanFingerprint(b.phash)).first();
+    `INSERT INTO photos (sha256, orig_key, display_key, mid_key, mid_edge, mid_quality, thumb_key, width, height, thumb_w, thumb_h, bytes, orientation, original_filename, name_key, scanned_at, uploaded_by, batch_id, phash, rev)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT CAST(value AS INTEGER) + 1 FROM settings WHERE key = 'rev')) RETURNING id`
+  ).bind(sha, orig, b.display_key, mid, midSpecUsed.edge, midSpecUsed.quality, b.thumb_key, ...ints, heads[0].size, orientation, String(b.original_filename || "").slice(0, 255) || null, nameKey(String(b.original_filename || "").slice(0, 255)), scanned, device.id, batch, cleanFingerprint(b.phash)).first();
   // `dupes`: photos this one looks like, which the uploader chose to upload anyway ("possible duplicate of #id").
   await env.DB.batch([bumpRev(env.DB), ...ftsStatements(env.DB, { id: row.id, people_json: "[]", tags_json: "[]" }),
     ...pairStatements(env.DB, row.id, cleanMatches(b.dupes, row.id), "upload", device.id)]);

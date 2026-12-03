@@ -144,6 +144,14 @@ export const warmup = (env) => siteSetting(env, "warmup", "off");
 /** 'use' copies the camera's date and location into new uploads; 'ignore' (for scans) doesn't. Default per site from UPLOAD_EXIF. */
 export const uploadExif = (env) => siteSetting(env, "upload_exif", env.UPLOAD_EXIF === "use" ? "use" : "ignore");
 
+/** Phone-size copy settings (Admin → Settings): the choices offered, and the current { edge, quality }. */
+export const MID_EDGES = ["768", "1024", "1280", "1600"];
+export const MID_QUALITIES = ["0.6", "0.65", "0.7", "0.75", "0.8", "0.85", "0.9"];
+export const midSpec = async (env) => ({
+  edge: Number(await siteSetting(env, "mid_edge", "1024")),
+  quality: Number(await siteSetting(env, "mid_quality", "0.75")),
+});
+
 /** The share link row if it is still active (cached for 20 s, so a revoke takes effect within 20 s). */
 export const activeLink = (env, id) => cached(`link:${id}`, 20_000, () =>
   env.DB.prepare("SELECT l.*, d.status AS device_status FROM share_links l LEFT JOIN devices d ON d.id = l.device_id WHERE l.id = ? AND l.revoked_at IS NULL").bind(id).first());

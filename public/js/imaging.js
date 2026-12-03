@@ -1,10 +1,14 @@
 // Browser-side image work: decode, orient, resize, encode JPEG, hash.
 import { orientationParts, swapsAxes, stripJpeg } from "./lib/jpeg.js";
 import { grid } from "./lib/phash.js";
+import { state } from "./api.js";
 
 export const THUMB_H = 480;     // thumbnail height (upright)
 export const DISPLAY_MAX = 2048; // display copy long edge
 const QUALITY = 0.82;
+// Phone-size copy (what the viewer shows first): a site setting, 1024 px at quality 0.75 (about 100 KB) unless the
+// admin changed it in Admin → Settings → Phone-size copies.
+export const midSpec = () => ({ edge: 1024, quality: 0.75, ...(state.me?.mid || {}) });
 
 export async function sha256Hex(data) {
   if (!globalThis.crypto?.subtle) throw new Error("Uploading needs a secure connection: open this site with https:// at the start of the address.");
@@ -58,8 +62,8 @@ function stepDown(src, targetLong) {
   return cur;
 }
 
-async function encode(canvas) {
-  const blob = await new Promise((res) => canvas.toBlob(res, "image/jpeg", QUALITY));
+async function encode(canvas, quality = QUALITY) {
+  const blob = await new Promise((res) => canvas.toBlob(res, "image/jpeg", quality));
   // Canvas encoders add a JFIF header; strip it so derived files carry no metadata either.
   const { bytes } = stripJpeg(new Uint8Array(await blob.arrayBuffer()));
   return { bytes, sha: await sha256Hex(bytes), w: canvas.width, h: canvas.height };
@@ -80,13 +84,18 @@ export function appearanceGrid(src) {
   return grid(ctx.getImageData(0, 0, w, h).data, w, h);
 }
 
-/** Make the upright display copy and thumbnail from stripped original bytes, and the thumbnail's appearance grid. */
+/** The phone-size copy of an upright image (a display copy canvas or decoded display file): { bytes, sha, w, h, edge, quality }. */
+export async function renderMid(upright, { edge, quality } = midSpec()) {
+  return { ...(await encode(drawOriented(stepDown(upright, edge), 1, edge, edge), quality)), edge, quality };
+}
+
+/** Make the upright display, phone-size and thumbnail copies from stripped original bytes, and the thumbnail's appearance grid. */
 export async function renderDerivatives(bytes, orientation) {
   const src = await decode(bytes);
   const display = drawOriented(stepDown(src, DISPLAY_MAX), orientation, DISPLAY_MAX, DISPLAY_MAX);
   const thumb = drawOriented(stepDown(display, THUMB_H * 2), 1, THUMB_H * 4, THUMB_H);
   src.close?.();
-  return { display: await encode(display), thumb: await encode(thumb), grid: appearanceGrid(thumb) };
+  return { display: await encode(display), mid: await renderMid(display), thumb: await encode(thumb), grid: appearanceGrid(thumb) };
 }
 
 /** Crop a region (normalised to the upright display copy) into a small square JPEG. Used for face crops. */

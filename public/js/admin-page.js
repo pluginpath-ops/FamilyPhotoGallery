@@ -2,6 +2,7 @@
 import { api, state, thumbUrl, imgUrl, untilDone } from "./api.js";
 import { h, clear, toast, confirmDialog, dialog, timeAgo, fmtBytes } from "./ui.js";
 import { downloadAllMetadata } from "./download.js";
+import { phoneCopiesCard } from "./midcopies.js";
 import { checkAll, onCheckProgress, isChecking, closeness, reasons, BACKFILL_SOURCES, backfillSource, setBackfillSource } from "./dupes.js";
 
 export async function renderAdminPage(root, tab = "devices") {
@@ -296,5 +297,6 @@ async function settings(body) {
     h("section.card", h("h2", "Export all metadata"),
       h("p.muted", "Every photo's metadata (not the image files). For a full archive with the files, run the archive script on the Mac (see README)."),
       h("div.row-buttons", h("button", { onclick: () => downloadAllMetadata("json") }, "Download JSON"), h("button", { onclick: () => downloadAllMetadata("csv") }, "Download CSV"))),
+    await phoneCopiesCard(),
     h("section.card", h("h2", "Search"), h("p.muted", "Only needed after restoring the database from a backup."), reindexBtn));
 }

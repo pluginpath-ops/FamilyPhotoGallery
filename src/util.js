@@ -39,3 +39,9 @@ export const placeholders = (n) => Array(n).fill("?").join(",");
 export async function runBatches(db, statements, size = 50) {
   for (const part of chunk(statements, size)) if (part.length) await db.batch(part);
 }
+
+/** A { edge, quality } a browser says it used, or nulls if it doesn't look like one. */
+export function cleanMidSpec(edge, quality) {
+  const e = Number(edge), q = Number(quality);
+  return Number.isInteger(e) && e >= 256 && e <= 4096 && q >= 0.3 && q <= 1 ? { edge: e, quality: Math.round(q * 100) / 100 } : { edge: null, quality: null };
+}

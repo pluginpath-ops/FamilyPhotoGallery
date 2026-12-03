@@ -2,7 +2,7 @@
 // The current value of a field is its latest non-reverted edit (or, if every edit was reverted,
 // the value from before the first edit). Current values are kept on the photos row for speed.
 import { parseDate, dateSearchTerms } from "../public/js/lib/dates.js";
-import { HttpError, parseJson, placeholders } from "./util.js";
+import { HttpError, parseJson, placeholders, cleanMidSpec } from "./util.js";
 
 export const FIELDS = {
   caption: { kind: "text", max: 5000 },
@@ -27,7 +27,7 @@ export function currentValue(p, field) {
     case "geo": return p.lat === null || p.lat === undefined ? null : { lat: p.lat, lng: p.lng };
     case "people": return parseJson(p.people_json, []);
     case "tags": return parseJson(p.tags_json, []);
-    case "rotation": return { o: p.orientation, t: p.thumb_key, d: p.display_key, tw: p.thumb_w, th: p.thumb_h };
+    case "rotation": return { o: p.orientation, t: p.thumb_key, d: p.display_key, m: p.mid_key ?? null, me: p.mid_edge ?? null, mq: p.mid_quality ?? null, tw: p.thumb_w, th: p.thumb_h };
     case "deleted": return !!(p.deleted_at || p.delete_flagged_by);
     default: return p[field] ?? null;
   }
@@ -54,9 +54,11 @@ function normalize(field, v) {
   }
   if (f.kind === "bool") return !!v;
   if (f.kind === "rotation") {
-    const ok = v && Number.isInteger(v.o) && v.o >= 1 && v.o <= 8 && /^t\/[0-9a-f]{20}\.jpg$/.test(v.t) && /^d\/[0-9a-f]{20}\.jpg$/.test(v.d) && v.tw > 0 && v.th > 0;
+    const ok = v && Number.isInteger(v.o) && v.o >= 1 && v.o <= 8 && /^t\/[0-9a-f]{20}\.jpg$/.test(v.t) && /^d\/[0-9a-f]{20}\.jpg$/.test(v.d) && v.tw > 0 && v.th > 0
+      && (v.m === undefined || v.m === null || /^m\/[0-9a-f]{20}\.jpg$/.test(v.m));
     if (!ok) throw new HttpError(400, "Invalid rotation");
-    return { o: v.o, t: v.t, d: v.d, tw: v.tw | 0, th: v.th | 0 };
+    const ms = v.m ? cleanMidSpec(v.me, v.mq) : { edge: null, quality: null };
+    return { o: v.o, t: v.t, d: v.d, m: v.m || null, me: ms.edge, mq: ms.quality, tw: v.tw | 0, th: v.th | 0 };
   }
   throw new HttpError(400, `Can't set ${field} directly`);
 }
@@ -107,7 +109,7 @@ function columns(field, value, status, author) {
     case "geo": return { lat: value?.lat ?? null, lng: value?.lng ?? null };
     case "people": return { people_json: JSON.stringify(value || []) };
     case "tags": return { tags_json: JSON.stringify(value || []) };
-    case "rotation": return { orientation: value.o, thumb_key: value.t, display_key: value.d, thumb_w: value.tw, thumb_h: value.th };
+    case "rotation": return { orientation: value.o, thumb_key: value.t, display_key: value.d, mid_key: value.m || null, mid_edge: value.m ? value.me ?? null : null, mid_quality: value.m ? value.mq ?? null : null, thumb_w: value.tw, thumb_h: value.th };
     case "deleted":
       if (!value) return { deleted_at: null, delete_flagged_by: null };
       return status === "provisional" ? { deleted_at: null, delete_flagged_by: author || "someone" } : { deleted_at: new Date().toISOString(), delete_flagged_by: null };

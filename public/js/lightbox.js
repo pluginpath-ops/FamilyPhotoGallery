@@ -40,12 +40,15 @@ export class Lightbox {
       this.faceBtn = iconButton("face", "Show faces (f)", () => this.toggleFaces()),
       this.shareBtn = iconButton("share", "Share a view-only link to this photo", () => this.id && shareDialog(this.id)),
       iconButton("download", "Download", () => this.id && downloadOne(this.id)),
+      this.hdBtn = h("button.lb-hd", { type: "button", onclick: () => this.toggleHd() }, "HD"),
       this.infoBtn = h("button.lb-edit", { type: "button", title: "Info and edit (i)", onclick: () => this.toggleInfo() }, icon("edit"), h("span", "Edit")));
     this.prevBtn = iconButton("left", "Previous", () => this.step(-1), ".lb-nav.prev");
     this.nextBtn = iconButton("right", "Next", () => this.step(1), ".lb-nav.next");
     this.el.append(h("div.lb-main", this.stage, top, this.prevBtn, this.nextBtn, this.caption), this.info);
     document.body.append(this.el);
     this.el.classList.toggle("info-open", this.infoOpen);
+    try { this.hd = localStorage.getItem("lb-hd") === "1"; } catch { this.hd = false; }
+    this.showHd();
     this.infoBtn.classList.toggle("on", this.infoOpen);
     new ResizeObserver(() => this.drawFaces()).observe(this.stage);
     this.setupGestures();
@@ -158,9 +161,12 @@ export class Lightbox {
     let p;
     try { p = await this.load(id, force); } catch (e) { if (this.id === id) clear(this.infoBody, h("p.error", e.message)); return; }
     if (this.id !== id || seq !== this.seq) return; // a newer render is on its way
-    const src = imgUrl(p.display_key);
+    const src = this.srcFor(p);
     if (this.img.getAttribute("src") !== src) {
-      this.img.onload = () => this.img.classList.add("ready");
+      this.img.onload = () => {
+        this.img.classList.add("ready");
+        if (this.photo?.id === p.id && this.wantsFull(p)) this.sharpen(); // big window: the small copy first, then the sharp one
+      };
       this.img.src = src;
     }
     this.photo = p;
@@ -197,7 +203,7 @@ export class Lightbox {
     const i = ids.indexOf(id);
     for (const n of [ids[i + 1], ids[i - 1]]) {
       if (n === undefined) continue;
-      this.load(n).then((q) => { const im = new Image(); im.src = imgUrl(q.display_key); }).catch(() => {});
+      this.load(n).then((q) => { const im = new Image(); im.src = this.srcFor(q); }).catch(() => {});
     }
   }
 
@@ -224,10 +230,51 @@ export class Lightbox {
     document.documentElement.classList.remove("lb-lock");
   }
 
+  // ---------- which copy to show ----------
+  // The phone-size copy (about 100 KB) loads first everywhere. The 2048 px display copy replaces it once it has
+  // loaded when the photo is zoomed, or shown well beyond the small copy's size on a big screen. The HD button
+  // (desktop, remembered per browser) skips the small copy altogether, e.g. for a slideshow on a big screen.
+  srcFor(p) {
+    const full = imgUrl(p.display_key);
+    if (!p.mid_key || (this.hd && !this.phone()) || this.z?.s > 1 || (p.id === this.photo?.id && this.img.getAttribute("src") === full)) return full;
+    return imgUrl(p.mid_key);
+  }
+  /** Shown more than a quarter bigger than the small copy (screen points), on a screen that isn't a phone. */
+  wantsFull(p) {
+    if (this.phone()) return false;
+    const r = this.stage.getBoundingClientRect();
+    const aspect = p.thumb_w / p.thumb_h || 1;
+    const shownW = Math.min(r.width, r.height * aspect);
+    return Math.max(shownW, shownW / aspect) > (p.mid_edge || 1024) * 1.25;
+  }
+  toggleHd() {
+    this.hd = !this.hd;
+    try { localStorage.setItem("lb-hd", this.hd ? "1" : "0"); } catch {}
+    this.showHd();
+    if (this.hd) this.sharpen();
+    toast(this.hd ? "HD on: photos open at full display size on this browser" : "HD off: photos open at the faster, smaller size first");
+  }
+  showHd() {
+    this.hdBtn.classList.toggle("on", this.hd);
+    this.hdBtn.title = this.hd ? "HD is on: always the sharpest copy (click for faster loading)" : "Always show the sharpest copy (remembered on this browser)";
+    this.hdBtn.setAttribute("aria-pressed", String(this.hd));
+  }
+  /** Zooming in: swap to the display copy once it has loaded, so the picture never blanks. */
+  sharpen() {
+    const p = this.photo;
+    const full = p && imgUrl(p.display_key);
+    if (!p || this.img.getAttribute("src") === full || this.sharpening === full) return;
+    this.sharpening = full;
+    const im = new Image();
+    im.src = full;
+    im.decode().then(() => { if (this.photo?.id === p.id) this.img.src = full; }).catch(() => {}).finally(() => (this.sharpening = null));
+  }
+
   // ---------- zoom and swipe ----------
   resetZoom() { this.z = { s: 1, x: 0, y: 0 }; this.applyZoom(); }
   applyZoom() {
     const { s, x, y } = this.z;
+    if (s > 1) this.sharpen();
     this.img.style.transform = this.thumb.style.transform = s === 1 ? "" : `translate(${x}px, ${y}px) scale(${s})`;
     this.stage.classList.toggle("zoomed", s > 1);
   }

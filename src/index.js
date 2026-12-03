@@ -1,7 +1,7 @@
 // Family photo archive: one Worker + D1 + R2 per site (several sites can share this code; see wrangler.example.jsonc).
 // Static files in ./public are served directly; this Worker handles /api/* and /img/*.
 import { HttpError, json, body } from "./util.js";
-import { login, logout, elevate, requireDevice, viewMode, uploadExif } from "./auth.js";
+import { login, logout, elevate, requireDevice, viewMode, uploadExif, midSpec } from "./auth.js";
 import * as shares from "./shares.js";
 import * as photos from "./photos.js";
 import * as people from "./people.js";
@@ -18,7 +18,7 @@ const routes = [
   ["GET", /^\/api\/me$/, async ({ env, device }) => {
     if (device.viewer) return json({ viewer: true, via: device.via, shared_by: device.shared_by, status: "viewer", can_upload: false, is_admin: false, view_mode: await viewMode(env) });
     const mode = await env.DB.prepare("SELECT value FROM settings WHERE key = 'trust_mode'").first();
-    return json({ id: device.id, name: device.name, status: device.status, can_upload: !!device.can_upload, is_admin: !!device.is_admin, warmup: !!device.warmup, trust_mode: mode.value, view_mode: await viewMode(env), upload_exif: await uploadExif(env) });
+    return json({ id: device.id, name: device.name, status: device.status, can_upload: !!device.can_upload, is_admin: !!device.is_admin, warmup: !!device.warmup, trust_mode: mode.value, view_mode: await viewMode(env), upload_exif: await uploadExif(env), mid: await midSpec(env) });
   }, VIEW],
   ["POST", /^\/api\/me$/, async ({ request, env, device }) => {
     const { name } = await body(request);
@@ -41,7 +41,10 @@ const routes = [
   ["GET", /^\/api\/photos\/(\d+)\/download$/, ({ env, ctx, url }, id) => photos.download(env, ctx, Number(id), url), VIEW],
   ["POST", /^\/api\/upload\/check$/, ({ request, env, device }) => photos.uploadCheck(request, env, device)],
   ["POST", /^\/api\/upload\/check-names$/, ({ request, env, device }) => photos.uploadCheckNames(request, env, device)],
-  ["PUT", /^\/api\/upload\/([odtf])\/([0-9a-f]{64})$/, ({ request, env, device }, kind, sha) => photos.uploadBlob(request, env, device, kind, sha)],
+  ["PUT", /^\/api\/upload\/([odmtf])\/([0-9a-f]{64})$/, ({ request, env, device }, kind, sha) => photos.uploadBlob(request, env, device, kind, sha)],
+  ["GET", /^\/api\/mid\/todo$/, ({ env, device, url }) => photos.midTodo(env, device, url)],
+  ["GET", /^\/api\/mid\/sample$/, ({ env, device, url }) => photos.midSample(env, device, url)],
+  ["POST", /^\/api\/photos\/(\d+)\/mid$/, ({ request, env, device }, id) => photos.saveMid(request, env, device, Number(id))],
   ["GET", /^\/api\/upload\/batch$/, () => json({ batch_id: photos.newBatchId() })],
   ["GET", /^\/api\/export$/, ({ request, env, device }) => photos.exportMetadata(request, env, device)],
   ["POST", /^\/api\/export$/, ({ request, env, device }) => photos.exportMetadata(request, env, device), VIEW],

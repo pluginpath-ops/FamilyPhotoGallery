@@ -1,6 +1,6 @@
 // Admin: devices, the edit log, trust and revert, trash, settings, search index.
 import { HttpError, json, body, placeholders } from "./util.js";
-import { requireAdmin, forgetSetting, viewMode, uploadMode, uploadExif, warmup } from "./auth.js";
+import { requireAdmin, forgetSetting, viewMode, uploadMode, uploadExif, warmup, midSpec, MID_EDGES, MID_QUALITIES } from "./auth.js";
 import { recomputePhotos, recomputePeople, applyPhotoEdits, ftsStatements, bumpRev } from "./edits.js";
 import { recomputeFaces } from "./faces.js";
 import { revokeDeviceShares } from "./shares.js";
@@ -102,7 +102,7 @@ export async function revertEdit(env, device, id) {
 export async function getSettings(env, device) {
   requireAdmin(device);
   const { results } = await env.DB.prepare("SELECT key, value FROM settings").all();
-  return json({ ...Object.fromEntries(results.map((r) => [r.key, r.value])), view_mode: await viewMode(env), upload_mode: await uploadMode(env), upload_exif: await uploadExif(env), warmup: await warmup(env) });
+  return json({ ...Object.fromEntries(results.map((r) => [r.key, r.value])), view_mode: await viewMode(env), upload_mode: await uploadMode(env), upload_exif: await uploadExif(env), warmup: await warmup(env), mid: await midSpec(env) });
 }
 
 export async function putSettings(request, env, device) {
@@ -113,7 +113,7 @@ export async function putSettings(request, env, device) {
     if (!["auto", "manual"].includes(trust_mode)) throw new HttpError(400, "trust_mode must be auto or manual");
     await env.DB.prepare("UPDATE settings SET value = ? WHERE key = 'trust_mode'").bind(trust_mode).run();
   }
-  const choices = { view_mode: ["link", "public"], upload_mode: ["allowed", "everyone"], upload_exif: ["ignore", "use"], warmup: ["off", "on"] };
+  const choices = { view_mode: ["link", "public"], upload_mode: ["allowed", "everyone"], upload_exif: ["ignore", "use"], warmup: ["off", "on"], mid_edge: MID_EDGES, mid_quality: MID_QUALITIES };
   for (const [key, allowed] of Object.entries(choices)) {
     if (b[key] === undefined) continue;
     if (!allowed.includes(b[key])) throw new HttpError(400, `${key} must be ${allowed.join(" or ")}`);
@@ -140,8 +140,8 @@ export async function purgePhoto(request, env, device, id) {
   if (!p.deleted_at) throw new HttpError(400, "Move the photo to the trash first");
   const { results: rot } = await env.DB.prepare("SELECT old_value, new_value FROM edits WHERE entity = 'photo' AND entity_id = ? AND field = 'rotation'").bind(id).all();
   const { results: faces } = await env.DB.prepare("SELECT crop_key FROM faces WHERE photo_id = ?").bind(id).all().catch(() => ({ results: [] }));
-  const keys = new Set([p.orig_key, p.display_key, p.thumb_key]);
-  for (const r of rot) for (const v of [r.old_value, r.new_value]) { try { const o = JSON.parse(v); if (o?.t) keys.add(o.t); if (o?.d) keys.add(o.d); } catch {} }
+  const keys = new Set([p.orig_key, p.display_key, p.mid_key, p.thumb_key].filter(Boolean));
+  for (const r of rot) for (const v of [r.old_value, r.new_value]) { try { const o = JSON.parse(v); if (o?.t) keys.add(o.t); if (o?.d) keys.add(o.d); if (o?.m) keys.add(o.m); } catch {} }
   for (const f of faces) if (f.crop_key) keys.add(f.crop_key);
   await env.BUCKET.delete([...keys]);
   await env.DB.batch([

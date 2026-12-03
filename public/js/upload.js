@@ -55,16 +55,17 @@ export async function uploadFile(file, batch, onStatus = () => {}, edits = () =>
   if (look.ask) return { parked: true };
   if (look.skip) return { skipped: true, like: look.like, why: look.why };
   onStatus(`Uploading ${fmtBytes(s.bytes.length)}`);
-  const [, displayKey, thumbKey] = await Promise.all([
+  const [, displayKey, midKey, thumbKey] = await Promise.all([
     putBlob("o", sha, s.bytes),
     putBlob("d", d.display.sha, d.display.bytes),
+    putBlob("m", d.mid.sha, d.mid.bytes),
     putBlob("t", d.thumb.sha, d.thumb.bytes),
   ]);
   const e = edits();
   const r = await api("/api/photos", {
     method: "POST",
     body: {
-      sha256: sha, display_key: displayKey, thumb_key: thumbKey,
+      sha256: sha, display_key: displayKey, mid_key: midKey, mid_edge: d.mid.edge, mid_quality: d.mid.quality, thumb_key: thumbKey,
       width: s.width, height: s.height, thumb_w: d.thumb.w, thumb_h: d.thumb.h,
       orientation: s.orientation,
       original_filename: file.name,

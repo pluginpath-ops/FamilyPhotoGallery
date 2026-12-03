@@ -143,8 +143,8 @@ async function rotate(photo, delta) {
     const o = rotateOrientation(photo.orientation, delta);
     const d = await renderDerivatives(bytes, o);
     const put = (kind, x) => api(`/api/upload/${kind}/${x.sha}`, { method: "PUT", body: x.bytes, headers: { "content-type": "image/jpeg" } });
-    const [dk, tk] = await Promise.all([put("d", d.display), put("t", d.thumb)]);
-    return await save(photo.id, { rotation: { value: { o, d: dk.key, t: tk.key, tw: d.thumb.w, th: d.thumb.h } } });
+    const [dk, mk, tk] = await Promise.all([put("d", d.display), put("m", d.mid), put("t", d.thumb)]);
+    return await save(photo.id, { rotation: { value: { o, d: dk.key, m: mk.key, me: d.mid.edge, mq: d.mid.quality, t: tk.key, tw: d.thumb.w, th: d.thumb.h } } });
   } catch (e) {
     toast(`Rotate failed: ${e.message}`, { error: true });
   }
