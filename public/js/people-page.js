@@ -92,11 +92,18 @@ async function leaderboardDialog() {
   let data;
   try { data = await api("/api/leaderboard"); } catch (e) { toast(e.message, { error: true }); return; }
   const me = (state.me.name || "").trim().toLowerCase();
-  const board = (title, hint, rows) => h("section.leader",
-    h("h3", title), h("small.muted", hint),
-    rows.length ? h("ol", rows.map((r, i) => h(`li${r.name.trim().toLowerCase() === me ? ".you" : ""}`,
-      h("span.rank", ["🥇", "🥈", "🥉"][i] || `${i + 1}.`), h("span.who", r.name), h("b", r.n.toLocaleString()))))
-      : h("p.muted", "Nobody yet."));
+  // One horizontal bar per person, as long as their count against the leader's.
+  const board = (title, hint, rows) => {
+    const top = Math.max(1, ...rows.map((r) => r.n));
+    return h("section.leader",
+      h("h3", title, " ", h("small.muted", hint)),
+      rows.length ? h("ol", rows.map((r, i) => h(`li${r.name.trim().toLowerCase() === me ? ".you" : ""}`,
+        h("span.rank", ["🥇", "🥈", "🥉"][i] || `${i + 1}`),
+        h("span.who", { title: r.name }, r.name),
+        h("span.bar", h("span", { style: { width: `${Math.max(2, (100 * r.n) / top)}%` } })),
+        h("b", r.n.toLocaleString()))))
+        : h("p.muted", "Nobody yet."));
+  };
   await dialog("Leaderboard", h("div.leaders",
     board("Faces", "faces named", data.faces),
     board("Details", "dates, places, captions, tags and people added", data.details),
