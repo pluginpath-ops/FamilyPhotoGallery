@@ -2,17 +2,35 @@
 // who want to know before (or after) they sign in. Keep it short, simple and true to what the code does.
 import { state } from "./api.js";
 import { h, dialog } from "./ui.js";
+import { CHANGELOG } from "./changelog.js";
+import { seenChange, markChangesSeen } from "./news.js";
 
 export const SOURCE_CODE_URL = "https://github.com/pluginpath-ops/FamilyPhotoGallery";
 
 const section = (title, ...items) => h("section.about-sec", h("h3", title), h("ul", items.filter(Boolean).map((t) => h("li", t))));
 
+/** What's new: the two newest entries open, older ones folded away. Entries this browser hasn't seen are marked New. */
+function whatsNew() {
+  const seen = seenChange();
+  const entry = (c) => h("div.change", h("div.change-head", h("strong", c.title), c.id > seen ? h("span.new-badge", "New") : null,
+    h("small.muted", new Date(`${c.date}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }))),
+    h("ul", c.items.map((t) => h("li", t))));
+  return h("section.about-sec.whats-new", h("h3", "What's new"),
+    CHANGELOG.slice(0, 2).map(entry),
+    CHANGELOG.length > 2 ? h("details", h("summary", "Earlier changes"), CHANGELOG.slice(2).map(entry)) : null);
+}
+
 export function aboutDialog() {
+  const news = whatsNew();
+  markChangesSeen();
+  window.dispatchEvent(new CustomEvent("news-changed"));
   const admin = state.site?.admin || "the admin";
   const me = state.me || {};
   const isPublic = me.view_mode === "public";
   const cameraOn = (me.upload_exif || state.site?.upload_exif) === "use";
-  return dialog("How this site works", h("div.about",
+  return dialog("About this site", h("div.about",
+    news,
+    h("h3.about-title", "How this site works"),
     h("p.about-lead", "This is a private family website, not Google Photos, Facebook or iCloud. It's run by ", h("strong", admin),
       ", and no company looks through the photos or uses them for anything."),
     section("The short version",
@@ -26,7 +44,8 @@ export function aboutDialog() {
       "People who have the family password.",
       "People someone has sent a view-only link to. Links can be turned off at any time.",
       isPublic ? `Right now ${admin} has also made the site open to anyone with its address (look only, no changes).` : null,
-      `${admin} can see which browsers have signed in (the name you typed, the kind of browser, when it was last used) and who changed what.`),
+      `${admin} can see which browsers have signed in (the name you typed, the kind of browser, when it was last used) and who changed what.`,
+      "Stars and thumbs down show how many people gave one, not who."),
     section("When a photo is uploaded",
       "Before the photo leaves the computer, the browser removes the hidden details cameras and phones add: GPS location, camera model, serial numbers and editing history.",
       cameraOn

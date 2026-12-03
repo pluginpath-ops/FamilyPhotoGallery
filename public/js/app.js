@@ -1,5 +1,6 @@
 // App shell: sign-in, routing, the photo grid view, search and filters, live updates.
 import { aboutDialog } from "./about.js";
+import { noteNewest, newSince, caughtUp, hasNewChange } from "./news.js";
 import { api, state, loadPeople, loadFacets, loadCollections, refreshLists, matchPeople, personName, albumName, groupName } from "./api.js";
 import { setStars, setVote, addToAlbumDialog, renderAlbumsPage, editAlbumDialog } from "./collections.js";
 import { h, clear, $, icon, iconButton, toast, dialog, confirmDialog, chipInput } from "./ui.js";
@@ -13,7 +14,7 @@ import { renderAdminPage } from "./admin-page.js";
 import { shareDialog } from "./share.js";
 
 const app = $("#app");
-const LIST_PARAMS = ["q", "person", "pmode", "group", "album", "starred", "down", "with", "added", "tag", "place", "decade", "needs", "batch", "sort", "trash"];
+const LIST_PARAMS = ["q", "newer", "person", "pmode", "group", "album", "starred", "down", "with", "added", "tag", "place", "decade", "needs", "batch", "sort", "trash"];
 let listSince = null; // where the "uploaded since" filter starts, as the server worked it out
 let grid, lightbox, view, listKey = null, listRows = [], pollTimer, searchInput, selBar, chipsBar, jumpBar, countEl, toolsEl;
 
@@ -189,6 +190,7 @@ function renderChips(params) {
   const chip = (label, key, value) => chips.push(h("span.fchip", label, h("button", { type: "button", "aria-label": "Remove filter",
     onclick: () => setParams({ [key]: value === undefined ? null : params.getAll(key).filter((x) => x !== value) }) }, "×")));
   if (params.get("q")) chip(`“${params.get("q")}”`, "q");
+  if (params.get("newer")) chip("✨ New since your last visit", "newer");
   const persons = params.getAll("person");
   const any = params.get("pmode") === "any";
   persons.forEach((id, i) => chip(`${i ? (any ? "or " : "+ ") : "👤 "}${personName(Number(id))}`, "person", id));
@@ -216,7 +218,13 @@ function renderChips(params) {
   if (params.get("needs")) chip("Needs info", "needs");
   if (params.get("batch")) chip("Upload batch", "batch");
   if (params.get("trash")) chip("Trash", "trash");
-  if (!chips.length && state.facets.total && !state.me.viewer) {
+  // New uploads since the last visit (counted from the list when it's the whole archive).
+  const since = newSince();
+  if (!chips.length && state.facets.latest_id > since) {
+    const n = isUnfiltered(params) && listRows.length ? listRows.filter((r) => r[R.id] > since).length : 0;
+    chips.push(h("a.fchip.suggest-chip.new-chip", { href: `#/?newer=${since}` }, `✨ ${n ? `${n} new` : "New photos"} since your last visit`));
+  }
+  if (!chips.filter((c) => !c.classList.contains("new-chip")).length && state.facets.total && !state.me.viewer) {
     const needsN = state.facets.needs || 0;
     if (needsN) chips.push(h("a.fchip.suggest-chip", { href: "#/?needs=1" }, `${needsN} need info`));
     chips.push(h("a.fchip.suggest-chip", { href: "#/?added=edit" }, "New since your last edits"));
@@ -302,7 +310,7 @@ async function loadList(params) {
     if (data.error) throw new Error(data.error);
     if (key !== listKey) return;
     listRows = data.photos;
-    if (JSON.stringify(data.since) !== JSON.stringify(listSince)) { listSince = data.since; renderChips(params); }
+    if (JSON.stringify(data.since) !== JSON.stringify(listSince) || (isUnfiltered(params) && state.facets.latest_id > newSince())) { listSince = data.since; renderChips(params); }
     state.rev = Math.max(state.rev, data.rev);
     grid.setData(listRows, params.get("sort") || "date");
     countEl.textContent = `${listRows.length.toLocaleString()} photo${listRows.length === 1 ? "" : "s"}`;
@@ -387,7 +395,7 @@ async function poll() {
           } else { listKey = null; loadList(params); }
         }
         // Chips and people suggestions: at most every 2 minutes (each reload is a full count on the server).
-        refreshLists({ people: photos.length > 0 }).then((did) => did && route().path === "/" && chipsBar && renderChips(route().params)).catch(() => {});
+        refreshLists({ people: photos.length > 0 }).then((did) => { if (!did) return; noteNewest(state.facets.latest_id); updateDots(); if (route().path === "/" && chipsBar) renderChips(route().params); }).catch(() => {});
       }
     }
   } catch {}
@@ -400,6 +408,9 @@ let lastPath = null, lastListParams = null;
 function onRoute() {
   if (!state.me) return;
   const { path, params } = route();
+  noteNewest(state.facets.latest_id); // keeps this visit going
+  if (path === "/" && params.get("newer")) caughtUp(state.facets.latest_id); // looking at the new ones
+  updateDots();
   document.querySelectorAll("[data-nav]").forEach((a) => a.classList.toggle("active",
     (a.dataset.nav === "photos" && path === "/" && !params.get("needs")) || (a.dataset.nav === "needs" && path === "/" && params.get("needs")) ||
     (a.dataset.nav !== "photos" && a.dataset.nav !== "needs" && path.startsWith(`/${a.dataset.nav}`))));
@@ -472,11 +483,23 @@ async function boot() {
   });
   lastPath = null;
   await Promise.all([loadPeople(), loadFacets(), loadCollections()]).catch(() => {});
+  noteNewest(state.facets.latest_id);
+  updateDots();
   onRoute();
   poll();
   if (!state.me.viewer && !state.me.name) askName();
 }
 
-onUploaded(() => { clearTimeout(pollTimer); pollTimer = setTimeout(poll, 1500); });
+// Your own uploads aren't news to you.
+onUploaded(() => { clearTimeout(pollTimer); pollTimer = setTimeout(async () => { await poll(); await loadFacets().catch(() => {}); caughtUp(state.facets.latest_id); updateDots(); }, 1500); });
+
+/** Red dots: Photos when photos have arrived since your last visit, ⓘ when there's a new What's new entry. */
+function updateDots() {
+  if (!state.me) return;
+  const newPhotos = state.facets.latest_id > newSince();
+  document.querySelectorAll('[data-nav="photos"]').forEach((a) => a.classList.toggle("has-dot", newPhotos));
+  document.querySelectorAll(".about-btn").forEach((b) => b.classList.toggle("has-dot", hasNewChange()));
+}
+window.addEventListener("news-changed", updateDots);
 
 boot();

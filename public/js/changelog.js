@@ -1,0 +1,39 @@
+// What's new: shown at the top of the ⓘ dialog. Newest first; give each entry the next id. A browser that hasn't
+// seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
+export const CHANGELOG = [
+  {
+    id: 6, date: "2026-12-03", title: "Stars, albums and what's new",
+    items: [
+      "★ Star your favourites (tap the star at the top of a photo). Stars are yours, but everyone sees how many a photo has.",
+      "👎 Thumbs down for photos nobody needs, such as people only the grandparents knew. It only suggests; nothing is deleted.",
+      "Albums: select photos, then Album, to collect them under a name. They have their own tab.",
+      "People groups (on the People page), e.g. \"The cousins\", and \"any of\" filtering: photos with this person OR that one.",
+      "This list, a dot here when it changes, and a dot on Photos when new photos have arrived since your last visit.",
+    ],
+  },
+  {
+    id: 5, date: "2026-12-03", title: "Smarter faces, filters and a leaderboard",
+    items: [
+      "Face suggestions learn from every name you confirm, and \"Are these…?\" has Select all and Select none.",
+      "Filters: several people at once, with or without people, a place, and photos uploaded since your last edits.",
+      "🏆 Leaderboard on the People and Needs info pages.",
+    ],
+  },
+  {
+    id: 4, date: "2026-12-03", title: "Faster on phones",
+    items: [
+      "Photos open from a smaller copy first, then sharpen when you zoom. On a computer, the HD button keeps them full size.",
+      "Downloads offer Original, HD and SD, with their sizes.",
+      "Rotating a photo is quick now.",
+    ],
+  },
+  {
+    id: 3, date: "2026-12-03", title: "Duplicates and uploads",
+    items: [
+      "The site spots the same photo even after it's been edited, cropped or scanned again, and anyone who can upload can sort those out.",
+      "Faces are looked for as soon as each photo is uploaded.",
+    ],
+  },
+  { id: 2, date: "2026-12-02", title: "First version", items: ["Browse, search, name faces, add dates, places and captions, and download with all of it written into the file."] },
+];
+export const LATEST_CHANGE = CHANGELOG[0].id;

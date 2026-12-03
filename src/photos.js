@@ -69,6 +69,8 @@ async function filters(env, device, sp) {
   for (const g of sp.getAll("group")) {
     where.push("EXISTS (SELECT 1 FROM photo_people pp JOIN person_group_members gm ON gm.person_id = pp.person_id WHERE pp.photo_id = p.id AND gm.group_id = ?)"); binds.push(Number(g));
   }
+  // newer=<id>: photos added after that one (the "new since your last visit" shortcut).
+  if (sp.get("newer")) { where.push("p.id > ?"); binds.push(Number(sp.get("newer")) || 0); }
   if (sp.get("album")) { where.push("EXISTS (SELECT 1 FROM album_photos ap WHERE ap.photo_id = p.id AND ap.album_id = ?)"); binds.push(Number(sp.get("album"))); }
   if (sp.get("starred") === "any") where.push("p.stars > 0");
   if (sp.get("starred") === "me" && !device.viewer) { where.push("EXISTS (SELECT 1 FROM stars s WHERE s.photo_id = p.id AND s.who = ?)"); binds.push(whoKey(device)); }
@@ -161,7 +163,7 @@ async function computeFacets(env) {
     env.DB.prepare("SELECT place AS v, COUNT(*) AS n FROM photos WHERE deleted_at IS NULL AND place IS NOT NULL GROUP BY place COLLATE NOCASE ORDER BY n DESC LIMIT 300"),
     env.DB.prepare("SELECT pt.tag AS v, COUNT(*) AS n FROM photo_tags pt JOIN photos p ON p.id = pt.photo_id WHERE p.deleted_at IS NULL GROUP BY pt.tag ORDER BY n DESC LIMIT 300"),
     env.DB.prepare("SELECT CAST(substr(date_from, 1, 3) AS INTEGER) * 10 AS v, COUNT(*) AS n FROM photos WHERE deleted_at IS NULL AND date_from IS NOT NULL GROUP BY v ORDER BY v"),
-    env.DB.prepare("SELECT COUNT(*) AS total, SUM(date_from IS NULL OR people_json = '[]') AS needs, SUM(downs > 0) AS downs FROM photos WHERE deleted_at IS NULL"),
+    env.DB.prepare("SELECT COUNT(*) AS total, SUM(date_from IS NULL OR people_json = '[]') AS needs, SUM(downs > 0) AS downs, MAX(id) AS latest_id FROM photos WHERE deleted_at IS NULL"),
   ]);
   return JSON.stringify({ places: places.results, tags: tags.results, decades: decades.results, ...counts.results[0] });
 }
