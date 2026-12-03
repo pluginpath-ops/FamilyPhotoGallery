@@ -26,6 +26,7 @@ const asks = [];
 // Keep the camera's date and location for files added from now on? Starts at the site's setting each time the
 // Upload page is opened; the uploader can change it for their files.
 let keepCamera = false;
+let resetCamera = () => {}; // back to the site default (set by the Upload page while it's shown)
 let batchFaces = null; // { batch, el, ready }: the "who's in this upload" section for the last finished batch
 const listeners = new Set();
 export const onUploaded = (fn) => listeners.add(fn);
@@ -169,6 +170,7 @@ function clearList() {
   last = null;
   batchFaces = null;
   if (cur.items.length) cur = newBatch(); // (details already set for the next upload are kept)
+  resetCamera();
   clear(listEl);
   renderSummary();
   renderDetails();
@@ -369,11 +371,10 @@ function renderDetails() {
   const b = cur.items.length || cur.details ? cur : last || cur;
   const n = b.items.filter((i) => i.state !== "skip" && i.state !== "error").length;
   const pending = b.items.filter((i) => i.state === "done" && b.details && i.version < b.version).length;
-  const label = b === cur && !b.items.length ? "the next upload" : b === last ? `the last upload (${n} photo${n === 1 ? "" : "s"})` : `this upload (${n} photo${n === 1 ? "" : "s"})`;
   clear(detailsEl,
     h("div.batch-details-text",
-      h("strong", `Details for ${label}`),
-      h("small.muted", b.details ? describeDetails(b.details.values) + (pending ? ` · applying to ${pending}…` : "") : "Trip name, roll number, date, place, people… set them once for the whole batch.")),
+      h("strong", "Details for current upload batch", n ? h("span.muted", ` (${n} photo${n === 1 ? "" : "s"})`) : null),
+      h("small.muted", b.details ? describeDetails(b.details.values) + (pending ? ` · applying to ${pending}…` : "") : "Date, place, people, or any other comments. Set for all photos in this batch.")),
     h("button", { type: "button", onclick: () => editBatch(b) }, b.details ? "Change…" : "Add details…"));
 }
 
@@ -384,6 +385,7 @@ function renderSummary() {
   if (!left && cur.items.length) {
     last = cur;
     cur = newBatch(); // the next drop starts a new batch
+    resetCamera();
   }
   // Finished, or finished again after retrying failed files: announce what's new and offer its faces.
   if (!left && last) {
@@ -428,26 +430,31 @@ export function renderUploadPage(root) {
   askEl = h("section.card.dup-ask", { hidden: true });
   askShown = null;
   clearBtn = h("button.up-clear", { type: "button", onclick: clearList }, "Clear list and start a new batch");
-  keepCamera = state.me.upload_exif === "use";
-  const siteDefault = keepCamera ? "keep" : "remove";
   const cameraNote = h("p.muted.camera-note");
-  const explain = () => (cameraNote.textContent = keepCamera
-    ? "Each photo's date taken and location (GPS, plus the city, state and country if Lightroom filled them in) become its date and place, which anyone who can see the photo can see, and which can still be edited. All other camera and Lightroom metadata is removed before upload, without recompressing the photo."
-    : "All camera and Lightroom metadata, including the date taken and GPS location, is removed here before upload, without recompressing the photo. Nothing about where or when it was taken leaves this computer.");
+  const radios = {};
   const choice = (value, label) => h("label.camera-opt",
-    h("input", { type: "radio", name: "camera", value, checked: (value === "keep") === keepCamera, onchange: () => { keepCamera = value === "keep"; explain(); } }),
-    h("span", label, value === siteDefault ? h("small.muted", " (site default)") : null));
+    radios[value] = h("input", { type: "radio", name: "camera", value, onchange: () => setCamera(value === "keep") }),
+    h("span", label));
+  // The choice is for this batch: files of it still waiting follow a change, and the next batch starts at the site default.
+  const setCamera = (keep) => {
+    keepCamera = keep;
+    for (const i of cur.items) if (i.state === "wait") i.keepCamera = keep;
+    radios.keep.checked = keep;
+    radios.remove.checked = !keep;
+    cameraNote.textContent = keep ? "Location, time, and date from the images are imported." : "Removes all data from files except name.";
+  };
+  resetCamera = () => setCamera(state.me.upload_exif === "use");
   const cameraCard = h("section.card.camera-card",
-    h("strong", "Date and location from the camera"),
-    h("div.camera-opts", choice("keep", "Keep them"), choice("remove", "Remove them")),
+    h("strong", "Date and location"),
+    h("div.camera-opts", choice("keep", "Keep photo data"), choice("remove", "Clear photo data")),
     cameraNote,
-    h("small.muted", "Applies to files you add from now on. Goes back to the site default next time you open this page."));
-  explain();
+    h("small.muted", "Applies to all photos in this batch. Reverts to site default for the next batch."));
+  if (!cur.items.length) resetCamera(); else setCamera(keepCamera);
   renderSummary();
   renderDetails();
   clear(root, h("div.page",
     h("div.up-head", h("h1", "Upload"), clearBtn),
-    h("p.muted", "Export from Lightroom as JPEG: sRGB, full size, quality 85–90. Exact copies are skipped automatically, and you're asked about files whose name is already here or that look like a photo already here (even edited, cropped or scanned again)."),
+    h("p.muted", "Recommend full size JPEG at 75–90% quality. Duplicates and faces are detected on upload."),
     askEl, detailsEl, cameraCard, drop, summaryEl, listEl));
   renderAsk();
 }
