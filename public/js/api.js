@@ -1,4 +1,5 @@
 // API client and shared app state.
+import { closeSpelling } from "./lib/names.js";
 
 export const state = {
   site: { title: "Family Photos", admin: "the admin" }, // from GET /api/site
@@ -82,9 +83,11 @@ const fold = (s) => String(s || "").normalize("NFKD").replace(/[̀-ͯ]/g, "").to
 export function matchPeople(q) {
   const t = fold(q).trim();
   if (!t) return [];
-  return state.people
-    .filter((p) => fold(`${p.name} ${p.aliases || ""}`).split(/[^\p{L}\p{N}]+/u).some((w) => w.startsWith(t)) || fold(p.name).startsWith(t))
-    .slice(0, 8);
+  const words = (p) => fold(`${p.name} ${p.aliases || ""}`).split(/[^\p{L}\p{N}]+/u);
+  const starts = state.people.filter((p) => words(p).some((w) => w.startsWith(t)) || fold(p.name).startsWith(t));
+  // Then near-misses, so a misspelling finds the person instead of creating a second one ("Margret" → Margaret).
+  const near = t.length >= 3 && !t.includes(" ") ? state.people.filter((p) => !starts.includes(p) && words(p).some((w) => closeSpelling(w, t))) : [];
+  return [...starts, ...near].slice(0, 8);
 }
 
 export function personName(id) {

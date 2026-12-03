@@ -396,6 +396,18 @@ dialog.dlg:has(.face-grid) { width: min(720px, calc(100% - 24px)); }
 dialog.dlg:has(.leaders) { width: min(560px, calc(100% - 24px)); }
 .face-pick { padding: 0; min-height: 0; border: 3px solid var(--accent); border-radius: 10px; overflow: hidden; background: var(--bg-3); aspect-ratio: 1; }
 .face-pick img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.merge-likely { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0 12px; }
+.merge-likely .lbl { width: 100%; }
+.merge-target { margin: 6px 0 0; }
+.dupes-sec { margin-bottom: 18px; }
+.dupe-list { display: grid; gap: 8px; }
+.dupe { display: grid; grid-template-columns: 1fr 1fr auto; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 12px; }
+.dupe-who { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.dupe-who > span:last-child { display: grid; min-width: 0; }
+.dupe-who strong, .dupe-who small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dupe .avatar.small { width: 44px; height: 44px; font-size: 18px; flex: none; }
+.dupe-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; }
+@media (max-width: 700px) { .dupe { grid-template-columns: 1fr 1fr; } .dupe-actions { grid-column: 1 / -1; } }
 .cover-pick { max-height: 62vh; overflow: auto; }
 .cover-pick .cover-grid { max-height: none; overflow: visible; }
 .cover-dec { margin: 12px 0 6px; font-size: 15px; }

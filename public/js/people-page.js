@@ -1,6 +1,7 @@
 // People page: everyone with a cover photo and count; rename, aliases, merge (admin, or anyone in warm-up mode).
-import { api, state, loadPeople, imgUrl, untilDone } from "./api.js";
-import { h, clear, dialog, toast, confirmDialog } from "./ui.js";
+import { api, state, loadPeople, imgUrl, untilDone, matchPeople } from "./api.js";
+import { h, clear, dialog, toast, confirmDialog, chipInput } from "./ui.js";
+import { nameLikeness, possibleDuplicates } from "./lib/names.js";
 import { reviewGroup, scanAll, onScanProgress, regroupNow, canRegroup, choosePicture } from "./faces.js";
 import { groupsSection, groupDialog } from "./collections.js";
 
@@ -15,8 +16,11 @@ export async function renderPeoplePage(root) {
   const pickBar = h("div.people-pick-bar", { hidden: true });
   const leadersBtn = state.me.viewer ? null : h("button", { type: "button", onclick: leaderboardDialog }, "🏆 Leaderboard");
   const groupsEl = groupsSection();
+  const canMerge = state.me.is_admin || state.me.warmup;
+  let dupesEl = null;
   clear(root, h("div.page.wide", h("div.page-head", h("h1", "People"), filter, pickBtn, leadersBtn), pickBar, groupsEl, facesEl, grid));
   await loadPeople();
+  if (canMerge) { dupesEl = duplicatesSection(() => draw()); facesEl.before(dupesEl); }
   if (!state.me.viewer) drawFaces(facesEl, () => draw());
   // Refresh the groups when a scan running in this tab finishes.
   const off = onScanProgress((s) => { if (!document.contains(facesEl)) off(); else if (!s.running) drawFaces(facesEl, () => draw()); });
@@ -46,7 +50,7 @@ export async function renderPeoplePage(root) {
       h("button.person-link", { type: "button", "aria-pressed": String(on), onclick: () => { on ? picked.splice(picked.indexOf(p.id), 1) : picked.push(p.id); draw(); } }, inner));
     return h("div.person",
       h("a.person-link", { href: `#/?person=${p.id}` }, inner),
-      state.me.viewer ? null : h("button.link", { type: "button", onclick: () => editPerson(p).then(draw) }, "Edit"));
+      state.me.viewer ? null : h("button.link", { type: "button", onclick: () => editPerson(p).then(() => { draw(); dupesEl?.refresh(); }) }, "Edit"));
   }
   draw();
 }
@@ -143,20 +147,80 @@ async function editPerson(p) {
   } catch (e) { toast(e.message, { error: true }); }
 }
 
-async function mergePerson(p) {
+/** Merge p into someone else: type to find them, or tap one of the similar names offered. Resolves true if merged. */
+async function mergePerson(p, preset = null) {
   const others = state.people.filter((x) => x.id !== p.id);
-  const select = h("select", others.map((x) => h("option", { value: x.id }, `${x.name} (${x.n})`)));
+  let into = preset, okBtn = null, dlg = null;
+  const target = h("p.merge-target");
+  const show = () => {
+    clear(target, into ? [`${p.name} → `, h("strong", into.name), ` (${into.n} photo${into.n === 1 ? "" : "s"})`] : h("span.muted", "Nobody picked yet."));
+    if (okBtn) okBtn.disabled = !into;
+  };
+  const pick = (x) => { into = x; show(); };
+  const picker = chipInput({ values: [], placeholder: "Type a name", onRemove: () => {},
+    suggest: (q) => matchPeople(q).filter((x) => x.id !== p.id).map((x) => ({ id: x.id, label: x.name, hint: `${x.n} photo${x.n === 1 ? "" : "s"}${x.aliases ? ` · aka ${x.aliases}` : ""}` })),
+    onAdd: (it) => pick(others.find((x) => x.id === it.id)) });
+  const likely = others.filter((x) => nameLikeness(p, x)).sort((a, b) => b.n - a.n).slice(0, 6);
   const ok = await dialog(`Merge ${p.name}`, h("div",
-    h("p", `Move all of ${p.name}'s photos to another person. “${p.name}” becomes one of their aliases.`),
-    h("label.field", h("span.lbl", "Merge into"), select)), [{ label: "Cancel", value: false }, { label: "Merge", value: true, danger: true }]);
-  if (!ok) return;
-  const into = Number(select.value);
-  if (!(await confirmDialog("Are you sure?", `${p.name} → ${others.find((x) => x.id === into).name}. Each photo change is logged and can be reverted.`, "Merge", true))) return;
+    h("p", `Move all of ${p.name}'s photos and faces to another person. “${p.name}” becomes one of their aliases, so searching for it still works.`),
+    likely.length ? h("div.merge-likely", h("span.lbl", "Similar names"), likely.map((x) => h("button", { type: "button", onclick: () => pick(x) }, `${x.name} (${x.n})`))) : null,
+    h("div.field", h("span.lbl", "Merge into"), picker),
+    target),
+    [{ label: "Cancel", value: false }, { label: "Merge", value: true, danger: true }],
+    { onOpen: (d) => { dlg = d; okBtn = d.querySelector('.dlg-actions button[value="true"]'); show(); setTimeout(() => d.querySelector(".chip-input input")?.focus(), 50); } });
+  if (!ok || !into) return false;
+  if (!(await confirmDialog("Are you sure?", `${p.name} → ${into.name}. Each photo change is logged and can be reverted.`, "Merge", true))) return false;
   try {
-    await untilDone("/api/admin/people/merge", { from: p.id, into }, (r) => toast(`Merging… ${r.remaining} left`));
-    await loadPeople();
-    toast("Merged");
-  } catch (e) { toast(e.message, { error: true }); }
+    await untilDone("/api/admin/people/merge", { from: p.id, into: into.id }, (r) => toast(`Merging… ${r.remaining} left`));
+    await loadPeople({ fresh: true });
+    toast(`Merged into ${into.name}`);
+    return true;
+  } catch (e) { toast(e.message, { error: true }); return false; }
+}
+
+// ---------- possible duplicates (admin, or anyone in warm-up mode) ----------
+const NOT_SAME = "people.notSame"; // pairs this browser was told are different people: ["3-17", …]
+function notSame() { try { return new Set(JSON.parse(localStorage.getItem(NOT_SAME) || "[]")); } catch { return new Set(); } }
+function markNotSame(a, b) { const s = notSame(); s.add(`${Math.min(a, b)}-${Math.max(a, b)}`); try { localStorage.setItem(NOT_SAME, JSON.stringify([...s])); } catch {} }
+
+/** Pairs like "Bob" / "Bob Smith" or "Stveen" / "Steven", each with Keep this one / Keep that one / Different people. */
+function duplicatesSection(onChange) {
+  const el = h("section.dupes-sec");
+  let open = false;
+  const draw = () => {
+    const skip = notSame();
+    const pairs = possibleDuplicates(state.people).filter(({ a, b }) => !skip.has(`${Math.min(a.id, b.id)}-${Math.max(a.id, b.id)}`));
+    if (!pairs.length) { clear(el); return; }
+    const who = (x) => h("span.dupe-who", h("span.avatar.small", x.cover ? h("img", { src: imgUrl(x.cover), alt: "", loading: "lazy" }) : h("span", x.name[0])),
+      h("span", h("strong", x.name), h("small.muted", `${x.n} photo${x.n === 1 ? "" : "s"}${x.aliases ? ` · aka ${x.aliases}` : ""}`)));
+    const merge = async (from, into) => { if (await mergeConfirmed(from, into)) { onChange(); draw(); } };
+    clear(el,
+      h("div.sec-title", h("h2", "Possible duplicates ", h("small.muted", `${pairs.length}`)),
+        h("button.link", { type: "button", onclick: () => { open = !open; draw(); } }, open ? "Hide" : "Show")),
+      open ? h("div.dupe-list", pairs.slice(0, 40).map(({ a, b }) => {
+        // Suggest keeping the fuller name (or the one with more photos).
+        const [keep, other] = a.name.length > b.name.length || (a.name.length === b.name.length && a.n >= b.n) ? [a, b] : [b, a];
+        return h("div.dupe", who(keep), who(other),
+          h("div.dupe-actions",
+            h("button.primary", { type: "button", onclick: () => merge(other, keep) }, `Keep “${keep.name}”`),
+            h("button", { type: "button", onclick: () => merge(keep, other) }, `Keep “${other.name}”`),
+            h("button.link", { type: "button", onclick: () => { markNotSame(a.id, b.id); draw(); } }, "Different people")));
+      })) : null);
+  };
+  el.refresh = draw;
+  draw();
+  return el;
+}
+
+async function mergeConfirmed(from, into) {
+  if (!(await confirmDialog(`Merge ${from.name} into ${into.name}?`,
+    `${from.name}'s ${from.n} photo${from.n === 1 ? "" : "s"} and named faces move to ${into.name}, and “${from.name}” becomes one of ${into.name}'s aliases. Each photo change is logged and can be reverted.`, "Merge", true))) return false;
+  try {
+    await untilDone("/api/admin/people/merge", { from: from.id, into: into.id }, (r) => toast(`Merging… ${r.remaining} left`));
+    await loadPeople({ fresh: true });
+    toast(`Merged into ${into.name}`);
+    return true;
+  } catch (e) { toast(e.message, { error: true }); return false; }
 }
 
 async function deletePerson(p) {
