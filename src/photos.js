@@ -7,13 +7,18 @@ import { photoFilename, nameKey } from "../public/js/lib/names.js";
 import { toUpright } from "../public/js/lib/faces.js";
 import { cleanFingerprint, cleanMatches, pairStatements, lookalikes } from "./dupes.js";
 
-/** Pixel size of the upright display copy (same arithmetic as imaging.js drawOriented, 2048 px box). */
+/** Fit w × h in a box (same arithmetic as imaging.js drawOriented). */
+const fit = (w, h, box) => { const s = Math.min(1, box / w, box / h); return { width: Math.max(1, Math.round(w * s)), height: Math.max(1, Math.round(h * s)) }; };
+/** Pixel size of the upright display copy (2048 px box). */
 function displaySize(p) {
   if (!p.width || !p.height) return { width: null, height: null };
   const sw = swapsAxes(p.orientation || 1);
-  const w = sw ? p.height : p.width, h = sw ? p.width : p.height;
-  const scale = Math.min(1, 2048 / w, 2048 / h);
-  return { width: Math.max(1, Math.round(w * scale)), height: Math.max(1, Math.round(h * scale)) };
+  return fit(sw ? p.height : p.width, sw ? p.width : p.height, 2048);
+}
+/** Pixel size of the phone-size copy (made from the display copy, in a box of its own size). */
+function midSize(p) {
+  const d = displaySize(p);
+  return d.width ? fit(d.width, d.height, p.mid_edge || 1024) : d;
 }
 
 const IMMUTABLE = "private, max-age=31536000, immutable";
@@ -137,7 +142,7 @@ export async function getPhoto(env, device, id) {
   const p = await loadPhoto(env, id);
   if (p.deleted_at && !device.is_admin) throw new HttpError(404, "This photo is in the trash");
   const ids = parseJson(p.people_json, []);
-  const [people, history, faces, dupes] = await Promise.all([
+  const [people, history, faces, dupes, heads] = await Promise.all([
     peopleFor(env, ids),
     env.DB.prepare("SELECT id, field, old_value, new_value, author_name, status, created_at FROM edits WHERE entity = 'photo' AND entity_id = ? ORDER BY id DESC LIMIT 40").bind(id).all(),
     env.DB.prepare(`SELECT f.id, f.x, f.y, f.w, f.h, f.status, f.crop_key, f.person_id, pe.name, ps.id AS suggest_id, ps.name AS suggest_name
@@ -145,6 +150,8 @@ export async function getPhoto(env, device, id) {
       LEFT JOIN face_clusters c ON c.id = f.cluster_id LEFT JOIN people ps ON ps.id = c.person_id AND ps.hidden = 0 AND f.status = 'detected'
       WHERE f.photo_id = ? AND f.status != 'rejected' ORDER BY f.x`).bind(id).all(),
     device.viewer ? [] : lookalikes(env, id),
+    // File sizes for the download buttons (the downloaded file is these plus a few KB of metadata).
+    Promise.all([env.BUCKET.head(p.display_key), p.mid_key ? env.BUCKET.head(p.mid_key) : null]).catch(() => []),
   ]);
   const out = {
     id: p.id, sha256: p.sha256, width: p.width, height: p.height, bytes: p.bytes, orientation: p.orientation,
@@ -154,6 +161,7 @@ export async function getPhoto(env, device, id) {
     people, tags: parseJson(p.tags_json, []), provisional: parseJson(p.provisional_json, {}),
     deleted_at: p.deleted_at, delete_flagged_by: p.delete_flagged_by, uploaded_at: p.uploaded_at, batch_id: p.batch_id, faces_scanned: p.faces_scanned,
     history: history.results, faces: faces.results, dupes,
+    sizes: { original: p.bytes, display: heads[0]?.size ?? null, mid: heads[1]?.size ?? null },
   };
   out.filename = photoFilename({ ...out, people: people.map((x) => x.name) });
   if (device.is_admin) Object.assign(out, { original_filename: p.original_filename, scanned_at: p.scanned_at });
@@ -223,15 +231,15 @@ export async function exportRecord(env, p) {
   return r;
 }
 
-/** GET /api/photos/:id/download?size=original|display */
+/** GET /api/photos/:id/download?size=original|display|mid */
 export async function download(env, ctx, id, url) {
   const p = await loadPhoto(env, id);
-  const display = url.searchParams.get("size") === "display";
+  const size = url.searchParams.get("size");
+  const copy = size === "display" ? { key: p.display_key, ...displaySize(p) } : size === "mid" && p.mid_key ? { key: p.mid_key, ...midSize(p) } : null;
   const rec = { ...(await exportRecord(env, p)), source: url.host };
-  // The display copy is already upright: orientation 1, and the (upright) face regions apply to it as they are.
-  const ds = display && displaySize(p);
-  const header = buildHeader(display ? { ...rec, orientation: 1, ...ds, region_w: ds.width, region_h: ds.height } : rec);
-  const obj = await env.BUCKET.get(display ? p.display_key : p.orig_key, { range: { offset: 2 } });
+  // The smaller copies are already upright: orientation 1, and the (upright) face regions apply to them as they are.
+  const header = buildHeader(copy ? { ...rec, orientation: 1, width: copy.width, height: copy.height, region_w: copy.width, region_h: copy.height } : rec);
+  const obj = await env.BUCKET.get(copy ? copy.key : p.orig_key, { range: { offset: 2 } });
   if (!obj) throw new HttpError(404, "File missing from storage");
   const total = header.length + obj.size - 2;
   const { readable, writable } = new FixedLengthStream(total);
@@ -241,7 +249,7 @@ export async function download(env, ctx, id, url) {
     w.releaseLock();
     await obj.body.pipeTo(writable);
   })());
-  const name = display ? rec.filename.replace(/\.jpg$/, "_2048.jpg") : rec.filename;
+  const name = copy ? rec.filename.replace(/\.jpg$/, `_${Math.max(copy.width, copy.height)}.jpg`) : rec.filename;
   const inline = url.searchParams.get("inline") === "1";
   return new Response(readable, {
     headers: {

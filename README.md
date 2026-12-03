@@ -11,7 +11,7 @@ It runs entirely on Cloudflare: one Worker, a D1 database for the metadata and a
 - Browse a fast grid on phone or desktop, by decade or by upload date, and open photos in a full-screen viewer. Under each photo, what's known (or "+ When?", "+ Who?", "+ Where?") opens that field for editing; **Edit** in the top bar opens them all.
 - Add or fix the date ("summer 1978", "c. 1965", "late 70s" all work), people, place, caption and tags. Select several photos to edit them all at once. Changes reach everyone's screen within about 15 seconds.
 - Search across everything: names and nicknames, places, years and decades, captions and tags.
-- Download one photo, or a selection as a ZIP or as separate files. Every download carries the current metadata as EXIF and XMP, which Lightroom, Apple Photos, digiKam and exiftool can read, plus `metadata.json` and `metadata.csv` for selections.
+- Download one photo (**Original**, **HD** 2048 px or **SD** 1024 px, each with its file size), or a selection as a ZIP or as separate files. Every download carries the current metadata as EXIF and XMP, which Lightroom, Apple Photos, digiKam and exiftool can read, plus `metadata.json` and `metadata.csv` for selections.
 - Name faces. Faces are found and grouped in the browser, and naming a group tags every photo in it.
 - Share a revocable, view-only link with someone who doesn't have the password.
 - Mark photos for deletion. They go to the admin's Trash; nothing is deleted until the admin empties it.

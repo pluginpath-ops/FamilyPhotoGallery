@@ -6,7 +6,7 @@ import { photoFilename, toCsv, EXPORT_COLUMNS } from "./lib/names.js";
 
 const ZIP_FALLBACK_LIMIT = 500;
 const isTouch = () => matchMedia("(pointer: coarse)").matches;
-export const downloadUrl = (id, size = "original") => `/api/photos/${id}/download${size === "display" ? "?size=display" : ""}`;
+export const downloadUrl = (id, size = "original") => `/api/photos/${id}/download${size === "original" ? "" : `?size=${size}`}`;
 
 function canShareFiles() {
   try { return !!navigator.canShare?.({ files: [new File([new Uint8Array(1)], "x.jpg", { type: "image/jpeg" })] }); } catch { return false; }

@@ -230,10 +230,7 @@ export function renderInfo(photo, { onChange, onDeleted }) {
 
   const canRotate = me.can_upload || me.is_admin;
   const actions = h("div.info-actions",
-    h("div.dl-group",
-      h("button.primary", { type: "button", onclick: () => downloadOne(id, "original") }, "Download"),
-      h("button", { type: "button", onclick: () => downloadOne(id, "display") }, "Smaller (2048 px)"),
-      h("a.button", { href: `/api/photos/${id}/download?inline=1`, target: "_blank", rel: "noopener" }, "View full size")),
+    downloadButtons(photo),
     h("div.tool-group",
       canRotate ? iconButton("rotl", "Rotate left", async () => { if (await rotate(photo, -1)) onChange(); }) : null,
       canRotate ? iconButton("rotr", "Rotate right", async () => { if (await rotate(photo, 1)) onChange(); }) : null,
@@ -254,6 +251,25 @@ export function renderInfo(photo, { onChange, onDeleted }) {
   return h("div.info", banner, dateField, peopleField, facesRow, placeField, caption, tagsField, actions, dupes, hist, meta);
 }
 
+/**
+ * Download: [Original] [HD (2048 px)] [SD (1024 px)], each with its file size. Every one has the photo's metadata
+ * written in. HD and SD only when they're smaller than the original; SD once the photo has a phone-size copy.
+ */
+function downloadButtons(photo) {
+  const s = photo.sizes || {};
+  const btn = (size, label, bytes, primary) => h(`button.dl-btn${primary ? ".primary" : ""}`, { type: "button", onclick: () => downloadOne(photo.id, size) },
+    h("span", label), bytes ? h("small", fmtBytes(bytes)) : null);
+  // A smaller copy is only offered when it really is smaller than the original.
+  const long = Math.max(photo.width, photo.height), midEdge = photo.mid_edge || 1024;
+  return h("div.dl",
+    h("div.dl-head", h("strong", "Download"),
+      h("a.link", { href: `/api/photos/${photo.id}/download?inline=1`, target: "_blank", rel: "noopener" }, "View original in a new tab")),
+    h("div.dl-group",
+      btn("original", "Original", s.original, true),
+      long > 2048 ? btn("display", "HD (2048 px)", s.display) : null,
+      photo.mid_key && long > midEdge ? btn("mid", `SD (${midEdge} px)`, s.mid) : null));
+}
+
 /** What a view-only visitor sees: the information, as text, and the download buttons. */
 function renderReadOnly(photo) {
   const row = (label, ...value) => value.some(Boolean) ? h("div.field.ro", h("span.lbl", label), h("div.ro-val", ...value)) : null;
@@ -269,10 +285,7 @@ function renderReadOnly(photo) {
     row("Caption", photo.caption ? h("p.ro-caption", photo.caption) : null),
     row("Tags", photo.tags.length ? h("div.ro-chips", photo.tags.map((t) => h("a.chip", { href: `#/?tag=${encodeURIComponent(t)}` }, t))) : null),
     !photo.date_text && !photo.people.length && !photo.place && !photo.caption ? h("p.muted", "Nothing is known about this photo yet.") : null,
-    h("div.info-actions", h("div.dl-group",
-      h("button.primary", { type: "button", onclick: () => downloadOne(photo.id, "original") }, "Download"),
-      h("button", { type: "button", onclick: () => downloadOne(photo.id, "display") }, "Smaller (2048 px)"),
-      h("a.button", { href: `/api/photos/${photo.id}/download?inline=1`, target: "_blank", rel: "noopener" }, "View full size"))),
+    h("div.info-actions", downloadButtons(photo)),
     h("p.meta", `${photo.width} × ${photo.height} · ${fmtBytes(photo.bytes)} · #${photo.id}`));
 }
 
