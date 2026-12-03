@@ -7,7 +7,7 @@ import { Lightbox } from "./lightbox.js";
 import { bulkEdit } from "./editor.js";
 import { downloadZip, downloadFiles } from "./download.js";
 import { renderUploadPage, onUploaded } from "./upload.js";
-import { renderPeoplePage } from "./people-page.js";
+import { renderPeoplePage, leaderboardDialog } from "./people-page.js";
 import { renderAdminPage } from "./admin-page.js";
 import { shareDialog } from "./share.js";
 
@@ -167,7 +167,9 @@ function renderPhotosView(params) {
     h("button.tool", { type: "button", onclick: filtersDialog, title: "Filter by people, place or when uploaded" }, icon("filter"), "Filters"),
     h("button.tool", { type: "button", onclick: () => setParams({ sort: sort === "date" ? "added" : null }), title: "Change order" }, icon("sort"), sort === "date" ? "By date" : "Recently added"),
     h("button.tool", { type: "button", onclick: () => grid.setSelecting(!grid.selecting), title: "Select photos" }, icon("select"), "Select"));
-  const needs = params.get("needs") && !state.me.viewer ? h("div.callout", h("strong", "Can you help?"), " These photos are missing a date or the people in them. Even a guess like “early 60s” helps. Tap a photo, then ⓘ.") : null;
+  const needs = params.get("needs") && !state.me.viewer ? h("div.callout.needs-callout",
+    h("div", h("strong", "Can you help?"), " These photos are missing a date or the people in them. Even a guess like “early 60s” helps. Tap a photo, then ⓘ."),
+    h("button", { type: "button", onclick: leaderboardDialog }, "🏆 Leaderboard")) : null;
   const container = h("div.grid-wrap");
   // The selection bar takes the place of the count/sort/select row while selecting, so it's right where you tapped Select.
   clear(view, h("div.photos-head", chipsBar, tools, selBar, jumpBar), needs, container);

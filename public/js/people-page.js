@@ -88,7 +88,7 @@ export async function drawFaces(el, onNamed, { batch = null } = {}) {
 }
 
 /** Who has helped most (every browser signed in under one name counts together). */
-async function leaderboardDialog() {
+export async function leaderboardDialog() {
   let data;
   try { data = await api("/api/leaderboard"); } catch (e) { toast(e.message, { error: true }); return; }
   const me = (state.me.name || "").trim().toLowerCase();
