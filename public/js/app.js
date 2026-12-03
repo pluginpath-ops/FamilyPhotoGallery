@@ -186,6 +186,7 @@ function renderChips(params) {
   if (params.get("q")) chip(`“${params.get("q")}”`, "q");
   const persons = params.getAll("person");
   persons.forEach((id, i) => chip(`${i ? "+ " : "👤 "}${personName(Number(id))}`, "person", id));
+  if (persons.length) chips.push(h("button.fchip.add-chip", { type: "button", onclick: () => addPersonDialog(persons) }, "+ Add person"));
   if (params.get("with") === "people") chip("👥 With people", "with");
   if (params.get("with") === "nobody") chip("No people named", "with");
   if (params.get("added")) chip(`⏱ ${sinceLabel(params.get("added"))}`, "added");
@@ -210,6 +211,17 @@ function sinceLabel(added) {
   if (added === "edit" && listSince?.how === "edit") return `Uploaded since your edits on ${day(listSince.at)}`;
   if (added === "edit" && listSince?.how === "first") return `Uploaded since you first visited (${day(listSince.at)})`;
   return `Uploaded ${(ADDED.find(([v]) => v === added)?.[1] || "recently").replace(/^In/, "in").replace(/^Since my/, "since your")}`;
+}
+
+/** "+ Add person" next to the people chips: narrow to photos that also have someone else in them. */
+async function addPersonDialog(persons) {
+  let dlg = null, picked = null;
+  const picker = chipInput({ values: [], placeholder: "Type a name",
+    suggest: (q) => matchPeople(q).filter((p) => !persons.includes(String(p.id))).map((p) => ({ id: p.id, label: p.name, hint: p.aliases || null })),
+    onAdd: (it) => { picked = it; dlg?.close(""); }, onRemove: () => {} });
+  await dialog("Add a person", h("div", h("p.muted", `Photos with ${persons.map((id) => personName(Number(id))).join(", ")} and…`), picker),
+    [{ label: "Cancel", value: false }], { onOpen: (d) => { dlg = d; setTimeout(() => d.querySelector(".chip-input input")?.focus(), 50); } });
+  if (picked) setParams({ person: [...persons, picked.id] });
 }
 
 /** Filters: everyone in the photo (together), with or without people, place, and when it was uploaded. */

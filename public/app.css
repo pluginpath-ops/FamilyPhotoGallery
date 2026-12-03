@@ -483,3 +483,4 @@ a[data-nav="upload"][data-badge]::after { content: attr(data-badge); position: a
 @media (max-width: 500px) { .leader li { grid-template-columns: 1.6em minmax(60px, 6.5em) 1fr 2.8em; gap: 6px; } }
 .needs-callout { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; justify-content: space-between; }
 .needs-callout > div { flex: 1 1 260px; }
+.fchip.add-chip { border: 1px dashed color-mix(in srgb, var(--accent) 60%, transparent); background: none; padding: 4px 12px; min-height: 0; color: var(--accent); cursor: pointer; }
