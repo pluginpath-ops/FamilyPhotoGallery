@@ -2,7 +2,7 @@
 // The current value of a field is its latest non-reverted edit (or, if every edit was reverted,
 // the value from before the first edit). Current values are kept on the photos row for speed.
 import { parseDate, dateSearchTerms } from "../public/js/lib/dates.js";
-import { HttpError, parseJson, placeholders, cleanMidSpec } from "./util.js";
+import { HttpError, parseJson, placeholders, cleanMidSpec, forgetCachedJson } from "./util.js";
 
 export const FIELDS = {
   caption: { kind: "text", max: 5000 },
@@ -208,6 +208,7 @@ export async function createPerson(env, device, rawName) {
     env.DB.prepare("INSERT INTO edits (entity, entity_id, field, old_value, new_value, device_id, author_name, status) VALUES ('person', ?, 'create', NULL, ?, ?, ?, ?)")
       .bind(row.id, JSON.stringify(name), device.id, device.name, editStatus(device)),
     bumpRev(env.DB),
+    forgetCachedJson(env.DB, "people"),
   ]);
   return row.id;
 }
@@ -305,7 +306,7 @@ export async function recomputePeople(env, ids) {
     if (s.aliases) { sets.push("aliases = ?"); binds.push(val(s.aliases) || ""); }
     stmts.push(db.prepare(`UPDATE people SET ${sets.join(", ")} WHERE id = ?`).bind(...binds, id));
   }
-  stmts.push(bumpRev(db));
+  stmts.push(bumpRev(db), forgetCachedJson(db, "people"));
   await db.batch(stmts);
 }
 
@@ -325,6 +326,7 @@ export async function applyPersonEdit(env, device, id, field, value) {
       .bind(id, field, JSON.stringify(person[field]), JSON.stringify(next), device.id, device.name, editStatus(device)),
     env.DB.prepare(`UPDATE people SET ${field} = ? WHERE id = ?`).bind(next, id),
     bumpRev(env.DB),
+    forgetCachedJson(env.DB, "people"),
   ]);
 }
 

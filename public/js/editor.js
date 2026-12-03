@@ -1,5 +1,5 @@
 // Info panel: inline metadata editors for one photo, plus the bulk-edit dialog.
-import { api, state, imgUrl, matchPeople, loadPeople, loadFacets } from "./api.js";
+import { api, state, imgUrl, matchPeople, loadPeople, noteFacet } from "./api.js";
 import { h, clear, chipInput, toast, dialog, confirmDialog, icon, iconButton, timeAgo, fmtBytes } from "./ui.js";
 import { parseDate, formatRange } from "./lib/dates.js";
 import { rotateOrientation } from "./lib/jpeg.js";
@@ -222,7 +222,7 @@ export function renderInfo(photo, { onChange, onDeleted }) {
       values: photo.tags.map((t) => ({ id: t, label: t })),
       placeholder: "Add a tag (wedding, christmas, beach…)",
       suggest: (q) => tagSuggest(q, photo.tags),
-      onAdd: chipSaver(tagsStatus, async (it) => chipDone("tags", await save(id, { tags: { add: [it.id] } }), loadFacets)),
+      onAdd: chipSaver(tagsStatus, async (it) => chipDone("tags", await save(id, { tags: { add: [it.id] } }), () => noteFacet("tags", it.id))),
       onRemove: chipSaver(tagsStatus, async (it) => chipDone("tags", await save(id, { tags: { remove: [it.id] } }))),
     }), provNote(photo, "tags"));
 
@@ -355,7 +355,8 @@ export async function applyDetails(ids, changes, { quiet = false } = {}) {
       await api("/api/edit", { method: "POST", body: { ids: ids.slice(i, i + 100), changes } });
     }
     if (!quiet) toast(`Updated ${ids.length} photo${ids.length === 1 ? "" : "s"}`);
-    loadFacets();
+    for (const t of changes.tags?.add || []) noteFacet("tags", t); // so they're suggested at once (the server's counts catch up within minutes)
+    if (changes.place?.value) noteFacet("places", changes.place.value);
     return true;
   } catch (e) {
     toast(e.message, { error: true });

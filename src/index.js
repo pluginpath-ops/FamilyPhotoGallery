@@ -64,7 +64,7 @@ const routes = [
   ["GET", /^\/api\/dupes$/, ({ env, device }) => dupes.listPairs(env, device)],
   ["POST", /^\/api\/dupes\/keep$/, ({ request, env, device }) => dupes.keepBoth(request, env, device)],
 
-  ["GET", /^\/api\/people$/, ({ env }) => people.listPeople(env), VIEW],
+  ["GET", /^\/api\/people$/, ({ env, url }) => people.listPeople(env, url), VIEW],
   ["POST", /^\/api\/people$/, ({ request, env, device }) => people.addPerson(request, env, device)],
   ["POST", /^\/api\/people\/(\d+)$/, ({ request, env, device }, id) => people.editPerson(request, env, device, Number(id))],
   ["POST", /^\/api\/people\/(\d+)\/delete$/, ({ env, device }, id) => people.deletePerson(env, device, Number(id))],

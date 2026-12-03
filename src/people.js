@@ -1,9 +1,18 @@
-import { HttpError, json, body, parseJson } from "./util.js";
+import { HttpError, json, rawJson, body, parseJson, cachedJson, forgetCachedJson } from "./util.js";
 import { createPerson, applyPersonEdit, applyPhotoEdits, bumpRev, editStatus } from "./edits.js";
 import { requireAdmin } from "./auth.js";
 
 /** GET /api/people — everyone with photo counts and a cover thumbnail. */
-export async function listPeople(env) {
+/**
+ * GET /api/people[?fresh=1] — everyone with photo counts and a cover. Cached for up to 5 minutes (it scans every
+ * photo's people); adding, renaming, merging or removing a person clears it, and ?fresh=1 (the People page after
+ * naming faces) recomputes it.
+ */
+export async function listPeople(env, url) {
+  const fresh = url?.searchParams.get("fresh") === "1";
+  return rawJson(await cachedJson(env, "people", fresh ? 0 : 5 * 60_000, () => computePeople(env)));
+}
+async function computePeople(env) {
   const { results } = await env.DB.prepare(`
     SELECT pe.id, pe.name, pe.aliases, COUNT(p.id) AS n,
       COALESCE(
@@ -16,7 +25,7 @@ export async function listPeople(env) {
     LEFT JOIN photos p ON p.id = pp.photo_id AND p.deleted_at IS NULL
     WHERE pe.hidden = 0
     GROUP BY pe.id ORDER BY n DESC, pe.name COLLATE NOCASE`).all();
-  return json(results);
+  return JSON.stringify(results);
 }
 
 /** POST /api/people { name } */
@@ -57,6 +66,7 @@ export async function mergePeople(request, env, device) {
     env.DB.prepare("UPDATE faces SET person_id = ? WHERE person_id = ?").bind(into, from),
     env.DB.prepare("UPDATE face_clusters SET person_id = ? WHERE person_id = ?").bind(into, from),
     bumpRev(env.DB),
+    forgetCachedJson(env.DB, "people"),
   ]);
   return json({ remaining: 0 });
 }
@@ -83,6 +93,7 @@ export async function deletePerson(env, device, id) {
     env.DB.prepare("UPDATE faces SET person_id = NULL, status = 'detected' WHERE person_id = ?").bind(id),
     env.DB.prepare("UPDATE face_clusters SET person_id = NULL WHERE person_id = ?").bind(id),
     bumpRev(env.DB),
+    forgetCachedJson(env.DB, "people"),
   ]);
   return json({ remaining: 0 });
 }

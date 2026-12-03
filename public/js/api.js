@@ -13,6 +13,8 @@ export class ApiError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
+const BACKGROUND = /^\/api\/(upload\/|photos\/\d+\/(mid|dupes|faces)$|faces\/(scan|save)|rev$|changes|export$)/;
+
 export async function api(path, { method = "GET", body, headers = {}, raw = false, signal } = {}) {
   const init = { method, headers: { "x-requested-with": "photos", ...headers }, credentials: "same-origin", signal };
   if (body !== undefined) {
@@ -27,20 +29,42 @@ export async function api(path, { method = "GET", body, headers = {}, raw = fals
     if (res.status === 401 && !path.endsWith("/login")) window.dispatchEvent(new CustomEvent("signed-out"));
     throw new ApiError(res.status, msg);
   }
+  // Lets the page refresh what it shows after the user's own actions (see poll in app.js). Background work
+  // (uploading files, face scans, duplicate checks, phone-size copies) doesn't count.
+  if (method !== "GET" && !BACKGROUND.test(path)) window.dispatchEvent(new CustomEvent("changed-here"));
   return res.status === 204 ? null : res.json();
 }
 
 export const imgUrl = (key) => `/img/${key}`;
 export const thumbUrl = (hash) => `/img/t/${hash}.jpg`;
 
-export async function loadPeople() {
-  state.people = await api("/api/people");
+// People and facets: the server keeps them for a few minutes (see cachedJson); `fresh` asks it to recompute people.
+let peopleAt = 0, facetsAt = 0;
+export async function loadPeople({ fresh = false } = {}) {
+  state.people = await api(`/api/people${fresh ? "?fresh=1" : ""}`);
+  peopleAt = Date.now();
   return state.people;
 }
 
 export async function loadFacets() {
   state.facets = await api("/api/facets");
+  facetsAt = Date.now();
   return state.facets;
+}
+/** After changes made elsewhere: reload them, but no more than every 2 minutes per tab. Returns true if reloaded. */
+export async function refreshLists({ people = true } = {}) {
+  const now = Date.now(), jobs = [];
+  if (now - facetsAt > 120_000) jobs.push(loadFacets());
+  if (people && now - peopleAt > 120_000) jobs.push(loadPeople());
+  await Promise.all(jobs);
+  return jobs.length > 0;
+}
+/** A tag or place this browser just used, so it shows in suggestions before the next reload. */
+export function noteFacet(kind, v) {
+  const list = state.facets?.[kind];
+  if (!list || !v) return;
+  const hit = list.find((x) => String(x.v).toLowerCase() === String(v).toLowerCase());
+  if (hit) hit.n++; else list.push({ v, n: 1 });
 }
 
 const fold = (s) => String(s || "").normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase();

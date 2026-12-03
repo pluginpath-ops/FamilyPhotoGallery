@@ -49,7 +49,7 @@ export async function drawFaces(el, onNamed, { batch = null } = {}) {
     clear(list, shown.map((g) => {
       const [, personId, n, crops] = g;
       const person = personId ? state.people.find((p) => p.id === personId) : null;
-      return h("button.group-card", { type: "button", onclick: async () => { if (await reviewGroup(g)) { await loadPeople(); onNamed(); drawFaces(el, onNamed, { batch }); } } },
+      return h("button.group-card", { type: "button", onclick: async () => { if (await reviewGroup(g)) { await loadPeople({ fresh: true }); onNamed(); drawFaces(el, onNamed, { batch }); } } },
         h(`div.mosaic.n${Math.min(crops.length, 4)}`, crops.map((k) => h("img", { src: imgUrl(k), alt: "", loading: "lazy" }))),
         h("strong", person ? `${person.name}?` : "Who is this?"),
         h("small", `${n} face${n === 1 ? "" : "s"}`));

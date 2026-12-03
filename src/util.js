@@ -45,3 +45,18 @@ export function cleanMidSpec(edge, quality) {
   const e = Number(edge), q = Number(quality);
   return Number.isInteger(e) && e >= 256 && e <= 4096 && q >= 0.3 && q <= 1 ? { edge: e, quality: Math.round(q * 100) / 100 } : { edge: null, quality: null };
 }
+
+/**
+ * A computed JSON answer kept in D1 (table `cached`) for up to maxAgeMs, so a request reads one row instead of
+ * scanning every photo. Falls back to computing it if the table isn't there yet (migration not applied).
+ */
+export async function cachedJson(env, key, maxAgeMs, compute) {
+  const row = await env.DB.prepare("SELECT at, value FROM cached WHERE key = ?").bind(key).first().catch(() => null);
+  if (row && Date.now() - row.at < maxAgeMs) return row.value;
+  const value = await compute();
+  await env.DB.prepare("INSERT INTO cached (key, at, value) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET at = excluded.at, value = excluded.value")
+    .bind(key, Date.now(), value).run().catch(() => {});
+  return value;
+}
+/** Statement that drops a cached answer (add it to the batch that changes what it's computed from). */
+export const forgetCachedJson = (db, key) => db.prepare("DELETE FROM cached WHERE key = ?").bind(key);

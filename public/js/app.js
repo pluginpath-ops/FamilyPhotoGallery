@@ -1,6 +1,6 @@
 // App shell: sign-in, routing, the photo grid view, search and filters, live updates.
 import { aboutDialog } from "./about.js";
-import { api, state, loadPeople, loadFacets, matchPeople, personName } from "./api.js";
+import { api, state, loadPeople, loadFacets, refreshLists, matchPeople, personName } from "./api.js";
 import { h, clear, $, icon, iconButton, toast, dialog, confirmDialog } from "./ui.js";
 import { Grid, R } from "./grid.js";
 import { Lightbox } from "./lightbox.js";
@@ -257,7 +257,9 @@ function renderSelBar(selected) {
     } }, icon("trash"), h("span", "Delete")));
 }
 
-// ---------- live updates ----------
+// ---------- updates ----------
+// No background polling: a tab picks up changes when the page loads, and right after it changes something itself
+// (saving, rotating, deleting, uploading, naming faces...). Changes made elsewhere show on the next page load.
 async function poll() {
   clearTimeout(pollTimer);
   try {
@@ -274,14 +276,14 @@ async function poll() {
             if (grid.patch(photos)) { listRows = grid.rows; countEl.textContent = `${listRows.length.toLocaleString()} photos`; renderJump(params); }
           } else { listKey = null; loadList(params); }
         }
-        loadFacets().then(() => route().path === "/" && chipsBar && renderChips(route().params)).catch(() => {});
-        if (photos.length) loadPeople().catch(() => {});
+        // Chips and people suggestions: at most every 2 minutes (each reload is a full count on the server).
+        refreshLists({ people: photos.length > 0 }).then((did) => did && route().path === "/" && chipsBar && renderChips(route().params)).catch(() => {});
       }
     }
   } catch {}
-  pollTimer = setTimeout(poll, 15000);
 }
-document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && poll());
+// After this tab changes something (any successful POST/PUT that isn't background work), check once, shortly after.
+window.addEventListener("changed-here", () => { clearTimeout(pollTimer); pollTimer = setTimeout(poll, 1500); });
 
 // ---------- router ----------
 let lastPath = null, lastListParams = null;

@@ -1,4 +1,4 @@
-import { HttpError, json, rawJson, body, parseJson, placeholders, randomId, cleanMidSpec } from "./util.js";
+import { HttpError, json, rawJson, body, parseJson, placeholders, randomId, cleanMidSpec, cachedJson } from "./util.js";
 import { requireUploader, requireAdmin, canView, uploadExif, midSpec } from "./auth.js";
 import { buildFtsQuery, applyPhotoEdits, ftsStatements, bumpRev, currentValue } from "./edits.js";
 import { buildHeader } from "./metadata.js";
@@ -112,15 +112,18 @@ export async function changes(env, url) {
   return rawJson(`{"rev":${rev},"photos":${row.j}}`);
 }
 
-/** GET /api/facets — counts for filter chips and autocomplete. */
+/** GET /api/facets — search chips and suggestions. Cached for up to 5 minutes (each computation scans every photo). */
 export async function facets(env) {
+  return rawJson(await cachedJson(env, "facets", 5 * 60_000, () => computeFacets(env)));
+}
+async function computeFacets(env) {
   const [places, tags, decades, counts] = await env.DB.batch([
     env.DB.prepare("SELECT place AS v, COUNT(*) AS n FROM photos WHERE deleted_at IS NULL AND place IS NOT NULL GROUP BY place COLLATE NOCASE ORDER BY n DESC LIMIT 300"),
     env.DB.prepare("SELECT pt.tag AS v, COUNT(*) AS n FROM photo_tags pt JOIN photos p ON p.id = pt.photo_id WHERE p.deleted_at IS NULL GROUP BY pt.tag ORDER BY n DESC LIMIT 300"),
     env.DB.prepare("SELECT CAST(substr(date_from, 1, 3) AS INTEGER) * 10 AS v, COUNT(*) AS n FROM photos WHERE deleted_at IS NULL AND date_from IS NOT NULL GROUP BY v ORDER BY v"),
     env.DB.prepare("SELECT COUNT(*) AS total, SUM(date_from IS NULL OR people_json = '[]') AS needs FROM photos WHERE deleted_at IS NULL"),
   ]);
-  return json({ places: places.results, tags: tags.results, decades: decades.results, ...counts.results[0] });
+  return JSON.stringify({ places: places.results, tags: tags.results, decades: decades.results, ...counts.results[0] });
 }
 
 // ---------- one photo ----------
