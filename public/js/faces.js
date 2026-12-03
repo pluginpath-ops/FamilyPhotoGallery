@@ -242,6 +242,7 @@ export async function nameFace(face) {
   const buttons = [{ label: "Cancel", value: false }];
   if (face.status === "named") buttons.push({ label: "Remove name", value: "clear" });
   buttons.push({ label: "Not a face / ignore", value: "reject" });
+  if (suggest) buttons.push({ label: `Not ${face.suggest_name}`, value: "not" });
   if (suggest) buttons.push({ label: `Yes, ${face.suggest_name}`, value: "yes", primary: true });
   const r = await dialog(face.name ? `This is ${face.name}` : suggest ? `Is this ${face.suggest_name}?` : "Who is this?",
     h("div.face-dialog",
@@ -252,6 +253,7 @@ export async function nameFace(face) {
   if (r === "yes") return !!(await post("/api/faces/name", { faces: [face.id], person: face.suggest_id }));
   if (r === "clear") return !!(await post("/api/faces/name", { faces: [face.id], person: null }));
   if (r === "reject") return !!(await post("/api/faces/reject", { faces: [face.id] }));
+  if (r === "not") return !!(await post("/api/faces/split", { faces: [face.id], not: face.suggest_id }));
   return false;
 }
 async function loadPeopleIfNew(it) { if (it.create) setTimeout(loadPeople, 300); }
@@ -268,13 +270,14 @@ export async function reviewGroup([clusterId, personId]) {
   // Most likely first: faces matched to a named face, closest first (the rest keep the detector's order).
   const order = (f) => closeness.get(f.id) ?? Infinity;
   const shown = [...data.faces].sort((a, b) => order(a) - order(b)).slice(0, 150);
-  let yesBtn = null;
+  let yesBtn = null, notBtn = null;
   const count = h("span.muted");
   const sync = () => {
     for (const b of grid.children) { const on = !off.has(Number(b.dataset.id)); b.classList.toggle("off", !on); b.setAttribute("aria-pressed", String(on)); }
     const n = shown.length - off.size;
     count.textContent = `${n} of ${shown.length} selected`;
     if (yesBtn) { yesBtn.textContent = person ? `Yes, ${person.name}${off.size ? ` (${n})` : ""}` : yesBtn.textContent; yesBtn.disabled = !n; }
+    if (notBtn) { notBtn.textContent = `Not ${person.name}${off.size ? ` (${n})` : ""}`; notBtn.disabled = !n; }
   };
   const grid = h("div.face-grid", shown.map((f) => h("button.face-pick", { type: "button", title: "Tap to leave this face out (or back in)", "aria-pressed": "true", "data-id": f.id,
     onclick: () => { off.has(f.id) ? off.delete(f.id) : off.add(f.id); sync(); } },
@@ -285,7 +288,8 @@ export async function reviewGroup([clusterId, personId]) {
   const picker = chipInput({ values: [], placeholder: person ? `Someone other than ${person.name}?` : "Type a name", suggest: personSuggest,
     onAdd: (it) => { picked = it; dlg?.close("name"); }, onRemove: () => {} });
   const buttons = [{ label: "Cancel", value: false }, { label: "Not faces / ignore", value: "reject" }];
-  if (person) buttons.push({ label: `Yes, ${person.name}`, value: "yes", primary: true });
+  // "Not X": the selected faces leave this group and are never suggested as X again (they stay unnamed).
+  if (person) buttons.push({ label: `Not ${person.name}`, value: "not" }, { label: `Yes, ${person.name}`, value: "yes", primary: true });
   const r = await dialog(person ? `Are these ${person.name}?` : `Who is this? (${data.faces.length} face${data.faces.length === 1 ? "" : "s"})`,
     h("div.group-dialog",
       h("p.muted", "Tap a face to leave it out, or tap it again to put it back. Only the selected faces are named."),
@@ -293,7 +297,7 @@ export async function reviewGroup([clusterId, personId]) {
       grid,
       data.faces.length > shown.length ? h("p.muted", `Showing ${shown.length} of ${data.faces.length}. The rest stay in this group for next time.`) : null,
       h("label.field", h("span.lbl", person ? "Or name the selected faces" : "Name"), picker)),
-    buttons, { onOpen: (d) => { dlg = d; yesBtn = d.querySelector('.dlg-actions button[value="yes"]'); sync(); } });
+    buttons, { onOpen: (d) => { dlg = d; yesBtn = d.querySelector('.dlg-actions button[value="yes"]'); notBtn = d.querySelector('.dlg-actions button[value="not"]'); sync(); } });
   const chosen = shown.filter((f) => !off.has(f.id)).map((f) => f.id);
   const excluded = [...off];
   // Faces left out of "Are these X?" are remembered as not X, so they aren't suggested as X again.
@@ -309,6 +313,12 @@ export async function reviewGroup([clusterId, personId]) {
     if (!chosen.length) return false;
     await leaveOut();
     return !!(await post("/api/faces/reject", { faces: chosen }));
+  }
+  if (r === "not") {
+    if (!chosen.length) return false;
+    const ok = await post("/api/faces/split", { faces: chosen, not: person.id }); // the faces left out stay as they are
+    if (ok) toast(`${chosen.length} face${chosen.length === 1 ? "" : "s"} won't be suggested as ${person.name} again`);
+    return !!ok;
   }
   return false;
 }
