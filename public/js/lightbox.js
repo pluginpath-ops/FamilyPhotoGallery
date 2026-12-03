@@ -7,6 +7,7 @@ import { formatRange } from "./lib/dates.js";
 import { toUpright } from "./lib/faces.js";
 import { nameFace, faceLabel } from "./faces.js";
 import { shareDialog } from "./share.js";
+import { setStars } from "./collections.js";
 
 export class Lightbox {
   /** opts: { getIds(), getHash(id), onNavigate(id), onClose(), onChanged(id) } */
@@ -37,6 +38,7 @@ export class Lightbox {
     const top = h("div.lb-top",
       iconButton("close", "Close (Esc)", () => this.o.onClose()),
       h("span.spacer"),
+      this.starBtn = state.me?.viewer ? null : h("button.lb-star", { type: "button", title: "Star this photo (s)", onclick: () => this.toggleStar() }, icon("star"), h("span")),
       this.faceBtn = iconButton("face", "Show faces (f)", () => this.toggleFaces()),
       this.shareBtn = iconButton("share", "Share a view-only link to this photo", () => this.id && shareDialog(this.id)),
       iconButton("download", "Download", () => this.id && downloadOne(this.id)),
@@ -59,6 +61,7 @@ export class Lightbox {
       else if (e.key === "Escape") this.o.onClose();
       else if (e.key === "i") this.toggleInfo();
       else if (e.key === "f") this.toggleFaces();
+      else if (e.key === "s" && this.starBtn) this.toggleStar();
     });
   }
 
@@ -170,6 +173,7 @@ export class Lightbox {
       this.img.src = src;
     }
     this.photo = p;
+    this.drawStar();
     this.drawFaces();
     const when = p.date_from ? (p.date_text || formatRange(p.date_from, p.date_to)) : null;
     // Under the photo: what's known, each one a button to edit it, and big "+ When?" prompts for what isn't.
@@ -247,6 +251,27 @@ export class Lightbox {
     const shownW = Math.min(r.width, r.height * aspect);
     return Math.max(shownW, shownW / aspect) > (p.mid_edge || 1024) * 1.25;
   }
+  /** The star in the top bar: filled when you've starred it, with how many people have. */
+  drawStar() {
+    if (!this.starBtn || !this.photo) return;
+    const p = this.photo;
+    this.starBtn.classList.toggle("on", !!p.starred);
+    this.starBtn.title = `${p.starred ? "Unstar" : "Star"} this photo (s)${p.stars ? ` · starred by ${p.stars} ${p.stars === 1 ? "person" : "people"}` : ""}`;
+    this.starBtn.lastChild.textContent = p.stars ? String(p.stars) : "";
+  }
+  async toggleStar() {
+    const p = this.photo;
+    if (!p) return;
+    const on = !p.starred;
+    Object.assign(p, { starred: on, stars: Math.max(0, (p.stars || 0) + (on ? 1 : -1)) }); // show it at once
+    this.drawStar();
+    const r = await setStars([p.id], on);
+    if (r) { p.stars = r.stars[p.id] ?? p.stars; this.o.onChanged(p.id); }
+    else { Object.assign(p, { starred: !on, stars: Math.max(0, p.stars + (on ? -1 : 1)) }); }
+    this.cache.set(p.id, Promise.resolve(p));
+    if (this.photo === p) this.drawStar();
+  }
+
   toggleHd() {
     this.hd = !this.hd;
     try { localStorage.setItem("lb-hd", this.hd ? "1" : "0"); } catch {}

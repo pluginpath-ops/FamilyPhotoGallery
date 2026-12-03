@@ -51,6 +51,8 @@ export function icon(name) {
     upload: "M12 20V9m0 0l-4 4m4-4l4 4M5 4h14",
     shield: "M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z",
     filter: "M4 6h16M7 12h10M10 18h4",
+    star: "M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z",
+    album: "M4 6h16v13H4zM7 3h10M9 10h6",
     share: "M12 15V4m0 0L8 8m4-4l4 4M7 10H5v10h14V10h-2",
     sort: "M7 4v16m0 0l-3-3m3 3l3-3M17 20V4m0 0l-3 3m3-3l3 3",
   };

@@ -2,6 +2,7 @@
 import { api, state, loadPeople, imgUrl, untilDone } from "./api.js";
 import { h, clear, dialog, toast, confirmDialog } from "./ui.js";
 import { reviewGroup, scanAll, onScanProgress, regroupNow, canRegroup } from "./faces.js";
+import { groupsSection, groupDialog } from "./collections.js";
 
 export async function renderPeoplePage(root) {
   const grid = h("div.people-grid", h("p.muted", "Loading…"));
@@ -13,7 +14,8 @@ export async function renderPeoplePage(root) {
   const pickBtn = h("button", { type: "button", onclick: () => { picking = !picking; picked.length = 0; draw(); } });
   const pickBar = h("div.people-pick-bar", { hidden: true });
   const leadersBtn = state.me.viewer ? null : h("button", { type: "button", onclick: leaderboardDialog }, "🏆 Leaderboard");
-  clear(root, h("div.page.wide", h("div.page-head", h("h1", "People"), filter, pickBtn, leadersBtn), pickBar, facesEl, grid));
+  const groupsEl = groupsSection();
+  clear(root, h("div.page.wide", h("div.page-head", h("h1", "People"), filter, pickBtn, leadersBtn), pickBar, groupsEl, facesEl, grid));
   await loadPeople();
   if (!state.me.viewer) drawFaces(facesEl, () => draw());
   // Refresh the groups when a scan running in this tab finishes.
@@ -25,7 +27,10 @@ export async function renderPeoplePage(root) {
     const names = picked.map((id) => state.people.find((p) => p.id === id)?.name).filter(Boolean);
     clear(pickBar, picked.length
       ? [h("span", names.length > 3 ? `${names.slice(0, 3).join(", ")} and ${names.length - 3} more` : names.join(" + ")),
-        h("a.button.primary", { href: `#/?${picked.map((id) => `person=${id}`).join("&")}` }, picked.length === 1 ? "Show their photos" : `Photos with all ${picked.length}`)]
+        h("span.pick-actions",
+          h("a.button.primary", { href: `#/?${picked.map((id) => `person=${id}`).join("&")}` }, picked.length === 1 ? "Show their photos" : `Photos with all ${picked.length}`),
+          picked.length > 1 ? h("a.button", { href: `#/?${picked.map((id) => `person=${id}`).join("&")}&pmode=any` }, "With any of them") : null,
+          state.me.viewer ? null : h("button", { type: "button", onclick: async () => { if (await groupDialog(null, [...picked])) { picking = false; picked.length = 0; groupsEl.refresh(); draw(); } } }, "Save as a group"))]
       : h("span.muted", "Tap the people you want together in a photo."));
     const q = filter.value.trim().toLowerCase();
     const list = state.people.filter((p) => !q || `${p.name} ${p.aliases}`.toLowerCase().includes(q));

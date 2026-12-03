@@ -6,6 +6,7 @@ import { rotateOrientation } from "./lib/jpeg.js";
 import { renderTurned } from "./imaging.js";
 import { downloadOne } from "./download.js";
 import { nameFace, faceLabel, scanAll } from "./faces.js";
+import { addToAlbumDialog } from "./collections.js";
 
 const FIELD_LABELS = { caption: "caption", date_text: "date", place: "place", city: "city", state: "state", country: "country", geo: "coordinates", people: "people", tags: "tags", rotation: "rotation", deleted: "deletion" };
 
@@ -228,6 +229,15 @@ export function renderInfo(photo, { onChange, onDeleted }) {
 
   const caption = tf("caption", { label: "Caption", value: photo.caption, multiline: true, placeholder: "What's happening? Any story behind it?" });
 
+  // Albums this photo is in: tap one to open it, × to take the photo out, or add it to another.
+  const albumsField = h("div.field", h("span.lbl", "Albums"),
+    h("div.chips.album-chips",
+      (photo.albums || []).map((a) => h("span.chip", h("a", { href: `#/?album=${a.id}` }, a.name),
+        h("button", { type: "button", "aria-label": `Take out of ${a.name}`, onclick: async () => {
+          try { await api(`/api/albums/${a.id}/photos`, { method: "POST", body: { remove: [id] } }); onChange(); } catch (e) { toast(e.message, { error: true }); }
+        } }, "×"))),
+      h("button.link", { type: "button", onclick: async () => { if (await addToAlbumDialog([id])) onChange(); } }, "+ Add to album")));
+
   const canRotate = me.can_upload || me.is_admin;
   const actions = h("div.info-actions",
     downloadButtons(photo),
@@ -249,7 +259,7 @@ export function renderInfo(photo, { onChange, onDeleted }) {
 
   const dupes = photo.dupes?.length ? h("p.hint.dupe-hint", "Possibly the same photo as ",
     photo.dupes.map((d, i) => [i ? ", " : "", h("a", { href: `#/?photo=${d.id}` }, `#${d.id}`)]), me.is_admin || me.can_upload ? [" (", h("a", { href: "#/admin/dupes" }, "sort it out"), ")"] : null) : null;
-  return h("div.info", banner, dateField, peopleField, facesRow, placeField, caption, tagsField, actions, dupes, hist, meta);
+  return h("div.info", banner, dateField, peopleField, facesRow, placeField, caption, tagsField, albumsField, actions, dupes, hist, meta);
 }
 
 /**
@@ -285,6 +295,7 @@ function renderReadOnly(photo) {
     row("Where", where.length ? where.join(" · ") : null),
     row("Caption", photo.caption ? h("p.ro-caption", photo.caption) : null),
     row("Tags", photo.tags.length ? h("div.ro-chips", photo.tags.map((t) => h("a.chip", { href: `#/?tag=${encodeURIComponent(t)}` }, t))) : null),
+    row("Albums", photo.albums?.length ? h("div.ro-chips", photo.albums.map((a) => h("a.chip", { href: `#/?album=${a.id}` }, a.name))) : null),
     !photo.date_text && !photo.people.length && !photo.place && !photo.caption ? h("p.muted", "Nothing is known about this photo yet.") : null,
     h("div.info-actions", downloadButtons(photo)),
     h("p.meta", `${photo.width} × ${photo.height} · ${fmtBytes(photo.bytes)} · #${photo.id}`));

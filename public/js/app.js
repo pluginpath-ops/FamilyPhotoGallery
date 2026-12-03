@@ -1,6 +1,7 @@
 // App shell: sign-in, routing, the photo grid view, search and filters, live updates.
 import { aboutDialog } from "./about.js";
-import { api, state, loadPeople, loadFacets, refreshLists, matchPeople, personName } from "./api.js";
+import { api, state, loadPeople, loadFacets, loadCollections, refreshLists, matchPeople, personName, albumName, groupName } from "./api.js";
+import { setStars, addToAlbumDialog, renderAlbumsPage, editAlbumDialog } from "./collections.js";
 import { h, clear, $, icon, iconButton, toast, dialog, confirmDialog, chipInput } from "./ui.js";
 import { Grid, R } from "./grid.js";
 import { Lightbox } from "./lightbox.js";
@@ -12,7 +13,7 @@ import { renderAdminPage } from "./admin-page.js";
 import { shareDialog } from "./share.js";
 
 const app = $("#app");
-const LIST_PARAMS = ["q", "person", "with", "added", "tag", "place", "decade", "needs", "batch", "sort", "trash"];
+const LIST_PARAMS = ["q", "person", "pmode", "group", "album", "starred", "with", "added", "tag", "place", "decade", "needs", "batch", "sort", "trash"];
 let listSince = null; // where the "uploaded since" filter starts, as the server worked it out
 let grid, lightbox, view, listKey = null, listRows = [], pollTimer, searchInput, selBar, chipsBar, jumpBar, countEl, toolsEl;
 
@@ -80,10 +81,12 @@ function navLinks(cls) {
   const me = state.me;
   if (me.viewer) return h(`nav.${cls}`,
     h("a", { href: "#/", "data-nav": "photos" }, icon("photos"), h("span", "Photos")),
-    h("a", { href: "#/people", "data-nav": "people" }, icon("people"), h("span", "People")));
+    h("a", { href: "#/people", "data-nav": "people" }, icon("people"), h("span", "People")),
+    h("a", { href: "#/albums", "data-nav": "albums" }, icon("album"), h("span", "Albums")));
   return h(`nav.${cls}`,
     h("a", { href: "#/", "data-nav": "photos" }, icon("photos"), h("span", "Photos")),
     h("a", { href: "#/people", "data-nav": "people" }, icon("people"), h("span", "People")),
+    h("a", { href: "#/albums", "data-nav": "albums" }, icon("album"), h("span", "Albums")),
     h("a", { href: "#/?needs=1", "data-nav": "needs" }, icon("help"), h("span", "Needs info")),
     me.can_upload || me.is_admin ? h("a", { href: "#/upload", "data-nav": "upload" }, icon("upload"), h("span", "Upload")) : null,
     h("a", { href: "#/admin", "data-nav": "admin" }, icon("shield"), h("span", me.is_admin ? "Admin" : "More")));
@@ -102,6 +105,8 @@ function renderShell() {
       for (const p of matchPeople(q).filter((p) => !chosen.includes(String(p.id))).slice(0, 4)) {
         items.push({ label: p.name, kind: chosen.length ? "And person" : "Person", set: { person: [...chosen, p.id], q: null } });
       }
+      for (const g of state.collections.groups.filter((x) => x.name.toLowerCase().includes(q)).slice(0, 3)) items.push({ label: g.name, kind: "Group", set: { group: g.id, q: null } });
+      for (const a of state.collections.albums.filter((x) => x.name.toLowerCase().includes(q)).slice(0, 3)) items.push({ label: a.name, kind: "Album", set: { album: a.id, q: null } });
       for (const p of state.facets.places.filter((x) => x.v.toLowerCase().includes(q)).slice(0, 3)) items.push({ label: p.v, kind: "Place", set: { place: p.v, q: null } });
       for (const x of state.facets.tags.filter((x) => x.v.toLowerCase().startsWith(q)).slice(0, 3)) items.push({ label: x.v, kind: "Tag", set: { tag: x.v, q: null } });
     }
@@ -185,8 +190,20 @@ function renderChips(params) {
     onclick: () => setParams({ [key]: value === undefined ? null : params.getAll(key).filter((x) => x !== value) }) }, "×")));
   if (params.get("q")) chip(`“${params.get("q")}”`, "q");
   const persons = params.getAll("person");
-  persons.forEach((id, i) => chip(`${i ? "+ " : "👤 "}${personName(Number(id))}`, "person", id));
+  const any = params.get("pmode") === "any";
+  persons.forEach((id, i) => chip(`${i ? (any ? "or " : "+ ") : "👤 "}${personName(Number(id))}`, "person", id));
+  // With two or more people: all of them together, or any of them.
+  if (persons.length > 1) chips.push(h("button.fchip.mode-chip", { type: "button", title: "Switch between photos with all of them and photos with any of them",
+    onclick: () => setParams({ pmode: any ? null : "any" }) }, any ? "Any of them ⇄" : "All together ⇄"));
   if (persons.length) chips.push(h("button.fchip.add-chip", { type: "button", onclick: () => addPersonDialog(persons) }, "+ Add person"));
+  for (const g of params.getAll("group")) chip(`👥 ${groupName(g)}`, "group", g);
+  if (params.get("album")) {
+    const a = state.collections.albums.find((x) => x.id === Number(params.get("album")));
+    chip(`📒 ${albumName(params.get("album"))}`, "album");
+    if (a && !state.me.viewer) chips.push(h("button.fchip.add-chip", { type: "button", onclick: async () => { const r = await editAlbumDialog(a); if (r === "deleted") setParams({ album: null }); else if (r) renderChips(route().params); } }, "Edit album"));
+  }
+  if (params.get("starred") === "me") chip("★ My stars", "starred");
+  if (params.get("starred") === "any") chip("★ Starred by anyone", "starred");
   if (params.get("with") === "people") chip("👥 With people", "with");
   if (params.get("with") === "nobody") chip("No people named", "with");
   if (params.get("added")) chip(`⏱ ${sinceLabel(params.get("added"))}`, "added");
@@ -219,7 +236,7 @@ async function addPersonDialog(persons) {
   const picker = chipInput({ values: [], placeholder: "Type a name",
     suggest: (q) => matchPeople(q).filter((p) => !persons.includes(String(p.id))).map((p) => ({ id: p.id, label: p.name, hint: p.aliases || null })),
     onAdd: (it) => { picked = it; dlg?.close(""); }, onRemove: () => {} });
-  await dialog("Add a person", h("div", h("p.muted", `Photos with ${persons.map((id) => personName(Number(id))).join(", ")} and…`), picker),
+  await dialog("Add a person", h("div", h("p.muted", `Photos with ${persons.map((id) => personName(Number(id))).join(route().params.get("pmode") === "any" ? " or " : ", ")} ${route().params.get("pmode") === "any" ? "or" : "and"}…`), picker),
     [{ label: "Cancel", value: false }], { onOpen: (d) => { dlg = d; setTimeout(() => d.querySelector(".chip-input input")?.focus(), 50); } });
   if (picked) setParams({ person: [...persons, picked.id] });
 }
@@ -238,16 +255,25 @@ async function filtersDialog() {
   const withSel = sel([["", "Anyone or no one"], ["people", "With people named"], ["nobody", "No people named"]], params.get("with"));
   const placeSel = sel([["", "Anywhere"], ...state.facets.places.map((p) => [p.v, `${p.v} (${p.n})`])], params.get("place"));
   const addedSel = sel([["", "Any time"], ...ADDED], params.get("added"));
+  const modeSel = sel([["", "All of them together"], ["any", "Any of them"]], params.get("pmode"));
+  const groupSel = sel([["", "No group"], ...state.collections.groups.map((g) => [String(g.id), g.name])], params.get("group"));
+  const albumSel = sel([["", "Any album or none"], ...state.collections.albums.map((a) => [String(a.id), `${a.name} (${a.n})`])], params.get("album"));
+  const starSel = sel([["", "Starred or not"], ["me", "My stars"], ["any", "Starred by anyone"]], params.get("starred"));
   const r = await dialog("Filters", h("div.filters-form",
-    h("label.field", h("span.lbl", "With all of these people"), pickerWrap),
+    h("label.field", h("span.lbl", "These people"), pickerWrap),
+    h("label.field", h("span.lbl", "Photos with"), modeSel),
+    state.collections.groups.length ? h("label.field", h("span.lbl", "People group (anyone in it)"), groupSel) : null,
     h("label.field", h("span.lbl", "People"), withSel),
     h("label.field", h("span.lbl", "Place"), placeSel),
+    state.collections.albums.length ? h("label.field", h("span.lbl", "Album"), albumSel) : null,
+    state.me.viewer ? null : h("label.field", h("span.lbl", "Stars"), starSel),
     h("label.field", h("span.lbl", "Uploaded"), addedSel),
     h("p.muted", "“Since my last edits” counts from your last edit made more than a day ago, on any browser signed in with your name.")),
   [{ label: "Clear all", value: "clear" }, { label: "Cancel", value: false }, { label: "Show photos", value: true, primary: true }]);
-  if (r === "clear") return setParams({ person: null, with: null, place: null, added: null, tag: null, decade: null, needs: null, q: null });
+  if (r === "clear") return setParams({ person: null, pmode: null, group: null, album: null, starred: null, with: null, place: null, added: null, tag: null, decade: null, needs: null, q: null });
   if (r !== true) return;
-  setParams({ person: people.map((p) => p.id), with: withSel.value || null, place: placeSel.value || null, added: addedSel.value || null });
+  setParams({ person: people.map((p) => p.id), pmode: people.length > 1 ? modeSel.value || null : null, group: groupSel.value || null, album: albumSel.value || null,
+    starred: starSel.value || null, with: withSel.value || null, place: placeSel.value || null, added: addedSel.value || null });
 }
 
 function renderJump(params) {
@@ -299,6 +325,19 @@ function renderSelBar(selected) {
     h("strong", `${selected.size} selected`),
     h("span.spacer"),
     state.me.viewer ? null : h("button", { type: "button", disabled: none, onclick: async () => { if (await bulkEdit(ids())) poll(); } }, icon("edit"), h("span", "Edit")),
+    state.me.viewer ? null : h("button", { type: "button", disabled: none, title: "Star these for yourself", onclick: async () => {
+      const r = await setStars(ids(), true);
+      if (r) { toast(`Starred ${selected.size} photo${selected.size === 1 ? "" : "s"}`); poll(); }
+    } }, icon("star"), h("span", "Star")),
+    state.me.viewer ? null : h("button", { type: "button", disabled: none, onclick: async () => { if (await addToAlbumDialog(ids())) { grid.setSelecting(false); poll(); } } }, icon("album"), h("span", "Album")),
+    !state.me.viewer && route().params.get("album") ? h("button", { type: "button", disabled: none, onclick: async () => {
+      const n = selected.size;
+      try {
+        await api(`/api/albums/${route().params.get("album")}/photos`, { method: "POST", body: { remove: ids() } });
+        toast(`Took ${n} photo${n === 1 ? "" : "s"} out of ${albumName(route().params.get("album"))}`);
+        grid.setSelecting(false); loadCollections().catch(() => {}); poll();
+      } catch (e) { toast(e.message, { error: true }); }
+    }, title: "Take these out of the album" }, icon("close"), h("span", "Remove from album")) : null,
     h("button", { type: "button", disabled: none, onclick: async () => {
       const how = await dialog(`Download ${selected.size} photos`, h("p.muted", "Each file has its date, people, place, caption and tags written into it. metadata.json and metadata.csv are included."),
         [{ label: "Cancel", value: false }, { label: "Separate files", value: "files" }, { label: "ZIP", value: "zip", primary: true }]);
@@ -369,8 +408,9 @@ function onRoute() {
     grid = null;
     renderSelBar(new Set());
     if (path !== lastPath || path.startsWith("/admin")) {
-      if (state.me.viewer && path !== "/people") { location.replace("#/"); return; }
+      if (state.me.viewer && path !== "/people" && path !== "/albums") { location.replace("#/"); return; }
       if (path === "/people") renderPeoplePage(view);
+      else if (path === "/albums") renderAlbumsPage(view);
       else if (path === "/upload") renderUploadPage(view);
       else if (path.startsWith("/admin")) renderAdminPage(view, path.split("/")[2] || "devices");
       else clear(view, h("div.page", h("h1", "Not found"), h("a", { href: "#/" }, "Back to photos")));
@@ -421,7 +461,7 @@ async function boot() {
     onChanged: () => poll(),
   });
   lastPath = null;
-  await Promise.all([loadPeople(), loadFacets()]).catch(() => {});
+  await Promise.all([loadPeople(), loadFacets(), loadCollections()]).catch(() => {});
   onRoute();
   poll();
   if (!state.me.viewer && !state.me.name) askName();

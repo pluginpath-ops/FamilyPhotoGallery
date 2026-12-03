@@ -1,0 +1,132 @@
+// Stars (each person's own), albums (named collections of photos) and people groups (saved sets of people).
+import { api, state, loadCollections, thumbUrl, matchPeople, personName } from "./api.js";
+import { h, clear, toast, dialog, confirmDialog, chipInput, icon } from "./ui.js";
+
+// ---------- stars ----------
+/** Star (or unstar) photos for yourself. Returns { stars: { id: count } } or null. */
+export async function setStars(ids, on) {
+  try { return await api("/api/star", { method: "POST", body: { ids, on } }); }
+  catch (e) { toast(e.message, { error: true }); return null; }
+}
+
+// ---------- albums ----------
+/** Pick an album for these photos (or make a new one) and add them. Resolves the album id, or null. */
+export async function addToAlbumDialog(ids) {
+  await loadCollections().catch(() => {});
+  const name = h("input", { type: "text", placeholder: "New album name, e.g. Lake Tahoe 1978", maxlength: 80 });
+  let picked = null, dlg = null;
+  const list = h("div.album-pick", state.collections.albums.map((a) => h("button", { type: "button", onclick: () => { picked = a; dlg.close(""); } },
+    a.cover ? h("img", { src: thumbUrl(a.cover), alt: "" }) : h("span.ph", icon("album")), h("span", a.name), h("small", `${a.n}`))));
+  const r = await dialog(`Add ${ids.length === 1 ? "this photo" : `${ids.length} photos`} to an album`, h("div.album-dialog",
+    state.collections.albums.length ? list : h("p.muted", "No albums yet. Make the first one:"),
+    h("label.field", h("span.lbl", "Or a new album"), name)),
+  [{ label: "Cancel", value: false }, { label: "Make album", value: "new", primary: true }], { onOpen: (d) => { dlg = d; if (!state.collections.albums.length) name.focus(); } });
+  try {
+    if (picked) {
+      await api(`/api/albums/${picked.id}/photos`, { method: "POST", body: { add: ids } });
+      toast(`Added to ${picked.name}`);
+      loadCollections().catch(() => {});
+      return picked.id;
+    }
+    if (r === "new") {
+      if (!name.value.trim()) { toast("Type a name for the new album", { error: true }); return addToAlbumDialog(ids); }
+      const a = await api("/api/albums", { method: "POST", body: { name: name.value, photos: ids } });
+      toast(`Made the album “${a.name}”`);
+      await loadCollections().catch(() => {});
+      return a.id;
+    }
+  } catch (e) { toast(e.message, { error: true }); }
+  return null;
+}
+
+/** Rename or delete an album. Resolves "renamed", "deleted" or null. */
+export async function editAlbumDialog(album) {
+  const name = h("input", { type: "text", value: album.name, maxlength: 80 });
+  const r = await dialog("Album", h("label.field", h("span.lbl", "Name"), name),
+    [{ label: "Delete album", value: "delete", danger: true }, { label: "Cancel", value: false }, { label: "Save", value: "save", primary: true }], { onOpen: () => name.select() });
+  try {
+    if (r === "save" && name.value.trim() && name.value.trim() !== album.name) {
+      await api(`/api/albums/${album.id}`, { method: "POST", body: { name: name.value } });
+      await loadCollections();
+      return "renamed";
+    }
+    if (r === "delete" && (await confirmDialog(`Delete the album “${album.name}”?`, "Its photos stay in the archive; only the album goes.", "Delete album", true))) {
+      await api(`/api/albums/${album.id}/delete`, { method: "POST" });
+      await loadCollections();
+      return "deleted";
+    }
+  } catch (e) { toast(e.message, { error: true }); }
+  return null;
+}
+
+/** Albums page: every album with its cover and count. */
+export async function renderAlbumsPage(root) {
+  const grid = h("div.album-grid", h("p.muted", "Loading…"));
+  clear(root, h("div.page.wide", h("div.page-head", h("h1", "Albums")),
+    state.me.viewer ? null : h("p.muted", "To add photos to an album, tap Select on the photos page (or open a photo), then Album."), grid));
+  const draw = () => {
+    const albums = state.collections.albums;
+    clear(grid, albums.length ? albums.map((a) => h("div.album-card",
+      h("a", { href: `#/?album=${a.id}` },
+        h("div.album-cover", a.cover ? h("img", { src: thumbUrl(a.cover), alt: "", loading: "lazy" }) : icon("album")),
+        h("strong", a.name), h("small", `${a.n} photo${a.n === 1 ? "" : "s"}`)),
+      state.me.viewer ? null : h("button.link", { type: "button", onclick: async () => { if (await editAlbumDialog(a)) draw(); } }, "Edit")))
+      : h("p.muted", "No albums yet."));
+  };
+  draw();
+  await loadCollections().catch(() => {});
+  draw();
+}
+
+// ---------- people groups ----------
+/** Make or change a people group ("The dogs" = Barley, Marzen). Resolves true if anything changed. */
+export async function groupDialog(group = null, preset = []) {
+  const name = h("input", { type: "text", value: group?.name || "", placeholder: "e.g. The dogs, the cousins", maxlength: 80 });
+  let members = (group?.members || preset).map((id) => ({ id, label: personName(id) }));
+  const wrap = h("div");
+  const redraw = () => clear(wrap, chipInput({ values: members, placeholder: members.length ? "Add someone else" : "Add a person",
+    suggest: (q) => matchPeople(q).filter((p) => !members.some((m) => m.id === p.id)).map((p) => ({ id: p.id, label: p.name, hint: p.aliases || null })),
+    onAdd: (it) => { members = [...members, { id: it.id, label: it.label }]; redraw(); wrap.querySelector("input")?.focus(); },
+    onRemove: (it) => { members = members.filter((m) => m.id !== it.id); redraw(); } }));
+  redraw();
+  const buttons = [{ label: "Cancel", value: false }, { label: "Save", value: "save", primary: true }];
+  if (group) buttons.unshift({ label: "Delete group", value: "delete", danger: true });
+  const r = await dialog(group ? "People group" : "New people group", h("div.filters-form",
+    h("label.field", h("span.lbl", "Name"), name),
+    h("label.field", h("span.lbl", "Who's in it"), wrap),
+    h("p.muted", "Filtering by a group shows photos with any of these people in them.")),
+  buttons, { onOpen: () => name.focus() });
+  try {
+    if (r === "save") {
+      if (!name.value.trim() || !members.length) { toast("A group needs a name and at least one person", { error: true }); return groupDialog(group, members.map((m) => m.id)); }
+      await api(group ? `/api/groups/${group.id}` : "/api/groups", { method: "POST", body: { name: name.value, members: members.map((m) => m.id) } });
+      await loadCollections();
+      return true;
+    }
+    if (r === "delete" && (await confirmDialog(`Delete the group “${group.name}”?`, "The people in it stay; only the group goes.", "Delete group", true))) {
+      await api(`/api/groups/${group.id}/delete`, { method: "POST" });
+      await loadCollections();
+      return true;
+    }
+  } catch (e) { toast(e.message, { error: true }); }
+  return false;
+}
+
+/** People page: the groups, each a link to its photos, plus "New group". */
+export function groupsSection(onChange) {
+  const el = h("section.groups-sec");
+  const draw = () => {
+    const groups = state.collections.groups;
+    if (!groups.length && state.me.viewer) return clear(el);
+    clear(el, h("div.sec-title", h("h2", "Groups"), h("small.muted", "Saved sets of people. Tap one to see photos with any of them.")),
+      h("div.group-chips",
+        groups.map((g) => h("span.gchip",
+          h("a", { href: `#/?group=${g.id}` }, `👥 ${g.name}`, h("small", g.members.map(personName).slice(0, 4).join(", ") + (g.members.length > 4 ? "…" : ""))),
+          state.me.viewer ? null : h("button.link", { type: "button", onclick: async () => { if (await groupDialog(g)) { draw(); onChange?.(); } } }, "Edit"))),
+        state.me.viewer ? null : h("button.add-chip.fchip", { type: "button", onclick: async () => { if (await groupDialog()) { draw(); onChange?.(); } } }, "+ New group")));
+  };
+  el.refresh = draw;
+  draw();
+  loadCollections().then(draw).catch(() => {});
+  return el;
+}

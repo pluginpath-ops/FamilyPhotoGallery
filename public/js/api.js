@@ -5,6 +5,7 @@ export const state = {
   me: null,          // { id, name, status, can_upload, is_admin, trust_mode }
   people: [],        // [{ id, name, aliases, n, cover }]
   facets: { places: [], tags: [], decades: [] },
+  collections: { albums: [], groups: [] }, // albums [{ id, name, n, cover }], people groups [{ id, name, members }]
   rev: 0,
   listeners: new Set(),
 };
@@ -39,7 +40,14 @@ export const imgUrl = (key) => `/img/${key}`;
 export const thumbUrl = (hash) => `/img/t/${hash}.jpg`;
 
 // People and facets: the server keeps them for a few minutes (see cachedJson); `fresh` asks it to recompute people.
-let peopleAt = 0, facetsAt = 0;
+let peopleAt = 0, facetsAt = 0, collectionsAt = 0;
+export async function loadCollections() {
+  state.collections = await api("/api/collections");
+  collectionsAt = Date.now();
+  return state.collections;
+}
+export const albumName = (id) => state.collections.albums.find((a) => a.id === Number(id))?.name || "Album";
+export const groupName = (id) => state.collections.groups.find((g) => g.id === Number(id))?.name || "Group";
 export async function loadPeople({ fresh = false } = {}) {
   state.people = await api(`/api/people${fresh ? "?fresh=1" : ""}`);
   peopleAt = Date.now();
@@ -56,6 +64,7 @@ export async function refreshLists({ people = true } = {}) {
   const now = Date.now(), jobs = [];
   if (now - facetsAt > 120_000) jobs.push(loadFacets());
   if (people && now - peopleAt > 120_000) jobs.push(loadPeople());
+  if (now - collectionsAt > 120_000) jobs.push(loadCollections());
   await Promise.all(jobs);
   return jobs.length > 0;
 }

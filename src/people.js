@@ -65,8 +65,11 @@ export async function mergePeople(request, env, device) {
     env.DB.prepare("UPDATE people SET hidden = 1, merged_into = ? WHERE id = ?").bind(into, from),
     env.DB.prepare("UPDATE faces SET person_id = ? WHERE person_id = ?").bind(into, from),
     env.DB.prepare("UPDATE face_clusters SET person_id = ? WHERE person_id = ?").bind(into, from),
+    env.DB.prepare("INSERT OR IGNORE INTO person_group_members (group_id, person_id) SELECT group_id, ? FROM person_group_members WHERE person_id = ?").bind(into, from),
+    env.DB.prepare("DELETE FROM person_group_members WHERE person_id = ?").bind(from),
     bumpRev(env.DB),
     forgetCachedJson(env.DB, "people"),
+    forgetCachedJson(env.DB, "collections"),
   ]);
   return json({ remaining: 0 });
 }
@@ -94,6 +97,7 @@ export async function deletePerson(env, device, id) {
     env.DB.prepare("UPDATE face_clusters SET person_id = NULL WHERE person_id = ?").bind(id),
     bumpRev(env.DB),
     forgetCachedJson(env.DB, "people"),
+    forgetCachedJson(env.DB, "collections"),
   ]);
   return json({ remaining: 0 });
 }

@@ -6,6 +6,7 @@ import { checkStripped, swapsAxes } from "../public/js/lib/jpeg.js";
 import { photoFilename, nameKey } from "../public/js/lib/names.js";
 import { toUpright } from "../public/js/lib/faces.js";
 import { cleanFingerprint, cleanMatches, pairStatements, lookalikes } from "./dupes.js";
+import { whoKey } from "./collections.js";
 
 /** Fit w × h in a box (same arithmetic as imaging.js drawOriented). */
 const fit = (w, h, box) => { const s = Math.min(1, box / w, box / h); return { width: Math.max(1, Math.round(w * s)), height: Math.max(1, Math.round(h * s)) }; };
@@ -59,7 +60,18 @@ async function filters(env, device, sp) {
     const match = buildFtsQuery(q, await visiblePeople(env));
     if (match) { where.push("p.id IN (SELECT rowid FROM photos_fts WHERE photos_fts MATCH ?)"); binds.push(match); }
   }
-  for (const id of sp.getAll("person")) { where.push("EXISTS (SELECT 1 FROM photo_people pp WHERE pp.photo_id = p.id AND pp.person_id = ?)"); binds.push(Number(id)); }
+  // person=…&person=…: everyone together; with pmode=any, any of them.
+  const persons = sp.getAll("person").map(Number).filter(Number.isInteger).slice(0, 50);
+  if (persons.length && sp.get("pmode") === "any") {
+    where.push(`EXISTS (SELECT 1 FROM photo_people pp WHERE pp.photo_id = p.id AND pp.person_id IN (${placeholders(persons.length)}))`); binds.push(...persons);
+  } else for (const id of persons) { where.push("EXISTS (SELECT 1 FROM photo_people pp WHERE pp.photo_id = p.id AND pp.person_id = ?)"); binds.push(id); }
+  // group=<id>: anyone in that people group.
+  for (const g of sp.getAll("group")) {
+    where.push("EXISTS (SELECT 1 FROM photo_people pp JOIN person_group_members gm ON gm.person_id = pp.person_id WHERE pp.photo_id = p.id AND gm.group_id = ?)"); binds.push(Number(g));
+  }
+  if (sp.get("album")) { where.push("EXISTS (SELECT 1 FROM album_photos ap WHERE ap.photo_id = p.id AND ap.album_id = ?)"); binds.push(Number(sp.get("album"))); }
+  if (sp.get("starred") === "any") where.push("p.stars > 0");
+  if (sp.get("starred") === "me" && !device.viewer) { where.push("EXISTS (SELECT 1 FROM stars s WHERE s.photo_id = p.id AND s.who = ?)"); binds.push(whoKey(device)); }
   for (const t of sp.getAll("tag")) { where.push("EXISTS (SELECT 1 FROM photo_tags pt WHERE pt.photo_id = p.id AND pt.tag = ?)"); binds.push(t); }
   if (sp.get("place")) { where.push("p.place = ? COLLATE NOCASE"); binds.push(sp.get("place")); }
   if (sp.get("decade")) {
@@ -103,9 +115,9 @@ async function uploadedSince(env, device, added) {
 }
 
 // Compact row: [id, thumbHash, thumbW, thumbH, dateFrom, dateTo, uploadedDay, flags, sortKey]
-// flags: 1 = has provisional values, 2 = flagged for deletion, 4 = deleted (trash)
+// flags: 1 = has provisional values, 2 = flagged for deletion, 4 = deleted (trash), 8 = starred by someone
 const ROW = `json_array(p.id, substr(p.thumb_key, 3, 20), p.thumb_w, p.thumb_h, p.date_from, p.date_to, substr(p.uploaded_at, 1, 10),
-  (p.provisional_json != '{}') + 2 * (p.delete_flagged_by IS NOT NULL) + 4 * (p.deleted_at IS NOT NULL), COALESCE(p.scanned_at, p.uploaded_at))`;
+  (p.provisional_json != '{}') + 2 * (p.delete_flagged_by IS NOT NULL) + 4 * (p.deleted_at IS NOT NULL) + 8 * (p.stars > 0), COALESCE(p.scanned_at, p.uploaded_at))`;
 const ORDER = {
   date: "ORDER BY p.date_from IS NULL, p.date_from, p.date_to, COALESCE(p.scanned_at, p.uploaded_at), p.id",
   added: "ORDER BY p.id DESC",
@@ -169,7 +181,7 @@ export async function getPhoto(env, device, id) {
   const p = await loadPhoto(env, id);
   if (p.deleted_at && !device.is_admin) throw new HttpError(404, "This photo is in the trash");
   const ids = parseJson(p.people_json, []);
-  const [people, history, faces, dupes, heads] = await Promise.all([
+  const [people, history, faces, dupes, heads, albums, mine] = await Promise.all([
     peopleFor(env, ids),
     env.DB.prepare("SELECT id, field, old_value, new_value, author_name, status, created_at FROM edits WHERE entity = 'photo' AND entity_id = ? ORDER BY id DESC LIMIT 40").bind(id).all(),
     env.DB.prepare(`SELECT f.id, f.x, f.y, f.w, f.h, f.status, f.crop_key, f.person_id, pe.name, ps.id AS suggest_id, ps.name AS suggest_name
@@ -179,6 +191,8 @@ export async function getPhoto(env, device, id) {
     device.viewer ? [] : lookalikes(env, id),
     // File sizes for the download buttons (the downloaded file is these plus a few KB of metadata).
     Promise.all([env.BUCKET.head(p.display_key), p.mid_key ? env.BUCKET.head(p.mid_key) : null]).catch(() => []),
+    env.DB.prepare("SELECT a.id, a.name FROM album_photos ap JOIN albums a ON a.id = ap.album_id WHERE ap.photo_id = ? ORDER BY a.name COLLATE NOCASE").bind(id).all(),
+    device.viewer ? null : env.DB.prepare("SELECT 1 AS y FROM stars WHERE photo_id = ? AND who = ?").bind(id, whoKey(device)).first(),
   ]);
   const out = {
     id: p.id, sha256: p.sha256, width: p.width, height: p.height, bytes: p.bytes, orientation: p.orientation,
@@ -187,7 +201,7 @@ export async function getPhoto(env, device, id) {
     place: p.place, city: p.city, state: p.state, country: p.country, lat: p.lat, lng: p.lng,
     people, tags: parseJson(p.tags_json, []), provisional: parseJson(p.provisional_json, {}),
     deleted_at: p.deleted_at, delete_flagged_by: p.delete_flagged_by, uploaded_at: p.uploaded_at, batch_id: p.batch_id, faces_scanned: p.faces_scanned,
-    history: history.results, faces: faces.results, dupes,
+    history: history.results, faces: faces.results, dupes, albums: albums.results, stars: p.stars || 0, starred: !!mine,
     sizes: { original: p.bytes, display: heads[0]?.size ?? null, mid: heads[1]?.size ?? null },
   };
   out.filename = photoFilename({ ...out, people: people.map((x) => x.name) });

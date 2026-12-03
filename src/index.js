@@ -8,6 +8,7 @@ import * as people from "./people.js";
 import * as admin from "./admin.js";
 import * as faces from "./faces.js";
 import * as dupes from "./dupes.js";
+import * as coll from "./collections.js";
 
 /**
  * [method, pattern, handler(ctx, ...captures), view?] — handlers get { request, env, ctx, url, device }.
@@ -68,6 +69,15 @@ const routes = [
 
   ["GET", /^\/api\/people$/, ({ env, url }) => people.listPeople(env, url), VIEW],
   ["GET", /^\/api\/leaderboard$/, ({ env }) => people.leaderboard(env)],
+  ["GET", /^\/api\/collections$/, ({ env }) => coll.collections(env), VIEW],
+  ["POST", /^\/api\/star$/, ({ request, env, device }) => coll.star(request, env, device)],
+  ["POST", /^\/api\/albums$/, ({ request, env, device }) => coll.createAlbum(request, env, device)],
+  ["POST", /^\/api\/albums\/(\d+)$/, ({ request, env, device }, id) => coll.editAlbum(request, env, device, Number(id))],
+  ["POST", /^\/api\/albums\/(\d+)\/delete$/, ({ env, device }, id) => coll.deleteAlbum(env, device, Number(id))],
+  ["POST", /^\/api\/albums\/(\d+)\/photos$/, ({ request, env, device }, id) => coll.albumPhotos(request, env, device, Number(id))],
+  ["POST", /^\/api\/groups$/, ({ request, env, device }) => coll.createGroup(request, env, device)],
+  ["POST", /^\/api\/groups\/(\d+)$/, ({ request, env, device }, id) => coll.editGroup(request, env, device, Number(id))],
+  ["POST", /^\/api\/groups\/(\d+)\/delete$/, ({ env, device }, id) => coll.deleteGroup(env, device, Number(id))],
   ["POST", /^\/api\/people$/, ({ request, env, device }) => people.addPerson(request, env, device)],
   ["POST", /^\/api\/people\/(\d+)$/, ({ request, env, device }, id) => people.editPerson(request, env, device, Number(id))],
   ["POST", /^\/api\/people\/(\d+)\/delete$/, ({ env, device }, id) => people.deletePerson(env, device, Number(id))],
