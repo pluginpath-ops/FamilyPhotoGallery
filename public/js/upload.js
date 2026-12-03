@@ -201,8 +201,10 @@ async function lookalike(item, d) {
     here.push({ id: p.id, dist: fp ? findMatches({ ...q, rule: ANY }, [fp])[0]?.dist ?? null : null, look: false, name: true });
   }
   // Earlier files in this upload (checked and added in one step, so two look-alikes in flight see each other once).
+  // Files that failed or were skipped don't count: they're not going to be on the site. (Counting them sent a file
+  // re-added after its first copy failed round and round: asked about, then let go because that copy had failed.)
   const gone = (o) => () => ["skip", "error"].includes(o.state);
-  const inBatch = findMatches(q, b.looks, { exclude: item }).slice(0, 3)
+  const inBatch = findMatches(q, b.looks.filter(([it]) => !gone(it)()), { exclude: item }).slice(0, 3)
     .map((m) => ({ item: m.id, file: m.id.file, preview: m.id.preview, dist: m.dist, look: true, name: nameKey(m.id.file.name) === key, gone: gone(m.id) }));
   for (const o of b.items.slice(0, b.items.indexOf(item))) {
     if (nameKey(o.file.name) !== key || gone(o)() || inBatch.some((m) => m.item === o)) continue;
