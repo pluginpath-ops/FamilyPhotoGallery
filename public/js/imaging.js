@@ -5,7 +5,9 @@ import { state } from "./api.js";
 
 export const THUMB_H = 480;     // thumbnail height (upright)
 export const DISPLAY_MAX = 2048; // display copy long edge
-const QUALITY = 0.82;
+const QUALITY = 0.82;        // display copy (and face crops)
+const THUMB_QUALITY = 0.7;   // grid thumbnails: about 52 KB instead of 69 KB at 0.82, no visible difference at grid size.
+                             // Appearance fingerprints are taken from the thumbnail before it's compressed, so this doesn't touch them.
 // Phone-size copy (what the viewer shows first): a site setting, 1024 px at quality 0.75 (about 100 KB) unless the
 // admin changed it in Admin → Settings → Phone-size copies.
 export const midSpec = () => ({ edge: 1024, quality: 0.75, ...(state.me?.mid || {}) });
@@ -95,7 +97,7 @@ export async function renderDerivatives(bytes, orientation) {
   const display = drawOriented(stepDown(src, DISPLAY_MAX), orientation, DISPLAY_MAX, DISPLAY_MAX);
   const thumb = drawOriented(stepDown(display, THUMB_H * 2), 1, THUMB_H * 4, THUMB_H);
   src.close?.();
-  return { display: await encode(display), mid: await renderMid(display), thumb: await encode(thumb), grid: appearanceGrid(thumb) };
+  return { display: await encode(display), mid: await renderMid(display), thumb: await encode(thumb, THUMB_QUALITY), grid: appearanceGrid(thumb) };
 }
 
 /** Crop a region (normalised to the upright display copy) into a small square JPEG. Used for face crops. */
