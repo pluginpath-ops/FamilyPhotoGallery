@@ -115,7 +115,7 @@ export async function leaderboardDialog() {
   };
   await dialog("Leaderboard", h("div.leaders",
     board("Faces", "faces named", data.faces),
-    board("Details", "dates, places, captions, tags and people added", data.details),
+    board("Details", "dates, places, captions, tags and people added (not counting those set while uploading)", data.details),
     board("Uploads", "photos uploaded", data.uploads)),
   [{ label: "Close", value: true, primary: true }]);
 }

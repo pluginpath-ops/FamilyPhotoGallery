@@ -124,7 +124,9 @@ export async function deletePerson(env, device, id) {
 /**
  * GET /api/leaderboard — who has helped most: faces named, details added (dates, places, captions, tags, people typed in),
  * and photos uploaded. Every browser signed in under the same name counts as one person. Recomputed at most every 10 minutes.
- * Reverted edits don't count, and people added to a photo by naming a face count as the face, not twice.
+ * Reverted edits don't count, and people added to a photo by naming a face count as the face, not twice. Details that came
+ * with an upload (the camera's date and place, and whatever the uploader set for the whole batch) count as the upload, not
+ * as details: they're the uploader's own edits made within two minutes of the photo arriving.
  */
 export async function leaderboard(env) {
   const value = await cachedJson(env, "leaderboard", 10 * 60_000, async () => {
@@ -134,6 +136,7 @@ export async function leaderboard(env) {
       top(`FROM edits e JOIN devices d ON d.id = e.device_id WHERE e.entity = 'face' AND e.status != 'reverted' AND json_extract(e.new_value, '$.s') = 'named'`),
       top(`FROM edits e JOIN devices d ON d.id = e.device_id WHERE e.entity = 'photo' AND e.status != 'reverted'
         AND e.field IN ('caption', 'date_text', 'place', 'city', 'state', 'country', 'geo', 'people', 'tags')
+        AND NOT EXISTS (SELECT 1 FROM photos p WHERE p.id = e.entity_id AND p.uploaded_by = e.device_id AND e.created_at <= datetime(p.uploaded_at, '+2 minutes'))
         AND NOT (e.field = 'people' AND EXISTS (SELECT 1 FROM faces f JOIN edits fe ON fe.entity = 'face' AND fe.entity_id = f.id
           WHERE f.photo_id = e.entity_id AND fe.device_id = e.device_id AND fe.created_at BETWEEN datetime(e.created_at, '-5 seconds') AND datetime(e.created_at, '+5 seconds')))`),
       top(`FROM photos p JOIN devices d ON d.id = p.uploaded_by WHERE p.deleted_at IS NULL`),
