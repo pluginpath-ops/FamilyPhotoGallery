@@ -21,7 +21,7 @@ It runs entirely on Cloudflare: one Worker, a D1 database for the metadata and a
 - Upload. Admin browsers can always upload. Other browsers can be allowed one by one, or everyone can be allowed in Settings.
 - See every browser that has signed in, undo everything one of them did, block it, or make its edits wait for approval.
 - Restore or purge from the Trash, turn off share links, make the site public (view only), and export all metadata.
-- Review **possible duplicates**: pairs that look like the same picture. Keep both, or delete one (to the Trash).
+- Review **possible duplicates**: pairs that look like the same picture. Keep both, or delete one (to the Trash). Anyone who can upload can do this too.
 - **Warm-up mode**: while getting the family started, the family password alone can upload, find faces and merge people.
 
 **Privacy by design:**
@@ -96,7 +96,7 @@ The same picture often arrives twice: re-exported at another size or quality, cr
 
 - **At upload** a look-alike is shown beside the photo it resembles, with **Skip it** or **Upload anyway**. Uploading anyway marks the new photo as a possible duplicate; its info panel then says "Possibly the same photo as #12".
 - **Older photos** (uploaded before this existed) are checked from **Admin → Duplicates → Check N photos**. That runs in that browser and downloads a copy of each photo: its 2048 px copy (about 400 KB, the default) or, for a big archive on a slow connection, its thumbnail (about 45 KB). The choice is on the same card and is remembered per browser. A pill shows the progress and has a Stop button, and the next run carries on where it stopped.
-- **Admin → Duplicates** lists the pairs side by side, with sizes and file names. **Keep both** takes a pair off the list. **Delete this one** first copies whatever only that photo had to the one kept (a date, place or caption the kept one lacks; people and tags are added together), then deletes it as an ordinary delete, so it goes to the Trash and can be undone.
+- **Admin → Duplicates** lists the pairs side by side, with sizes and file names. Browsers that can upload get the same page without the admin password (from **More**, the Upload page, or "sort it out" on a photo), minus the original file names; an untrusted browser's delete is only a flag for the admin. **Keep both** takes a pair off the list. **Delete this one** first copies whatever only that photo had to the one kept (a date, place or caption the kept one lacks; people and tags are added together), then deletes it as an ordinary delete, so it goes to the Trash and can be undone.
 - Comparing happens in the browser: it fetches every fingerprint once (16 bytes a photo), so 10,000 photos is about 450 KB, and checking one photo against them takes about 15 ms. The Worker only stores fingerprints and pairs.
 - To re-tune: `public/js/lib/phash.js` holds the rule (`MATCH`). `npm test` checks it against edited copies; `node scripts/make-phash-fixtures.mjs` (macOS, uses `sips`) rebuilds those copies.
 

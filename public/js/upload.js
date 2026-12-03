@@ -457,7 +457,8 @@ export function renderUploadPage(root) {
   renderDetails();
   clear(root, h("div.page",
     h("div.up-head", h("h1", "Upload"), clearBtn),
-    h("p.muted", "Recommend full size JPEG at 75–90% quality. Duplicates and faces are detected on upload."),
+    h("p.muted", "Recommend full size JPEG at 75–90% quality. Duplicates and faces are detected on upload. ",
+      h("a", { href: "#/admin/dupes" }, "Review possible duplicates")),
     askEl,
     h("section.card.batch-card", detailsEl, cameraCard), // both are for the current batch
     drop, summaryEl, listEl));

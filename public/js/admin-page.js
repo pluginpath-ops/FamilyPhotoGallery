@@ -6,7 +6,7 @@ import { phoneCopiesCard } from "./midcopies.js";
 import { checkAll, onCheckProgress, isChecking, closeness, reasons, BACKFILL_SOURCES, backfillSource, setBackfillSource } from "./dupes.js";
 
 export async function renderAdminPage(root, tab = "devices") {
-  if (!state.me.is_admin) return renderElevate(root);
+  if (!state.me.is_admin) return tab === "dupes" && state.me.can_upload ? renderDupesPage(root) : renderElevate(root);
   const tabs = [["devices", "Devices"], ["edits", "Edit log"], ["sharing", "Sharing"], ["dupes", "Duplicates"], ["trash", "Trash"], ["settings", "Settings & export"]];
   const body = h("div.admin-body", h("p.muted", "Loading…"));
   clear(root, h("div.page.wide",
@@ -23,6 +23,13 @@ export async function renderAdminPage(root, tab = "devices") {
   } catch (e) { clear(body, h("p.error", e.message)); }
 }
 
+/** Duplicates for browsers that can upload but aren't admins: the same page, without the other admin tabs. */
+async function renderDupesPage(root) {
+  const body = h("div.admin-body", h("p.muted", "Loading…"));
+  clear(root, h("div.page.wide", h("h1", "Possible duplicates"), body));
+  try { await duplicates(body); } catch (e) { clear(body, h("p.error", e.message)); }
+}
+
 function renderElevate(root) {
   const pw = h("input", { type: "password", autocomplete: "current-password", placeholder: "Admin password" });
   const form = h("form.card", {
@@ -36,7 +43,11 @@ function renderElevate(root) {
       } catch (err) { toast(err.message, { error: true }); }
     },
   }, h("p", "Enter the admin password to make this browser an admin."), pw, h("button.primary", "Continue"));
-  clear(root, h("div.page", h("h1", "Admin"), form));
+  clear(root, h("div.page", h("h1", "Admin"),
+    state.me.can_upload ? h("section.card", h("h2", "Possible duplicates"),
+      h("p.muted", "Anyone who can upload can sort out photos that may be the same picture."),
+      h("a.button", { href: "#/admin/dupes" }, "Review possible duplicates")) : null,
+    form));
 }
 
 async function devices(body) {
@@ -188,8 +199,11 @@ async function duplicates(body) {
   const deleteOne = async (p, other, pair) => {
     try {
       const r = await api(`/api/photos/${other.id}/take-over`, { method: "POST", body: { from: p.id, prefer: "keep" } });
-      clear(pair, h("p", `#${p.id} moved to the trash${r.edits ? `; its details were copied to #${other.id}` : ""}. `,
-        h("button.link", { type: "button", onclick: async () => { await api(`/api/admin/photos/${p.id}/restore`, { method: "POST" }); toast("Restored"); again(); } }, "Undo")));
+      // An untrusted browser's delete is only a flag for the admin to decide on.
+      const gone = state.me.is_admin || state.me.status === "trusted" ? "moved to the trash" : `flagged for deletion (${state.site.admin} decides)`;
+      const undo = () => state.me.is_admin ? api(`/api/admin/photos/${p.id}/restore`, { method: "POST" }) : api(`/api/photos/${p.id}/edit`, { method: "POST", body: { deleted: { value: false } } });
+      clear(pair, h("p", `#${p.id} ${gone}${r.edits ? `; its details were copied to #${other.id}` : ""}. `,
+        h("button.link", { type: "button", onclick: async () => { try { await undo(); toast("Restored"); again(); } catch (e) { toast(e.message, { error: true }); } } }, "Undo")));
     } catch (e) { toast(e.message, { error: true }); }
   };
   const keep = async (x, pair) => {

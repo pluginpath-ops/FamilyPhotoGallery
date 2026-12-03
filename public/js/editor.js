@@ -247,7 +247,7 @@ export function renderInfo(photo, { onChange, onDeleted }) {
     me.is_admin && photo.scanned_at ? h("span", ` · scanned ${photo.scanned_at.replace("T", " ")}`) : null);
 
   const dupes = photo.dupes?.length ? h("p.hint.dupe-hint", "Possibly the same photo as ",
-    photo.dupes.map((d, i) => [i ? ", " : "", h("a", { href: `#/?photo=${d.id}` }, `#${d.id}`)]), me.is_admin ? [" (", h("a", { href: "#/admin/dupes" }, "sort it out"), ")"] : null) : null;
+    photo.dupes.map((d, i) => [i ? ", " : "", h("a", { href: `#/?photo=${d.id}` }, `#${d.id}`)]), me.is_admin || me.can_upload ? [" (", h("a", { href: "#/admin/dupes" }, "sort it out"), ")"] : null) : null;
   return h("div.info", banner, dateField, peopleField, facesRow, placeField, caption, tagsField, actions, dupes, hist, meta);
 }
 

@@ -5,7 +5,7 @@
 // alike. Deciding about a pair is either "keep both" (here) or deleting one photo with an ordinary delete edit, which
 // goes to the trash and can be undone; pairs with a photo in the trash simply drop out of the list.
 import { HttpError, json, rawJson, body } from "./util.js";
-import { requireUploader, requireAdmin } from "./auth.js";
+import { requireUploader } from "./auth.js";
 
 const FP_RE = /^[0-9a-f]{32}$/;
 const SOURCES = new Set(["upload", "name", "scan"]); // name: uploaded anyway with a file name already here
@@ -86,9 +86,9 @@ const SUMMARY = (t) => `json_object('id', ${t}.id, 'thumb_key', ${t}.thumb_key, 
   'uploaded_at', ${t}.uploaded_at, 'original_filename', ${t}.original_filename, 'flagged', ${t}.delete_flagged_by,
   'people', json_array_length(${t}.people_json), 'tags', json_array_length(${t}.tags_json))`;
 
-/** GET /api/dupes — open pairs (neither photo in the trash), newest first, plus how many photos aren't fingerprinted yet. */
+/** GET /api/dupes (uploaders and admins) — open pairs (neither photo in the trash), newest first, plus how many photos aren't fingerprinted yet. */
 export async function listPairs(env, device) {
-  requireAdmin(device);
+  requireUploader(device);
   const [pairs, counts] = await env.DB.batch([
     env.DB.prepare(`SELECT json_group_array(json(r)) AS j FROM (SELECT json_object('a', ${SUMMARY("pa")}, 'b', ${SUMMARY("pb")},
         'dist', d.dist, 'source', d.source, 'created_at', d.created_at) AS r
@@ -100,12 +100,18 @@ export async function listPairs(env, device) {
       (SELECT COUNT(*) FROM dupe_pairs WHERE status = 'kept') AS kept`),
   ]);
   const c = counts.results[0];
-  return rawJson(`{"unchecked":${c.unchecked},"open":${c.open},"kept":${c.kept},"pairs":${pairs.results[0].j}}`);
+  let list = pairs.results[0].j;
+  if (!device.is_admin) { // original file names are the admin's to see
+    const rows = JSON.parse(list);
+    for (const r of rows) { delete r.a.original_filename; delete r.b.original_filename; }
+    list = JSON.stringify(rows);
+  }
+  return rawJson(`{"unchecked":${c.unchecked},"open":${c.open},"kept":${c.kept},"pairs":${list}}`);
 }
 
-/** POST /api/dupes/keep { a, b } — they're different photos (or both worth keeping): take the pair off the list. */
+/** POST /api/dupes/keep { a, b } (uploaders and admins) — they're different photos (or both worth keeping): take the pair off the list. */
 export async function keepBoth(request, env, device) {
-  requireAdmin(device);
+  requireUploader(device);
   const b = await body(request);
   const x = Number(b.a), y = Number(b.b);
   if (!Number.isInteger(x) || !Number.isInteger(y) || x === y) throw new HttpError(400, "Two photo ids needed");
