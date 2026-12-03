@@ -11,7 +11,8 @@ const MIN_SCORE = 0.5;    // detector confidence
 const MIN_FACE_PX = 28;   // on the 2048 px display copy; smaller faces give unreliable descriptors
 
 // ---------- detection ----------
-let faceapiPromise = null;
+// Loaded once per tab (later runs reuse it; nothing is downloaded again).
+let faceapiPromise = null, faceapiLoaded = false;
 function loadFaceApi() {
   faceapiPromise ||= (async () => {
     const faceapi = await import("/vendor/face-api/face-api.esm.js");
@@ -23,6 +24,7 @@ function loadFaceApi() {
       faceapi.nets.faceLandmark68Net.loadFromUri(uri),
       faceapi.nets.faceRecognitionNet.loadFromUri(uri),
     ]);
+    faceapiLoaded = true;
     return faceapi;
   })();
   faceapiPromise.catch(() => (faceapiPromise = null));
@@ -50,9 +52,14 @@ async function detect(faceapi, img) {
   return nms(found).filter((f) => Math.min(f.w, f.h) >= MIN_FACE_PX);
 }
 
+// The face groups (about 1 KB each), kept between runs: with slow uploads a run starts for every photo or two, and
+// each run keeps this copy up to date with the faces it finds. Fetched again after 10 minutes, for other browsers' work.
+let clustersCache = null, clustersAt = 0;
 async function loadClusters() {
+  if (clustersCache && Date.now() - clustersAt < 10 * 60_000) return clustersCache;
   const rows = await api("/api/faces/clusters");
-  return rows.map(([id, count, person, hex]) => ({ id, count, person, centroid: hexToF32(hex) }));
+  clustersAt = Date.now();
+  return (clustersCache = rows.map(([id, count, person, hex]) => ({ id, count, person, centroid: hexToF32(hex) })));
 }
 
 // Display copies made by this tab's uploads, kept until their faces have been looked for, so the face finder
@@ -118,7 +125,7 @@ function emit() {
     pill = h("div.scan-pill", { role: "status" });
     document.body.append(pill);
   }
-  clear(pill, h("span.spinner"), h("span", scan.total ? `Finding faces ${scan.done} / ${scan.total}` : "Loading face finder…"),
+  clear(pill, h("span.spinner"), h("span", scan.total ? `Finding faces ${scan.done} / ${scan.total}` : faceapiLoaded ? "Finding faces…" : "Loading face finder…"),
     h("button.link", { type: "button", onclick: () => { scan.stop = true; } }, "Stop"));
 }
 
@@ -135,7 +142,7 @@ export async function scanAll() {
   try {
     const faceapi = await loadFaceApi();
     const clusters = await loadClusters();
-    let after = 0;
+    let after = 0, older = 0; // older: photos scanned that weren't just uploaded here
     for (;;) {
       scan.again = false;
       if (fresh.size) { // just uploaded here
@@ -159,13 +166,16 @@ export async function scanAll() {
       for (const p of todo.photos) {
         if (scan.stop) break;
         after = p[0];
+        older++;
         try { scan.faces += await scanPhoto(faceapi, clusters, p); }
         catch (e) { scan.failed++; console.warn(`Face scan failed for photo ${p[0]}:`, e); }
         scan.done++;
         emit();
       }
     }
-    if (scan.done) toast(`Face scan ${scan.stop ? "stopped" : "finished"}: ${scan.faces} face${scan.faces === 1 ? "" : "s"} in ${scan.done} photo${scan.done === 1 ? "" : "s"}${scan.failed ? `, ${scan.failed} failed` : ""}`);
+    // Photos just uploaded here are reported on the Upload page ("Who's in this upload?"), so no toast for those alone
+    // (with slow uploads there'd be one for every photo or two).
+    if (older || scan.stop || scan.failed) toast(`Face scan ${scan.stop ? "stopped" : "finished"}: ${scan.faces} face${scan.faces === 1 ? "" : "s"} in ${scan.done} photo${scan.done === 1 ? "" : "s"}${scan.failed ? `, ${scan.failed} failed` : ""}`);
   } catch (e) {
     toast(`Face finder couldn't start: ${e.message}`, { error: true });
   } finally {
