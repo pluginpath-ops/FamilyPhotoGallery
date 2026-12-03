@@ -426,7 +426,7 @@ export function renderUploadPage(root) {
   drop.addEventListener("drop", (e) => enqueue([...e.dataTransfer.files]));
   listEl = h("ol.up-list", queue.map((i) => i.el));
   summaryEl = h("div.up-summary");
-  detailsEl = h("div.batch-details.card");
+  detailsEl = h("div.batch-details");
   askEl = h("section.card.dup-ask", { hidden: true });
   askShown = null;
   clearBtn = h("button.up-clear", { type: "button", onclick: clearList }, "Clear list and start a new batch");
@@ -444,7 +444,7 @@ export function renderUploadPage(root) {
     cameraNote.textContent = keep ? "Location, time, and date from the images are imported." : "Removes all data from files except name.";
   };
   resetCamera = () => setCamera(state.me.upload_exif === "use");
-  const cameraCard = h("section.card.camera-card",
+  const cameraCard = h("div.camera-card",
     h("strong", "Date and location"),
     h("div.camera-opts", choice("keep", "Keep photo data"), choice("remove", "Clear photo data")),
     cameraNote,
@@ -455,7 +455,9 @@ export function renderUploadPage(root) {
   clear(root, h("div.page",
     h("div.up-head", h("h1", "Upload"), clearBtn),
     h("p.muted", "Recommend full size JPEG at 75–90% quality. Duplicates and faces are detected on upload."),
-    askEl, detailsEl, cameraCard, drop, summaryEl, listEl));
+    askEl,
+    h("section.card.batch-card", detailsEl, cameraCard), // both are for the current batch
+    drop, summaryEl, listEl));
   renderAsk();
 }
 

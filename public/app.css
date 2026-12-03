@@ -384,7 +384,10 @@ a.face-chip { text-decoration: none; color: inherit; }
 @media (max-width: 520px) { .share-make { flex-direction: column; } .share-link { grid-template-columns: 1fr; } }
 
 /* ---------- upload: details for the whole batch ---------- */
-.batch-details { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; padding: 12px 14px; }
+.batch-card { gap: 0; padding: 0; }
+.batch-card > * { padding: 12px 14px; }
+.batch-card > * + * { border-top: 1px solid var(--line); }
+.batch-details { display: flex; align-items: center; gap: 12px; }
 .batch-details-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .batch-details-text small { overflow-wrap: anywhere; }
 .batch-details button { flex: none; }
