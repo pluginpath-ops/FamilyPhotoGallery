@@ -7,7 +7,7 @@ import { formatRange } from "./lib/dates.js";
 import { toUpright } from "./lib/faces.js";
 import { nameFace, faceLabel } from "./faces.js";
 import { shareDialog } from "./share.js";
-import { setStars } from "./collections.js";
+import { setVote } from "./collections.js";
 
 export class Lightbox {
   /** opts: { getIds(), getHash(id), onNavigate(id), onClose(), onChanged(id) } */
@@ -38,7 +38,8 @@ export class Lightbox {
     const top = h("div.lb-top",
       iconButton("close", "Close (Esc)", () => this.o.onClose()),
       h("span.spacer"),
-      this.starBtn = state.me?.viewer ? null : h("button.lb-star", { type: "button", title: "Star this photo (s)", onclick: () => this.toggleStar() }, icon("star"), h("span")),
+      this.starBtn = state.me?.viewer ? null : h("button.lb-star", { type: "button", title: "Star this photo (s)", onclick: () => this.toggleVote("star") }, icon("star"), h("span")),
+      this.downBtn = state.me?.viewer ? null : h("button.lb-star.lb-down", { type: "button", title: "Thumbs down: nobody needs this one", onclick: () => this.toggleVote("down") }, icon("down"), h("span")),
       this.faceBtn = iconButton("face", "Show faces (f)", () => this.toggleFaces()),
       this.shareBtn = iconButton("share", "Share a view-only link to this photo", () => this.id && shareDialog(this.id)),
       iconButton("download", "Download", () => this.id && downloadOne(this.id)),
@@ -61,7 +62,7 @@ export class Lightbox {
       else if (e.key === "Escape") this.o.onClose();
       else if (e.key === "i") this.toggleInfo();
       else if (e.key === "f") this.toggleFaces();
-      else if (e.key === "s" && this.starBtn) this.toggleStar();
+      else if (e.key === "s" && this.starBtn) this.toggleVote("star");
     });
   }
 
@@ -251,23 +252,31 @@ export class Lightbox {
     const shownW = Math.min(r.width, r.height * aspect);
     return Math.max(shownW, shownW / aspect) > (p.mid_edge || 1024) * 1.25;
   }
-  /** The star in the top bar: filled when you've starred it, with how many people have. */
+  /** Star and thumbs down in the top bar: filled when you've given one, with how many people have. */
   drawStar() {
     if (!this.starBtn || !this.photo) return;
     const p = this.photo;
+    const n = (k) => (k ? String(k) : "");
     this.starBtn.classList.toggle("on", !!p.starred);
     this.starBtn.title = `${p.starred ? "Unstar" : "Star"} this photo (s)${p.stars ? ` · starred by ${p.stars} ${p.stars === 1 ? "person" : "people"}` : ""}`;
-    this.starBtn.lastChild.textContent = p.stars ? String(p.stars) : "";
+    this.starBtn.lastChild.textContent = n(p.stars);
+    this.downBtn.classList.toggle("on", !!p.downed);
+    this.downBtn.title = `${p.downed ? "Take back your thumbs down" : "Thumbs down: nobody needs this one"}${p.downs ? ` · ${p.downs} ${p.downs === 1 ? "person thinks" : "people think"} so` : ""}`;
+    this.downBtn.lastChild.textContent = n(p.downs);
   }
-  async toggleStar() {
+  /** Give or take back your star ("star") or thumbs down ("down"); giving one takes back the other. */
+  async toggleVote(kind) {
     const p = this.photo;
     if (!p) return;
-    const on = !p.starred;
-    Object.assign(p, { starred: on, stars: Math.max(0, (p.stars || 0) + (on ? 1 : -1)) }); // show it at once
+    const before = { starred: p.starred, stars: p.stars || 0, downed: p.downed, downs: p.downs || 0 };
+    const [mine, count, otherMine, otherCount] = kind === "star" ? ["starred", "stars", "downed", "downs"] : ["downed", "downs", "starred", "stars"];
+    const on = !p[mine];
+    p[mine] = on; p[count] = Math.max(0, before[count] + (on ? 1 : -1)); // show it at once
+    if (on && before[otherMine]) { p[otherMine] = false; p[otherCount] = Math.max(0, before[otherCount] - 1); }
     this.drawStar();
-    const r = await setStars([p.id], on);
-    if (r) { p.stars = r.stars[p.id] ?? p.stars; this.o.onChanged(p.id); }
-    else { Object.assign(p, { starred: !on, stars: Math.max(0, p.stars + (on ? -1 : 1)) }); }
+    const r = await setVote(kind, [p.id], on);
+    if (r) { p.stars = r.stars[p.id] ?? p.stars; p.downs = r.downs[p.id] ?? p.downs; this.o.onChanged(p.id); }
+    else Object.assign(p, before);
     this.cache.set(p.id, Promise.resolve(p));
     if (this.photo === p) this.drawStar();
   }

@@ -117,7 +117,7 @@ export class Grid {
       h("img", { src: thumbUrl(r[R.hash]), loading: "lazy", decoding: "async", alt: "", draggable: false }),
       flags & 1 ? h("span.badge.prov", { title: "Has suggested (unconfirmed) info" }) : null,
       flags & 2 ? h("span.badge.del", { title: "Flagged for deletion" }, "🗑") : null,
-      flags & 8 ? h("span.badge.star", { title: "Starred" }, "★") : null,
+      flags & 8 || flags & 16 ? h("span.badge.votes", flags & 8 ? h("span.star", { title: "Starred" }, "★") : null, flags & 16 ? h("span.down", { title: "Someone voted this down" }, "👎") : null) : null,
       h("span.check"));
     let timer = null, longPressed = false;
     t.addEventListener("pointerdown", (e) => {

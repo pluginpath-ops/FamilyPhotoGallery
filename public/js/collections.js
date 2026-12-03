@@ -2,12 +2,13 @@
 import { api, state, loadCollections, thumbUrl, matchPeople, personName } from "./api.js";
 import { h, clear, toast, dialog, confirmDialog, chipInput, icon } from "./ui.js";
 
-// ---------- stars ----------
-/** Star (or unstar) photos for yourself. Returns { stars: { id: count } } or null. */
-export async function setStars(ids, on) {
-  try { return await api("/api/star", { method: "POST", body: { ids, on } }); }
+// ---------- stars and thumbs down ----------
+/** Your own star (kind "star") or thumbs down ("down") on photos. Returns { stars: { id: n }, downs: { id: n } } or null. */
+export async function setVote(kind, ids, on) {
+  try { return await api(`/api/${kind}`, { method: "POST", body: { ids, on } }); }
   catch (e) { toast(e.message, { error: true }); return null; }
 }
+export const setStars = (ids, on) => setVote("star", ids, on);
 
 // ---------- albums ----------
 /** Pick an album for these photos (or make a new one) and add them. Resolves the album id, or null. */

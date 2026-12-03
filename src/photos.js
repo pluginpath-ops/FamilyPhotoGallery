@@ -72,6 +72,10 @@ async function filters(env, device, sp) {
   if (sp.get("album")) { where.push("EXISTS (SELECT 1 FROM album_photos ap WHERE ap.photo_id = p.id AND ap.album_id = ?)"); binds.push(Number(sp.get("album"))); }
   if (sp.get("starred") === "any") where.push("p.stars > 0");
   if (sp.get("starred") === "me" && !device.viewer) { where.push("EXISTS (SELECT 1 FROM stars s WHERE s.photo_id = p.id AND s.who = ?)"); binds.push(whoKey(device)); }
+  // down=any / me: photos voted down (by anyone, or by you); down=hide leaves them out.
+  if (sp.get("down") === "any") where.push("p.downs > 0");
+  if (sp.get("down") === "hide") where.push("p.downs = 0");
+  if (sp.get("down") === "me" && !device.viewer) { where.push("EXISTS (SELECT 1 FROM downs d WHERE d.photo_id = p.id AND d.who = ?)"); binds.push(whoKey(device)); }
   for (const t of sp.getAll("tag")) { where.push("EXISTS (SELECT 1 FROM photo_tags pt WHERE pt.photo_id = p.id AND pt.tag = ?)"); binds.push(t); }
   if (sp.get("place")) { where.push("p.place = ? COLLATE NOCASE"); binds.push(sp.get("place")); }
   if (sp.get("decade")) {
@@ -115,9 +119,9 @@ async function uploadedSince(env, device, added) {
 }
 
 // Compact row: [id, thumbHash, thumbW, thumbH, dateFrom, dateTo, uploadedDay, flags, sortKey]
-// flags: 1 = has provisional values, 2 = flagged for deletion, 4 = deleted (trash), 8 = starred by someone
+// flags: 1 = has provisional values, 2 = flagged for deletion, 4 = deleted (trash), 8 = starred by someone, 16 = voted down
 const ROW = `json_array(p.id, substr(p.thumb_key, 3, 20), p.thumb_w, p.thumb_h, p.date_from, p.date_to, substr(p.uploaded_at, 1, 10),
-  (p.provisional_json != '{}') + 2 * (p.delete_flagged_by IS NOT NULL) + 4 * (p.deleted_at IS NOT NULL) + 8 * (p.stars > 0), COALESCE(p.scanned_at, p.uploaded_at))`;
+  (p.provisional_json != '{}') + 2 * (p.delete_flagged_by IS NOT NULL) + 4 * (p.deleted_at IS NOT NULL) + 8 * (p.stars > 0) + 16 * (p.downs > 0), COALESCE(p.scanned_at, p.uploaded_at))`;
 const ORDER = {
   date: "ORDER BY p.date_from IS NULL, p.date_from, p.date_to, COALESCE(p.scanned_at, p.uploaded_at), p.id",
   added: "ORDER BY p.id DESC",
@@ -157,7 +161,7 @@ async function computeFacets(env) {
     env.DB.prepare("SELECT place AS v, COUNT(*) AS n FROM photos WHERE deleted_at IS NULL AND place IS NOT NULL GROUP BY place COLLATE NOCASE ORDER BY n DESC LIMIT 300"),
     env.DB.prepare("SELECT pt.tag AS v, COUNT(*) AS n FROM photo_tags pt JOIN photos p ON p.id = pt.photo_id WHERE p.deleted_at IS NULL GROUP BY pt.tag ORDER BY n DESC LIMIT 300"),
     env.DB.prepare("SELECT CAST(substr(date_from, 1, 3) AS INTEGER) * 10 AS v, COUNT(*) AS n FROM photos WHERE deleted_at IS NULL AND date_from IS NOT NULL GROUP BY v ORDER BY v"),
-    env.DB.prepare("SELECT COUNT(*) AS total, SUM(date_from IS NULL OR people_json = '[]') AS needs FROM photos WHERE deleted_at IS NULL"),
+    env.DB.prepare("SELECT COUNT(*) AS total, SUM(date_from IS NULL OR people_json = '[]') AS needs, SUM(downs > 0) AS downs FROM photos WHERE deleted_at IS NULL"),
   ]);
   return JSON.stringify({ places: places.results, tags: tags.results, decades: decades.results, ...counts.results[0] });
 }
@@ -192,7 +196,7 @@ export async function getPhoto(env, device, id) {
     // File sizes for the download buttons (the downloaded file is these plus a few KB of metadata).
     Promise.all([env.BUCKET.head(p.display_key), p.mid_key ? env.BUCKET.head(p.mid_key) : null]).catch(() => []),
     env.DB.prepare("SELECT a.id, a.name FROM album_photos ap JOIN albums a ON a.id = ap.album_id WHERE ap.photo_id = ? ORDER BY a.name COLLATE NOCASE").bind(id).all(),
-    device.viewer ? null : env.DB.prepare("SELECT 1 AS y FROM stars WHERE photo_id = ? AND who = ?").bind(id, whoKey(device)).first(),
+    device.viewer ? null : env.DB.prepare("SELECT EXISTS (SELECT 1 FROM stars WHERE photo_id = ?1 AND who = ?2) AS star, EXISTS (SELECT 1 FROM downs WHERE photo_id = ?1 AND who = ?2) AS down").bind(id, whoKey(device)).first(),
   ]);
   const out = {
     id: p.id, sha256: p.sha256, width: p.width, height: p.height, bytes: p.bytes, orientation: p.orientation,
@@ -201,7 +205,7 @@ export async function getPhoto(env, device, id) {
     place: p.place, city: p.city, state: p.state, country: p.country, lat: p.lat, lng: p.lng,
     people, tags: parseJson(p.tags_json, []), provisional: parseJson(p.provisional_json, {}),
     deleted_at: p.deleted_at, delete_flagged_by: p.delete_flagged_by, uploaded_at: p.uploaded_at, batch_id: p.batch_id, faces_scanned: p.faces_scanned,
-    history: history.results, faces: faces.results, dupes, albums: albums.results, stars: p.stars || 0, starred: !!mine,
+    history: history.results, faces: faces.results, dupes, albums: albums.results, stars: p.stars || 0, starred: !!mine?.star, downs: p.downs || 0, downed: !!mine?.down,
     sizes: { original: p.bytes, display: heads[0]?.size ?? null, mid: heads[1]?.size ?? null },
   };
   out.filename = photoFilename({ ...out, people: people.map((x) => x.name) });

@@ -1,7 +1,7 @@
 // App shell: sign-in, routing, the photo grid view, search and filters, live updates.
 import { aboutDialog } from "./about.js";
 import { api, state, loadPeople, loadFacets, loadCollections, refreshLists, matchPeople, personName, albumName, groupName } from "./api.js";
-import { setStars, addToAlbumDialog, renderAlbumsPage, editAlbumDialog } from "./collections.js";
+import { setStars, setVote, addToAlbumDialog, renderAlbumsPage, editAlbumDialog } from "./collections.js";
 import { h, clear, $, icon, iconButton, toast, dialog, confirmDialog, chipInput } from "./ui.js";
 import { Grid, R } from "./grid.js";
 import { Lightbox } from "./lightbox.js";
@@ -13,7 +13,7 @@ import { renderAdminPage } from "./admin-page.js";
 import { shareDialog } from "./share.js";
 
 const app = $("#app");
-const LIST_PARAMS = ["q", "person", "pmode", "group", "album", "starred", "with", "added", "tag", "place", "decade", "needs", "batch", "sort", "trash"];
+const LIST_PARAMS = ["q", "person", "pmode", "group", "album", "starred", "down", "with", "added", "tag", "place", "decade", "needs", "batch", "sort", "trash"];
 let listSince = null; // where the "uploaded since" filter starts, as the server worked it out
 let grid, lightbox, view, listKey = null, listRows = [], pollTimer, searchInput, selBar, chipsBar, jumpBar, countEl, toolsEl;
 
@@ -204,6 +204,9 @@ function renderChips(params) {
   }
   if (params.get("starred") === "me") chip("★ My stars", "starred");
   if (params.get("starred") === "any") chip("★ Starred by anyone", "starred");
+  if (params.get("down") === "any") chip("👎 Voted down", "down");
+  if (params.get("down") === "me") chip("👎 My thumbs down", "down");
+  if (params.get("down") === "hide") chip("Hiding thumbs down", "down");
   if (params.get("with") === "people") chip("👥 With people", "with");
   if (params.get("with") === "nobody") chip("No people named", "with");
   if (params.get("added")) chip(`⏱ ${sinceLabel(params.get("added"))}`, "added");
@@ -217,6 +220,7 @@ function renderChips(params) {
     const needsN = state.facets.needs || 0;
     if (needsN) chips.push(h("a.fchip.suggest-chip", { href: "#/?needs=1" }, `${needsN} need info`));
     chips.push(h("a.fchip.suggest-chip", { href: "#/?added=edit" }, "New since your last edits"));
+    if (state.facets.downs && (state.me.is_admin || state.me.can_upload)) chips.push(h("a.fchip.suggest-chip", { href: "#/?down=any" }, `👎 ${state.facets.downs} voted down`));
   }
   clear(chipsBar, chips);
   chipsBar.hidden = !chips.length;
@@ -259,6 +263,7 @@ async function filtersDialog() {
   const groupSel = sel([["", "No group"], ...state.collections.groups.map((g) => [String(g.id), g.name])], params.get("group"));
   const albumSel = sel([["", "Any album or none"], ...state.collections.albums.map((a) => [String(a.id), `${a.name} (${a.n})`])], params.get("album"));
   const starSel = sel([["", "Starred or not"], ["me", "My stars"], ["any", "Starred by anyone"]], params.get("starred"));
+  const downSel = sel([["", "Show them"], ["hide", "Hide them"], ["any", "Only those (anyone's)"], ["me", "Only my thumbs down"]], params.get("down"));
   const r = await dialog("Filters", h("div.filters-form",
     h("label.field", h("span.lbl", "These people"), pickerWrap),
     h("label.field", h("span.lbl", "Photos with"), modeSel),
@@ -267,13 +272,14 @@ async function filtersDialog() {
     h("label.field", h("span.lbl", "Place"), placeSel),
     state.collections.albums.length ? h("label.field", h("span.lbl", "Album"), albumSel) : null,
     state.me.viewer ? null : h("label.field", h("span.lbl", "Stars"), starSel),
+    state.me.viewer ? null : h("label.field", h("span.lbl", "Thumbs down"), downSel),
     h("label.field", h("span.lbl", "Uploaded"), addedSel),
     h("p.muted", "“Since my last edits” counts from your last edit made more than a day ago, on any browser signed in with your name.")),
   [{ label: "Clear all", value: "clear" }, { label: "Cancel", value: false }, { label: "Show photos", value: true, primary: true }]);
-  if (r === "clear") return setParams({ person: null, pmode: null, group: null, album: null, starred: null, with: null, place: null, added: null, tag: null, decade: null, needs: null, q: null });
+  if (r === "clear") return setParams({ person: null, pmode: null, group: null, album: null, starred: null, down: null, with: null, place: null, added: null, tag: null, decade: null, needs: null, q: null });
   if (r !== true) return;
   setParams({ person: people.map((p) => p.id), pmode: people.length > 1 ? modeSel.value || null : null, group: groupSel.value || null, album: albumSel.value || null,
-    starred: starSel.value || null, with: withSel.value || null, place: placeSel.value || null, added: addedSel.value || null });
+    starred: starSel.value || null, down: downSel.value || null, with: withSel.value || null, place: placeSel.value || null, added: addedSel.value || null });
 }
 
 function renderJump(params) {
@@ -329,6 +335,10 @@ function renderSelBar(selected) {
       const r = await setStars(ids(), true);
       if (r) { toast(`Starred ${selected.size} photo${selected.size === 1 ? "" : "s"}`); poll(); }
     } }, icon("star"), h("span", "Star")),
+    state.me.viewer ? null : h("button", { type: "button", disabled: none, title: "Thumbs down: nobody needs these", onclick: async () => {
+      const r = await setVote("down", ids(), true);
+      if (r) { toast(`Gave ${selected.size} photo${selected.size === 1 ? "" : "s"} a thumbs down`); poll(); }
+    } }, icon("down"), h("span", "Nobody needs")),
     state.me.viewer ? null : h("button", { type: "button", disabled: none, onclick: async () => { if (await addToAlbumDialog(ids())) { grid.setSelecting(false); poll(); } } }, icon("album"), h("span", "Album")),
     !state.me.viewer && route().params.get("album") ? h("button", { type: "button", disabled: none, onclick: async () => {
       const n = selected.size;

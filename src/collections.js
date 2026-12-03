@@ -10,26 +10,33 @@ const noViewers = (device) => { if (device.viewer) throw new HttpError(403, "Sig
 /** Whose stars these are: the browser's name, so every browser signed in under one name shares them. */
 export const whoKey = (device) => (device.name?.trim() ? `n:${device.name.trim().toLowerCase()}` : `d:${device.id}`);
 
-// ---------- stars ----------
-/** POST /api/star { ids: [photo ids], on: bool } — star or unstar photos for yourself. Returns { stars: { id: count } }. */
-export async function star(request, env, device) {
+// ---------- stars and thumbs down ----------
+const VOTES = { star: { table: "stars", other: "downs" }, down: { table: "downs", other: "stars" } };
+
+/**
+ * POST /api/star or /api/down { ids: [photo ids], on: bool } — your own star (or thumbs down) on photos.
+ * Giving one takes back your other one on the same photos. Returns { stars: { id: n }, downs: { id: n } }.
+ */
+export async function vote(request, env, device, kind) {
   noViewers(device);
+  const { table, other } = VOTES[kind];
   const b = await body(request);
   const ids = ints(b.ids);
   if (!ids.length) throw new HttpError(400, "No photos");
   const who = whoKey(device);
-  const db = env.DB;
-  const change = b.on
-    ? db.prepare(`INSERT OR IGNORE INTO stars (photo_id, who, device_id) SELECT id, ?, ? FROM photos WHERE id IN (${placeholders(ids.length)})`).bind(who, device.id, ...ids)
-    : db.prepare(`DELETE FROM stars WHERE who = ? AND photo_id IN (${placeholders(ids.length)})`).bind(who, ...ids);
-  const [, , , counts] = await db.batch([
-    change,
-    db.prepare(`UPDATE photos SET stars = (SELECT COUNT(*) FROM stars s WHERE s.photo_id = photos.id),
-      rev = (SELECT CAST(value AS INTEGER) + 1 FROM settings WHERE key = 'rev') WHERE id IN (${placeholders(ids.length)})`).bind(...ids),
+  const db = env.DB, ph = placeholders(ids.length);
+  const stmts = b.on
+    ? [db.prepare(`INSERT OR IGNORE INTO ${table} (photo_id, who, device_id) SELECT id, ?, ? FROM photos WHERE id IN (${ph})`).bind(who, device.id, ...ids),
+       db.prepare(`DELETE FROM ${other} WHERE who = ? AND photo_id IN (${ph})`).bind(who, ...ids)]
+    : [db.prepare(`DELETE FROM ${table} WHERE who = ? AND photo_id IN (${ph})`).bind(who, ...ids)];
+  const res = await db.batch([...stmts,
+    db.prepare(`UPDATE photos SET stars = (SELECT COUNT(*) FROM stars s WHERE s.photo_id = photos.id), downs = (SELECT COUNT(*) FROM downs d WHERE d.photo_id = photos.id),
+      rev = (SELECT CAST(value AS INTEGER) + 1 FROM settings WHERE key = 'rev') WHERE id IN (${ph})`).bind(...ids),
     bumpRev(db),
-    db.prepare(`SELECT id, stars FROM photos WHERE id IN (${placeholders(ids.length)})`).bind(...ids),
+    db.prepare(`SELECT id, stars, downs FROM photos WHERE id IN (${ph})`).bind(...ids),
   ]);
-  return json({ stars: Object.fromEntries(counts.results.map((r) => [r.id, r.stars])) });
+  const rows = res.at(-1).results;
+  return json({ stars: Object.fromEntries(rows.map((r) => [r.id, r.stars])), downs: Object.fromEntries(rows.map((r) => [r.id, r.downs])) });
 }
 
 // ---------- the lists (albums and groups, for menus and the Albums page) ----------

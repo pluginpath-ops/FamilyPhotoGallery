@@ -491,11 +491,14 @@ a[data-nav="upload"][data-badge]::after { content: attr(data-badge); position: a
 .fchip.add-chip { border: 1px dashed color-mix(in srgb, var(--accent) 60%, transparent); background: none; padding: 4px 12px; min-height: 0; color: var(--accent); cursor: pointer; }
 
 /* Stars */
-.badge.star { position: absolute; left: 6px; bottom: 4px; font-size: 15px; line-height: 1; color: #ffd34d; text-shadow: 0 1px 3px rgba(0,0,0,.7); pointer-events: none; }
+.badge.votes { position: absolute; left: 6px; bottom: 4px; display: flex; gap: 3px; font-size: 15px; line-height: 1; pointer-events: none; }
+.badge.votes .star { color: #ffd34d; text-shadow: 0 1px 3px rgba(0,0,0,.7); }
+.badge.votes .down { font-size: 13px; filter: drop-shadow(0 1px 2px rgba(0,0,0,.7)); }
 .lb-star { flex: none; align-self: center; display: inline-flex; align-items: center; gap: 3px; min-height: 40px; padding: 0 10px; border: 0; border-radius: 999px; background: transparent; color: #fff; font-size: 14px; font-weight: 600; }
 .lb-star:hover:not(:disabled) { background: rgba(255,255,255,.15); }
 .lb-star.on { color: #ffd34d; }
 .lb-star.on .icon { fill: currentColor; }
+.lb-down.on { color: #ff9a8a; }
 .lb-star span:empty { display: none; }
 
 /* Albums */
