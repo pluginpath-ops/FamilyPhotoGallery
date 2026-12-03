@@ -12,7 +12,7 @@ export const CHANGELOG = [
   {
     id: 10, date: "2026-12-03", title: "Fewer duplicate people",
     items: [
-      "Typing a name now also finds close spellings (\"Margret\" finds Margaret), so pick the person who's already there rather than adding them again.",
+      "Typing a name now also finds close spellings (\"Jonh\" finds John), so pick the person who's already there rather than adding them again.",
       "If someone does end up in twice (\"Bob\" and \"Bob Smith\"), the admin can now spot and merge them easily; their photos and faces come along, and either name still finds them.",
     ],
   },
