@@ -2,7 +2,7 @@
 // that's already here" question during upload, and the scan that fingerprints older photos (no model to download).
 // The maths is in lib/phash.js; the Worker side is src/dupes.js.
 import { api, state, imgUrl } from "./api.js";
-import { h, clear, toast, dialog } from "./ui.js";
+import { h, clear, toast } from "./ui.js";
 import { prepare, findMatches, words } from "./lib/phash.js";
 import { appearanceGrid } from "./imaging.js";
 
@@ -39,33 +39,13 @@ export const closeness = (dist) => (dist <= 4 ? "looks identical" : dist <= 14 ?
 export const reasons = (m) => [m.name && "same file name", m.look ? closeness(m.dist) : m.dist != null && m.dist < 128 ? "looks different" : null].filter(Boolean).join(" · ");
 
 // ---------- the question at upload ----------
-let chain = Promise.resolve();
-let sticky = null; // { batch, answer }: "do the same for the rest of this upload"
-let waiting = 0;
-
 /**
- * Ask whether to upload `file` although it may be `matches` (photos here: [{ id, dist, look, name }]) and/or `inBatch`
- * (other files in this upload: [{ file, preview, dist, look, name, gone() }]): `look` = the pictures look alike,
- * `name` = same file name. `preview` is the new file's thumbnail (a Blob).
- * One question at a time; resolves "skip", "upload", or "none" when nothing is left to ask about (the other files
- * in this upload it looked like were skipped meanwhile).
+ * What a file flagged at upload is shown with: the new file beside the photo(s) here and/or the other files in this
+ * upload it may be. `matches`: photos here [{ id, dist, look, name }]; `inBatch`: other files [{ file, preview, dist,
+ * look, name }]; `look` = the pictures look alike, `name` = same file name; `preview` = the new file's thumbnail (Blob).
+ * Returns { title, body, done() }; done() frees the preview images. The upload page asks the question (upload.js).
  */
-export function askLookalike({ file, preview, matches, inBatch, batch }) {
-  waiting++;
-  const run = async () => {
-    try {
-      inBatch = inBatch.filter((m) => !m.gone?.());
-      if (!matches.length && !inBatch.length) return "none";
-      if (sticky && sticky.batch === batch) return sticky.answer;
-      return await lookalikeDialog({ file, preview, matches, inBatch, batch });
-    } finally { waiting--; }
-  };
-  const p = chain.then(run, run);
-  chain = p.catch(() => {});
-  return p;
-}
-
-async function lookalikeDialog({ file, preview, matches, inBatch, batch }) {
+export async function conflictView({ file, preview, matches, inBatch }) {
   const urls = [];
   const blobImg = (b) => { const u = URL.createObjectURL(b); urls.push(u); return h("img", { src: u, alt: "" }); };
   const here = await Promise.all(matches.slice(0, 3).map((m) => api(`/api/photos/${m.id}`).then((p) => ({ ...m, p })).catch(() => null)));
@@ -76,23 +56,17 @@ async function lookalikeDialog({ file, preview, matches, inBatch, batch }) {
     ...inBatch.slice(0, 2).map((m) => h("div", m.preview ? blobImg(m.preview) : null, h("small", `${m.file.name} (this upload) · ${reasons(m)}`))),
   ];
   const look = [...matches, ...inBatch].some((m) => m.look);
-  const more = waiting > 1 ? h("input", { type: "checkbox" }) : null;
   const title = matches.length
     ? (look ? "This looks like a photo that's already here" : "A photo with this file name is already here")
     : (look ? "This looks like another file in this upload" : "Another file in this upload has this name");
-  const r = await dialog(title, h("div.name-dups.look-dups",
+  const body = h("div.look-dups",
     h("p.muted", look
       ? "It may be the same picture edited, cropped, re-exported or scanned again. Skip it, or upload it anyway: it will be marked as a possible duplicate, so it can be sorted out later (Admin → Duplicates)."
       : "Usually that means it's already uploaded, but cameras reuse names like IMG_0001, so compare the pictures. Skip it, or upload it anyway; unless they plainly look different, it's marked as a possible duplicate (Admin → Duplicates)."),
     h("div.look-dup",
       h("div.look-dup-new", blobImg(preview), h("small", h("strong", file.name), h("br"), "New")),
-      h("div.look-dup-old", old)),
-    more ? h("label.name-dup-all", more, ` Do the same for the rest of this upload (${waiting - 1} more waiting)`) : null),
-    [{ label: "Upload anyway", value: "upload" }, { label: "Skip it", value: "skip", primary: true }]);
-  setTimeout(() => urls.forEach((u) => URL.revokeObjectURL(u)), 1000);
-  const answer = r === "upload" ? "upload" : "skip"; // closing the dialog skips, the safe choice
-  if (more?.checked) sticky = { batch, answer };
-  return answer;
+      h("div.look-dup-old", old)));
+  return { title, body, done: () => urls.forEach((u) => URL.revokeObjectURL(u)) };
 }
 
 // ---------- fingerprinting older photos ----------

@@ -378,3 +378,12 @@ a.face-chip { text-decoration: none; color: inherit; }
 .dupe-facts { font-size: 13px; overflow-wrap: anywhere; }
 .scan-pill.dupe-scan { bottom: calc(var(--bottom-h) + 64px + env(safe-area-inset-bottom)); }
 @media (max-width: 520px) { .look-dup img { width: 130px; height: 130px; } }
+/* Possible duplicates waiting for a decision (Upload page) */
+.dup-ask { border: 2px solid var(--accent, #1769ff); }
+.dup-ask-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.dup-ask-head h2 { margin: 0; font-size: 17px; }
+.dup-ask-count { color: var(--fg-2); font-size: 13px; }
+.dup-ask .row-buttons { justify-content: flex-end; margin-top: 10px; }
+.up-item.ask .status { color: var(--accent, #1769ff); }
+a[data-nav="upload"][data-badge] { position: relative; }
+a[data-nav="upload"][data-badge]::after { content: attr(data-badge); position: absolute; top: 2px; right: 2px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: #1769ff; color: #fff; font-size: 11px; line-height: 16px; text-align: center; }

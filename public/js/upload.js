@@ -5,7 +5,7 @@ import { h, clear, toast, fmtBytes } from "./ui.js";
 import { stripJpeg, isJpeg } from "./lib/jpeg.js";
 import { nameKey } from "./lib/names.js";
 import { prepare, findMatches, words } from "./lib/phash.js";
-import { fingerprintList, remember, askLookalike } from "./dupes.js";
+import { fingerprintList, remember, conflictView } from "./dupes.js";
 import { renderDerivatives, sha256Hex } from "./imaging.js";
 import { findFacesIn, freshLeft, onScanProgress } from "./faces.js";
 import { drawFaces } from "./people-page.js";
@@ -16,9 +16,13 @@ const queue = [];
 let running = 0;
 // A batch is one drop (or several drops in a row) of files. Details set for it (date, place, people, tags, caption) go
 // with every photo as it is registered; photos that finished before the details were set get them straight away.
-const newBatch = () => ({ id: null, idP: null, details: null, version: 0, items: [], looks: [] }); // looks: [item, words] fingerprinted so far
+// looks: [item, words] fingerprinted so far; sticky: "skip" | "upload" once "do the same for the rest" was ticked.
+const newBatch = () => ({ id: null, idP: null, details: null, version: 0, items: [], looks: [], sticky: null });
 let cur = newBatch(), last = null;
-let listEl = null, summaryEl = null, detailsEl = null;
+let listEl = null, summaryEl = null, detailsEl = null, askEl = null;
+// Files waiting for a decision (possible duplicates), oldest first. They don't hold up the rest of the upload:
+// each one steps out of the queue, and goes back in (read again from disk) if the answer is "upload anyway".
+const asks = [];
 let batchFaces = null; // { batch, el, ready }: the "who's in this upload" section for the last finished batch
 const listeners = new Set();
 export const onUploaded = (fn) => listeners.add(fn);
@@ -44,6 +48,7 @@ export async function uploadFile(file, batch, onStatus = () => {}, edits = () =>
   onStatus("Making preview");
   const d = await renderDerivatives(s.bytes, s.orientation);
   const look = await lookalike(d);
+  if (look.ask) return { parked: true };
   if (look.skip) return { skipped: true, like: look.like, why: look.why };
   onStatus(`Uploading ${fmtBytes(s.bytes.length)}`);
   const [, displayKey, thumbKey] = await Promise.all([
@@ -107,6 +112,7 @@ async function pump() {
     b.idP ||= api("/api/upload/batch").then((r) => (b.id = r.batch_id)).catch((e) => { b.idP = null; throw e; });
     b.idP.then(() => uploadFile(item.file, b.id, (s) => setStatus(item, s), () => ({ changes: b.details?.changes, version: b.version }), (d) => lookalike(item, d)))
       .then(async (r) => {
+        if (r.parked) return park(item);
         item.id = r.id;
         item.gotId(r.skipped || r.existed ? null : r.id);
         if (r.skipped) {
@@ -161,18 +167,17 @@ async function lookalike(item, d) {
     const fp = b.looks.find(([it]) => it === o); // null dist: that file hasn't been read yet
     inBatch.push({ item: o, file: o.file, preview: o.preview, dist: fp ? findMatches({ ...q, rule: ANY }, [fp])[0]?.dist ?? null : null, look: false, name: true, gone: gone(o) });
   }
+  b.looks = b.looks.filter(([it]) => it !== item); // read again after a decision
   b.looks.push([item, words(q.stored)]);
   item.phash = q.stored;
   item.preview = new Blob([d.thumb.bytes], { type: "image/jpeg" });
   if (!here.length && !inBatch.length) return { phash: q.stored };
-  setStatus(item, "Possible duplicate: waiting for you to choose");
-  const answer = await askLookalike({ file: item.file, preview: item.preview, matches: here, inBatch, batch: b });
-  if (answer === "none") return { phash: q.stored };
+  item.conflict = { matches: here, inBatch };
+  const answer = item.answer || b.sticky;
+  if (!answer) return { ask: true }; // step aside until someone decides (see park)
   if (answer === "skip") {
     b.looks = b.looks.filter(([it]) => it !== item);
-    const all = [...here, ...inBatch];
-    const why = `${all.some((m) => m.look) ? "looks like" : "same file name as"} ${here.length ? "a photo already here" : "another file in this upload"}`;
-    return { skip: true, like: here[0]?.id, why };
+    return { skip: true, like: here[0]?.id, why: whyFlagged(item.conflict) };
   }
   setStatus(item, "Uploading anyway");
   // Uploaded anyway: mark it as a possible duplicate of each match, unless the only reason was the file name and the
@@ -189,6 +194,77 @@ async function lookalike(item, d) {
     });
   }
   return { phash: q.stored, dupes: here.filter(doubt).map((m) => pair(m, m.id)) };
+}
+
+const whyFlagged = ({ matches, inBatch }) =>
+  `${[...matches, ...inBatch].some((m) => m.look) ? "looks like" : "same file name as"} ${matches.length ? "a photo already here" : "another file in this upload"}`;
+
+/** A possible duplicate: take it out of the upload queue and ask about it at the top of the Upload page. */
+function park(item) {
+  setStatus(item, "Possible duplicate: waiting for you (top of the Upload page)", "ask");
+  asks.push(item);
+  if (asks.length === 1 && !location.hash.startsWith("#/upload")) toast("A possible duplicate is waiting for you on the Upload page");
+  renderAsk();
+}
+
+/** The answer for `item`, and with `rest` for every other file waiting from its upload and any still to come. */
+function decide(item, answer, rest) {
+  const b = item.batch;
+  if (rest) b.sticky = answer;
+  for (const it of rest ? asks.filter((i) => i.batch === b) : [item]) {
+    asks.splice(asks.indexOf(it), 1);
+    if (answer === "skip") {
+      b.looks = b.looks.filter(([x]) => x !== it);
+      it.gotId(null);
+      setStatus(it, `Skipped: ${whyFlagged(it.conflict)}`, "skip");
+      const like = it.conflict.matches[0]?.id;
+      if (like) it.el.append(h("a.see", { href: `#/?photo=${like}` }, "see it"));
+    } else {
+      it.answer = "upload";
+      setStatus(it, "Uploading anyway: waiting", "wait");
+    }
+  }
+  renderAsk();
+  renderSummary();
+  pump();
+}
+
+let askShown = null; // the item the card shows
+async function renderAsk() {
+  document.querySelectorAll('a[data-nav="upload"]').forEach((a) => (asks.length ? (a.dataset.badge = asks.length) : delete a.dataset.badge));
+  if (!askEl) return;
+  // Files from this upload that it looked like may have been skipped meanwhile: then there may be nothing to ask.
+  while (asks.length) {
+    const c = asks[0].conflict;
+    c.inBatch = c.inBatch.filter((m) => !m.gone());
+    if (c.matches.length || c.inBatch.length) break;
+    const it = asks.shift();
+    setStatus(it, "Waiting", "wait");
+    pump();
+  }
+  const item = asks[0];
+  if (!item) { askShown = null; askEl.hidden = true; clear(askEl); return; }
+  if (askShown === item && askEl.childElementCount) return updateAskCount();
+  askShown = item;
+  const v = await conflictView({ file: item.file, preview: item.preview, ...item.conflict });
+  if (askShown !== item) return v.done();
+  const rest = h("input", { type: "checkbox" });
+  const answer = (a) => { v.done(); askShown = null; decide(item, a, rest.checked); };
+  clear(askEl,
+    h("div.dup-ask-head", h("h2", v.title), h("span.dup-ask-count")),
+    v.body,
+    h("label.name-dup-all", rest, h("span.dup-ask-rest")),
+    h("div.row-buttons", h("button", { type: "button", onclick: () => answer("upload") }, "Upload anyway"),
+      h("button.primary", { type: "button", onclick: () => answer("skip") }, "Skip it")));
+  askEl.hidden = false;
+  updateAskCount();
+}
+function updateAskCount() {
+  const others = asks.filter((i) => i !== askShown && i.batch === askShown.batch).length;
+  askEl.querySelector(".dup-ask-count").textContent = asks.length > 1 ? `1 of ${asks.length} waiting` : "";
+  askEl.querySelector(".dup-ask-rest").textContent = others
+    ? ` Do the same for the other ${others} waiting and the rest of this upload`
+    : " Do the same for the rest of this upload";
 }
 
 function doneText(item) {
@@ -244,7 +320,7 @@ function renderDetails() {
 function renderSummary() {
   if (!summaryEl) return;
   const n = (s) => queue.filter((i) => i.state === s).length;
-  const done = n("done"), skip = n("skip"), err = n("error"), left = n("wait") + n("busy");
+  const done = n("done"), skip = n("skip"), err = n("error"), ask = n("ask"), left = n("wait") + n("busy") + ask;
   if (!left && cur.items.length) {
     last = cur;
     cur = newBatch(); // the next drop starts a new batch
@@ -258,7 +334,7 @@ function renderSummary() {
   }
   const lastId = last?.id;
   clear(summaryEl,
-    queue.length ? h("p", `${done} uploaded · ${skip} skipped · ${err} failed${left ? ` · ${left} to go` : ""}`) : null,
+    queue.length ? h("p", `${done} uploaded · ${skip} skipped · ${err} failed${left ? ` · ${left} to go` : ""}${ask ? ` (${ask} waiting for you)` : ""}`) : null,
     !left && lastId ? h("a.button.primary", { href: `#/?batch=${lastId}&select=all` }, "Review this batch (all selected) →") : null,
     !left && lastId && batchFaces?.batch === lastId ? batchFaces.el : null);
 }
@@ -278,6 +354,8 @@ export function renderUploadPage(root) {
   listEl = h("ol.up-list", queue.map((i) => i.el));
   summaryEl = h("div.up-summary");
   detailsEl = h("div.batch-details.card");
+  askEl = h("section.card.dup-ask", { hidden: true });
+  askShown = null;
   renderSummary();
   renderDetails();
   clear(root, h("div.page",
@@ -286,7 +364,8 @@ export function renderUploadPage(root) {
     h("p.muted", state.me.upload_exif === "use"
       ? "Each photo's date taken and location (GPS, plus the city, state and country if Lightroom filled them in) become its date and place, which you can still edit. All camera and Lightroom metadata is then removed from the stored file, without recompressing it."
       : "Camera and Lightroom metadata are removed here before upload, without recompressing the photo. The camera's date isn't used, because for scans it's the date of the scan."),
-    detailsEl, drop, summaryEl, listEl));
+    askEl, detailsEl, drop, summaryEl, listEl));
+  renderAsk();
 }
 
 // Faces are looked for in each photo as soon as it's uploaded (faces.js, findFacesIn). Once the batch has finished
