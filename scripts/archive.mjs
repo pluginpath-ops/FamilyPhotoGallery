@@ -13,7 +13,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { join, resolve, dirname } from "node:path";
 import { createInterface } from "node:readline";
-import { photoFilename, toCsv, EXPORT_COLUMNS } from "../public/js/lib/names.js";
+import { photoFilename, toCsv, EXPORT_COLUMNS, SOURCE_COLUMNS } from "../public/js/lib/names.js";
 import { decadeOf } from "../public/js/lib/dates.js";
 
 const args = process.argv.slice(2);
@@ -111,7 +111,7 @@ async function main() {
   await writeFile(statePath, JSON.stringify(state));
   const meta = records.map(({ provisional, ...r }) => r);
   await writeFile(join(dest, "metadata.json"), JSON.stringify({ exported_at: new Date().toISOString(), source: base, photos: meta }, null, 2));
-  await writeFile(join(dest, "metadata.csv"), toCsv(meta, [...EXPORT_COLUMNS, "path"]));
+  await writeFile(join(dest, "metadata.csv"), toCsv(meta, [...EXPORT_COLUMNS, ...SOURCE_COLUMNS, "path"]));
   console.log(`Done: ${done} downloaded, ${failed} failed, ${records.length - done - failed} already up to date. Folder: ${dest}`);
   if (failed) process.exit(2);
 }

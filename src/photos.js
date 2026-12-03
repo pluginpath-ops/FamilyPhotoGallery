@@ -164,7 +164,7 @@ export async function getPhoto(env, device, id) {
     sizes: { original: p.bytes, display: heads[0]?.size ?? null, mid: heads[1]?.size ?? null },
   };
   out.filename = photoFilename({ ...out, people: people.map((x) => x.name) });
-  if (device.is_admin) Object.assign(out, { original_filename: p.original_filename, scanned_at: p.scanned_at });
+  if (device.is_admin) Object.assign(out, { original_filename: p.original_filename, raw_filename: p.raw_filename, source: parseJson(p.source_json, null), scanned_at: p.scanned_at });
   // View-only visitors don't see who edited what, or unconfirmed suggestions.
   if (device.viewer) Object.assign(out, { history: [], provisional: {}, dupes: [], faces: out.faces.filter((f) => f.status === "named").map((f) => ({ ...f, suggest_id: null, suggest_name: null })) });
   return json(out);
@@ -375,6 +375,15 @@ export async function saveMid(request, env, device, id) {
   return json({ ok: true, saved: true });
 }
 
+/** The raw-file link an upload sent (see readXmpSource), trimmed to sane values: { raw, json } (nulls if none). */
+function cleanSource(s) {
+  if (!s || typeof s !== "object") return { raw: null, json: null };
+  const raw = typeof s.raw === "string" ? s.raw.split(/[\\/]/).pop().trim().slice(0, 255) || null : null;
+  const id = (v) => (typeof v === "string" && /^[\w:.\-]{1,120}$/.test(v.trim()) ? v.trim() : null);
+  const ids = { document_id: id(s.document_id), original_document_id: id(s.original_document_id) };
+  return { raw, json: ids.document_id || ids.original_document_id ? JSON.stringify(ids) : null };
+}
+
 /** POST /api/photos — register an uploaded photo once its three files are in R2. */
 export async function registerPhoto(request, env, device) {
   requireUploader(device);
@@ -386,6 +395,7 @@ export async function registerPhoto(request, env, device) {
   const mid = b.mid_key === undefined || b.mid_key === null ? null : String(b.mid_key); // optional: older upload pages don't send one
   if (mid !== null && !KEY_RE.m.test(mid)) throw new HttpError(400, "Bad keys");
   const midSpecUsed = mid ? cleanMidSpec(b.mid_edge, b.mid_quality) : { edge: null, quality: null };
+  const src = cleanSource(b.source);
   const heads = await Promise.all([orig, b.display_key, b.thumb_key, ...(mid ? [mid] : [])].map((k) => env.BUCKET.head(k)));
   if (heads.some((h) => !h)) throw new HttpError(400, "Upload the files first");
   const existing = await env.DB.prepare("SELECT id FROM photos WHERE sha256 = ?").bind(sha).first();
@@ -396,9 +406,9 @@ export async function registerPhoto(request, env, device) {
   const scanned = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/.test(b.scanned_at || "") ? String(b.scanned_at).slice(0, 19) : null;
   const batch = /^[0-9a-z-]{1,40}$/.test(b.batch_id || "") ? b.batch_id : null;
   const row = await env.DB.prepare(
-    `INSERT INTO photos (sha256, orig_key, display_key, mid_key, mid_edge, mid_quality, thumb_key, width, height, thumb_w, thumb_h, bytes, orientation, original_filename, name_key, scanned_at, uploaded_by, batch_id, phash, rev)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT CAST(value AS INTEGER) + 1 FROM settings WHERE key = 'rev')) RETURNING id`
-  ).bind(sha, orig, b.display_key, mid, midSpecUsed.edge, midSpecUsed.quality, b.thumb_key, ...ints, heads[0].size, orientation, String(b.original_filename || "").slice(0, 255) || null, nameKey(String(b.original_filename || "").slice(0, 255)), scanned, device.id, batch, cleanFingerprint(b.phash)).first();
+    `INSERT INTO photos (sha256, orig_key, display_key, mid_key, mid_edge, mid_quality, raw_filename, source_json, thumb_key, width, height, thumb_w, thumb_h, bytes, orientation, original_filename, name_key, scanned_at, uploaded_by, batch_id, phash, rev)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT CAST(value AS INTEGER) + 1 FROM settings WHERE key = 'rev')) RETURNING id`
+  ).bind(sha, orig, b.display_key, mid, midSpecUsed.edge, midSpecUsed.quality, src.raw, src.json, b.thumb_key, ...ints, heads[0].size, orientation, String(b.original_filename || "").slice(0, 255) || null, nameKey(String(b.original_filename || "").slice(0, 255)), scanned, device.id, batch, cleanFingerprint(b.phash)).first();
   // `dupes`: photos this one looks like, which the uploader chose to upload anyway ("possible duplicate of #id").
   await env.DB.batch([bumpRev(env.DB), ...ftsStatements(env.DB, { id: row.id, people_json: "[]", tags_json: "[]" }),
     ...pairStatements(env.DB, row.id, cleanMatches(b.dupes, row.id), "upload", device.id)]);
@@ -454,7 +464,7 @@ const EXPORT_SQL = `SELECT json_group_array(json_object(
   'caption', p.caption, 'place', p.place, 'city', p.city, 'state', p.state, 'country', p.country, 'lat', p.lat, 'lng', p.lng,
   'people', (SELECT json_group_array(pe.name) FROM (SELECT pe.name FROM photo_people pp JOIN people pe ON pe.id = pp.person_id WHERE pp.photo_id = p.id ORDER BY pp.pos) pe),
   'tags', json(p.tags_json), 'width', p.width, 'height', p.height, 'orientation', p.orientation, 'sha256', p.sha256,
-  'bytes', p.bytes, 'updated_at', p.updated_at, 'provisional', json(p.provisional_json)
+  'bytes', p.bytes, 'updated_at', p.updated_at, 'provisional', json(p.provisional_json)%ADMIN%
 )) AS j FROM (SELECT * FROM photos p WHERE %WHERE% ORDER BY p.id) p`;
 
 /** GET /api/export (admin: everything) or POST /api/export { ids } (anyone: a selection). JSON records; clients add file names. */
@@ -467,6 +477,9 @@ export async function exportMetadata(request, env, device) {
     // D1 allows 100 bound parameters per statement, so inline the (validated integer) ids.
     where += ` AND p.id IN (${list.join(",")})`;
   } else requireAdmin(device);
-  const row = await env.DB.prepare(EXPORT_SQL.replace("%WHERE%", where)).bind(...binds).first();
+  // The full export (admin only) also says where each photo came from: file names and the raw-file link.
+  const admin = request.method === "GET" ? `, 'original_filename', p.original_filename, 'raw_filename', p.raw_filename,
+    'scanned_at', p.scanned_at, 'source', json(p.source_json)` : "";
+  const row = await env.DB.prepare(EXPORT_SQL.replace("%WHERE%", where).replace("%ADMIN%", admin)).bind(...binds).first();
   return rawJson(row.j);
 }

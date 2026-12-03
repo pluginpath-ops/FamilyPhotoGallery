@@ -69,6 +69,7 @@ export async function uploadFile(file, batch, onStatus = () => {}, edits = () =>
       width: s.width, height: s.height, thumb_w: d.thumb.w, thumb_h: d.thumb.h,
       orientation: s.orientation,
       original_filename: file.name,
+      source: s.source, // the raw file it was developed from, if Lightroom recorded it (admin only; not in downloads)
       scanned_at: s.scannedAt || new Date(file.lastModified).toISOString().slice(0, 19),
       batch_id: batch,
       // The camera's date and place are only sent when they're to be kept; otherwise they never leave this computer.

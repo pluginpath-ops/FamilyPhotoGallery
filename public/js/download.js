@@ -2,7 +2,7 @@
 // The Worker only streams files; zipping happens here in the browser (client-zip, no compression).
 import { api } from "./api.js";
 import { dialog, h, toast } from "./ui.js";
-import { photoFilename, toCsv, EXPORT_COLUMNS } from "./lib/names.js";
+import { photoFilename, toCsv, EXPORT_COLUMNS, SOURCE_COLUMNS } from "./lib/names.js";
 
 const ZIP_FALLBACK_LIMIT = 500;
 const isTouch = () => matchMedia("(pointer: coarse)").matches;
@@ -162,7 +162,7 @@ export async function downloadAllMetadata(format) {
   const records = await api("/api/export");
   for (const r of records) r.filename = photoFilename(r);
   const blob = format === "csv"
-    ? new Blob([toCsv(records, EXPORT_COLUMNS)], { type: "text/csv" })
+    ? new Blob([toCsv(records, [...EXPORT_COLUMNS, ...SOURCE_COLUMNS])], { type: "text/csv" })
     : new Blob([JSON.stringify({ exported_at: new Date().toISOString(), photos: records }, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   anchorDownload(url, `family-photos-metadata_${new Date().toISOString().slice(0, 10)}.${format}`);

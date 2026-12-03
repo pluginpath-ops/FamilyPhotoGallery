@@ -244,6 +244,7 @@ export function renderInfo(photo, { onChange, onDeleted }) {
     h("ul", photo.history.map((e) => h(`li.${e.status}`, describeEdit(e), h("small", ` · ${timeAgo(e.created_at)}${e.status !== "accepted" ? ` · ${e.status}` : ""}`))))) : null;
   const meta = h("p.meta", `${photo.width} × ${photo.height} · ${fmtBytes(photo.bytes)} · #${id}`,
     me.is_admin && photo.original_filename ? h("span", ` · ${photo.original_filename}`) : null,
+    me.is_admin && photo.raw_filename ? h("span", { title: "The raw file this was exported from (only you see this)" }, ` · from ${photo.raw_filename}`) : null,
     me.is_admin && photo.scanned_at ? h("span", ` · scanned ${photo.scanned_at.replace("T", " ")}`) : null);
 
   const dupes = photo.dupes?.length ? h("p.hint.dupe-hint", "Possibly the same photo as ",

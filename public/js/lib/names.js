@@ -48,6 +48,8 @@ export function toCsv(rows, columns) {
   return lines.join("\r\n") + "\r\n";
 }
 
+/** Extra columns in the admin's full export and the archive: where each photo came from. */
+export const SOURCE_COLUMNS = ["original_filename", "raw_filename", "scanned_at"];
 export const EXPORT_COLUMNS = [
   "id", "filename", "date_text", "date_from", "date_to", "date_precision", "caption",
   "people", "tags", "place", "city", "state", "country", "lat", "lng",

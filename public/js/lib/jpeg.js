@@ -133,6 +133,23 @@ export function readXmpLocation(xmp) {
   return Object.values(out).some(Boolean) ? out : null;
 }
 
+/**
+ * Where an export came from, for going back to the raw file later: { raw, document_id, original_document_id }, or null.
+ * Lightroom writes the raw file's name as crs:RawFileName (with "All Metadata", which includes Camera Raw info) and
+ * often xmpMM:PreservedFileName or a DerivedFrom file path; the document ids tie it to the raw in a catalog even
+ * after renaming.
+ */
+export function readXmpSource(xmp) {
+  const get = (name) => {
+    const m = new RegExp(`${name}="([^"]*)"`).exec(xmp) || new RegExp(`<${name}>([^<]*)</${name}>`).exec(xmp);
+    return m && m[1].trim() ? unxml(m[1].trim()) : null;
+  };
+  const path = get("stRef:filePath");
+  const raw = get("crs:RawFileName") || get("xmpMM:PreservedFileName") || (path ? path.split(/[\\/]/).pop() : null);
+  const out = { raw, document_id: get("xmpMM:DocumentID"), original_document_id: get("xmpMM:OriginalDocumentID") || get("stRef:originalDocumentID") };
+  return Object.values(out).some(Boolean) ? out : null;
+}
+
 /** "2026:11:30 14:05:09" -> ISO string, or null. */
 export function exifDateToIso(s) {
   const m = /^(\d{4}):(\d{2}):(\d{2}) (\d{2}):(\d{2}):(\d{2})$/.exec(s || "");
@@ -143,7 +160,7 @@ export function exifDateToIso(s) {
 /**
  * Losslessly strip a JPEG: drop every APPn and COM segment except ICC and Adobe,
  * and anything after EOI (MPF secondary images, trailers). Entropy-coded data is untouched.
- * Returns { bytes, width, height, orientation, scannedAt, removed, camera }.
+ * Returns { bytes, width, height, orientation, scannedAt, removed, camera, source }.
  */
 export function stripJpeg(u8) {
   const { segments, sos } = walkHeader(u8);
@@ -153,6 +170,7 @@ export function stripJpeg(u8) {
   const removed = [];
   let width = 0, height = 0, orientation = 1, scannedAt = null, sawExif = false, sawXmp = false;
   const camera = {}; // what the camera and Lightroom recorded, for sites that use it (the stored file keeps none of it)
+  let xmpText = ""; // main XMP packet plus any extended XMP (big Lightroom packets spill Camera Raw settings into it)
   for (const s of segments) {
     const isMeta = (s.marker >= 0xe0 && s.marker <= 0xef) || s.marker === 0xfe;
     if (s.name.startsWith("APP1:Exif") && !sawExif) {
@@ -165,9 +183,13 @@ export function stripJpeg(u8) {
     }
     if (s.name === `APP1:${XMP_ID}` && !sawXmp) {
       sawXmp = true;
-      const loc = readXmpLocation(new TextDecoder().decode(u8.subarray(s.dataStart + XMP_ID.length + 1, s.end)));
+      const text = new TextDecoder().decode(u8.subarray(s.dataStart + XMP_ID.length + 1, s.end));
+      const loc = readXmpLocation(text);
       if (loc) Object.assign(camera, loc);
+      xmpText += text;
     }
+    // Extended XMP: id (35 bytes with its NUL), then a 32-byte GUID, total length and offset (4 bytes each), then a chunk.
+    if (s.name.startsWith("APP1:http://ns.adobe.com/xmp/ext")) xmpText += new TextDecoder().decode(u8.subarray(s.dataStart + 35 + 40, s.end));
     if (SOF.has(s.marker)) {
       height = (u8[s.dataStart + 1] << 8) | u8[s.dataStart + 2];
       width = (u8[s.dataStart + 3] << 8) | u8[s.dataStart + 4];
@@ -183,7 +205,7 @@ export function stripJpeg(u8) {
   let p = 2;
   for (const s of keep) { out.set(u8.subarray(s.start, s.end), p); p += s.end - s.start; }
   out.set(u8.subarray(sos, eoi), p);
-  return { bytes: out, width, height, orientation, scannedAt, removed, camera };
+  return { bytes: out, width, height, orientation, scannedAt, removed, camera, source: xmpText ? readXmpSource(xmpText) : null };
 }
 
 /**

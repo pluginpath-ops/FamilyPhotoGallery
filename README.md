@@ -74,6 +74,13 @@ You'll need a Cloudflare account (free) and Node.js 20 or newer.
 
 Export JPEG only (RAW stays on your disk): **sRGB, full size (no resize), quality 75–90**, then drag the files onto the **Upload** page. Exact copies are always skipped, so re-uploading a folder is safe.
 
+So a photo can be traced back to its raw file for a re-edit later:
+
+- **File Naming:** keep the original name (*Rename To: Filename*, or a template that includes it), so `IMG_1234.CR2` exports as `IMG_1234.jpg`. The uploaded file name is kept for every photo.
+- **Metadata:** *All Metadata* (not "All Except Camera & Camera Raw Info"). That puts the raw file's name (`crs:RawFileName`) and Adobe's document ids in the export. The uploading browser reads them, then strips the file as usual.
+
+The admin sees the file name and "from IMG_1234.CR2" under each photo's details, and both (with the document ids and the scan time) are in **Admin → Settings → Export all metadata** and the archive script's `metadata.json`/`metadata.csv`. They're never written into downloads. Photos uploaded before this have their file name but not the raw link.
+
 - **Batch details:** **Add details…** on the Upload page sets the date, place, people, tags or caption for the whole batch, such as a trip name or roll number. You can set them before, during or after the upload. When a batch finishes, **Review this batch** opens those photos, all selected, ready to edit. **Who's in this upload?** then offers that batch's faces to name.
 - **Possible duplicates:** a file that looks like a photo already on the site (see [Duplicates by appearance](#duplicates-by-appearance)), or has the same file name (ignoring case and .jpg/.jpeg), or matches another file in the same upload in either way, steps aside while the rest of the upload carries on, and waits in a panel at the top of the Upload page (the Upload tab shows how many are waiting). There it is shown next to the photo it may be, with the reason ("same file name · looks very similar", "same file name · looks different"…) and **Skip it**, **Upload anyway, keep both** or **Replace the one here**, plus "do the same for the rest". Uploading anyway marks it as a possible duplicate for **Admin → Duplicates**, unless the only reason was the name and the pictures plainly look different (cameras reuse names like IMG_0001). Replacing uploads the new file, copies the old photo's date, place, caption, people and tags onto it (the old values win, since they were filled in by hand), and moves the old photo to the Trash; both steps are ordinary edits, so they can be undone.
 - **Failed uploads** (a dropped connection, say) show a **Retry** link, and **Retry the N that failed** when there are several. Retried files stay in their batch.
