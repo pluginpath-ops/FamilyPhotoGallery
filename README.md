@@ -9,7 +9,7 @@ It runs entirely on Cloudflare: one Worker, a D1 database for the metadata and a
 **For everyone with the family password:**
 
 - Browse a fast grid on phone or desktop, by decade or by upload date, and open photos in a full-screen viewer. Under each photo, what's known (or "+ When?", "+ Who?", "+ Where?") opens that field for editing; **Edit** in the top bar opens them all.
-- Add or fix the date ("summer 1978", "c. 1965", "late 70s" all work), people, place, caption and tags. Select several photos to edit them all at once. Others see the changes when they next open or reload a page.
+- Add or fix the date ("summer 1978", "c. 1965", "late 70s" all work), people, place, caption and tags. Select several photos to edit them all at once: **Select**, long-press on a phone or shift/⌘-click on a computer, then drag across photos (or shift-click another) to pick everything in between. Others see the changes when they next open or reload a page.
 - Search across everything: names and nicknames, places, years and decades, captions and tags.
 - **Filters:** photos with several people together, or with any of them ("Ann or Bob": tap the "All together ⇄" chip, pick it in Filters, or use **Pick several** on the People page); a people group; with or without anyone named; a place; an album; your stars or anyone's; and when they were uploaded: since your last edits (your last edit from more than a day ago, on any browser signed in with your name) or in the last day, week, month, 3 months or year.
 - **Stars** are personal: ★ in the viewer (or press `s`), or Star on a selection. Every browser signed in under your name shares your stars. The viewer shows how many people starred a photo, and starred photos get a small ★ in the grid. Who starred what isn't shown.

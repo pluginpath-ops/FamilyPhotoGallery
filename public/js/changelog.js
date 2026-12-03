@@ -2,6 +2,13 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 9, date: "2026-12-03", title: "Selecting lots of photos at once",
+    items: [
+      "On a phone: press and hold a photo, then without lifting your finger slide across the others to select them all. Slide to the top or bottom edge to keep going.",
+      "On a computer: click and drag from one photo to another, or click one and shift-click another, to select everything in between.",
+    ],
+  },
+  {
     id: 8, date: "2026-12-03", title: "Shuffled, and photos uploaded together",
     items: [
       "Photos now start in a shuffled order, new each visit, so you see different ones each time. 🔀 shuffles again; By date, Newest uploads and Upload order are still in the menu. The decades at the top narrow the shuffle to one decade.",

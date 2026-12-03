@@ -41,12 +41,16 @@ export class Grid {
   constructor(container, { onOpen, onSelect }) {
     this.el = h("div.grid");
     container.append(this.el);
+    this.el.addEventListener("dragstart", (e) => e.preventDefault()); // the browser's own image drag would cut drag-select short
     this.onOpen = onOpen;
     this.onSelect = onSelect;
     this.rows = [];
     this.sort = "date";
     this.selecting = false;
     this.selected = new Set();
+    this.anchor = null; // the last photo picked, for shift-click ranges
+    this.drag = null;
+    this.dragJustEnded = false;
     this.rowEls = new Map(); // photo id -> row element
     this.io = new IntersectionObserver((entries) => {
       for (const e of entries) if (e.isIntersecting) { this.fill(e.target); this.io.unobserve(e.target); }
@@ -137,33 +141,127 @@ export class Grid {
       h("span.check"));
     let timer = null, longPressed = false;
     t.addEventListener("pointerdown", (e) => {
-      if (e.pointerType !== "touch") return;
       longPressed = false;
-      timer = setTimeout(() => { longPressed = true; this.setSelecting(true); this.toggle(id); navigator.vibrate?.(20); }, 450);
+      if (e.pointerType === "touch") {
+        // Long-press: start selecting, then keep the finger down and slide to select a run of photos.
+        const x = e.clientX, y = e.clientY;
+        timer = setTimeout(() => { longPressed = true; this.setSelecting(true); this.beginDrag(id, x, y, true); navigator.vibrate?.(20); }, 450);
+        return;
+      }
+      if (e.button === 0 && !e.shiftKey && !e.metaKey && !e.ctrlKey) this.armMouseDrag(id);
     });
     const cancel = () => clearTimeout(timer);
     t.addEventListener("pointerup", cancel);
     t.addEventListener("pointercancel", cancel);
     t.addEventListener("pointermove", (e) => { if (Math.abs(e.movementX) + Math.abs(e.movementY) > 6) cancel(); });
+    // Touch drags stay on this tile's listeners even after a re-render replaces it, so handle them here, not on the grid.
+    t.addEventListener("touchmove", (e) => {
+      if (!this.drag?.touch) return;
+      e.preventDefault(); // slide to select instead of scrolling
+      this.dragTo(e.touches[0].clientX, e.touches[0].clientY);
+    }, { passive: false });
+    const touchEnd = () => { if (this.drag?.touch) this.endDrag(); };
+    t.addEventListener("touchend", touchEnd);
+    t.addEventListener("touchcancel", touchEnd);
     t.addEventListener("contextmenu", (e) => { if (longPressed) e.preventDefault(); });
     t.addEventListener("click", (e) => {
       if (longPressed) { longPressed = false; return; }
-      if (this.selecting || e.shiftKey || e.metaKey || e.ctrlKey) { this.setSelecting(true); this.toggle(id); }
+      if (this.dragJustEnded) return; // the click that ends a mouse drag
+      if (e.shiftKey && this.selecting && this.anchor != null && this.anchor !== id && this.byId.has(this.anchor)) {
+        this.paintRange(this.anchor, id, !this.selected.has(id), new Set(this.selected));
+        this.anchor = id;
+      } else if (this.selecting || e.shiftKey || e.metaKey || e.ctrlKey) { this.setSelecting(true); this.toggle(id); }
       else this.onOpen(id);
     });
     return t;
   }
 
+  /** Mouse: press on a photo and move onto another to select everything in between (starts selecting if needed). */
+  armMouseDrag(id) {
+    const move = (e) => {
+      if (!this.drag) {
+        const over = this.tileAt(e.clientX, e.clientY);
+        if (over === null || over === id) return;
+        this.setSelecting(true);
+        this.beginDrag(id, e.clientX, e.clientY, false);
+      }
+      e.preventDefault();
+      this.dragTo(e.clientX, e.clientY);
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      if (this.drag) { this.endDrag(); this.dragJustEnded = true; setTimeout(() => { this.dragJustEnded = false; }); } // the click comes in the same task
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  }
+
+  tileAt(x, y) {
+    const t = document.elementFromPoint(x, y)?.closest?.(".tile");
+    return t && this.el.contains(t) ? Number(t.dataset.id) : null;
+  }
+
+  /** Drag-select: everything from the first photo to the one under the pointer (in grid order) takes the first photo's new state. */
+  beginDrag(id, x, y, touch) {
+    this.endDrag();
+    const index = new Map(this.rows.map((r, i) => [r[R.id], i]));
+    this.drag = { start: id, cur: id, on: !this.selected.has(id), base: new Set(this.selected), index, x, y, x0: x, y0: y, touch };
+    this.anchor = id;
+    this.paintRange(id, id, this.drag.on, this.drag.base, index);
+    const step = () => {
+      const d = this.drag;
+      if (!d) return;
+      if (Math.abs(d.x - d.x0) + Math.abs(d.y - d.y0) > 12) d.moved = true; // not just for holding still near an edge
+      // Scroll when the pointer is held near the top (under the sticky header) or bottom edge.
+      const top = (document.querySelector(".photos-head")?.getBoundingClientRect().bottom ?? 0) + 40;
+      const bottom = window.innerHeight - 50;
+      const dy = d.y < top ? -Math.min(28, (top - d.y) / 2 + 3) : d.y > bottom ? Math.min(28, (d.y - bottom) / 2 + 3) : 0;
+      if (dy && d.moved) { window.scrollBy(0, dy); this.dragTo(d.x, d.y); }
+      d.raf = requestAnimationFrame(step);
+    };
+    this.drag.raf = requestAnimationFrame(step);
+  }
+
+  dragTo(x, y) {
+    const d = this.drag;
+    if (!d) return;
+    d.x = x; d.y = y;
+    const id = this.tileAt(x, y);
+    if (id === null || id === d.cur) return;
+    d.cur = id;
+    this.paintRange(d.start, id, d.on, d.base, d.index);
+  }
+
+  endDrag() {
+    if (!this.drag) return;
+    cancelAnimationFrame(this.drag.raf);
+    this.anchor = this.drag.cur;
+    this.drag = null;
+  }
+
+  /** Set every photo from `fromId` to `toId` (in grid order) to `on`, on top of the selection `base`. */
+  paintRange(fromId, toId, on, base, index = new Map(this.rows.map((r, i) => [r[R.id], i]))) {
+    const a = index.get(fromId), b = index.get(toId);
+    if (a === undefined || b === undefined) return;
+    this.selected.clear();
+    for (const id of base) this.selected.add(id);
+    for (let i = Math.min(a, b); i <= Math.max(a, b); i++) on ? this.selected.add(this.rows[i][R.id]) : this.selected.delete(this.rows[i][R.id]);
+    this.el.querySelectorAll(".tile").forEach((t) => t.classList.toggle("selected", this.selected.has(Number(t.dataset.id))));
+    this.onSelect(this.selected);
+  }
+
   setSelecting(on) {
     if (this.selecting === on) return;
     this.selecting = on;
-    if (!on) this.selected.clear();
+    if (!on) { this.selected.clear(); this.anchor = null; this.endDrag(); }
     this.el.classList.toggle("selecting", on);
     this.render(true);
     this.onSelect(this.selected);
   }
 
   toggle(id) {
+    this.anchor = id;
     this.selected.has(id) ? this.selected.delete(id) : this.selected.add(id);
     this.el.querySelector(`.tile[data-id="${id}"]`)?.classList.toggle("selected", this.selected.has(id));
     this.onSelect(this.selected);

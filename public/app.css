@@ -127,6 +127,7 @@ label.tool { display: inline-flex; align-items: center; gap: 4px; cursor: pointe
 .callout { margin: 8px 16px; padding: 10px 14px; border-radius: var(--radius); background: color-mix(in srgb, var(--prov) 14%, transparent); }
 
 .grid-wrap { padding: 0 16px 40px; }
+.grid { -webkit-user-select: none; user-select: none; }
 @media (max-width: 600px) { .grid-wrap { padding: 0 2px 30px; } .photos-head { padding: 4px 10px 2px; } }
 .sec-head { display: flex; align-items: baseline; gap: 10px; padding: 18px 2px 8px; }
 .sec-head h2 { margin: 0; font-size: 17px; font-weight: 600; }
