@@ -1,4 +1,5 @@
 // App shell: sign-in, routing, the photo grid view, search and filters, live updates.
+import { aboutDialog } from "./about.js";
 import { api, state, loadPeople, loadFacets, matchPeople, personName } from "./api.js";
 import { h, clear, $, icon, iconButton, toast, dialog, confirmDialog } from "./ui.js";
 import { Grid, R } from "./grid.js";
@@ -45,7 +46,8 @@ function renderLogin(message, { back = false } = {}) {
     },
   }, h("div.login-logo", icon("photos")), h("h1", state.site.title),
     h("p.muted", back ? "Enter the family password to help label the photos." : "Enter the family password to see and help label the photos."), pw, h("button.primary", "Sign in"), err,
-    back ? h("button.link", { type: "button", onclick: () => { grid?.destroy(); grid = null; renderShell(); lastPath = null; onRoute(); } }, "← Back to the photos") : null);
+    back ? h("button.link", { type: "button", onclick: () => { grid?.destroy(); grid = null; renderShell(); lastPath = null; onRoute(); } }, "← Back to the photos") : null,
+    h("button.link.about-link", { type: "button", onclick: aboutDialog }, "How this site works, and your privacy"));
   clear(app, h("div.login", form));
   pw.focus();
 }
@@ -118,7 +120,9 @@ function renderShell() {
   const header = h("header.top",
     h("a.brand", { href: "#/" }, icon("photos"), h("span", state.site.title)),
     h("form.search", { role: "search", onsubmit: (e) => e.preventDefault() }, icon("search"), searchInput, suggest),
-    navLinks("side"), meBtn);
+    navLinks("side"),
+    h("button.icon-btn.about-btn", { type: "button", onclick: aboutDialog, title: "How this site works, and your privacy", "aria-label": "How this site works, and your privacy" }, icon("about")),
+    meBtn);
   view = h("main#view");
   selBar = h("div.selbar", { hidden: true });
   clear(app, header, view, navLinks("bottom"), selBar);

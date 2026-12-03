@@ -89,7 +89,8 @@ async function handleApi(request, env, ctx, url) {
     throw new HttpError(403, "Missing X-Requested-With header");
   }
   // Public: the site's name for the sign-in page (set per site with `vars` in wrangler.jsonc).
-  if (url.pathname === "/api/site" && method === "GET") return json({ title: env.SITE_TITLE || "Family Photos", admin: env.ADMIN_NAME || "the admin" });
+  // Public (no sign-in): what the sign-in page and "How this site works" need. upload_exif: whether uploads keep the camera's date and location.
+  if (url.pathname === "/api/site" && method === "GET") return json({ title: env.SITE_TITLE || "Family Photos", admin: env.ADMIN_NAME || "the admin", upload_exif: await uploadExif(env) });
   if (url.pathname === "/api/login" && method === "POST") return login(request, env);
   if (url.pathname === "/api/logout" && method === "POST") return logout(request);
   for (const [m, re, handler, viewOk] of routes) {

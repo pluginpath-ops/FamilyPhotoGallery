@@ -308,7 +308,9 @@ export async function registerPhoto(request, env, device) {
     ...pairStatements(env.DB, row.id, cleanMatches(b.dupes, row.id), "upload", device.id)]);
   // The photo's first edits (so they show in its history and can be undone): on sites set to use camera data, the date taken
   // and location; then any details the uploader set for the whole batch, which win over the camera's.
-  const camera = b.camera && (await uploadExif(env)) === "use" ? cameraChanges(b.camera) : {};
+  // The uploader can override the site's default for their upload (camera_mode "use" | "ignore").
+  const keepCamera = ["use", "ignore"].includes(b.camera_mode) ? b.camera_mode === "use" : (await uploadExif(env)) === "use";
+  const camera = b.camera && keepCamera ? cameraChanges(b.camera) : {};
   const batchEdits = batchChanges(b.edits);
   const changes = { ...camera, ...batchEdits };
   let editError = null;

@@ -27,8 +27,9 @@ It runs entirely on Cloudflare: one Worker, a D1 database for the metadata and a
 **Privacy by design:**
 
 - Uploads are stripped of all camera, GPS and Lightroom metadata in the browser before they leave the computer. The only exception is the colour profile, and the image isn't re-compressed.
-- Optionally, the camera's date and location become ordinary, editable fields first. This is set per site.
+- Optionally, the camera's date and location become ordinary, editable fields first. The default is set per site, and whoever uploads can choose for their own files.
 - Face detection runs in the browser (face-api / TensorFlow.js), so no photo is sent to any outside service.
+- **How this site works** (the ⓘ in the header, and a link on the sign-in page) explains all of this in plain language for family members.
 - Uploads are de-duplicated by content. Files whose name is already on the site, or that look like a photo already there (even edited or re-scanned), are shown side by side with the existing photo, so you can decide whether to upload them.
 
 ## Set up your own site
@@ -75,7 +76,7 @@ Export JPEG only (RAW stays on your disk): **sRGB, full size (no resize), qualit
 
 - **Batch details:** **Add details…** on the Upload page sets the date, place, people, tags or caption for the whole batch, such as a trip name or roll number. You can set them before, during or after the upload. When a batch finishes, **Review this batch** opens those photos, all selected, ready to edit. **Who's in this upload?** then offers that batch's faces to name.
 - **Possible duplicates:** a file that looks like a photo already on the site (see [Duplicates by appearance](#duplicates-by-appearance)), or has the same file name (ignoring case and .jpg/.jpeg), or matches another file in the same upload in either way, steps aside while the rest of the upload carries on, and waits in a panel at the top of the Upload page (the Upload tab shows how many are waiting). There it is shown next to the photo it may be, with the reason ("same file name · looks very similar", "same file name · looks different"…) and **Skip it** or **Upload anyway**, plus "do the same for the rest". Uploading anyway marks it as a possible duplicate for **Admin → Duplicates**, unless the only reason was the name and the pictures plainly look different (cameras reuse names like IMG_0001).
-- **Camera date and location** (Admin → Settings): *use* gives each upload the date it was taken and its GPS position, plus the location, city, state and country if Lightroom filled them in. *Ignore* is for scans, where the camera date is just the scan date. The default per site is `UPLOAD_EXIF` in `wrangler.jsonc`.
+- **Camera date and location** (Admin → Settings): *use* gives each upload the date it was taken and its GPS position, plus the location, city, state and country if Lightroom filled them in. *Ignore* is for scans, where the camera date is just the scan date. The default per site is `UPLOAD_EXIF` in `wrangler.jsonc`. Whoever uploads can override it for their files with **Keep them / Remove them** on the Upload page; it goes back to the site default each time the page is opened. With *Remove*, the date and location never leave the uploader's computer.
 
 ### Faces
 

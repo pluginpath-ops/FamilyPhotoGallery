@@ -23,6 +23,9 @@ let listEl = null, summaryEl = null, detailsEl = null, askEl = null;
 // Files waiting for a decision (possible duplicates), oldest first. They don't hold up the rest of the upload:
 // each one steps out of the queue, and goes back in (read again from disk) if the answer is "upload anyway".
 const asks = [];
+// Keep the camera's date and location for files added from now on? Starts at the site's setting each time the
+// Upload page is opened; the uploader can change it for their files.
+let keepCamera = false;
 let batchFaces = null; // { batch, el, ready }: the "who's in this upload" section for the last finished batch
 const listeners = new Set();
 export const onUploaded = (fn) => listeners.add(fn);
@@ -37,7 +40,7 @@ async function putBlob(kind, sha, bytes) {
  * copies against the photos already here and returns { skip } or { phash, dupes }.
  * Returns { id, existed, skipped, camera, batch, version }.
  */
-export async function uploadFile(file, batch, onStatus = () => {}, edits = () => ({}), lookalike = async () => ({})) {
+export async function uploadFile(file, batch, onStatus = () => {}, edits = () => ({}), lookalike = async () => ({}), keepCamera = state.me.upload_exif === "use") {
   const raw = new Uint8Array(await file.arrayBuffer());
   if (!isJpeg(raw)) throw new Error("Not a JPEG. Export JPEG from Lightroom (RAW, HEIC and PNG aren't accepted).");
   onStatus("Stripping metadata");
@@ -66,7 +69,9 @@ export async function uploadFile(file, batch, onStatus = () => {}, edits = () =>
       original_filename: file.name,
       scanned_at: s.scannedAt || new Date(file.lastModified).toISOString().slice(0, 19),
       batch_id: batch,
-      camera: s.camera, // used only if the site is set to fill date and place from the camera
+      // The camera's date and place are only sent when they're to be kept; otherwise they never leave this computer.
+      camera: keepCamera ? s.camera : undefined,
+      camera_mode: keepCamera ? "use" : "ignore",
       edits: e.changes,
       phash: look.phash, // appearance fingerprint (lib/phash.js)
       dupes: look.dupes, // photos it looks like, uploaded anyway: [{ id, dist }]
@@ -82,7 +87,7 @@ export async function enqueue(files) {
   const named = api("/api/upload/check-names", { method: "POST", body: { names: files.map((f) => f.name) } })
     .then((r) => r.matches).catch(() => ({}));
   for (const f of files) {
-    const item = { file: f, status: "Waiting", state: "wait", el: null, batch: cur, version: 0 };
+    const item = { file: f, status: "Waiting", state: "wait", el: null, batch: cur, version: 0, keepCamera };
     item.idP = new Promise((res) => (item.gotId = res)); // its photo id once registered (null if it never is)
     item.namedP = named.then((m) => (m[f.name] || []).filter((p) => !p.trashed));
     cur.items.push(item);
@@ -110,7 +115,7 @@ async function pump() {
     running++;
     setStatus(item, "Reading", "busy");
     b.idP ||= api("/api/upload/batch").then((r) => (b.id = r.batch_id)).catch((e) => { b.idP = null; throw e; });
-    b.idP.then(() => uploadFile(item.file, b.id, (s) => setStatus(item, s), () => ({ changes: b.details?.changes, version: b.version }), (d) => lookalike(item, d)))
+    b.idP.then(() => uploadFile(item.file, b.id, (s) => setStatus(item, s), () => ({ changes: b.details?.changes, version: b.version }), (d) => lookalike(item, d), item.keepCamera))
       .then(async (r) => {
         if (r.parked) return park(item);
         item.id = r.id;
@@ -356,15 +361,27 @@ export function renderUploadPage(root) {
   detailsEl = h("div.batch-details.card");
   askEl = h("section.card.dup-ask", { hidden: true });
   askShown = null;
+  keepCamera = state.me.upload_exif === "use";
+  const siteDefault = keepCamera ? "keep" : "remove";
+  const cameraNote = h("p.muted.camera-note");
+  const explain = () => (cameraNote.textContent = keepCamera
+    ? "Each photo's date taken and location (GPS, plus the city, state and country if Lightroom filled them in) become its date and place, which anyone who can see the photo can see, and which can still be edited. All other camera and Lightroom metadata is removed before upload, without recompressing the photo."
+    : "All camera and Lightroom metadata, including the date taken and GPS location, is removed here before upload, without recompressing the photo. Nothing about where or when it was taken leaves this computer.");
+  const choice = (value, label) => h("label.camera-opt",
+    h("input", { type: "radio", name: "camera", value, checked: (value === "keep") === keepCamera, onchange: () => { keepCamera = value === "keep"; explain(); } }),
+    h("span", label, value === siteDefault ? h("small.muted", " (site default)") : null));
+  const cameraCard = h("section.card.camera-card",
+    h("strong", "Date and location from the camera"),
+    h("div.camera-opts", choice("keep", "Keep them"), choice("remove", "Remove them")),
+    cameraNote,
+    h("small.muted", "Applies to files you add from now on. Goes back to the site default next time you open this page."));
+  explain();
   renderSummary();
   renderDetails();
   clear(root, h("div.page",
     h("h1", "Upload"),
     h("p.muted", "Export from Lightroom as JPEG: sRGB, full size, quality 85–90. Exact copies are skipped automatically, and you're asked about files whose name is already here or that look like a photo already here (even edited, cropped or scanned again)."),
-    h("p.muted", state.me.upload_exif === "use"
-      ? "Each photo's date taken and location (GPS, plus the city, state and country if Lightroom filled them in) become its date and place, which you can still edit. All camera and Lightroom metadata is then removed from the stored file, without recompressing it."
-      : "Camera and Lightroom metadata are removed here before upload, without recompressing the photo. The camera's date isn't used, because for scans it's the date of the scan."),
-    askEl, detailsEl, drop, summaryEl, listEl));
+    askEl, detailsEl, cameraCard, drop, summaryEl, listEl));
   renderAsk();
 }
 
