@@ -66,6 +66,15 @@ async function filters(env, device, sp) {
     const d = Number(sp.get("decade"));
     where.push("p.date_from <= ? AND p.date_to >= ?"); binds.push(`${d + 9}-12-31`, `${d}-01-01`);
   }
+  // with=people / with=nobody: photos with (or without) anyone named in them.
+  if (sp.get("with") === "people") where.push("p.people_json != '[]'");
+  if (sp.get("with") === "nobody") where.push("p.people_json = '[]'");
+  // added=edit (since your last edits, see uploadedSince) or added=<n>d (the last n days).
+  let since = null;
+  if (sp.get("added")) {
+    since = await uploadedSince(env, device, sp.get("added"));
+    if (since) { where.push("p.uploaded_at > ?"); binds.push(since.at); }
+  }
   if (sp.get("needs") === "1") where.push("(p.date_from IS NULL OR p.people_json = '[]')");
   if (sp.get("needs") === "date") where.push("p.date_from IS NULL");
   if (sp.get("needs") === "people") where.push("p.people_json = '[]'");
@@ -75,7 +84,22 @@ async function filters(env, device, sp) {
     const ids = sp.get("ids").split(",").map(Number).filter(Number.isInteger).slice(0, 100);
     where.push(`p.id IN (${placeholders(ids.length || 1)})`); binds.push(...(ids.length ? ids : [0]));
   }
-  return { where: where.join(" AND "), binds };
+  return { where: where.join(" AND "), binds, since };
+}
+
+const DAY_RANGES = { "1d": 1, "7d": 7, "30d": 30, "90d": 90, "365d": 365 };
+/**
+ * Where an "uploaded since" filter starts: { at: 'YYYY-MM-DD HH:MM:SS', how }.
+ * "edit": your last edit from before the last 24 hours (so today's own session doesn't hide what's new), counting
+ * every browser signed in under your name; with no edits that old, since you first signed in.
+ */
+async function uploadedSince(env, device, added) {
+  if (DAY_RANGES[added]) return { at: new Date(Date.now() - DAY_RANGES[added] * 864e5).toISOString().slice(0, 19).replace("T", " "), how: added };
+  if (added !== "edit" || device.viewer) return null;
+  const r = await env.DB.prepare(`WITH mine AS (SELECT id, created_at FROM devices WHERE id = ?1 OR (lower(trim(name)) = lower(trim(?2)) AND trim(?2) != ''))
+    SELECT (SELECT MAX(e.created_at) FROM edits e WHERE e.device_id IN (SELECT id FROM mine) AND e.created_at < datetime('now', '-1 day')) AS edit,
+      (SELECT MIN(created_at) FROM mine) AS first`).bind(device.id, device.name || "").first();
+  return r.edit ? { at: r.edit, how: "edit" } : { at: r.first || "1970-01-01 00:00:00", how: "first" };
 }
 
 // Compact row: [id, thumbHash, thumbW, thumbH, dateFrom, dateTo, uploadedDay, flags, sortKey]
@@ -91,12 +115,12 @@ const ORDER = {
 export async function listPhotos(request, env, device, url) {
   const sp = url.searchParams;
   const rev = await getRev(env);
-  const etag = `W/"${rev}-${device.is_admin}-${url.search}"`;
+  const { where, binds, since } = await filters(env, device, sp);
+  const etag = `W/"${rev}-${device.is_admin}-${url.search}${since ? `-${since.at}` : ""}"`;
   if (request.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers: { etag } });
-  const { where, binds } = await filters(env, device, sp);
   const order = ORDER[sp.get("sort")] || ORDER.date;
   const row = await env.DB.prepare(`SELECT json_group_array(json(r)) AS j FROM (SELECT ${ROW} AS r FROM photos p WHERE ${where} ${order})`).bind(...binds).first();
-  return rawJson(`{"rev":${rev},"photos":${row.j}}`, { etag, "cache-control": "private, no-cache" });
+  return rawJson(`{"rev":${rev},"since":${JSON.stringify(since)},"photos":${row.j}}`, { etag, "cache-control": "private, no-cache" });
 }
 
 /** GET /api/rev — cheap poll for live updates. */

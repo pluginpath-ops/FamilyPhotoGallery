@@ -38,8 +38,8 @@ export function distance(a, b) {
   return Math.sqrt(s);
 }
 
-/** Faces closer than this to a group's average are treated as the same person. face-api's usual pairwise cut-off is 0.6. */
-export const MATCH_THRESHOLD = 0.5;
+/** Faces closer than this to a group's average join it when scanned (see GROUP_THRESHOLD below; face-api's pairwise cut-off is 0.6). */
+export const MATCH_THRESHOLD = 0.42;
 
 /** The closest cluster ({ id, centroid }) to `emb`, or null if none is within `threshold`. */
 export function nearestCluster(emb, clusters, threshold = MATCH_THRESHOLD) {
@@ -103,4 +103,108 @@ export function nms(dets, threshold = 0.35) {
     if (out.every((k) => iou(k, d) < threshold && overlapSmall(k, d) < 0.6)) out.push(d);
   }
   return out;
+}
+
+// ---------- learning from names ----------
+// Measured on a family archive's 303 named faces (50 people): a face's nearest NAMED face picks the right
+// person 95% of the time when it is within 0.45 and at least 0.05 closer than anyone else's nearest face.
+// Grouping by a running average at 0.5 put ten people in one group; at 0.42 groups are about 85% one person.
+/** A face this close to someone's named face (and clearly closer than to anyone else) is suggested as them. */
+export const SUGGEST_THRESHOLD = 0.45;
+export const SUGGEST_MARGIN = 0.05;
+/** Unnamed faces join a group when this close to its average (new faces at scan time use the same cut-off). */
+export const GROUP_THRESHOLD = 0.42;
+
+/**
+ * Who an unconfirmed face most likely is, from the faces already named.
+ * `named` = [{ id, photo, person, emb }]; `skip` = people it can't be (already named on its photo, or ruled out).
+ * Returns { person, d } or null.
+ */
+export function suggestPerson(face, named, skip = new Set()) {
+  const best = new Map(); // person -> nearest distance
+  for (const n of named) {
+    if (n.photo === face.photo || skip.has(n.person)) continue;
+    const d = distance(face.emb, n.emb);
+    if (d < (best.get(n.person) ?? Infinity)) best.set(n.person, d);
+  }
+  let p1 = null, d1 = Infinity, d2 = Infinity;
+  for (const [p, d] of best) {
+    if (d < d1) { d2 = d1; d1 = d; p1 = p; } else if (d < d2) d2 = d;
+  }
+  return p1 !== null && d1 < SUGGEST_THRESHOLD && d2 - d1 >= SUGGEST_MARGIN ? { person: p1, d: d1 } : null;
+}
+
+const mean = (embs) => {
+  const out = new Float32Array(embs[0].length);
+  for (const e of embs) for (let i = 0; i < out.length; i++) out[i] += e[i] / embs.length;
+  return out;
+};
+
+/**
+ * Regroup every face from what has been named so far.
+ * faces: [{ id, photo, status ('detected'|'named'|'rejected'), person, cluster, score, emb }]
+ * not:   Map faceId -> Set of people that face was said not to be
+ * old:   Map clusterId -> { person } (current groups, so unchanged groups keep their ids)
+ * Returns { groups: [{ id|null, person, centroid, count, faces: [ids], moved: [ids], dirty }], suggestions: Map faceId -> { person, d } }.
+ *  - each named person gets one group: their named faces plus the unconfirmed faces that look like them;
+ *  - the remaining unconfirmed faces are grouped by likeness (never two faces from one photo in a group);
+ *  - rejected faces are left where they are.
+ */
+export function regroup(faces, not = new Map(), old = new Map()) {
+  const named = faces.filter((f) => f.status === "named" && f.person);
+  const namedOn = new Map(); // photo -> people named there
+  for (const f of named) (namedOn.get(f.photo) || namedOn.set(f.photo, new Set()).get(f.photo)).add(f.person);
+  const byPerson = new Map();
+  for (const f of named) (byPerson.get(f.person) || byPerson.set(f.person, []).get(f.person)).push(f);
+
+  const suggestions = new Map();
+  const loose = [];
+  const detected = faces.filter((f) => f.status === "detected").sort((a, b) => (b.score || 0) - (a.score || 0));
+  for (const f of detected) {
+    const skip = new Set([...(namedOn.get(f.photo) || []), ...(not.get(f.id) || [])]);
+    const s = suggestPerson(f, named, skip);
+    if (s) { suggestions.set(f.id, s); byPerson.get(s.person).push(f); } else loose.push(f);
+  }
+
+  const groups = [];
+  for (const [person, members] of byPerson) {
+    groups.push({ person, centroid: mean(members.filter((f) => f.status === "named").map((f) => f.emb)), members });
+  }
+  const free = [];
+  for (const f of loose) {
+    let best = null, bd = GROUP_THRESHOLD;
+    for (const g of free) {
+      if (g.photos.has(f.photo)) continue;
+      const d = distance(f.emb, g.centroid);
+      if (d < bd) { bd = d; best = g; }
+    }
+    if (best) { best.centroid = addToCentroid(best.centroid, best.members.length, f.emb); best.members.push(f); best.photos.add(f.photo); }
+    else free.push({ person: null, centroid: Float32Array.from(f.emb), members: [f], photos: new Set([f.photo]) });
+  }
+  groups.push(...free);
+
+  // Keep ids stable: each group takes the old group most of its members are already in (biggest groups choose first).
+  const taken = new Set();
+  groups.sort((a, b) => b.members.length - a.members.length);
+  for (const g of groups) {
+    const votes = new Map();
+    for (const f of g.members) if (f.cluster && !taken.has(f.cluster)) votes.set(f.cluster, (votes.get(f.cluster) || 0) + 1);
+    let id = null, n = 0;
+    for (const [c, v] of votes) if (v > n || (v === n && c < id)) { id = c; n = v; }
+    if (id !== null) taken.add(id);
+    g.id = id;
+  }
+  // A group needs writing if it's new, its name changed, or a face moved into or out of it.
+  const inGroup = new Map();
+  for (const g of groups) for (const f of g.members) inGroup.set(f.id, g);
+  const leftOld = new Set();
+  for (const f of faces) if (f.cluster && inGroup.has(f.id) && inGroup.get(f.id).id !== f.cluster) leftOld.add(f.cluster);
+  return {
+    suggestions,
+    groups: groups.map((g) => {
+      const moved = g.members.filter((f) => f.cluster !== g.id || g.id === null).map((f) => f.id);
+      const dirty = g.id === null || moved.length > 0 || leftOld.has(g.id) || (old.get(g.id)?.person ?? null) !== g.person;
+      return { id: g.id, person: g.person, centroid: g.centroid, count: g.members.length, faces: g.members.map((f) => f.id), moved, dirty };
+    }),
+  };
 }

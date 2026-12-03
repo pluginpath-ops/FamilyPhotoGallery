@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { toUpright, fromUpright, nearestCluster, addToCentroid, removeFromCentroid, f32ToHex, hexToF32, nms } from "../public/js/lib/faces.js";
+import { toUpright, fromUpright, nearestCluster, addToCentroid, removeFromCentroid, f32ToHex, hexToF32, nms, suggestPerson, regroup } from "../public/js/lib/faces.js";
 import { orientationParts } from "../public/js/lib/jpeg.js";
 
 // Where does stored pixel (px, py) of a W×H image land after drawing it upright the way imaging.js does
@@ -53,4 +53,47 @@ test("nms keeps the best of overlapping boxes, including a half-cut duplicate", 
     { x: 200, y: 10, w: 50, h: 50, score: 0.6 }, // someone else
   ]);
   assert.deepEqual(kept.map((k) => k.score), [0.9, 0.6]);
+});
+
+// Descriptors for the learning tests: each "person" is a point; faces are small offsets from it.
+const at = (x, y = 0) => Float32Array.from({ length: 128 }, (_, i) => (i === 0 ? x : i === 1 ? y : 0));
+
+test("suggestPerson uses the nearest named face, needs a clear margin, and skips ruled-out people", () => {
+  const named = [{ id: 1, photo: 1, person: 7, emb: at(0) }, { id: 2, photo: 2, person: 8, emb: at(1) }];
+  assert.deepEqual(suggestPerson({ photo: 9, emb: at(0.1) }, named)?.person, 7);
+  assert.equal(suggestPerson({ photo: 9, emb: at(0.48) }, named), null); // too far from both
+  assert.equal(suggestPerson({ photo: 9, emb: at(0.1) }, named, new Set([7])), null); // said not to be 7; 8 is too far
+  assert.equal(suggestPerson({ photo: 1, emb: at(0.1) }, named), null); // the named face is on the same photo
+  const close = [{ id: 1, photo: 1, person: 7, emb: at(0) }, { id: 2, photo: 2, person: 8, emb: at(0, 0.3) }];
+  assert.equal(suggestPerson({ photo: 9, emb: at(0.1, 0.15) }, close), null); // nearly as close to both: no margin
+});
+
+test("regroup puts look-alikes with the named person, groups the rest, and keeps group ids", () => {
+  const faces = [
+    { id: 1, photo: 1, status: "named", person: 7, cluster: 10, emb: at(0) },
+    { id: 2, photo: 2, status: "detected", person: null, cluster: 10, emb: at(0.1) },     // looks like 7
+    { id: 3, photo: 3, status: "detected", person: null, cluster: 10, emb: at(3) },       // was wrongly in 7's group
+    { id: 4, photo: 4, status: "detected", person: null, cluster: 11, emb: at(3.1) },     // looks like 3
+    { id: 5, photo: 4, status: "detected", person: null, cluster: 11, emb: at(3.05) },    // same photo as 4: not grouped with it
+    { id: 6, photo: 5, status: "rejected", person: null, cluster: 12, emb: at(0) },
+  ];
+  const old = new Map([[10, { person: 7 }], [11, { person: null }], [12, { person: null }]]);
+  const r = regroup(faces, new Map(), old);
+  const groupOf = (id) => r.groups.find((g) => g.faces.includes(id));
+  assert.equal(groupOf(2).person, 7);
+  assert.equal(groupOf(2).id, 10);
+  assert.equal(groupOf(3).person, null);
+  assert.ok(groupOf(3) === groupOf(4) || groupOf(3) === groupOf(5)); // grouped with a look-alike
+  assert.notEqual(groupOf(4), groupOf(5));
+  assert.equal(groupOf(6), undefined); // rejected faces stay put
+  assert.ok(r.suggestions.has(2) && !r.suggestions.has(3));
+  // "Not 7" moves face 2 out of 7's group.
+  const r2 = regroup(faces, new Map([[2, new Set([7])]]), old);
+  assert.equal(r2.groups.find((g) => g.faces.includes(2)).person, null);
+  // Applying the result and regrouping again changes nothing.
+  const assigned = faces.map((f) => ({ ...f, cluster: r.groups.find((g) => g.faces.includes(f.id))?.id ?? f.cluster }));
+  let next = 100;
+  for (const g of r.groups) if (g.id === null) { g.id = next++; for (const f of assigned) if (g.faces.includes(f.id)) f.cluster = g.id; }
+  const again = regroup(assigned, new Map(), new Map(r.groups.map((g) => [g.id, { person: g.person }])));
+  assert.equal(again.groups.filter((g) => g.dirty).length, 0);
 });

@@ -13,7 +13,7 @@ export class ApiError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
-const BACKGROUND = /^\/api\/(upload\/|photos\/\d+\/(mid|dupes|faces)$|faces\/(scan|save)|rev$|changes|export$)/;
+const BACKGROUND = /^\/api\/(upload\/|photos\/\d+\/(mid|dupes|faces)$|faces\/(scan|save|regroup)|rev$|changes|export$)/;
 
 export async function api(path, { method = "GET", body, headers = {}, raw = false, signal } = {}) {
   const init = { method, headers: { "x-requested-with": "photos", ...headers }, credentials: "same-origin", signal };

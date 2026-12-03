@@ -3,7 +3,7 @@
 // boxes, 128-number descriptors and small crops. face-api and its models (~13 MB) load only when scanning.
 import { api, state, loadPeople, imgUrl, matchPeople, ApiError } from "./api.js";
 import { h, clear, toast, dialog, chipInput } from "./ui.js";
-import { fromUpright, nearestCluster, addToCentroid, f32ToHex, hexToF32, nms } from "./lib/faces.js";
+import { fromUpright, nearestCluster, addToCentroid, f32ToHex, hexToF32, nms, regroup } from "./lib/faces.js";
 import { cropJpeg } from "./imaging.js";
 
 export const SOURCE = "face-api-1.7.15-ssd";
@@ -184,6 +184,40 @@ export async function scanAll() {
   }
 }
 
+// ---------- learning from names ----------
+// Each name confirmed teaches the groups: unconfirmed faces are regrouped around the faces already named (and away
+// from people they were said not to be). The server says when the groups are behind (faces found, named, left out
+// since); a trusted browser then works them out (well under a second for a few thousand faces) and saves what changed.
+const embeddings = new Map(); // face id -> descriptor; descriptors never change, so each is downloaded once per tab
+let embeddingsUpTo = 0, regrouping = null;
+const closeness = new Map(); // face id -> distance to the named face it was matched to (closest first in the dialog)
+export const canRegroup = () => !!(state.me?.is_admin || state.me?.status === "trusted");
+
+export function regroupNow() {
+  regrouping ||= (async () => {
+    const data = await api(`/api/faces/learn?after=${embeddingsUpTo}`);
+    const faces = [];
+    for (const [id, photo, status, person, cluster, score, hex] of data.faces) {
+      if (hex) { embeddings.set(id, hexToF32(hex)); embeddingsUpTo = Math.max(embeddingsUpTo, id); }
+      const emb = embeddings.get(id);
+      if (emb) faces.push({ id, photo, status, person, cluster, score, emb });
+    }
+    const not = new Map();
+    for (const [f, p] of data.not) (not.get(f) || not.set(f, new Set()).get(f)).add(p);
+    const r = regroup(faces, not, new Map(data.clusters.map(([id, person]) => [id, { person }])));
+    closeness.clear();
+    for (const [id, s] of r.suggestions) closeness.set(id, s.d);
+    const dirty = r.groups.filter((g) => g.dirty);
+    for (let i = 0; i === 0 || i < dirty.length; i += 100) {
+      await api("/api/faces/regroup", { method: "POST", body: { n: data.n, done: i + 100 >= dirty.length,
+        groups: dirty.slice(i, i + 100).map((g) => ({ id: g.id, person: g.person, centroid: f32ToHex(g.centroid), count: g.count, moved: g.moved })) } });
+    }
+    clustersCache = null; // the face finder matches new faces against the new groups
+    return dirty.length;
+  })().finally(() => { regrouping = null; });
+  return regrouping;
+}
+
 // ---------- naming ----------
 function personSuggest(q) {
   const out = matchPeople(q).map((p) => ({ id: p.id, label: p.name, hint: p.aliases || null }));
@@ -231,13 +265,22 @@ export async function reviewGroup([clusterId, personId]) {
   if (!data.faces.length) return false;
   const person = personId ? state.people.find((p) => p.id === personId) : null;
   const off = new Set();
-  const shown = data.faces.slice(0, 150);
-  const grid = h("div.face-grid", shown.map((f) => {
-    const b = h("button.face-pick", { type: "button", title: "Tap to leave this face out", "aria-pressed": "true",
-      onclick: () => { off.has(f.id) ? off.delete(f.id) : off.add(f.id); b.classList.toggle("off", off.has(f.id)); b.setAttribute("aria-pressed", String(!off.has(f.id))); } },
-      h("img", { src: imgUrl(f.crop_key), alt: "", loading: "lazy" }));
-    return b;
-  }));
+  // Most likely first: faces matched to a named face, closest first (the rest keep the detector's order).
+  const order = (f) => closeness.get(f.id) ?? Infinity;
+  const shown = [...data.faces].sort((a, b) => order(a) - order(b)).slice(0, 150);
+  let yesBtn = null;
+  const count = h("span.muted");
+  const sync = () => {
+    for (const b of grid.children) { const on = !off.has(Number(b.dataset.id)); b.classList.toggle("off", !on); b.setAttribute("aria-pressed", String(on)); }
+    const n = shown.length - off.size;
+    count.textContent = `${n} of ${shown.length} selected`;
+    if (yesBtn) { yesBtn.textContent = person ? `Yes, ${person.name}${off.size ? ` (${n})` : ""}` : yesBtn.textContent; yesBtn.disabled = !n; }
+  };
+  const grid = h("div.face-grid", shown.map((f) => h("button.face-pick", { type: "button", title: "Tap to leave this face out (or back in)", "aria-pressed": "true", "data-id": f.id,
+    onclick: () => { off.has(f.id) ? off.delete(f.id) : off.add(f.id); sync(); } },
+    h("img", { src: imgUrl(f.crop_key), alt: "", loading: "lazy" }))));
+  const all = h("button.link", { type: "button", onclick: () => { off.clear(); sync(); } }, "Select all");
+  const none = h("button.link", { type: "button", onclick: () => { shown.forEach((f) => off.add(f.id)); sync(); } }, "Select none");
   let picked = null, dlg = null;
   const picker = chipInput({ values: [], placeholder: person ? `Someone other than ${person.name}?` : "Type a name", suggest: personSuggest,
     onAdd: (it) => { picked = it; dlg?.close("name"); }, onRemove: () => {} });
@@ -245,23 +288,26 @@ export async function reviewGroup([clusterId, personId]) {
   if (person) buttons.push({ label: `Yes, ${person.name}`, value: "yes", primary: true });
   const r = await dialog(person ? `Are these ${person.name}?` : `Who is this? (${data.faces.length} face${data.faces.length === 1 ? "" : "s"})`,
     h("div.group-dialog",
-      h("p.muted", "Tap any face that doesn't belong to leave it out."),
+      h("p.muted", "Tap a face to leave it out, or tap it again to put it back. Only the selected faces are named."),
+      h("div.pick-bar", count, all, none),
       grid,
       data.faces.length > shown.length ? h("p.muted", `Showing ${shown.length} of ${data.faces.length}. The rest stay in this group for next time.`) : null,
-      h("label.field", h("span.lbl", person ? "Or name them" : "Name"), picker)),
-    buttons, { onOpen: (d) => { dlg = d; } });
+      h("label.field", h("span.lbl", person ? "Or name the selected faces" : "Name"), picker)),
+    buttons, { onOpen: (d) => { dlg = d; yesBtn = d.querySelector('.dlg-actions button[value="yes"]'); sync(); } });
   const chosen = shown.filter((f) => !off.has(f.id)).map((f) => f.id);
   const excluded = [...off];
+  // Faces left out of "Are these X?" are remembered as not X, so they aren't suggested as X again.
+  const leaveOut = () => (excluded.length ? post("/api/faces/split", { faces: excluded, not: person && r === "yes" && !picked ? person.id : undefined }) : null);
   if (picked || r === "yes") {
     if (!chosen.length) return false;
-    if (excluded.length) await post("/api/faces/split", { faces: excluded });
+    await leaveOut();
     const ok = await post("/api/faces/name", { faces: chosen, person: picked ? personBody(picked) : person.id });
     if (ok) { if (picked?.create) await loadPeople(); toast(`Named ${chosen.length} face${chosen.length === 1 ? "" : "s"}`); }
     return !!ok;
   }
   if (r === "reject") {
     if (!chosen.length) return false;
-    if (excluded.length) await post("/api/faces/split", { faces: excluded });
+    await leaveOut();
     return !!(await post("/api/faces/reject", { faces: chosen }));
   }
   return false;

@@ -1,7 +1,7 @@
 // App shell: sign-in, routing, the photo grid view, search and filters, live updates.
 import { aboutDialog } from "./about.js";
 import { api, state, loadPeople, loadFacets, refreshLists, matchPeople, personName } from "./api.js";
-import { h, clear, $, icon, iconButton, toast, dialog, confirmDialog } from "./ui.js";
+import { h, clear, $, icon, iconButton, toast, dialog, confirmDialog, chipInput } from "./ui.js";
 import { Grid, R } from "./grid.js";
 import { Lightbox } from "./lightbox.js";
 import { bulkEdit } from "./editor.js";
@@ -12,7 +12,8 @@ import { renderAdminPage } from "./admin-page.js";
 import { shareDialog } from "./share.js";
 
 const app = $("#app");
-const LIST_PARAMS = ["q", "person", "tag", "place", "decade", "needs", "batch", "sort", "trash"];
+const LIST_PARAMS = ["q", "person", "with", "added", "tag", "place", "decade", "needs", "batch", "sort", "trash"];
+let listSince = null; // where the "uploaded since" filter starts, as the server worked it out
 let grid, lightbox, view, listKey = null, listRows = [], pollTimer, searchInput, selBar, chipsBar, jumpBar, countEl, toolsEl;
 
 // ---------- routing ----------
@@ -23,8 +24,8 @@ function route() {
 function setParams(update, { replace = false, histState = null } = {}) {
   const { path, params } = route();
   for (const [k, v] of Object.entries(update)) {
-    if (v === null || v === undefined || v === "") params.delete(k);
-    else params.set(k, v);
+    params.delete(k);
+    for (const x of [v].flat()) if (x !== null && x !== undefined && x !== "") params.append(k, x);
   }
   const qs = params.toString();
   const hash = `#${path === "/" || !path ? "/" : path}${qs ? `?${qs}` : ""}`;
@@ -96,7 +97,11 @@ function renderShell() {
     const q = searchInput.value.trim().toLowerCase();
     const items = [];
     if (q) {
-      for (const p of matchPeople(q).slice(0, 4)) items.push({ label: p.name, kind: "Person", set: { person: p.id, q: null } });
+      // Picking a person adds them to anyone already chosen: photos with all of them together.
+      const chosen = route().path === "/" ? route().params.getAll("person") : [];
+      for (const p of matchPeople(q).filter((p) => !chosen.includes(String(p.id))).slice(0, 4)) {
+        items.push({ label: p.name, kind: chosen.length ? "And person" : "Person", set: { person: [...chosen, p.id], q: null } });
+      }
       for (const p of state.facets.places.filter((x) => x.v.toLowerCase().includes(q)).slice(0, 3)) items.push({ label: p.v, kind: "Place", set: { place: p.v, q: null } });
       for (const x of state.facets.tags.filter((x) => x.v.toLowerCase().startsWith(q)).slice(0, 3)) items.push({ label: x.v, kind: "Tag", set: { tag: x.v, q: null } });
     }
@@ -159,6 +164,7 @@ function renderPhotosView(params) {
   const tools = toolsEl = h("div.tools",
     countEl,
     h("span.spacer"),
+    h("button.tool", { type: "button", onclick: filtersDialog, title: "Filter by people, place or when uploaded" }, icon("filter"), "Filters"),
     h("button.tool", { type: "button", onclick: () => setParams({ sort: sort === "date" ? "added" : null }), title: "Change order" }, icon("sort"), sort === "date" ? "By date" : "Recently added"),
     h("button.tool", { type: "button", onclick: () => grid.setSelecting(!grid.selecting), title: "Select photos" }, icon("select"), "Select"));
   const needs = params.get("needs") && !state.me.viewer ? h("div.callout", h("strong", "Can you help?"), " These photos are missing a date or the people in them. Even a guess like “early 60s” helps. Tap a photo, then ⓘ.") : null;
@@ -173,9 +179,14 @@ function renderPhotosView(params) {
 
 function renderChips(params) {
   const chips = [];
-  const chip = (label, key, value) => chips.push(h("span.fchip", label, h("button", { type: "button", "aria-label": "Remove filter", onclick: () => setParams({ [key]: null }) }, "×")));
+  const chip = (label, key, value) => chips.push(h("span.fchip", label, h("button", { type: "button", "aria-label": "Remove filter",
+    onclick: () => setParams({ [key]: value === undefined ? null : params.getAll(key).filter((x) => x !== value) }) }, "×")));
   if (params.get("q")) chip(`“${params.get("q")}”`, "q");
-  if (params.get("person")) chip(`👤 ${personName(Number(params.get("person")))}`, "person");
+  const persons = params.getAll("person");
+  persons.forEach((id, i) => chip(`${i ? "+ " : "👤 "}${personName(Number(id))}`, "person", id));
+  if (params.get("with") === "people") chip("👥 With people", "with");
+  if (params.get("with") === "nobody") chip("No people named", "with");
+  if (params.get("added")) chip(`⏱ ${sinceLabel(params.get("added"))}`, "added");
   if (params.get("place")) chip(`📍 ${params.get("place")}`, "place");
   if (params.get("tag")) chip(`# ${params.get("tag")}`, "tag");
   if (params.get("decade")) chip(`${params.get("decade")}s`, "decade");
@@ -185,9 +196,44 @@ function renderChips(params) {
   if (!chips.length && state.facets.total && !state.me.viewer) {
     const needsN = state.facets.needs || 0;
     if (needsN) chips.push(h("a.fchip.suggest-chip", { href: "#/?needs=1" }, `${needsN} need info`));
+    chips.push(h("a.fchip.suggest-chip", { href: "#/?added=edit" }, "New since your last edits"));
   }
   clear(chipsBar, chips);
   chipsBar.hidden = !chips.length;
+}
+
+const ADDED = [["edit", "Since my last edits"], ["1d", "In the last day"], ["7d", "In the last week"], ["30d", "In the last month"], ["90d", "In the last 3 months"], ["365d", "In the last year"]];
+function sinceLabel(added) {
+  const day = (at) => new Date(at.replace(" ", "T") + "Z").toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  if (added === "edit" && listSince?.how === "edit") return `Uploaded since your edits on ${day(listSince.at)}`;
+  if (added === "edit" && listSince?.how === "first") return `Uploaded since you first visited (${day(listSince.at)})`;
+  return `Uploaded ${(ADDED.find(([v]) => v === added)?.[1] || "recently").replace(/^In/, "in").replace(/^Since my/, "since your")}`;
+}
+
+/** Filters: everyone in the photo (together), with or without people, place, and when it was uploaded. */
+async function filtersDialog() {
+  const { params } = route();
+  let people = params.getAll("person").map(Number).map((id) => ({ id, label: personName(id) }));
+  const pickerWrap = h("div");
+  const redraw = () => { clear(pickerWrap, chipInput({ values: people, placeholder: people.length ? "And…" : "Add a person",
+    suggest: (q) => matchPeople(q).filter((p) => !people.some((x) => x.id === p.id)).map((p) => ({ id: p.id, label: p.name, hint: p.aliases || null })),
+    onAdd: (it) => { people = [...people, { id: it.id, label: it.label }]; redraw(); pickerWrap.querySelector("input")?.focus(); },
+    onRemove: (it) => { people = people.filter((x) => x.id !== it.id); redraw(); } })); };
+  redraw();
+  const sel = (options, value) => h("select", options.map(([v, label]) => h("option", { value: v, selected: v === (value || "") }, label)));
+  const withSel = sel([["", "Anyone or no one"], ["people", "With people named"], ["nobody", "No people named"]], params.get("with"));
+  const placeSel = sel([["", "Anywhere"], ...state.facets.places.map((p) => [p.v, `${p.v} (${p.n})`])], params.get("place"));
+  const addedSel = sel([["", "Any time"], ...ADDED], params.get("added"));
+  const r = await dialog("Filters", h("div.filters-form",
+    h("label.field", h("span.lbl", "With all of these people"), pickerWrap),
+    h("label.field", h("span.lbl", "People"), withSel),
+    h("label.field", h("span.lbl", "Place"), placeSel),
+    h("label.field", h("span.lbl", "Uploaded"), addedSel),
+    h("p.muted", "“Since my last edits” counts from your last edit made more than a day ago, on any browser signed in with your name.")),
+  [{ label: "Clear all", value: "clear" }, { label: "Cancel", value: false }, { label: "Show photos", value: true, primary: true }]);
+  if (r === "clear") return setParams({ person: null, with: null, place: null, added: null, tag: null, decade: null, needs: null, q: null });
+  if (r !== true) return;
+  setParams({ person: people.map((p) => p.id), with: withSel.value || null, place: placeSel.value || null, added: addedSel.value || null });
 }
 
 function renderJump(params) {
@@ -210,6 +256,7 @@ async function loadList(params) {
     if (data.error) throw new Error(data.error);
     if (key !== listKey) return;
     listRows = data.photos;
+    if (JSON.stringify(data.since) !== JSON.stringify(listSince)) { listSince = data.since; renderChips(params); }
     state.rev = Math.max(state.rev, data.rev);
     grid.setData(listRows, params.get("sort") || "date");
     countEl.textContent = `${listRows.length.toLocaleString()} photo${listRows.length === 1 ? "" : "s"}`;

@@ -56,7 +56,9 @@ const routes = [
   ["POST", /^\/api\/photos\/(\d+)\/faces$/, ({ request, env, device }, id) => faces.saveFaces(request, env, device, Number(id))],
   ["POST", /^\/api\/faces\/name$/, ({ request, env, device }) => faces.nameFaces(request, env, device)],
   ["POST", /^\/api\/faces\/reject$/, ({ request, env, device }) => faces.rejectFaces(request, env, device)],
-  ["POST", /^\/api\/faces\/split$/, ({ request, env }) => faces.splitFaces(request, env)],
+  ["POST", /^\/api\/faces\/split$/, ({ request, env, device }) => faces.splitFaces(request, env, device)],
+  ["GET", /^\/api\/faces\/learn$/, ({ env, url }) => faces.learnData(env, url)],
+  ["POST", /^\/api\/faces\/regroup$/, ({ request, env, device }) => faces.saveRegroup(request, env, device)],
 
   ["GET", /^\/api\/dupes\/fingerprints$/, ({ request, env, device }) => dupes.fingerprints(request, env, device)],
   ["GET", /^\/api\/dupes\/todo$/, ({ env, device, url }) => dupes.todo(env, device, url)],
@@ -65,6 +67,7 @@ const routes = [
   ["POST", /^\/api\/dupes\/keep$/, ({ request, env, device }) => dupes.keepBoth(request, env, device)],
 
   ["GET", /^\/api\/people$/, ({ env, url }) => people.listPeople(env, url), VIEW],
+  ["GET", /^\/api\/leaderboard$/, ({ env }) => people.leaderboard(env)],
   ["POST", /^\/api\/people$/, ({ request, env, device }) => people.addPerson(request, env, device)],
   ["POST", /^\/api\/people\/(\d+)$/, ({ request, env, device }, id) => people.editPerson(request, env, device, Number(id))],
   ["POST", /^\/api\/people\/(\d+)\/delete$/, ({ env, device }, id) => people.deletePerson(env, device, Number(id))],

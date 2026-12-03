@@ -9,6 +9,10 @@ import { requireUploader } from "./auth.js";
 import { applyPhotoEdits, createPerson, bumpRev, editStatus, checkRate } from "./edits.js";
 import { hexToF32, bytesToF32, addToCentroid, removeFromCentroid } from "../public/js/lib/faces.js";
 
+// faces_n goes up with every change that could change the groups (faces found, named, rejected, left out);
+// the groups are worked out again in a browser when it is ahead of faces_grouped_n (see regroup in lib/faces.js).
+const bumpFaces = (db) => db.prepare("UPDATE settings SET value = CAST(value AS INTEGER) + 1 WHERE key = 'faces_n'");
+
 const CROP_RE = /^f\/[0-9a-f]{20}\.jpg$/;
 const MAX_FACES_PER_PHOTO = 80;
 const setPhotoRev = (db, ids) =>
@@ -79,7 +83,7 @@ export async function saveFaces(request, env, device, photoId) {
     "INSERT INTO faces (photo_id, x, y, w, h, embedding, source, score, crop_key, cluster_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
     .bind(photoId, f.x, f.y, f.w, f.h, blob(f.emb), source, f.score, f.crop_key, f.cluster));
   for (const [id, c] of clusters) stmts.push(env.DB.prepare("UPDATE face_clusters SET centroid = ?, count = ?, updated_at = datetime('now') WHERE id = ?").bind(blob(c.centroid), c.count, id));
-  stmts.push(bumpRev(env.DB));
+  stmts.push(bumpRev(env.DB), bumpFaces(env.DB));
   stmts.push(env.DB.prepare("UPDATE photos SET faces_scanned = ?, rev = (SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'rev') WHERE id = ?").bind(source, photoId));
   await env.DB.batch(stmts);
   return json({ clusters: faces.map((f) => f.cluster) });
@@ -98,10 +102,11 @@ export async function groups(env, url) {
       FROM face_clusters c
       JOIN faces f ON f.cluster_id = c.id AND f.status = 'detected'
       JOIN photos p ON p.id = f.photo_id AND p.deleted_at IS NULL${inBatch("p")}
-      GROUP BY c.id ORDER BY n DESC, c.id LIMIT 400)`).bind(...(batch ? [batch] : [])),
-    env.DB.prepare("SELECT COUNT(*) AS n FROM photos WHERE faces_scanned IS NULL AND deleted_at IS NULL"),
+      GROUP BY c.id ORDER BY c.person_id IS NULL, n DESC, c.id LIMIT 400)`).bind(...(batch ? [batch] : [])),
+    env.DB.prepare(`SELECT (SELECT COUNT(*) FROM photos WHERE faces_scanned IS NULL AND deleted_at IS NULL) AS n,
+      (SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'faces_n') > (SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'faces_grouped_n') AS stale`),
   ]);
-  return rawJson(`{"unscanned":${n.results[0].n},"groups":${g.results[0].j}}`);
+  return rawJson(`{"unscanned":${n.results[0].n},"stale":${n.results[0].stale ? "true" : "false"},"groups":${g.results[0].j}}`);
 }
 
 /** GET /api/faces/clusters/:id — the unconfirmed faces in one group. */
@@ -135,7 +140,7 @@ async function setFaces(env, device, ids, pid, status) {
   // A named face teaches its group who it is (only if the group has no name yet).
   const groupIds = [...new Set(changed.map((f) => f.cluster_id).filter(Boolean))];
   if (pid && groupIds.length) stmts.push(db.prepare(`UPDATE face_clusters SET person_id = ? WHERE person_id IS NULL AND id IN (${placeholders(groupIds.length)})`).bind(pid, ...groupIds));
-  stmts.push(bumpRev(db));
+  stmts.push(bumpRev(db), bumpFaces(db));
   stmts.push(setPhotoRev(db, [...new Set(changed.map((f) => f.photo_id))]));
   for (let i = 0; i < stmts.length; i += 80) await db.batch(stmts.slice(i, i + 80));
 
@@ -180,9 +185,14 @@ export async function rejectFaces(request, env, device) {
   return json({ ok: true, changed: await setFaces(env, device, ids, null, "rejected") });
 }
 
-/** POST /api/faces/split { faces: [ids] } — "not the same person": move each face into a group of its own. */
-export async function splitFaces(request, env) {
-  const ids = ints((await body(request)).faces, 200);
+/**
+ * POST /api/faces/split { faces: [ids], not: personId? } — "not the same person": move each face into a group of its own.
+ * With `not`, also remember that these faces aren't that person, so they're never suggested as them again.
+ */
+export async function splitFaces(request, env, device) {
+  const b = await body(request);
+  const ids = ints(b.faces, 500);
+  const notPerson = Number.isInteger(b.not) ? b.not : null;
   if (!ids.length) throw new HttpError(400, "No faces");
   const db = env.DB;
   const { results: faces } = await db.prepare(`SELECT id, cluster_id, embedding FROM faces WHERE id IN (${placeholders(ids.length)})`).bind(...ids).all();
@@ -205,9 +215,63 @@ export async function splitFaces(request, env) {
       ? db.prepare("UPDATE face_clusters SET centroid = ?, count = ?, updated_at = datetime('now') WHERE id = ?").bind(blob(c.centroid), c.count, id)
       : db.prepare("DELETE FROM face_clusters WHERE id = ?").bind(id));
   }
-  stmts.push(bumpRev(db));
-  await db.batch(stmts);
+  if (notPerson) for (const f of faces) stmts.push(db.prepare("INSERT OR IGNORE INTO face_not (face_id, person_id, device_id) SELECT ?, id, ? FROM people WHERE id = ?").bind(f.id, device.id, notPerson));
+  stmts.push(bumpRev(db), bumpFaces(db));
+  for (let i = 0; i < stmts.length; i += 80) await db.batch(stmts.slice(i, i + 80));
   return json({ ok: true });
+}
+
+/**
+ * GET /api/faces/learn?after=N — what a browser needs to regroup the faces: every face on a live photo as
+ * [id, photo, status, person, group, score, descriptor hex (only for ids above `after`; descriptors never change)],
+ * the "not this person" pairs, and the current groups' names.
+ */
+export async function learnData(env, url) {
+  const after = Number(url.searchParams.get("after")) || 0;
+  const [f, nots, cl, n] = await env.DB.batch([
+    env.DB.prepare(`SELECT json_group_array(json_array(f.id, f.photo_id, f.status, f.person_id, f.cluster_id, round(f.score, 3),
+      CASE WHEN f.id > ? THEN lower(hex(f.embedding)) END)) AS j FROM faces f JOIN photos p ON p.id = f.photo_id AND p.deleted_at IS NULL`).bind(after),
+    env.DB.prepare("SELECT json_group_array(json_array(face_id, person_id)) AS j FROM face_not"),
+    env.DB.prepare("SELECT json_group_array(json_array(id, person_id)) AS j FROM face_clusters"),
+    env.DB.prepare("SELECT value FROM settings WHERE key = 'faces_n'"),
+  ]);
+  return rawJson(`{"n":${Number(n.results[0].value)},"faces":${f.results[0].j},"not":${nots.results[0].j},"clusters":${cl.results[0].j}}`);
+}
+
+/**
+ * POST /api/faces/regroup { n, done, groups: [{ id|null, person|null, centroid (hex), count, moved: [face ids] }] }
+ * Saves groups worked out by regroup() in the browser: only the groups that changed, sent in parts of up to 100.
+ * Groups left with no faces are removed once the last part (done) arrives, and faces_grouped_n is set to `n`.
+ * Grouping is derived data (any later regroup works it out again from the names), so it isn't logged as an edit.
+ */
+export async function saveRegroup(request, env, device) {
+  if (!device.is_admin && device.status !== "trusted") throw new HttpError(403, "Only trusted browsers can regroup faces");
+  const b = await body(request);
+  const groups = (Array.isArray(b.groups) ? b.groups : []).slice(0, 100).map((g) => {
+    if (typeof g.centroid !== "string" || !/^[0-9a-f]{1024}$/.test(g.centroid)) throw new HttpError(400, "Bad centroid");
+    return { id: Number.isInteger(g.id) ? g.id : null, person: Number.isInteger(g.person) ? g.person : null, centroid: hexToF32(g.centroid),
+      count: Math.max(0, Number(g.count) | 0), moved: ints(g.moved, 5000) };
+  });
+  const db = env.DB;
+  const fresh = groups.filter((g) => g.id === null);
+  if (fresh.length) {
+    const made = await db.batch(fresh.map((g) => db.prepare("INSERT INTO face_clusters (centroid, count, person_id) VALUES (?, ?, (SELECT id FROM people WHERE id = ?)) RETURNING id").bind(blob(g.centroid), g.count, g.person)));
+    fresh.forEach((g, i) => (g.id = made[i].results[0].id));
+  }
+  const stmts = [];
+  for (const g of groups) {
+    if (!fresh.includes(g)) stmts.push(db.prepare("UPDATE face_clusters SET centroid = ?, count = ?, person_id = (SELECT id FROM people WHERE id = ?), updated_at = datetime('now') WHERE id = ?").bind(blob(g.centroid), g.count, g.person, g.id));
+    for (let i = 0; i < g.moved.length; i += 90) {
+      const part = g.moved.slice(i, i + 90);
+      stmts.push(db.prepare(`UPDATE faces SET cluster_id = ? WHERE id IN (${placeholders(part.length)})`).bind(g.id, ...part));
+    }
+  }
+  if (b.done) {
+    stmts.push(db.prepare("DELETE FROM face_clusters WHERE NOT EXISTS (SELECT 1 FROM faces f WHERE f.cluster_id = face_clusters.id)"));
+    stmts.push(db.prepare("UPDATE settings SET value = CAST(MAX(CAST(value AS INTEGER), ?) AS TEXT) WHERE key = 'faces_grouped_n'").bind(Number(b.n) || 0));
+  }
+  for (let i = 0; i < stmts.length; i += 50) await db.batch(stmts.slice(i, i + 50));
+  return json({ ok: true, ids: groups.map((g) => g.id) });
 }
 
 /** Recompute faces' person/status from their edit history (after a revert). */

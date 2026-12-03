@@ -9,10 +9,12 @@ It runs entirely on Cloudflare: one Worker, a D1 database for the metadata and a
 **For everyone with the family password:**
 
 - Browse a fast grid on phone or desktop, by decade or by upload date, and open photos in a full-screen viewer. Under each photo, what's known (or "+ When?", "+ Who?", "+ Where?") opens that field for editing; **Edit** in the top bar opens them all.
-- Add or fix the date ("summer 1978", "c. 1965", "late 70s" all work), people, place, caption and tags. Select several photos to edit them all at once. Changes reach everyone's screen within about 15 seconds.
+- Add or fix the date ("summer 1978", "c. 1965", "late 70s" all work), people, place, caption and tags. Select several photos to edit them all at once. Others see the changes when they next open or reload a page.
 - Search across everything: names and nicknames, places, years and decades, captions and tags.
+- **Filters:** photos with several people together (pick them in Filters, or tap **Pick several** on the People page), with or without anyone named, a place, and when they were uploaded: since your last edits (your last edit from more than a day ago, on any browser signed in with your name) or in the last day, week, month, 3 months or year.
+- **Leaderboard** (People page): who has named the most faces, added the most details, and uploaded the most photos. Browsers signed in under the same name count together.
 - Download one photo (**Original**, **HD** 2048 px or **SD** 1024 px, each with its file size), or a selection as a ZIP or as separate files. Every download carries the current metadata as EXIF and XMP, which Lightroom, Apple Photos, digiKam and exiftool can read, plus `metadata.json` and `metadata.csv` for selections.
-- Name faces. Faces are found and grouped in the browser, and naming a group tags every photo in it.
+- Name faces. Faces are found and grouped in the browser, and naming a group tags every photo in it. Every name confirmed makes the next suggestions better.
 - Share a revocable, view-only link with someone who doesn't have the password.
 - Mark photos for deletion. They go to the admin's Trash; nothing is deleted until the admin empties it.
 
@@ -93,7 +95,8 @@ The admin sees the file name and "from IMG_1234.CR2" under each photo's details,
 ### Faces
 
 - **Finding faces** runs on browsers that may upload: automatically for each photo as soon as it has uploaded (using the copy already in the browser, so nothing is downloaded again), or from **People → Find faces now** for older photos. It takes about 1–5 s per photo on a laptop. The first photo is slower while the ~13 MB models load. Keep the tab open; a small progress pill has a Stop button.
-- **Naming:** People → **Faces to name** shows groups of similar faces. Remove any that don't belong, then type the name. New faces that match a named group are then suggested ("Bob?").
+- **Naming:** People → **Faces to name** shows groups of similar faces, with "Is this Bob?" groups first. Tap faces to leave them out (or **Select none**, then tap the ones that are Bob), then confirm or type a name.
+- **It learns from names.** After each change the unconfirmed faces are regrouped around the faces already named: a face is suggested as Bob when its nearest named face is Bob's, within 0.45, and clearly nearer than anyone else's. On a test archive of 303 named faces that is right about 95% of the time. Faces left out of "Are these Bob?" are remembered as not Bob. The rest are grouped by likeness at 0.42, never two faces from one photo in a group. Regrouping runs in a trusted browser when the People page opens (well under a second for a few thousand faces) and only saves what changed.
 - Face naming is an ordinary edit, so it can be undone. Downloads include named faces as MWG face regions.
 - The detector is made for human faces. It also catches some dog faces, and the odd pattern in rocks or clouds; use "Not a face" for those.
 
