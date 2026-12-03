@@ -152,10 +152,7 @@ export class Lightbox {
     this.photo = null;
     this.drawFaces();
     clear(this.infoBody, h("p.muted", "Loading…"));
-    const ids = this.o.getIds();
-    const i = ids.indexOf(id);
-    this.prevBtn.hidden = i <= 0;
-    this.nextBtn.hidden = i < 0 || i >= ids.length - 1;
+    this.updateNav();
     this.render(id);
     if (wasHidden) this.el.focus?.();
   }
@@ -217,6 +214,14 @@ export class Lightbox {
     for (const id of changedIds) if (id !== this.id) this.cache.delete(id);
     if (this.isOpen && changedIds.includes(this.id) && !this.info.contains(document.activeElement)) this.render(this.id, true);
     else if (changedIds.includes(this.id)) this.cache.delete(this.id);
+  }
+
+  /** Show or hide the arrows for where this photo is in the list (also once the list has loaded). */
+  updateNav() {
+    const ids = this.o.getIds();
+    const i = ids.indexOf(this.id);
+    this.prevBtn.hidden = i <= 0;
+    this.nextBtn.hidden = i < 0 || i >= ids.length - 1;
   }
 
   step(d) {

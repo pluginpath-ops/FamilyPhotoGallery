@@ -2,6 +2,14 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 8, date: "2026-12-03", title: "Shuffled, and photos uploaded together",
+    items: [
+      "Photos now start in a shuffled order, new each visit, so you see different ones each time. 🔀 shuffles again; By date, Newest uploads and Upload order are still in the menu. The decades at the top narrow the shuffle to one decade.",
+      "In a photo's details: the photos uploaded just before and after it. Tap one to go through that upload in order.",
+      "Uploads can go straight into an album (optional, on the Upload page), and in an album, Move sends selected photos to a different album.",
+    ],
+  },
+  {
     id: 7, date: "2026-12-03", title: "Slides that look less faded",
     items: [
       "Not a change to the site, but to how the photos are made: slides captured from now on are being corrected for the fading and colour shift that comes with age, so they should look closer to how they did when new.",

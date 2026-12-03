@@ -2,13 +2,24 @@
 import { h, clear } from "./ui.js";
 import { thumbUrl } from "./api.js";
 import { decadeOf } from "./lib/dates.js";
+import { shuffleSeed } from "./news.js";
 
 // Compact row from the API: [id, thumbHash, thumbW, thumbH, dateFrom, dateTo, uploadedDay, flags, sortKey]
 export const R = { id: 0, hash: 1, w: 2, h: 3, from: 4, to: 5, day: 6, flags: 7, key: 8 };
 const GAP = 3;
 
+/** Where a photo lands in the shuffled order: a hash of its id and this visit's seed (stable as photos come and go). */
+function shuffleKey(id, seed) {
+  let x = Math.imul(id ^ seed, 0x9e3779b1);
+  x = Math.imul(x ^ (x >>> 16), 0x85ebca6b);
+  x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35);
+  return (x ^ (x >>> 16)) >>> 0;
+}
+
+/** The orders: random (shuffled), date, added (newest upload first), upload (oldest upload first). */
 export function sectionOf(row, sort) {
-  if (sort === "added") return { key: row[R.day], label: `Added ${new Date(row[R.day] + "T12:00:00").toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}` };
+  if (sort === "random") return { key: "all", label: null };
+  if (sort === "added" || sort === "upload") return { key: row[R.day], label: `Added ${new Date(row[R.day] + "T12:00:00").toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}` };
   if (!row[R.from]) return { key: "undated", label: "Undated" };
   const d = decadeOf(row[R.from], row[R.to]);
   return { key: String(d), label: `${d}s` };
@@ -16,6 +27,8 @@ export function sectionOf(row, sort) {
 
 export function compareRows(sort) {
   if (sort === "added") return (a, b) => b[R.id] - a[R.id];
+  if (sort === "upload") return (a, b) => a[R.id] - b[R.id];
+  if (sort === "random") { const seed = shuffleSeed(); return (a, b) => shuffleKey(a[R.id], seed) - shuffleKey(b[R.id], seed) || a[R.id] - b[R.id]; }
   return (a, b) =>
     (a[R.from] === null) - (b[R.from] === null) ||
     String(a[R.from]).localeCompare(String(b[R.from])) ||
@@ -50,7 +63,7 @@ export class Grid {
 
   setData(rows, sort) {
     this.sort = sort;
-    this.rows = rows;
+    this.rows = sort === "date" || sort === "added" ? rows : [...rows].sort(compareRows(sort)); // the server sends date or added order
     this.byId = new Map(rows.map((r) => [r[R.id], r]));
     for (const id of [...this.selected]) if (!this.byId.has(id)) this.selected.delete(id);
     this.render(false);
@@ -82,9 +95,12 @@ export class Grid {
     const target = W < 600 ? 118 : W < 1100 ? 170 : 210;
     const frag = document.createDocumentFragment();
     for (const sec of this.sections()) {
-      const header = h("div.sec-head", { "data-key": sec.key },
-        h("h2", sec.label), h("span.count", `${sec.rows.length}`),
-        this.selecting ? h("button.link", { type: "button", onclick: () => this.selectAll(sec.rows) }, "Select all") : null);
+      // Shuffled: one section with no heading (just "Select all" while selecting).
+      const header = sec.label === null
+        ? (this.selecting ? h("div.sec-head", { "data-key": sec.key }, h("span.spacer"), h("button.link", { type: "button", onclick: () => this.selectAll(sec.rows) }, "Select all")) : null)
+        : h("div.sec-head", { "data-key": sec.key },
+          h("h2", sec.label), h("span.count", `${sec.rows.length}`),
+          this.selecting ? h("button.link", { type: "button", onclick: () => this.selectAll(sec.rows) }, "Select all") : null);
       const body = h("div.sec-body");
       for (const line of layout(sec.rows, W, target)) {
         const row = h("div.row", { style: { height: `${line.height}px` } });
@@ -111,7 +127,7 @@ export class Grid {
   tile(r, width) {
     const id = r[R.id];
     const flags = r[R.flags];
-    const t = h(`button.tile${this.selected.has(id) ? ".selected" : ""}${flags & 2 ? ".flagged" : ""}`, {
+    const t = h(`button.tile${this.selected.has(id) ? ".selected" : ""}${flags & 2 ? ".flagged" : ""}${id === this.mark ? ".marked" : ""}`, {
       type: "button", style: { width: `${width}px` }, "data-id": id, "aria-label": `Photo ${id}`,
     },
       h("img", { src: thumbUrl(r[R.hash]), loading: "lazy", decoding: "async", alt: "", draggable: false }),
@@ -178,6 +194,15 @@ export class Grid {
       this.render(true);
     }
     return touched;
+  }
+
+  /** Scroll to a photo, outlining `mark` (e.g. the one a "near" list is centred on). */
+  scrollToPhoto(id, mark = id) {
+    this.mark = mark;
+    const row = this.rowEls.get(id);
+    if (!row) return;
+    this.fill(row);
+    window.scrollTo({ top: row.getBoundingClientRect().top + window.scrollY - window.innerHeight / 3 });
   }
 
   scrollToSection(key) {

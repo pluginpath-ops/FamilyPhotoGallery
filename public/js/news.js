@@ -11,8 +11,8 @@ let visit = read("visit");
 export function noteNewest(latestId) {
   if (!latestId) return;
   const now = Date.now();
-  if (!visit) visit = { prev: latestId, last: latestId, at: now }; // first visit: nothing counts as new yet
-  else if (now - visit.at > VISIT_GAP) visit.prev = visit.last;   // a new visit: new = arrived since the last one
+  if (!visit) visit = { prev: latestId, last: latestId, at: now, seed: newSeed() }; // first visit: nothing counts as new yet
+  else if (now - visit.at > VISIT_GAP) Object.assign(visit, { prev: visit.last, seed: newSeed() }); // a new visit: new = arrived since the last one; a fresh shuffle
   visit.last = Math.max(visit.last || 0, latestId);
   visit.at = now;
   write("visit", visit);
@@ -24,6 +24,14 @@ export function caughtUp(latestId) {
   if (!visit) return;
   visit.prev = Math.max(visit.prev, latestId || visit.last);
   write("visit", visit);
+}
+
+// Shuffled order: the same all through a visit (so going back finds things where they were), a new one each visit.
+const newSeed = () => (Math.random() * 2 ** 32) >>> 0;
+let fallbackSeed = newSeed();
+export const shuffleSeed = () => visit?.seed ?? fallbackSeed;
+export function reshuffle() {
+  if (visit) { visit.seed = newSeed(); write("visit", visit); } else fallbackSeed = newSeed();
 }
 
 // Changelog: the newest entry this browser has seen. A browser that has never looked counts the newest entry as new.

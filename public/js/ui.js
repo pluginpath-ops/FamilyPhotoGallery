@@ -56,6 +56,8 @@ export function icon(name) {
     album: "M4 6h16v13H4zM7 3h10M9 10h6",
     share: "M12 15V4m0 0L8 8m4-4l4 4M7 10H5v10h14V10h-2",
     sort: "M7 4v16m0 0l-3-3m3 3l3-3M17 20V4m0 0l-3 3m3-3l3 3",
+    shuffle: "M4 7h3c4 0 6 10 10 10h3m0 0l-3-3m3 3l-3 3M4 17h3c1.5 0 2.7-1.4 3.7-3.2M20 7h-3c-1.5 0-2.7 1.4-3.7 3.2M20 7l-3-3m3 3l-3 3",
+    move: "M4 6h16v13H4zM12 9v7m0 0l-3-3m3 3l3-3",
   };
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("viewBox", "0 0 24 24");

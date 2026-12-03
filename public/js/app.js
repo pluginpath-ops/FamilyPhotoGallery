@@ -1,8 +1,8 @@
 // App shell: sign-in, routing, the photo grid view, search and filters, live updates.
 import { aboutDialog } from "./about.js";
-import { noteNewest, newSince, caughtUp, hasNewChange } from "./news.js";
+import { noteNewest, newSince, caughtUp, hasNewChange, reshuffle } from "./news.js";
 import { api, state, loadPeople, loadFacets, loadCollections, refreshLists, matchPeople, personName, albumName, groupName } from "./api.js";
-import { setStars, setVote, addToAlbumDialog, renderAlbumsPage, editAlbumDialog } from "./collections.js";
+import { setStars, setVote, addToAlbumDialog, moveToAlbumDialog, renderAlbumsPage, editAlbumDialog } from "./collections.js";
 import { h, clear, $, icon, iconButton, toast, dialog, confirmDialog, chipInput } from "./ui.js";
 import { Grid, R } from "./grid.js";
 import { Lightbox } from "./lightbox.js";
@@ -14,7 +14,7 @@ import { renderAdminPage } from "./admin-page.js";
 import { shareDialog } from "./share.js";
 
 const app = $("#app");
-const LIST_PARAMS = ["q", "newer", "person", "pmode", "group", "album", "starred", "down", "with", "added", "tag", "place", "decade", "needs", "batch", "sort", "trash"];
+const LIST_PARAMS = ["q", "newer", "near", "person", "pmode", "group", "album", "starred", "down", "with", "added", "tag", "place", "decade", "needs", "batch", "sort", "trash"];
 let listSince = null; // where the "uploaded since" filter starts, as the server worked it out
 let grid, lightbox, view, listKey = null, listRows = [], pollTimer, searchInput, selBar, chipsBar, jumpBar, countEl, toolsEl;
 
@@ -161,17 +161,24 @@ function listQuery(params) {
   return q.toString();
 }
 const isUnfiltered = (params) => LIST_PARAMS.every((k) => k === "sort" || !params.get(k));
+// The order: shuffled unless chosen; lists about uploads (new since your visit, a batch, around a photo) in upload order.
+const SORTS = [["random", "Shuffled"], ["date", "By date"], ["added", "Newest uploads first"], ["upload", "Upload order"]];
+const defaultSort = (params) => (params.get("newer") || params.get("batch") || params.get("near") ? "upload" : "random");
+const sortOf = (params) => (SORTS.some(([v]) => v === params.get("sort")) ? params.get("sort") : defaultSort(params));
 
 function renderPhotosView(params) {
   chipsBar = h("div.chips-bar");
   jumpBar = h("div.jump-bar");
   countEl = h("span.count");
-  const sort = params.get("sort") || "date";
+  const sort = sortOf(params);
+  const sortSel = h("select.tool-select", { title: "Order", "aria-label": "Order", onchange: () => setParams({ sort: sortSel.value === defaultSort(params) ? null : sortSel.value }) },
+    SORTS.map(([v, label]) => h("option", { value: v, selected: v === sort }, label)));
   const tools = toolsEl = h("div.tools",
     countEl,
     h("span.spacer"),
     h("button.tool", { type: "button", onclick: filtersDialog, title: "Filter by people, place or when uploaded" }, icon("filter"), "Filters"),
-    h("button.tool", { type: "button", onclick: () => setParams({ sort: sort === "date" ? "added" : null }), title: "Change order" }, icon("sort"), sort === "date" ? "By date" : "Recently added"),
+    h("label.tool", icon("sort"), sortSel),
+    sort === "random" ? h("button.tool.icon-only", { type: "button", title: "Shuffle again", "aria-label": "Shuffle again", onclick: () => { reshuffle(); grid.setData(listRows, "random"); window.scrollTo(0, 0); } }, icon("shuffle")) : null,
     h("button.tool", { type: "button", onclick: () => grid.setSelecting(!grid.selecting), title: "Select photos" }, icon("select"), "Select"));
   const needs = params.get("needs") && !state.me.viewer ? h("div.callout.needs-callout",
     h("div", h("strong", "Can you help?"), " These photos are missing a date or the people in them. Even a guess like “early 60s” helps. Tap a photo, then ⓘ."),
@@ -191,6 +198,7 @@ function renderChips(params) {
     onclick: () => setParams({ [key]: value === undefined ? null : params.getAll(key).filter((x) => x !== value) }) }, "×")));
   if (params.get("q")) chip(`“${params.get("q")}”`, "q");
   if (params.get("newer")) chip("✨ New since your last visit", "newer");
+  if (params.get("near")) chip(`⏱ Uploaded around the same time as #${params.get("near")}`, "near");
   const persons = params.getAll("person");
   const any = params.get("pmode") === "any";
   persons.forEach((id, i) => chip(`${i ? (any ? "or " : "+ ") : "👤 "}${personName(Number(id))}`, "person", id));
@@ -291,7 +299,13 @@ async function filtersDialog() {
 }
 
 function renderJump(params) {
-  const sort = params.get("sort") || "date";
+  const sort = sortOf(params);
+  // Shuffled: the decades narrow the list instead of jumping to a section.
+  if (sort === "random") {
+    const decades = state.facets.decades || [];
+    if (params.get("decade") || decades.length < 2) return clear(jumpBar);
+    return clear(jumpBar, decades.map((d) => h("button", { type: "button", title: `Only the ${d.v}s`, onclick: () => setParams({ decade: d.v }) }, `${d.v}s`)));
+  }
   if (sort !== "date") return clear(jumpBar);
   const secs = grid.sections();
   if (secs.length < 2) return clear(jumpBar);
@@ -312,9 +326,11 @@ async function loadList(params) {
     listRows = data.photos;
     if (JSON.stringify(data.since) !== JSON.stringify(listSince) || (isUnfiltered(params) && state.facets.latest_id > newSince())) { listSince = data.since; renderChips(params); }
     state.rev = Math.max(state.rev, data.rev);
-    grid.setData(listRows, params.get("sort") || "date");
+    grid.setData(listRows, sortOf(params));
     countEl.textContent = `${listRows.length.toLocaleString()} photo${listRows.length === 1 ? "" : "s"}`;
     renderJump(params);
+    if (params.get("near")) grid.scrollToPhoto(Number(params.get("photo") || params.get("near")), Number(params.get("near")));
+    if (lightbox?.isOpen) lightbox.updateNav(); // the list it steps through has just arrived
     // ?select=all (from the Upload page's "Review this batch"): start with every photo selected, ready to edit.
     if (params.get("select") === "all" && listRows.length && !state.me.viewer) {
       grid.setSelecting(true);
@@ -356,6 +372,9 @@ function renderSelBar(selected) {
         grid.setSelecting(false); loadCollections().catch(() => {}); poll();
       } catch (e) { toast(e.message, { error: true }); }
     }, title: "Take these out of the album" }, icon("close"), h("span", "Remove from album")) : null,
+    !state.me.viewer && route().params.get("album") ? h("button", { type: "button", disabled: none, title: "Move these to another album", onclick: async () => {
+      if (await moveToAlbumDialog(ids(), route().params.get("album"))) { grid.setSelecting(false); poll(); }
+    } }, icon("move"), h("span", "Move")) : null,
     h("button", { type: "button", disabled: none, onclick: async () => {
       const how = await dialog(`Download ${selected.size} photos`, h("p.muted", "Each file has its date, people, place, caption and tags written into it. metadata.json and metadata.csv are included."),
         [{ label: "Cancel", value: false }, { label: "Separate files", value: "files" }, { label: "ZIP", value: "zip", primary: true }]);

@@ -1,4 +1,4 @@
-import { HttpError, json, rawJson, body, parseJson, placeholders, randomId, cleanMidSpec, cachedJson } from "./util.js";
+import { HttpError, json, rawJson, body, parseJson, placeholders, randomId, cleanMidSpec, cachedJson, forgetCachedJson } from "./util.js";
 import { requireUploader, requireAdmin, canView, uploadExif, midSpec } from "./auth.js";
 import { buildFtsQuery, applyPhotoEdits, ftsStatements, bumpRev, currentValue } from "./edits.js";
 import { buildHeader } from "./metadata.js";
@@ -71,6 +71,8 @@ async function filters(env, device, sp) {
   }
   // newer=<id>: photos added after that one (the "new since your last visit" shortcut).
   if (sp.get("newer")) { where.push("p.id > ?"); binds.push(Number(sp.get("newer")) || 0); }
+  // near=<id>: uploaded around the same time as that photo (ids are in upload order).
+  if (sp.get("near")) { const n = Number(sp.get("near")) || 0; where.push("p.id BETWEEN ? AND ?"); binds.push(n - NEAR_RANGE, n + NEAR_RANGE); }
   if (sp.get("album")) { where.push("EXISTS (SELECT 1 FROM album_photos ap WHERE ap.photo_id = p.id AND ap.album_id = ?)"); binds.push(Number(sp.get("album"))); }
   if (sp.get("starred") === "any") where.push("p.stars > 0");
   if (sp.get("starred") === "me" && !device.viewer) { where.push("EXISTS (SELECT 1 FROM stars s WHERE s.photo_id = p.id AND s.who = ?)"); binds.push(whoKey(device)); }
@@ -124,9 +126,12 @@ async function uploadedSince(env, device, added) {
 // flags: 1 = has provisional values, 2 = flagged for deletion, 4 = deleted (trash), 8 = starred by someone, 16 = voted down
 const ROW = `json_array(p.id, substr(p.thumb_key, 3, 20), p.thumb_w, p.thumb_h, p.date_from, p.date_to, substr(p.uploaded_at, 1, 10),
   (p.provisional_json != '{}') + 2 * (p.delete_flagged_by IS NOT NULL) + 4 * (p.deleted_at IS NOT NULL) + 8 * (p.stars > 0) + 16 * (p.downs > 0), COALESCE(p.scanned_at, p.uploaded_at))`;
+const NEARBY = 6; // photos either side in a photo's "uploaded around the same time" strip
+const NEAR_RANGE = 150; // near=<id>: this many uploads either side
 const ORDER = {
   date: "ORDER BY p.date_from IS NULL, p.date_from, p.date_to, COALESCE(p.scanned_at, p.uploaded_at), p.id",
   added: "ORDER BY p.id DESC",
+  upload: "ORDER BY p.id",
 };
 
 /** GET /api/photos — the whole (filtered) list in one compact JSON array, built by D1. ETag'd on the global rev. */
@@ -187,7 +192,7 @@ export async function getPhoto(env, device, id) {
   const p = await loadPhoto(env, id);
   if (p.deleted_at && !device.is_admin) throw new HttpError(404, "This photo is in the trash");
   const ids = parseJson(p.people_json, []);
-  const [people, history, faces, dupes, heads, albums, mine] = await Promise.all([
+  const [people, history, faces, dupes, heads, albums, mine, nearby] = await Promise.all([
     peopleFor(env, ids),
     env.DB.prepare("SELECT id, field, old_value, new_value, author_name, status, created_at FROM edits WHERE entity = 'photo' AND entity_id = ? ORDER BY id DESC LIMIT 40").bind(id).all(),
     env.DB.prepare(`SELECT f.id, f.x, f.y, f.w, f.h, f.status, f.crop_key, f.person_id, pe.name, ps.id AS suggest_id, ps.name AS suggest_name
@@ -199,6 +204,10 @@ export async function getPhoto(env, device, id) {
     Promise.all([env.BUCKET.head(p.display_key), p.mid_key ? env.BUCKET.head(p.mid_key) : null]).catch(() => []),
     env.DB.prepare("SELECT a.id, a.name FROM album_photos ap JOIN albums a ON a.id = ap.album_id WHERE ap.photo_id = ? ORDER BY a.name COLLATE NOCASE").bind(id).all(),
     device.viewer ? null : env.DB.prepare("SELECT EXISTS (SELECT 1 FROM stars WHERE photo_id = ?1 AND who = ?2) AS star, EXISTS (SELECT 1 FROM downs WHERE photo_id = ?1 AND who = ?2) AS down").bind(id, whoKey(device)).first(),
+    // Uploaded around the same time: the photos just before and after this one in upload order (compact rows).
+    env.DB.prepare(`SELECT json_group_array(json(r)) AS j FROM (SELECT ${ROW} AS r FROM photos p WHERE p.id IN (
+        SELECT id FROM (SELECT id FROM photos WHERE id < ?1 AND deleted_at IS NULL ORDER BY id DESC LIMIT ${NEARBY})
+        UNION ALL SELECT id FROM (SELECT id FROM photos WHERE id >= ?1 AND deleted_at IS NULL ORDER BY id LIMIT ${NEARBY + 1})) ORDER BY p.id)`).bind(id).first(),
   ]);
   const out = {
     id: p.id, sha256: p.sha256, width: p.width, height: p.height, bytes: p.bytes, orientation: p.orientation,
@@ -209,6 +218,7 @@ export async function getPhoto(env, device, id) {
     deleted_at: p.deleted_at, delete_flagged_by: p.delete_flagged_by, uploaded_at: p.uploaded_at, batch_id: p.batch_id, faces_scanned: p.faces_scanned,
     history: history.results, faces: faces.results, dupes, albums: albums.results, stars: p.stars || 0, starred: !!mine?.star, downs: p.downs || 0, downed: !!mine?.down,
     sizes: { original: p.bytes, display: heads[0]?.size ?? null, mid: heads[1]?.size ?? null },
+    nearby: parseJson(nearby?.j, []),
   };
   out.filename = photoFilename({ ...out, people: people.map((x) => x.name) });
   if (device.is_admin) Object.assign(out, { original_filename: p.original_filename, raw_filename: p.raw_filename, source: parseJson(p.source_json, null), scanned_at: p.scanned_at });
@@ -474,6 +484,14 @@ export async function registerPhoto(request, env, device) {
       // Don't lose the camera data because of a bad batch value (or the other way round).
       for (const part of [camera, batchEdits]) if (Object.keys(part).length) await applyPhotoEdits(env, device, [row.id], part, { rateLimit: false }).catch(() => {});
     }
+  }
+  // The album chosen for the upload batch, if any.
+  if (Number.isInteger(b.album_id)) {
+    await env.DB.batch([
+      env.DB.prepare("INSERT OR IGNORE INTO album_photos (album_id, photo_id, added_by) SELECT id, ?, ? FROM albums WHERE id = ?").bind(row.id, device.id, b.album_id),
+      env.DB.prepare("UPDATE albums SET updated_at = datetime('now') WHERE id = ?").bind(b.album_id),
+      forgetCachedJson(env.DB, "collections"),
+    ]).catch(() => {});
   }
   return json({ id: row.id, camera: Object.keys(camera).filter((k) => !(k in batchEdits)), batch: Object.keys(batchEdits), edit_error: editError }, { status: 201 });
 }

@@ -1,6 +1,6 @@
 // Upload page: JPEGs only. Each file is stripped losslessly in the browser, de-duplicated by
 // hash, given a display copy and thumbnail, then streamed to R2 through the Worker.
-import { api, state } from "./api.js";
+import { api, state, loadCollections } from "./api.js";
 import { h, clear, toast, fmtBytes } from "./ui.js";
 import { stripJpeg, isJpeg } from "./lib/jpeg.js";
 import { nameKey } from "./lib/names.js";
@@ -10,6 +10,7 @@ import { renderDerivatives, sha256Hex } from "./imaging.js";
 import { findFacesIn, freshLeft, onScanProgress } from "./faces.js";
 import { drawFaces } from "./people-page.js";
 import { detailsDialog, describeDetails, applyDetails } from "./editor.js";
+import { pickAlbumDialog } from "./collections.js";
 
 const CONCURRENCY = 3;
 const queue = [];
@@ -76,11 +77,12 @@ export async function uploadFile(file, batch, onStatus = () => {}, edits = () =>
       camera: keepCamera ? s.camera : undefined,
       camera_mode: keepCamera ? "use" : "ignore",
       edits: e.changes,
+      album_id: e.album ?? undefined, // the album chosen for the batch, if any
       phash: look.phash, // appearance fingerprint (lib/phash.js)
       dupes: look.dupes, // photos it looks like, uploaded anyway: [{ id, dist }]
     },
   });
-  return { id: r.id, existed: !!r.existed, replace: look.replace, display: d.display.bytes, orientation: s.orientation, removed: s.removed, camera: r.camera || [], batch: r.batch || [], editError: r.edit_error, version: r.edit_error ? -1 : e.version };
+  return { id: r.id, existed: !!r.existed, album: r.existed ? null : e.album ?? null, replace: look.replace, display: d.display.bytes, orientation: s.orientation, removed: s.removed, camera: r.camera || [], batch: r.batch || [], editError: r.edit_error, version: r.edit_error ? -1 : e.version };
 }
 
 export async function enqueue(files) {
@@ -118,7 +120,7 @@ async function pump() {
     running++;
     setStatus(item, "Reading", "busy");
     b.idP ||= api("/api/upload/batch").then((r) => (b.id = r.batch_id)).catch((e) => { b.idP = null; throw e; });
-    b.idP.then(() => uploadFile(item.file, b.id, (s) => setStatus(item, s), () => ({ changes: b.details?.changes, version: b.version }), (d) => lookalike(item, d), item.keepCamera))
+    b.idP.then(() => uploadFile(item.file, b.id, (s) => setStatus(item, s), () => ({ changes: b.details?.changes, version: b.version, album: b.album?.id }), (d) => lookalike(item, d), item.keepCamera))
       .then(async (r) => {
         if (r.parked) return park(item);
         item.id = r.id;
@@ -134,6 +136,8 @@ async function pump() {
         if (item.phash) remember(r.id, item.phash);
         if (r.replace?.length) { setStatus(item, "Copying details from the old one"); await replaceOld(item, r.replace); }
         setStatus(item, doneText(item), "done");
+        // The batch's album was chosen (or changed) while this one was on its way.
+        if (b.album && r.album !== b.album.id) await api(`/api/albums/${b.album.id}/photos`, { method: "POST", body: { add: [r.id] } }).catch(() => {});
         listeners.forEach((fn) => fn(r.id));
         if (!r.existed) findFacesIn(r.id, r.display, r.orientation); // straight away, from the copy still in memory
         // Details were set (or changed) while this one was on its way: apply the latest now.
@@ -370,6 +374,20 @@ async function editBatch(b) {
   if (b.details) await catchUp(b);
 }
 
+/** Optionally put every photo of batch `b` in an album: the ones already up now, the rest as they arrive. */
+async function chooseAlbum(b) {
+  const a = await pickAlbumDialog("Album for this upload", { action: "Make album" });
+  if (!a) return;
+  b.album = a;
+  renderDetails();
+  const ids = b.items.filter((i) => i.state === "done" && i.id).map((i) => i.id);
+  try {
+    for (let i = 0; i < ids.length; i += 500) await api(`/api/albums/${a.id}/photos`, { method: "POST", body: { add: ids.slice(i, i + 500) } });
+    toast(ids.length ? `Added ${ids.length} photo${ids.length === 1 ? "" : "s"} to ${a.name}${queue.some((i) => i.batch === b && ["wait", "busy", "ask"].includes(i.state)) ? "; the rest follow as they upload" : ""}` : `Photos in this upload go into ${a.name}`);
+    loadCollections().catch(() => {});
+  } catch (e) { toast(e.message, { error: true }); }
+}
+
 function renderDetails() {
   if (!detailsEl) return;
   const b = cur.items.length || cur.details ? cur : last || cur;
@@ -379,7 +397,13 @@ function renderDetails() {
     h("div.batch-details-text",
       h("strong", "Details for current upload batch", n ? h("span.muted", ` (${n} photo${n === 1 ? "" : "s"})`) : null),
       h("small.muted", b.details ? describeDetails(b.details.values) + (pending ? ` · applying to ${pending}…` : "") : "Date, place, people, or any other comments. Set for all photos in this batch.")),
-    h("button", { type: "button", onclick: () => editBatch(b) }, b.details ? "Change…" : "Add details…"));
+    h("button", { type: "button", onclick: () => editBatch(b) }, b.details ? "Change…" : "Add details…"),
+    h("div.batch-details-text",
+      h("strong", "Album ", h("span.muted", "(optional)")),
+      h("small.muted", b.album ? h("span", "Going into ", h("a", { href: `#/?album=${b.album.id}` }, b.album.name)) : "Put the photos in this batch into an album (new or existing).")),
+    h("div.row-buttons",
+      b.album ? h("button.link", { type: "button", title: "Photos already added stay in the album", onclick: () => { b.album = null; renderDetails(); } }, "None") : null,
+      h("button", { type: "button", onclick: () => chooseAlbum(b) }, b.album ? "Change…" : "Choose album…")));
 }
 
 function renderSummary() {

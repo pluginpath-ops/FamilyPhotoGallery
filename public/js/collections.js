@@ -11,33 +11,55 @@ export async function setVote(kind, ids, on) {
 export const setStars = (ids, on) => setVote("star", ids, on);
 
 // ---------- albums ----------
-/** Pick an album for these photos (or make a new one) and add them. Resolves the album id, or null. */
-export async function addToAlbumDialog(ids) {
+/**
+ * Pick an album, or name a new one (made straight away). Resolves { id, name, made } or null.
+ * `title` heads the dialog; `except` leaves one album out of the list (the one the photos are moving from).
+ */
+export async function pickAlbumDialog(title, { except = null, action = "Make album" } = {}) {
   await loadCollections().catch(() => {});
+  const albums = state.collections.albums.filter((a) => a.id !== except);
   const name = h("input", { type: "text", placeholder: "New album name, e.g. Lake Tahoe 1978", maxlength: 80 });
   let picked = null, dlg = null;
-  const list = h("div.album-pick", state.collections.albums.map((a) => h("button", { type: "button", onclick: () => { picked = a; dlg.close(""); } },
+  const list = h("div.album-pick", albums.map((a) => h("button", { type: "button", onclick: () => { picked = a; dlg.close(""); } },
     a.cover ? h("img", { src: thumbUrl(a.cover), alt: "" }) : h("span.ph", icon("album")), h("span", a.name), h("small", `${a.n}`))));
-  const r = await dialog(`Add ${ids.length === 1 ? "this photo" : `${ids.length} photos`} to an album`, h("div.album-dialog",
-    state.collections.albums.length ? list : h("p.muted", "No albums yet. Make the first one:"),
+  const r = await dialog(title, h("div.album-dialog",
+    albums.length ? list : h("p.muted", "No albums yet. Make the first one:"),
     h("label.field", h("span.lbl", "Or a new album"), name)),
-  [{ label: "Cancel", value: false }, { label: "Make album", value: "new", primary: true }], { onOpen: (d) => { dlg = d; if (!state.collections.albums.length) name.focus(); } });
+  [{ label: "Cancel", value: false }, { label: action, value: "new", primary: true }], { onOpen: (d) => { dlg = d; if (!albums.length) name.focus(); } });
+  if (picked) return { id: picked.id, name: picked.name, made: false };
+  if (r !== "new") return null;
+  if (!name.value.trim()) { toast("Type a name for the new album", { error: true }); return pickAlbumDialog(title, { except, action }); }
   try {
-    if (picked) {
-      await api(`/api/albums/${picked.id}/photos`, { method: "POST", body: { add: ids } });
-      toast(`Added to ${picked.name}`);
-      loadCollections().catch(() => {});
-      return picked.id;
-    }
-    if (r === "new") {
-      if (!name.value.trim()) { toast("Type a name for the new album", { error: true }); return addToAlbumDialog(ids); }
-      const a = await api("/api/albums", { method: "POST", body: { name: name.value, photos: ids } });
-      toast(`Made the album “${a.name}”`);
-      await loadCollections().catch(() => {});
-      return a.id;
-    }
-  } catch (e) { toast(e.message, { error: true }); }
-  return null;
+    const a = await api("/api/albums", { method: "POST", body: { name: name.value } });
+    await loadCollections().catch(() => {});
+    return { id: a.id, name: a.name, made: true };
+  } catch (e) { toast(e.message, { error: true }); return null; }
+}
+
+/** Pick an album for these photos (or make a new one) and add them. Resolves the album id, or null. */
+export async function addToAlbumDialog(ids) {
+  const a = await pickAlbumDialog(`Add ${ids.length === 1 ? "this photo" : `${ids.length} photos`} to an album`);
+  if (!a) return null;
+  try {
+    await api(`/api/albums/${a.id}/photos`, { method: "POST", body: { add: ids } });
+    toast(a.made ? `Made the album “${a.name}”` : `Added to ${a.name}`);
+    loadCollections().catch(() => {});
+    return a.id;
+  } catch (e) { toast(e.message, { error: true }); return null; }
+}
+
+/** Move photos from album `fromId` to another one (or a new one). Resolves true when moved. */
+export async function moveToAlbumDialog(ids, fromId) {
+  const from = state.collections.albums.find((x) => x.id === Number(fromId));
+  const a = await pickAlbumDialog(`Move ${ids.length === 1 ? "this photo" : `${ids.length} photos`} to another album`, { except: Number(fromId) });
+  if (!a) return false;
+  try {
+    await api(`/api/albums/${a.id}/photos`, { method: "POST", body: { add: ids } });
+    await api(`/api/albums/${fromId}/photos`, { method: "POST", body: { remove: ids } });
+    toast(`Moved ${ids.length} photo${ids.length === 1 ? "" : "s"} ${from ? `from ${from.name} ` : ""}to ${a.name}`);
+    loadCollections().catch(() => {});
+    return true;
+  } catch (e) { toast(e.message, { error: true }); return false; }
 }
 
 /** Rename or delete an album. Resolves "renamed", "deleted" or null. */

@@ -1,5 +1,5 @@
 // Info panel: inline metadata editors for one photo, plus the bulk-edit dialog.
-import { api, state, imgUrl, matchPeople, loadPeople, noteFacet } from "./api.js";
+import { api, state, imgUrl, thumbUrl, matchPeople, loadPeople, noteFacet } from "./api.js";
 import { h, clear, chipInput, toast, dialog, confirmDialog, icon, iconButton, timeAgo, fmtBytes } from "./ui.js";
 import { parseDate, formatRange } from "./lib/dates.js";
 import { rotateOrientation } from "./lib/jpeg.js";
@@ -259,7 +259,24 @@ export function renderInfo(photo, { onChange, onDeleted }) {
 
   const dupes = photo.dupes?.length ? h("p.hint.dupe-hint", "Possibly the same photo as ",
     photo.dupes.map((d, i) => [i ? ", " : "", h("a", { href: `#/?photo=${d.id}` }, `#${d.id}`)]), me.is_admin || me.can_upload ? [" (", h("a", { href: "#/admin/dupes" }, "sort it out"), ")"] : null) : null;
-  return h("div.info", banner, dateField, peopleField, facesRow, placeField, caption, tagsField, albumsField, actions, dupes, hist, meta);
+  return h("div.info", banner, dateField, peopleField, facesRow, placeField, caption, tagsField, albumsField, nearbyStrip(photo), actions, dupes, hist, meta);
+}
+
+/**
+ * Uploaded around the same time: thumbnails of the photos uploaded just before and after this one. Tapping one opens it
+ * in a list of everything uploaded around then, in upload order, so the arrows walk through that upload.
+ */
+function nearbyStrip(photo) {
+  const rows = (photo.nearby || []);
+  if (rows.length < 2) return null;
+  const near = (extra = "") => `#/?near=${photo.id}${extra}`;
+  return h("div.field.nearby",
+    h("span.lbl-row", h("span.lbl", "Uploaded around then"),
+      h("small", h("a", { href: near() }, "See all"), photo.batch_id ? [" · ", h("a", { href: `#/?batch=${encodeURIComponent(photo.batch_id)}` }, "Same upload")] : null)),
+    h("div.nearby-strip", rows.map((r) => h(`a.nearby-tile${r[0] === photo.id ? ".current" : ""}`, {
+      href: r[0] === photo.id ? near() : near(`&photo=${r[0]}`), title: `#${r[0]}`, "aria-label": r[0] === photo.id ? "This photo" : `Photo ${r[0]}`,
+      style: { aspectRatio: `${r[2]} / ${r[3]}` },
+    }, h("img", { src: thumbUrl(r[1]), alt: "", loading: "lazy" })))));
 }
 
 /**
@@ -297,6 +314,7 @@ function renderReadOnly(photo) {
     row("Tags", photo.tags.length ? h("div.ro-chips", photo.tags.map((t) => h("a.chip", { href: `#/?tag=${encodeURIComponent(t)}` }, t))) : null),
     row("Albums", photo.albums?.length ? h("div.ro-chips", photo.albums.map((a) => h("a.chip", { href: `#/?album=${a.id}` }, a.name))) : null),
     !photo.date_text && !photo.people.length && !photo.place && !photo.caption ? h("p.muted", "Nothing is known about this photo yet.") : null,
+    nearbyStrip(photo),
     h("div.info-actions", downloadButtons(photo)),
     h("p.meta", `${photo.width} × ${photo.height} · ${fmtBytes(photo.bytes)} · #${photo.id}`));
 }

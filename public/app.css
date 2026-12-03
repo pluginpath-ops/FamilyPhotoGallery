@@ -111,6 +111,18 @@ nav.bottom { display: none; }
 .tools .count { color: var(--fg-2); font-size: 14px; }
 .tool { background: none; border: 0; padding: 6px 8px; min-height: 34px; color: var(--fg-2); font-size: 14px; }
 .tool .icon { width: 18px; height: 18px; }
+label.tool { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.tool-select { appearance: none; -webkit-appearance: none; background: none; border: 0; padding: 0 2px; color: inherit; font: inherit; cursor: pointer; max-width: 11em; }
+.tool-select:focus-visible { outline: 2px solid var(--accent); border-radius: 4px; }
+.tool.icon-only { padding: 6px; }
+.tile.marked { outline: 3px solid var(--accent); outline-offset: -3px; z-index: 1; }
+/* Uploaded around the same time: a row of small thumbnails, the current photo outlined. */
+.nearby-strip { display: flex; gap: 3px; overflow-x: auto; scrollbar-width: thin; padding-bottom: 2px; }
+.nearby-tile { flex: none; height: 56px; max-width: 110px; border-radius: 4px; overflow: hidden; background: var(--bg-2); opacity: .85; }
+.nearby-tile:hover { opacity: 1; }
+.nearby-tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.nearby-tile.current { opacity: 1; outline: 2px solid var(--accent); outline-offset: -2px; }
+.nearby .lbl-row small a { color: var(--accent); }
 .jump-bar button { padding: 3px 10px; min-height: 28px; border-radius: 999px; font-size: 13px; background: var(--bg-2); border: 0; color: var(--fg-2); }
 .callout { margin: 8px 16px; padding: 10px 14px; border-radius: var(--radius); background: color-mix(in srgb, var(--prov) 14%, transparent); }
 
@@ -136,7 +148,7 @@ nav.bottom { display: none; }
 /* Selection bar: replaces the count/sort/select row (sticky under the header) while selecting. Bright blue in both themes. */
 .selbar {
   --sel: #1769ff;
-  display: flex; align-items: center; gap: 8px; margin: 2px 0; padding: 6px 8px 6px 6px; border-radius: 12px;
+  display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px 8px; margin: 2px 0; padding: 6px 8px 6px 6px; border-radius: 12px;
   background: var(--sel); color: #fff; box-shadow: 0 4px 14px color-mix(in srgb, var(--sel) 35%, transparent);
 }
 .selbar .icon { width: 18px; height: 18px; }
@@ -429,7 +441,8 @@ a.face-chip { text-decoration: none; color: inherit; }
 .batch-card { gap: 0; padding: 0; }
 .batch-card > * { padding: 12px 14px; }
 .batch-card > * + * { border-top: 1px solid var(--line); }
-.batch-details { display: flex; align-items: center; gap: 12px; }
+.batch-details { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 10px 12px; }
+.batch-details .row-buttons { justify-self: end; flex-wrap: nowrap; }
 .batch-details-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .batch-details-text small { overflow-wrap: anywhere; }
 .batch-details button { flex: none; }
