@@ -2,6 +2,12 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 7, date: "2026-12-03", title: "Slides that look less faded",
+    items: [
+      "Not a change to the site, but to how the photos are made: slides captured from now on are being corrected for the fading and colour shift that comes with age, so they should look closer to how they did when new.",
+    ],
+  },
+  {
     id: 6, date: "2026-12-03", title: "Stars, albums and what's new",
     items: [
       "★ Star your favourites (tap the star at the top of a photo). Stars are yours, but everyone sees how many a photo has.",
@@ -37,3 +43,5 @@ export const CHANGELOG = [
   { id: 2, date: "2026-12-02", title: "First version", items: ["Browse, search, name faces, add dates, places and captions, and download with all of it written into the file."] },
 ];
 export const LATEST_CHANGE = CHANGELOG[0].id;
+// The newest entry from before the changelog existed: a browser that has never opened it counts later ones as new.
+export const CHANGELOG_START = 5;

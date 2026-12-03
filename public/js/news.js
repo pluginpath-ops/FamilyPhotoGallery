@@ -1,5 +1,5 @@
 // "Since your last visit": the dots on Photos (new uploads) and ⓘ (a new changelog entry). Kept in this browser only.
-import { LATEST_CHANGE } from "./changelog.js";
+import { LATEST_CHANGE, CHANGELOG_START } from "./changelog.js";
 
 const VISIT_GAP = 30 * 60_000; // a tab quiet for this long starts a new visit
 const read = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
@@ -27,6 +27,6 @@ export function caughtUp(latestId) {
 }
 
 // Changelog: the newest entry this browser has seen. A browser that has never looked counts the newest entry as new.
-export const seenChange = () => read("seen-change") ?? LATEST_CHANGE - 1;
+export const seenChange = () => read("seen-change") ?? CHANGELOG_START;
 export const hasNewChange = () => LATEST_CHANGE > seenChange();
 export const markChangesSeen = () => write("seen-change", LATEST_CHANGE);
