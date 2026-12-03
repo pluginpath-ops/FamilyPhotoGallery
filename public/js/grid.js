@@ -137,7 +137,8 @@ export class Grid {
       h("img", { src: thumbUrl(r[R.hash]), loading: "lazy", decoding: "async", alt: "", draggable: false }),
       flags & 1 ? h("span.badge.prov", { title: "Has suggested (unconfirmed) info" }) : null,
       flags & 2 ? h("span.badge.del", { title: "Flagged for deletion" }, "🗑") : null,
-      flags & 8 || flags & 16 ? h("span.badge.votes", flags & 8 ? h("span.star", { title: "Starred" }, "★") : null, flags & 16 ? h("span.down", { title: "Someone voted this down" }, "👎") : null) : null,
+      flags & 8 || flags & 16 || flags & 32 ? h("span.badge.votes", flags & 8 ? h("span.star", { title: "Starred" }, "★") : null, flags & 16 ? h("span.down", { title: "Someone voted this down" }, "👎") : null,
+        flags & 32 ? h("span.req", { title: "Someone asked for a better copy, or for the original to be kept" }, "🛠") : null) : null,
       h("span.check"));
     let timer = null, longPressed = false;
     t.addEventListener("pointerdown", (e) => {

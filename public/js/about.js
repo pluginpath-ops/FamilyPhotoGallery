@@ -45,14 +45,15 @@ export function aboutDialog() {
       "People someone has sent a view-only link to. Links can be turned off at any time.",
       isPublic ? `Right now ${admin} has also made the site open to anyone with its address (look only, no changes).` : null,
       `${admin} can see which browsers have signed in (the name you typed, the kind of browser, when it was last used) and who changed what.`,
-      "Stars and thumbs down show how many people gave one, not who."),
+      "Stars and thumbs down show how many people gave one, not who.",
+      "If you ask for a better copy of a photo or for its original to be kept, your name and note are shown with the request."),
     section("When a photo is uploaded",
       "Before the photo leaves the computer, the browser removes the hidden details cameras and phones add: GPS location, camera model, serial numbers and editing history.",
       cameraOn
         ? h("span", h("strong", "Except the date and place: "), "this site normally keeps when each photo was taken and where (its GPS position, and the town if it's known). They're copied into the photo's date and place first, so anyone who can see the photo can see them, and they're written into downloaded copies. Whoever uploads can choose to remove them instead, and anyone signed in can change or remove them later.")
         : "This site normally doesn't keep the camera's date or location at all. Whoever uploads can choose to keep them (as the photo's date and place) for their own uploads.",
       "A small preview and a short \"fingerprint\" of what the picture looks like (used to spot duplicates) are made on the computer and stored with the photo.",
-      `The photo's file name is kept, and if it was exported from a raw file (by Lightroom, say), that raw file's name and editing-software id too, so ${admin} can go back to the raw file for a re-edit. Only ${admin} can see these, and they aren't written into downloads.`),
+      `The photo's file name is kept, and if it was exported from a raw file (by Lightroom, say), that raw file's name and editing-software id too, so ${admin} can go back to the raw file for a re-edit. Only ${admin} and whoever uploaded that file can see these, and they aren't written into downloads.`),
     section("Faces",
       "Faces are found by your browser, on your computer, using a program that comes from this site. The photos aren't sent anywhere else for this.",
       "For each face the site keeps a small square picture and a list of numbers describing it, so that similar faces can be grouped together.",

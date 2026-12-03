@@ -85,6 +85,44 @@ export async function uploadFile(file, batch, onStatus = () => {}, edits = () =>
   return { id: r.id, existed: !!r.existed, album: r.existed ? null : e.album ?? null, replace: look.replace, display: d.display.bytes, orientation: s.orientation, removed: s.removed, camera: r.camera || [], batch: r.batch || [], editError: r.edit_error, version: r.edit_error ? -1 : e.version };
 }
 
+/**
+ * Put `file` in place of photo `id`'s picture (a better scan or edit of the same photo): it stays the same photo, with
+ * the same details. The camera's date and place in the file are ignored. Faces are found again straight away.
+ */
+export async function replaceWithFile(id, file, onStatus = () => {}) {
+  const raw = new Uint8Array(await file.arrayBuffer());
+  if (!isJpeg(raw)) throw new Error("Not a JPEG. Export JPEG from Lightroom (RAW, HEIC and PNG aren't accepted).");
+  onStatus("Stripping metadata");
+  const s = stripJpeg(raw);
+  const sha = await sha256Hex(s.bytes);
+  onStatus("Making preview");
+  const d = await renderDerivatives(s.bytes, s.orientation);
+  const phash = prepare(d.grid).stored;
+  onStatus(`Uploading ${fmtBytes(s.bytes.length)}`);
+  const [, displayKey, midKey, thumbKey] = await Promise.all([
+    putBlob("o", sha, s.bytes),
+    putBlob("d", d.display.sha, d.display.bytes),
+    putBlob("m", d.mid.sha, d.mid.bytes),
+    putBlob("t", d.thumb.sha, d.thumb.bytes),
+  ]);
+  onStatus("Saving");
+  await api(`/api/photos/${id}/replace`, {
+    method: "POST",
+    body: {
+      sha256: sha, display_key: displayKey, mid_key: midKey, mid_edge: d.mid.edge, mid_quality: d.mid.quality, thumb_key: thumbKey,
+      width: s.width, height: s.height, thumb_w: d.thumb.w, thumb_h: d.thumb.h, orientation: s.orientation,
+      original_filename: file.name, source: s.source,
+      scanned_at: s.scannedAt || new Date(file.lastModified).toISOString().slice(0, 19),
+      phash,
+    },
+  });
+  forget(id); // its old picture's fingerprint
+  remember(id, phash);
+  findFacesIn(id, d.display.bytes, s.orientation);
+  listeners.forEach((fn) => fn(id));
+  return { width: s.width, height: s.height, bytes: s.bytes.length };
+}
+
 export async function enqueue(files) {
   if (!files.length) return;
   // Photos already here with the same file name (ignoring case and .jpg/.jpeg). One request per drop; each file

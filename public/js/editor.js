@@ -5,10 +5,11 @@ import { parseDate, formatRange } from "./lib/dates.js";
 import { rotateOrientation } from "./lib/jpeg.js";
 import { renderTurned } from "./imaging.js";
 import { downloadOne } from "./download.js";
-import { nameFace, faceLabel, scanAll } from "./faces.js";
+import { nameFace, acceptSuggestion, faceLabel, scanAll } from "./faces.js";
 import { addToAlbumDialog } from "./collections.js";
+import { requestsField } from "./requests.js";
 
-const FIELD_LABELS = { caption: "caption", date_text: "date", place: "place", city: "city", state: "state", country: "country", geo: "coordinates", people: "people", tags: "tags", rotation: "rotation", deleted: "deletion" };
+const FIELD_LABELS = { file: "picture (a better copy)", caption: "caption", date_text: "date", place: "place", city: "city", state: "state", country: "country", geo: "coordinates", people: "people", tags: "tags", rotation: "rotation", deleted: "deletion" };
 
 async function save(id, changes) {
   try {
@@ -132,6 +133,8 @@ function describeEdit(e) {
     if (typeof v === "boolean") return v ? "deleted" : "restored";
     return `“${String(v).slice(0, 60)}”`;
   };
+  if (e.field === "file") return `${e.author_name || "Someone"} replaced the picture with a better copy`;
+  if (e.field === "rotation_old") return `${e.author_name || "Someone"} rotated an earlier copy of the picture`;
   return `${e.author_name || "Someone"} set ${FIELD_LABELS[e.field] || e.field} to ${val(e.new_value)}`;
 }
 
@@ -196,10 +199,16 @@ export function renderInfo(photo, { onChange, onDeleted }) {
   const canScan = me.can_upload || me.is_admin;
   const facesRow = photo.faces.length
     ? h("div.field", h("span.lbl-row", h("span.lbl", "Faces"), h("small.muted", photo.faces.some((f) => f.status !== "named") ? "Tap a face to name it" : "")),
-        h("div.face-row", photo.faces.map((f) => h(`button.face-chip.${f.status === "named" ? "named" : f.suggest_name ? "suggested" : "unknown"}`, {
-          type: "button", title: f.status === "named" ? f.name : "Who is this?",
-          onclick: async () => { if (await nameFace(f)) { markSaved(id, "people"); onChange(); } },
-        }, h("img", { src: `/img/${f.crop_key}`, alt: "", loading: "lazy" }), h("span", faceLabel(f))))))
+        h("div.face-row", photo.faces.map((f) => h("div.face-wrap",
+          h(`button.face-chip.${f.status === "named" ? "named" : f.suggest_name ? "suggested" : "unknown"}`, {
+            type: "button", title: f.status === "named" ? f.name : "Who is this?",
+            onclick: async () => { if (await nameFace(f)) { markSaved(id, "people"); onChange(); } },
+          }, h("img", { src: `/img/${f.crop_key}`, alt: "", loading: "lazy" }), h("span", faceLabel(f))),
+          // A suggestion ("Bob?") can be said yes to straight away.
+          f.status === "detected" && f.suggest_name ? h("button.face-yes", {
+            type: "button", title: `Yes, this is ${f.suggest_name}`, "aria-label": `Yes, this is ${f.suggest_name}`,
+            onclick: async (e) => { e.currentTarget.disabled = true; if (await acceptSuggestion(f)) { markSaved(id, "people"); onChange(); } else e.currentTarget.disabled = false; },
+          }, "✓") : null))))
     : !photo.faces_scanned && canScan
       ? h("p.hint", h("button.link", { type: "button", onclick: () => scanAll() }, "Find faces"), " in this and other new photos")
       : null;
@@ -259,7 +268,7 @@ export function renderInfo(photo, { onChange, onDeleted }) {
 
   const dupes = photo.dupes?.length ? h("p.hint.dupe-hint", "Possibly the same photo as ",
     photo.dupes.map((d, i) => [i ? ", " : "", h("a", { href: `#/?photo=${d.id}` }, `#${d.id}`)]), me.is_admin || me.can_upload ? [" (", h("a", { href: "#/admin/dupes" }, "sort it out"), ")"] : null) : null;
-  return h("div.info", banner, dateField, peopleField, facesRow, placeField, caption, tagsField, albumsField, nearbyStrip(photo), actions, dupes, hist, meta);
+  return h("div.info", banner, dateField, peopleField, facesRow, placeField, caption, tagsField, albumsField, requestsField(photo, onChange), nearbyStrip(photo), actions, dupes, hist, meta);
 }
 
 /**

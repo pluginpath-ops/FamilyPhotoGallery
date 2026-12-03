@@ -6,6 +6,7 @@ import * as shares from "./shares.js";
 import * as photos from "./photos.js";
 import * as people from "./people.js";
 import * as admin from "./admin.js";
+import * as requests from "./requests.js";
 import * as faces from "./faces.js";
 import * as dupes from "./dupes.js";
 import * as coll from "./collections.js";
@@ -73,6 +74,11 @@ const routes = [
   ["GET", /^\/api\/collections$/, ({ env }) => coll.collections(env), VIEW],
   ["POST", /^\/api\/star$/, ({ request, env, device }) => coll.vote(request, env, device, "star")],
   ["POST", /^\/api\/down$/, ({ request, env, device }) => coll.vote(request, env, device, "down")],
+  ["POST", /^\/api\/photos\/(\d+)\/requests$/, ({ request, env, device }, id) => requests.addRequest(request, env, device, Number(id))],
+  ["POST", /^\/api\/photos\/(\d+)\/requests\/state$/, ({ request, env, device }, id) => requests.setRequestState(request, env, device, Number(id))],
+  ["POST", /^\/api\/requests\/(\d+)\/withdraw$/, ({ env, device }, id) => requests.withdrawRequest(env, device, Number(id))],
+  ["GET", /^\/api\/requests$/, ({ env, device }) => requests.listRequests(env, device)],
+  ["POST", /^\/api\/photos\/(\d+)\/replace$/, ({ request, env, device }, id) => photos.replacePhoto(request, env, device, Number(id))],
   ["POST", /^\/api\/albums$/, ({ request, env, device }) => coll.createAlbum(request, env, device)],
   ["POST", /^\/api\/albums\/(\d+)$/, ({ request, env, device }, id) => coll.editAlbum(request, env, device, Number(id))],
   ["POST", /^\/api\/albums\/(\d+)\/delete$/, ({ env, device }, id) => coll.deleteAlbum(env, device, Number(id))],

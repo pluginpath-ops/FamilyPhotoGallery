@@ -7,6 +7,7 @@ import { photoFilename, nameKey } from "../public/js/lib/names.js";
 import { toUpright } from "../public/js/lib/faces.js";
 import { cleanFingerprint, cleanMatches, pairStatements, lookalikes } from "./dupes.js";
 import { whoKey } from "./collections.js";
+import { betterCopyDone, openRequests } from "./requests.js";
 
 /** Fit w × h in a box (same arithmetic as imaging.js drawOriented). */
 const fit = (w, h, box) => { const s = Math.min(1, box / w, box / h); return { width: Math.max(1, Math.round(w * s)), height: Math.max(1, Math.round(h * s)) }; };
@@ -80,6 +81,8 @@ async function filters(env, device, sp) {
   if (sp.get("down") === "any") where.push("p.downs > 0");
   if (sp.get("down") === "hide") where.push("p.downs = 0");
   if (sp.get("down") === "me" && !device.viewer) { where.push("EXISTS (SELECT 1 FROM downs d WHERE d.photo_id = p.id AND d.who = ?)"); binds.push(whoKey(device)); }
+  // requests=open: photos someone asked about (a better copy, or keep the slide).
+  if (sp.get("requests") === "open") where.push("p.requests > 0");
   for (const t of sp.getAll("tag")) { where.push("EXISTS (SELECT 1 FROM photo_tags pt WHERE pt.photo_id = p.id AND pt.tag = ?)"); binds.push(t); }
   if (sp.get("place")) { where.push("p.place = ? COLLATE NOCASE"); binds.push(sp.get("place")); }
   if (sp.get("decade")) {
@@ -123,9 +126,10 @@ async function uploadedSince(env, device, added) {
 }
 
 // Compact row: [id, thumbHash, thumbW, thumbH, dateFrom, dateTo, uploadedDay, flags, sortKey]
-// flags: 1 = has provisional values, 2 = flagged for deletion, 4 = deleted (trash), 8 = starred by someone, 16 = voted down
+// flags: 1 = has provisional values, 2 = flagged for deletion, 4 = deleted (trash), 8 = starred by someone, 16 = voted down,
+// 32 = someone asked for a better copy or for the slide/print to be kept
 const ROW = `json_array(p.id, substr(p.thumb_key, 3, 20), p.thumb_w, p.thumb_h, p.date_from, p.date_to, substr(p.uploaded_at, 1, 10),
-  (p.provisional_json != '{}') + 2 * (p.delete_flagged_by IS NOT NULL) + 4 * (p.deleted_at IS NOT NULL) + 8 * (p.stars > 0) + 16 * (p.downs > 0), COALESCE(p.scanned_at, p.uploaded_at))`;
+  (p.provisional_json != '{}') + 2 * (p.delete_flagged_by IS NOT NULL) + 4 * (p.deleted_at IS NOT NULL) + 8 * (p.stars > 0) + 16 * (p.downs > 0) + 32 * (p.requests > 0), COALESCE(p.scanned_at, p.uploaded_at))`;
 const NEARBY = 6; // photos either side in a photo's "uploaded around the same time" strip
 const NEAR_RANGE = 150; // near=<id>: this many uploads either side
 const ORDER = {
@@ -168,7 +172,7 @@ async function computeFacets(env) {
     env.DB.prepare("SELECT place AS v, COUNT(*) AS n FROM photos WHERE deleted_at IS NULL AND place IS NOT NULL GROUP BY place COLLATE NOCASE ORDER BY n DESC LIMIT 300"),
     env.DB.prepare("SELECT pt.tag AS v, COUNT(*) AS n FROM photo_tags pt JOIN photos p ON p.id = pt.photo_id WHERE p.deleted_at IS NULL GROUP BY pt.tag ORDER BY n DESC LIMIT 300"),
     env.DB.prepare("SELECT CAST(substr(date_from, 1, 3) AS INTEGER) * 10 AS v, COUNT(*) AS n FROM photos WHERE deleted_at IS NULL AND date_from IS NOT NULL GROUP BY v ORDER BY v"),
-    env.DB.prepare("SELECT COUNT(*) AS total, SUM(date_from IS NULL OR people_json = '[]') AS needs, SUM(downs > 0) AS downs, MAX(id) AS latest_id FROM photos WHERE deleted_at IS NULL"),
+    env.DB.prepare("SELECT COUNT(*) AS total, SUM(date_from IS NULL OR people_json = '[]') AS needs, SUM(downs > 0) AS downs, SUM(requests > 0) AS requests, MAX(id) AS latest_id FROM photos WHERE deleted_at IS NULL"),
   ]);
   return JSON.stringify({ places: places.results, tags: tags.results, decades: decades.results, ...counts.results[0] });
 }
@@ -192,7 +196,7 @@ export async function getPhoto(env, device, id) {
   const p = await loadPhoto(env, id);
   if (p.deleted_at && !device.is_admin) throw new HttpError(404, "This photo is in the trash");
   const ids = parseJson(p.people_json, []);
-  const [people, history, faces, dupes, heads, albums, mine, nearby] = await Promise.all([
+  const [people, history, faces, dupes, heads, albums, mine, nearby, requests] = await Promise.all([
     peopleFor(env, ids),
     env.DB.prepare("SELECT id, field, old_value, new_value, author_name, status, created_at FROM edits WHERE entity = 'photo' AND entity_id = ? ORDER BY id DESC LIMIT 40").bind(id).all(),
     env.DB.prepare(`SELECT f.id, f.x, f.y, f.w, f.h, f.status, f.crop_key, f.person_id, pe.name, ps.id AS suggest_id, ps.name AS suggest_name
@@ -208,6 +212,7 @@ export async function getPhoto(env, device, id) {
     env.DB.prepare(`SELECT json_group_array(json(r)) AS j FROM (SELECT ${ROW} AS r FROM photos p WHERE p.id IN (
         SELECT id FROM (SELECT id FROM photos WHERE id < ?1 AND deleted_at IS NULL ORDER BY id DESC LIMIT ${NEARBY})
         UNION ALL SELECT id FROM (SELECT id FROM photos WHERE id >= ?1 AND deleted_at IS NULL ORDER BY id LIMIT ${NEARBY + 1})) ORDER BY p.id)`).bind(id).first(),
+    openRequests(env, device, id),
   ]);
   const out = {
     id: p.id, sha256: p.sha256, width: p.width, height: p.height, bytes: p.bytes, orientation: p.orientation,
@@ -216,9 +221,11 @@ export async function getPhoto(env, device, id) {
     place: p.place, city: p.city, state: p.state, country: p.country, lat: p.lat, lng: p.lng,
     people, tags: parseJson(p.tags_json, []), provisional: parseJson(p.provisional_json, {}),
     deleted_at: p.deleted_at, delete_flagged_by: p.delete_flagged_by, uploaded_at: p.uploaded_at, batch_id: p.batch_id, faces_scanned: p.faces_scanned,
-    history: history.results, faces: faces.results, dupes, albums: albums.results, stars: p.stars || 0, starred: !!mine?.star, downs: p.downs || 0, downed: !!mine?.down,
+    // A replaced picture's record holds file names, which only the admin sees.
+    history: device.is_admin ? history.results : history.results.map((e) => (e.field === "file" ? { ...e, old_value: null, new_value: null } : e)), faces: faces.results, dupes, albums: albums.results, stars: p.stars || 0, starred: !!mine?.star, downs: p.downs || 0, downed: !!mine?.down,
     sizes: { original: p.bytes, display: heads[0]?.size ?? null, mid: heads[1]?.size ?? null },
     nearby: parseJson(nearby?.j, []),
+    requests, replaced_at: p.replaced_at,
   };
   out.filename = photoFilename({ ...out, people: people.map((x) => x.name) });
   if (device.is_admin) Object.assign(out, { original_filename: p.original_filename, raw_filename: p.raw_filename, source: parseJson(p.source_json, null), scanned_at: p.scanned_at });
@@ -425,7 +432,7 @@ export async function saveMid(request, env, device, id) {
   await env.DB.prepare("UPDATE photos SET mid_key = ?, mid_edge = ?, mid_quality = ? WHERE id = ? AND display_key = ?")
     .bind(b.mid_key, spec.edge, spec.quality, id, b.display_key).run();
   if (old.mid_key && old.mid_key !== b.mid_key) {
-    const used = await env.DB.prepare("SELECT 1 FROM edits WHERE entity = 'photo' AND entity_id = ? AND field = 'rotation' AND (old_value LIKE ? OR new_value LIKE ?) LIMIT 1")
+    const used = await env.DB.prepare("SELECT 1 FROM edits WHERE entity = 'photo' AND entity_id = ? AND field IN ('rotation', 'rotation_old', 'file') AND (old_value LIKE ? OR new_value LIKE ?) LIMIT 1")
       .bind(id, `%${old.mid_key}%`, `%${old.mid_key}%`).first();
     if (!used) await env.BUCKET.delete(old.mid_key);
   }
@@ -504,6 +511,109 @@ export function batchChanges(e) {
   if (Array.isArray(e.people?.add)) { const add = e.people.add.filter((x) => Number.isInteger(x) && x > 0).slice(0, 50); if (add.length) out.people = { add }; }
   if (Array.isArray(e.tags?.add)) { const add = e.tags.add.filter((x) => typeof x === "string" && x.trim()).map((x) => x.trim()).slice(0, 50); if (add.length) out.tags = { add }; }
   return out;
+}
+
+// ---------- replacing a photo's file with a better copy ----------
+// The photo stays the same photo (id, details, people, albums, stars, requests); only its picture changes. It's logged
+// as a 'file' edit holding the old and new files (their file names are only shown to the admin: see getPhoto), and
+// the old files stay in storage, so the admin can undo it from the edit log. Faces are found again in the new picture.
+
+/** A photo's file, as recorded in a 'file' edit. */
+const fileState = (p) => ({ sha: p.sha256, orig: p.orig_key, w: p.width, h: p.height, bytes: p.bytes, o: p.orientation, t: p.thumb_key, d: p.display_key,
+  m: p.mid_key ?? null, me: p.mid_edge ?? null, mq: p.mid_quality ?? null, tw: p.thumb_w, th: p.thumb_h, phash: p.phash ?? null,
+  name: p.original_filename ?? null, raw: p.raw_filename ?? null, src: p.source_json ?? null, scanned: p.scanned_at ?? null });
+const fileColumns = (s) => ({ sha256: s.sha, orig_key: s.orig, width: s.w, height: s.h, bytes: s.bytes, orientation: s.o, thumb_key: s.t, display_key: s.d,
+  mid_key: s.m, mid_edge: s.me, mid_quality: s.mq, thumb_w: s.tw, thumb_h: s.th, phash: s.phash,
+  original_filename: s.name ?? null, name_key: nameKey(s.name || ""), raw_filename: s.raw ?? null, source_json: s.src ?? null, scanned_at: s.scanned ?? null });
+
+/** Statements that set the photo's file columns (plus `extra`) and mark it for face finding again. */
+function setFile(db, id, cols) {
+  const keys = Object.keys(cols);
+  return db.prepare(`UPDATE photos SET ${keys.map((k) => `${k} = ?`).join(", ")}, faces_scanned = NULL, updated_at = datetime('now'),
+    rev = (SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'rev') WHERE id = ?`).bind(...keys.map((k) => cols[k]), id);
+}
+
+/** The faces found in a photo's old picture go (they don't fit the new one): statements, and their crops to delete. */
+async function dropFaces(env, id) {
+  const db = env.DB;
+  const { results } = await db.prepare("SELECT crop_key FROM faces WHERE photo_id = ? AND crop_key IS NOT NULL").bind(id).all();
+  return {
+    crops: results.map((r) => r.crop_key),
+    stmts: [
+      db.prepare(`UPDATE face_clusters SET count = MAX(0, count - (SELECT COUNT(*) FROM faces f WHERE f.cluster_id = face_clusters.id AND f.photo_id = ?1))
+        WHERE id IN (SELECT cluster_id FROM faces WHERE photo_id = ?1 AND cluster_id IS NOT NULL)`).bind(id),
+      db.prepare("DELETE FROM face_not WHERE face_id IN (SELECT id FROM faces WHERE photo_id = ?)").bind(id),
+      db.prepare("DELETE FROM faces WHERE photo_id = ?").bind(id),
+      // It looks different now: earlier "possibly the same as" pairs no longer apply.
+      db.prepare("DELETE FROM dupe_pairs WHERE a = ?1 OR b = ?1").bind(id),
+      forgetCachedJson(db, "people"),
+    ],
+  };
+}
+
+/**
+ * POST /api/photos/:id/replace — the same fields as registering an upload (files already in R2). Its "better copy"
+ * requests are marked done. Rotations of the old picture are set aside (they'd put its copies back if undone).
+ */
+export async function replacePhoto(request, env, device, id) {
+  requireUploader(device);
+  const b = await body(request);
+  const sha = String(b.sha256 || "");
+  if (!/^[0-9a-f]{64}$/.test(sha)) throw new HttpError(400, "Bad sha256");
+  const orig = `o/${sha}.jpg`;
+  if (!KEY_RE.d.test(b.display_key || "") || !KEY_RE.t.test(b.thumb_key || "") || !KEY_RE.m.test(b.mid_key || "")) throw new HttpError(400, "Bad keys");
+  const p = await loadPhoto(env, id);
+  if (p.deleted_at) throw new HttpError(409, "This photo is in the trash");
+  if (p.sha256 === sha) throw new HttpError(409, "That's the same file as the one already here");
+  const other = await env.DB.prepare("SELECT id FROM photos WHERE sha256 = ?").bind(sha).first();
+  if (other) throw new HttpError(409, `That file is already on the site, as photo #${other.id}`);
+  const heads = await Promise.all([orig, b.display_key, b.thumb_key, b.mid_key].map((k) => env.BUCKET.head(k)));
+  if (heads.some((x) => !x)) throw new HttpError(400, "Upload the files first");
+  const [w, hgt, tw, th] = ["width", "height", "thumb_w", "thumb_h"].map((k) => Number(b[k]) | 0);
+  if ([w, hgt, tw, th].some((n) => n <= 0 || n > 100000)) throw new HttpError(400, "Bad dimensions");
+  const mid = cleanMidSpec(b.mid_edge, b.mid_quality);
+  const src = cleanSource(b.source);
+  const next = { sha, orig, w, h: hgt, bytes: heads[0].size, o: Number(b.orientation) >= 1 && Number(b.orientation) <= 8 ? Number(b.orientation) : 1,
+    t: b.thumb_key, d: b.display_key, m: b.mid_key, me: mid.edge, mq: mid.quality, tw, th, phash: cleanFingerprint(b.phash),
+    name: String(b.original_filename || "").slice(0, 255) || null, raw: src.raw, src: src.json,
+    scanned: /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/.test(b.scanned_at || "") ? String(b.scanned_at).slice(0, 19) : null };
+  const db = env.DB;
+  const faces = await dropFaces(env, id);
+  await db.batch([
+    bumpRev(db),
+    db.prepare("INSERT INTO edits (entity, entity_id, field, old_value, new_value, device_id, author_name, status) VALUES ('photo', ?, 'file', ?, ?, ?, ?, 'accepted')")
+      .bind(id, JSON.stringify(fileState(p)), JSON.stringify(next), device.id, device.name),
+    db.prepare("UPDATE edits SET field = 'rotation_old' WHERE entity = 'photo' AND entity_id = ? AND field = 'rotation'").bind(id),
+    setFile(db, id, { ...fileColumns(next),
+      replaced_at: new Date().toISOString().slice(0, 19).replace("T", " "), replaced_by: device.id }),
+    ...faces.stmts,
+    ...betterCopyDone(db, id, device.name),
+  ]);
+  if (faces.crops.length) await env.BUCKET.delete(faces.crops).catch(() => {});
+  return json({ ok: true, id });
+}
+
+/** Undo a replacement (admin, from the edit log): the old picture comes back, with its rotation history. */
+export async function undoReplace(env, e) {
+  const p = await loadPhoto(env, e.entity_id);
+  const prev = parseJson(e.old_value, null), next = parseJson(e.new_value, null);
+  if (!prev?.sha || !next?.sha) throw new HttpError(400, "Not a replacement");
+  if (p.sha256 !== next.sha) throw new HttpError(409, "This photo's file has been replaced again since. Undo the later one first.");
+  const clash = await env.DB.prepare("SELECT id FROM photos WHERE sha256 = ? AND id != ?").bind(prev.sha, p.id).first();
+  if (clash) throw new HttpError(409, `The old file is now photo #${clash.id}`);
+  const db = env.DB;
+  const before = await db.prepare("SELECT COALESCE(MAX(id), 0) AS id FROM edits WHERE entity = 'photo' AND entity_id = ? AND field = 'file' AND id < ? AND status != 'reverted'").bind(p.id, e.id).first();
+  const faces = await dropFaces(env, p.id);
+  await db.batch([
+    bumpRev(db),
+    db.prepare("UPDATE edits SET status = 'reverted' WHERE id = ?").bind(e.id),
+    // Rotations of the new picture are set aside, and those of the old one come back.
+    db.prepare("UPDATE edits SET field = 'rotation_old' WHERE entity = 'photo' AND entity_id = ? AND field = 'rotation' AND id > ?").bind(p.id, e.id),
+    db.prepare("UPDATE edits SET field = 'rotation' WHERE entity = 'photo' AND entity_id = ? AND field = 'rotation_old' AND id > ? AND id < ?").bind(p.id, before.id, e.id),
+    setFile(db, p.id, { ...fileColumns(prev), replaced_at: null, replaced_by: null }),
+    ...faces.stmts,
+  ]);
+  if (faces.crops.length) await env.BUCKET.delete(faces.crops).catch(() => {});
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];

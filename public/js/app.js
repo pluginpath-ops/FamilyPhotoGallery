@@ -14,7 +14,7 @@ import { renderAdminPage } from "./admin-page.js";
 import { shareDialog } from "./share.js";
 
 const app = $("#app");
-const LIST_PARAMS = ["q", "newer", "near", "person", "pmode", "group", "album", "starred", "down", "with", "added", "tag", "place", "decade", "needs", "batch", "sort", "trash"];
+const LIST_PARAMS = ["q", "newer", "near", "person", "pmode", "group", "album", "starred", "down", "requests", "with", "added", "tag", "place", "decade", "needs", "batch", "sort", "trash"];
 let listSince = null; // where the "uploaded since" filter starts, as the server worked it out
 let grid, lightbox, view, listKey = null, listRows = [], pollTimer, searchInput, selBar, chipsBar, jumpBar, countEl, toolsEl;
 
@@ -217,6 +217,7 @@ function renderChips(params) {
   if (params.get("down") === "any") chip("👎 Voted down", "down");
   if (params.get("down") === "me") chip("👎 My thumbs down", "down");
   if (params.get("down") === "hide") chip("Hiding thumbs down", "down");
+  if (params.get("requests") === "open") chip("🛠 Better copy or original asked for", "requests");
   if (params.get("with") === "people") chip("👥 With people", "with");
   if (params.get("with") === "nobody") chip("No people named", "with");
   if (params.get("added")) chip(`⏱ ${sinceLabel(params.get("added"))}`, "added");
@@ -237,6 +238,7 @@ function renderChips(params) {
     if (needsN) chips.push(h("a.fchip.suggest-chip", { href: "#/?needs=1" }, `${needsN} need info`));
     chips.push(h("a.fchip.suggest-chip", { href: "#/?added=edit" }, "New since your last edits"));
     if (state.facets.downs && (state.me.is_admin || state.me.can_upload)) chips.push(h("a.fchip.suggest-chip", { href: "#/?down=any" }, `👎 ${state.facets.downs} voted down`));
+    if (state.facets.requests && (state.me.is_admin || state.me.can_upload)) chips.push(h("a.fchip.suggest-chip", { href: "#/admin/requests" }, `🛠 ${state.facets.requests} request${state.facets.requests === 1 ? "" : "s"}`));
   }
   clear(chipsBar, chips);
   chipsBar.hidden = !chips.length;
@@ -292,7 +294,7 @@ async function filtersDialog() {
     h("label.field", h("span.lbl", "Uploaded"), addedSel),
     h("p.muted", "“Since my last edits” counts from your last edit made more than a day ago, on any browser signed in with your name.")),
   [{ label: "Clear all", value: "clear" }, { label: "Cancel", value: false }, { label: "Show photos", value: true, primary: true }]);
-  if (r === "clear") return setParams({ person: null, pmode: null, group: null, album: null, starred: null, down: null, with: null, place: null, added: null, tag: null, decade: null, needs: null, q: null });
+  if (r === "clear") return setParams({ person: null, pmode: null, group: null, album: null, starred: null, down: null, requests: null, with: null, place: null, added: null, tag: null, decade: null, needs: null, q: null });
   if (r !== true) return;
   setParams({ person: people.map((p) => p.id), pmode: people.length > 1 ? modeSel.value || null : null, group: groupSel.value || null, album: albumSel.value || null,
     starred: starSel.value || null, down: downSel.value || null, with: withSel.value || null, place: placeSel.value || null, added: addedSel.value || null });

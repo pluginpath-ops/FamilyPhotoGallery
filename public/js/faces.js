@@ -231,6 +231,11 @@ async function post(path, body) {
   catch (e) { toast(e.message, { error: true }); return null; }
 }
 
+/** Say yes to a face's suggestion ("Bob?") without opening the dialog. Resolves true if it was named. */
+export async function acceptSuggestion(face) {
+  return !!(await post("/api/faces/name", { faces: [face.id], person: face.suggest_id }));
+}
+
 /**
  * Name one face (from the info panel or the boxes on the photo).
  * `face` comes from GET /api/photos/:id. Resolves true if anything changed.

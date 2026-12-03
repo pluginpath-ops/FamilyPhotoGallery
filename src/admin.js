@@ -4,6 +4,7 @@ import { requireAdmin, forgetSetting, viewMode, uploadMode, uploadExif, warmup, 
 import { recomputePhotos, recomputePeople, applyPhotoEdits, ftsStatements, bumpRev } from "./edits.js";
 import { recomputeFaces } from "./faces.js";
 import { revokeDeviceShares } from "./shares.js";
+import { undoReplace } from "./photos.js";
 
 const CHUNK = 25;
 
@@ -22,8 +23,13 @@ export async function listDevices(env, device) {
 /** Revert (or accept) a device's edits in chunks. Returns how many affected entities remain. */
 async function processDeviceEdits(env, deviceId, action) {
   const db = env.DB;
-  const statusFilter = action === "revert" ? "status != 'reverted'" : "status = 'provisional'";
+  // Replaced files are undone one by one (newest first); one that can't be (replaced again since) is left as it is.
+  const statusFilter = `${action === "revert" ? "status != 'reverted'" : "status = 'provisional'"} AND field NOT IN ('file', 'rotation_old')`;
   const newStatus = action === "revert" ? "reverted" : "accepted";
+  if (action === "revert") {
+    const { results: files } = await db.prepare("SELECT * FROM edits WHERE device_id = ? AND entity = 'photo' AND field = 'file' AND status != 'reverted' ORDER BY id DESC").bind(deviceId).all();
+    for (const e of files) await undoReplace(env, e).catch(() => {});
+  }
   const [{ results: photos }, { results: people }, { results: faces }] = await db.batch([
     db.prepare(`SELECT DISTINCT entity_id AS id FROM edits WHERE device_id = ? AND entity = 'photo' AND ${statusFilter} LIMIT ${CHUNK}`).bind(deviceId),
     db.prepare(`SELECT DISTINCT entity_id AS id FROM edits WHERE device_id = ? AND entity = 'person' AND ${statusFilter} LIMIT ${CHUNK}`).bind(deviceId),
@@ -92,6 +98,9 @@ export async function revertEdit(env, device, id) {
   requireAdmin(device);
   const e = await env.DB.prepare("SELECT * FROM edits WHERE id = ?").bind(id).first();
   if (!e) throw new HttpError(404, "No such edit");
+  if (e.status === "reverted") return json({ ok: true });
+  if (e.field === "file") { await undoReplace(env, e); return json({ ok: true }); }
+  if (e.field === "rotation_old") throw new HttpError(409, "That rotation was of an earlier copy of the photo, since replaced");
   await env.DB.prepare("UPDATE edits SET status = 'reverted' WHERE id = ?").bind(id).run();
   if (e.entity === "photo") await recomputePhotos(env, [e.entity_id]);
   else if (e.entity === "face") await recomputeFaces(env, [e.entity_id]);
@@ -138,10 +147,10 @@ export async function purgePhoto(request, env, device, id) {
   const p = await env.DB.prepare("SELECT * FROM photos WHERE id = ?").bind(id).first();
   if (!p) throw new HttpError(404, "No such photo");
   if (!p.deleted_at) throw new HttpError(400, "Move the photo to the trash first");
-  const { results: rot } = await env.DB.prepare("SELECT old_value, new_value FROM edits WHERE entity = 'photo' AND entity_id = ? AND field = 'rotation'").bind(id).all();
+  const { results: rot } = await env.DB.prepare("SELECT old_value, new_value FROM edits WHERE entity = 'photo' AND entity_id = ? AND field IN ('rotation', 'rotation_old', 'file')").bind(id).all();
   const { results: faces } = await env.DB.prepare("SELECT crop_key FROM faces WHERE photo_id = ?").bind(id).all().catch(() => ({ results: [] }));
   const keys = new Set([p.orig_key, p.display_key, p.mid_key, p.thumb_key].filter(Boolean));
-  for (const r of rot) for (const v of [r.old_value, r.new_value]) { try { const o = JSON.parse(v); if (o?.t) keys.add(o.t); if (o?.d) keys.add(o.d); if (o?.m) keys.add(o.m); } catch {} }
+  for (const r of rot) for (const v of [r.old_value, r.new_value]) { try { const o = JSON.parse(v); if (o?.t) keys.add(o.t); if (o?.d) keys.add(o.d); if (o?.m) keys.add(o.m); if (o?.orig) keys.add(o.orig); } catch {} }
   for (const f of faces) if (f.crop_key) keys.add(f.crop_key);
   await env.BUCKET.delete([...keys]);
   await env.DB.batch([
@@ -152,6 +161,7 @@ export async function purgePhoto(request, env, device, id) {
     env.DB.prepare("DELETE FROM faces WHERE photo_id = ?").bind(id),
     env.DB.prepare("DELETE FROM stars WHERE photo_id = ?").bind(id),
     env.DB.prepare("DELETE FROM downs WHERE photo_id = ?").bind(id),
+    env.DB.prepare("DELETE FROM photo_requests WHERE photo_id = ?").bind(id),
     env.DB.prepare("DELETE FROM album_photos WHERE photo_id = ?").bind(id),
     env.DB.prepare("UPDATE albums SET cover_photo_id = NULL WHERE cover_photo_id = ?").bind(id),
     env.DB.prepare("DELETE FROM dupe_pairs WHERE a = ? OR b = ?").bind(id, id),

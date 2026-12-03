@@ -3,11 +3,16 @@ import { api, state, thumbUrl, imgUrl, untilDone } from "./api.js";
 import { h, clear, toast, confirmDialog, dialog, timeAgo, fmtBytes } from "./ui.js";
 import { downloadAllMetadata } from "./download.js";
 import { phoneCopiesCard } from "./midcopies.js";
+import { renderRequests } from "./requests.js";
 import { checkAll, onCheckProgress, isChecking, closeness, reasons, BACKFILL_SOURCES, backfillSource, setBackfillSource } from "./dupes.js";
 
 export async function renderAdminPage(root, tab = "devices") {
-  if (!state.me.is_admin) return tab === "dupes" && state.me.can_upload ? renderDupesPage(root) : renderElevate(root);
-  const tabs = [["devices", "Devices"], ["edits", "Edit log"], ["sharing", "Sharing"], ["dupes", "Duplicates"], ["trash", "Trash"], ["settings", "Settings & export"]];
+  if (!state.me.is_admin) {
+    if (tab === "dupes" && state.me.can_upload) return renderDupesPage(root);
+    if (tab === "requests" && state.me.can_upload) return renderRequestsPage(root);
+    return renderElevate(root);
+  }
+  const tabs = [["devices", "Devices"], ["edits", "Edit log"], ["sharing", "Sharing"], ["requests", "Requests"], ["dupes", "Duplicates"], ["trash", "Trash"], ["settings", "Settings & export"]];
   const body = h("div.admin-body", h("p.muted", "Loading…"));
   clear(root, h("div.page.wide",
     h("h1", "Admin"),
@@ -19,6 +24,7 @@ export async function renderAdminPage(root, tab = "devices") {
     else if (tab === "trash") await trash(body);
     else if (tab === "sharing") await sharing(body);
     else if (tab === "dupes") await duplicates(body);
+    else if (tab === "requests") await renderRequests(body);
     else await settings(body);
   } catch (e) { clear(body, h("p.error", e.message)); }
 }
@@ -28,6 +34,13 @@ async function renderDupesPage(root) {
   const body = h("div.admin-body", h("p.muted", "Loading…"));
   clear(root, h("div.page.wide", h("h1", "Possible duplicates"), body));
   try { await duplicates(body); } catch (e) { clear(body, h("p.error", e.message)); }
+}
+
+/** Requests for browsers that can upload but aren't admins. */
+async function renderRequestsPage(root) {
+  const body = h("div.admin-body", h("p.muted", "Loading…"));
+  clear(root, h("div.page.wide", h("h1", "Requests"), body));
+  try { await renderRequests(body); } catch (e) { clear(body, h("p.error", e.message)); }
 }
 
 function renderElevate(root) {
@@ -47,6 +60,9 @@ function renderElevate(root) {
     state.me.can_upload ? h("section.card", h("h2", "Possible duplicates"),
       h("p.muted", "Anyone who can upload can sort out photos that may be the same picture."),
       h("a.button", { href: "#/admin/dupes" }, "Review possible duplicates")) : null,
+    state.me.can_upload ? h("section.card", h("h2", "Requests"),
+      h("p.muted", "Photos people would like a better copy of, or whose slide or print they'd like kept."),
+      h("a.button", { href: "#/admin/requests" }, "See the requests")) : null,
     form));
 }
 
@@ -99,7 +115,8 @@ async function edits(body) {
     try { v = JSON.parse(v); } catch {}
     if (v === null || v === "") return "—";
     if (field === "people" && Array.isArray(v)) return v.map((id) => state.people.find((p) => p.id === id)?.name || `#${id}`).join(", ") || "—";
-    if (field === "rotation" && v?.o) return `orientation ${v.o}`;
+    if ((field === "rotation" || field === "rotation_old") && v?.o) return `orientation ${v.o}`;
+    if (field === "file" && v?.sha) return `${v.w} × ${v.h} picture (${fmtBytes(v.bytes)})`;
     if (field === "person" && v && "s" in v) return v.s === "rejected" ? "not a face" : v.p ? state.people.find((p) => p.id === v.p)?.name || `#${v.p}` : "unnamed";
     return typeof v === "object" ? JSON.stringify(v).slice(0, 80) : String(v).slice(0, 80);
   };
