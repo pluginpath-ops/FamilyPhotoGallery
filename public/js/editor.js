@@ -1,9 +1,9 @@
 // Info panel: inline metadata editors for one photo, plus the bulk-edit dialog.
-import { api, state, matchPeople, loadPeople, loadFacets } from "./api.js";
+import { api, state, imgUrl, matchPeople, loadPeople, loadFacets } from "./api.js";
 import { h, clear, chipInput, toast, dialog, confirmDialog, icon, iconButton, timeAgo, fmtBytes } from "./ui.js";
 import { parseDate, formatRange } from "./lib/dates.js";
 import { rotateOrientation } from "./lib/jpeg.js";
-import { renderDerivatives } from "./imaging.js";
+import { renderTurned } from "./imaging.js";
 import { downloadOne } from "./download.js";
 import { nameFace, faceLabel, scanAll } from "./faces.js";
 
@@ -134,14 +134,24 @@ function describeEdit(e) {
   return `${e.author_name || "Someone"} set ${FIELD_LABELS[e.field] || e.field} to ${val(e.new_value)}`;
 }
 
-/** Rotate by quarter turns: re-render the upright copies from the original and record a rotation edit. */
+/**
+ * Rotate by quarter turns. Only the copies the site shows are turned; the original keeps its pixels and gets the new
+ * orientation as metadata (written into downloads). If the photo has stood this way before, the copies from then are
+ * reused (instant, and turning back and forth doesn't re-compress them); otherwise they're made from the display copy.
+ */
 async function rotate(photo, delta) {
-  toast("Rotating…");
+  const o = rotateOrientation(photo.orientation, delta);
   try {
-    const res = await fetch(`/img/${photo.orig_key}`, { credentials: "same-origin" });
-    const bytes = new Uint8Array(await res.arrayBuffer());
-    const o = rotateOrientation(photo.orientation, delta);
-    const d = await renderDerivatives(bytes, o);
+    const before = (photo.history || []).filter((e) => e.field === "rotation" && e.status !== "reverted")
+      .flatMap((e) => [e.new_value, e.old_value]).map((v) => { try { return JSON.parse(v); } catch { return null; } })
+      .find((v) => v?.o === o && v.d && v.t && v.tw && v.th);
+    if (before) return await save(photo.id, { rotation: { value: before } });
+    toast("Rotating…");
+    const res = await fetch(imgUrl(photo.display_key), { credentials: "same-origin" });
+    if (!res.ok) throw new Error(`couldn't load the photo (${res.status})`);
+    const bmp = await createImageBitmap(await res.blob());
+    let d;
+    try { d = await renderTurned(bmp, delta); } finally { bmp.close?.(); }
     const put = (kind, x) => api(`/api/upload/${kind}/${x.sha}`, { method: "PUT", body: x.bytes, headers: { "content-type": "image/jpeg" } });
     const [dk, mk, tk] = await Promise.all([put("d", d.display), put("m", d.mid), put("t", d.thumb)]);
     return await save(photo.id, { rotation: { value: { o, d: dk.key, m: mk.key, me: d.mid.edge, mq: d.mid.quality, t: tk.key, tw: d.thumb.w, th: d.thumb.h } } });

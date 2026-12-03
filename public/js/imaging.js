@@ -1,5 +1,5 @@
 // Browser-side image work: decode, orient, resize, encode JPEG, hash.
-import { orientationParts, swapsAxes, stripJpeg } from "./lib/jpeg.js";
+import { orientationParts, orientationFromParts, swapsAxes, stripJpeg } from "./lib/jpeg.js";
 import { grid } from "./lib/phash.js";
 import { state } from "./api.js";
 
@@ -91,13 +91,27 @@ export async function renderMid(upright, { edge, quality } = midSpec()) {
   return { ...(await encode(drawOriented(stepDown(upright, edge), 1, edge, edge), quality)), edge, quality };
 }
 
+/** The phone-size copy and thumbnail made from an upright display canvas, plus the thumbnail's appearance grid. */
+async function fromDisplay(display) {
+  const thumb = drawOriented(stepDown(display, THUMB_H * 2), 1, THUMB_H * 4, THUMB_H);
+  return { display: await encode(display), mid: await renderMid(display), thumb: await encode(thumb, THUMB_QUALITY), grid: appearanceGrid(thumb) };
+}
+
 /** Make the upright display, phone-size and thumbnail copies from stripped original bytes, and the thumbnail's appearance grid. */
 export async function renderDerivatives(bytes, orientation) {
   const src = await decode(bytes);
   const display = drawOriented(stepDown(src, DISPLAY_MAX), orientation, DISPLAY_MAX, DISPLAY_MAX);
-  const thumb = drawOriented(stepDown(display, THUMB_H * 2), 1, THUMB_H * 4, THUMB_H);
   src.close?.();
-  return { display: await encode(display), mid: await renderMid(display), thumb: await encode(thumb, THUMB_QUALITY), grid: appearanceGrid(thumb) };
+  return fromDisplay(display);
+}
+
+/**
+ * Turn the copies the site shows by `delta` quarter turns clockwise, starting from the current display copy (an
+ * upright decoded image, about 350 KB to download) rather than the original (often 4-12 MB). The original is never
+ * changed: its orientation is metadata, written into downloads.
+ */
+export async function renderTurned(upright, delta) {
+  return fromDisplay(drawOriented(upright, orientationFromParts(delta, false), DISPLAY_MAX, DISPLAY_MAX));
 }
 
 /** Crop a region (normalised to the upright display copy) into a small square JPEG. Used for face crops. */
