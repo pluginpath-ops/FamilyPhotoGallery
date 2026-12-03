@@ -1,6 +1,6 @@
 -- Stars, albums and people groups.
 
--- Stars are personal: `who` is the starrer's name in lower case ("n:greg"), so every browser signed in under one
+-- Stars are personal: `who` is the starrer's name in lower case ("n:ann"), so every browser signed in under one
 -- name shares them (a browser with no name yet uses its own id, "d:<id>"). photos.stars counts them for the grid.
 CREATE TABLE stars (
   photo_id   INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
@@ -30,7 +30,7 @@ CREATE TABLE album_photos (
 );
 CREATE INDEX album_photos_photo ON album_photos(photo_id);
 
--- People groups: a saved set of people ("The dogs" = Barley, Marzen). Filtering by a group finds photos with ANY of them.
+-- People groups: a saved set of people ("The dogs" = Rex, Daisy). Filtering by a group finds photos with ANY of them.
 CREATE TABLE person_groups (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
   name       TEXT NOT NULL,

@@ -80,7 +80,7 @@ export async function renderAlbumsPage(root) {
 }
 
 // ---------- people groups ----------
-/** Make or change a people group ("The dogs" = Barley, Marzen). Resolves true if anything changed. */
+/** Make or change a people group ("The dogs" = Rex, Daisy). Resolves true if anything changed. */
 export async function groupDialog(group = null, preset = []) {
   const name = h("input", { type: "text", value: group?.name || "", placeholder: "e.g. The dogs, the cousins", maxlength: 80 });
   let members = (group?.members || preset).map((id) => ({ id, label: personName(id) }));
