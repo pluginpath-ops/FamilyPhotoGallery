@@ -2,11 +2,12 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
-    id: 11, date: "2026-12-03", title: "Ask for a better copy",
+    id: 11, date: "2026-12-03", title: "Ask for a better copy, and rotate several at once",
     items: [
       "In a photo's details: Ask for… a better copy (if it's blurry, faded, crooked or cut off, it can be scanned or edited again), or for the slide or print itself to be found and kept. Add a note if it helps.",
       "Whoever uploads photos sees these on a Requests page, and can put a better copy in place of the old one: it stays the same photo, with everything already added to it.",
       "A face suggestion (\"Bob?\") has a ✓ to say yes in one tap.",
+      "Whoever uploads photos can rotate several at once: select them, then Rotate.",
     ],
   },
   {

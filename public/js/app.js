@@ -6,7 +6,7 @@ import { setStars, setVote, addToAlbumDialog, moveToAlbumDialog, renderAlbumsPag
 import { h, clear, $, icon, iconButton, toast, dialog, confirmDialog, chipInput } from "./ui.js";
 import { Grid, R } from "./grid.js";
 import { Lightbox } from "./lightbox.js";
-import { bulkEdit } from "./editor.js";
+import { bulkEdit, rotateMany } from "./editor.js";
 import { downloadZip, downloadFiles } from "./download.js";
 import { renderUploadPage, onUploaded } from "./upload.js";
 import { renderPeoplePage, leaderboardDialog } from "./people-page.js";
@@ -345,6 +345,22 @@ async function loadList(params) {
   }
 }
 
+/** Rotate the selected photos the same way (uploaders). The selection stays, so they can be turned again. */
+let rotating = false;
+async function rotateSelected(list) {
+  if (rotating) return toast("Still rotating the last ones…");
+  const n = list.length;
+  const delta = await dialog(`Rotate ${n} photo${n === 1 ? "" : "s"}`, h("p.muted", "Only the copies shown on the site are turned; each original keeps its pixels and gets the new orientation, written into downloads."),
+    [{ label: "Cancel", value: false }, { label: "↺ Left", value: -1 }, { label: "180°", value: 2 }, { label: "↻ Right", value: 1, primary: true }]);
+  if (!delta) return;
+  rotating = true;
+  toast(`Rotating 0 of ${n}…`, { ms: 600000 });
+  try {
+    const done = await rotateMany(list, delta, (i) => toast(`Rotating ${i} of ${n}…`, { ms: 600000 }));
+    if (done === n) toast(`Rotated ${done} photo${done === 1 ? "" : "s"}`);
+  } finally { rotating = false; poll(); }
+}
+
 function renderSelBar(selected) {
   if (!grid?.selecting) { selBar.hidden = true; if (toolsEl) toolsEl.hidden = false; document.body.classList.remove("has-selbar"); return; }
   selBar.hidden = false;
@@ -366,6 +382,7 @@ function renderSelBar(selected) {
       if (r) { toast(`Gave ${selected.size} photo${selected.size === 1 ? "" : "s"} a thumbs down`); poll(); }
     } }, icon("down"), h("span", "Nobody needs")),
     state.me.viewer ? null : h("button", { type: "button", disabled: none, onclick: async () => { if (await addToAlbumDialog(ids())) { grid.setSelecting(false); poll(); } } }, icon("album"), h("span", "Album")),
+    state.me.can_upload || state.me.is_admin ? h("button", { type: "button", disabled: none, title: "Rotate these", onclick: () => rotateSelected(ids()) }, icon("rotr"), h("span", "Rotate")) : null,
     !state.me.viewer && route().params.get("album") ? h("button", { type: "button", disabled: none, onclick: async () => {
       const n = selected.size;
       try {

@@ -143,14 +143,14 @@ function describeEdit(e) {
  * orientation as metadata (written into downloads). If the photo has stood this way before, the copies from then are
  * reused (instant, and turning back and forth doesn't re-compress them); otherwise they're made from the display copy.
  */
-async function rotate(photo, delta) {
+async function rotate(photo, delta, { quiet = false } = {}) {
   const o = rotateOrientation(photo.orientation, delta);
   try {
     const before = (photo.history || []).filter((e) => e.field === "rotation" && e.status !== "reverted")
       .flatMap((e) => [e.new_value, e.old_value]).map((v) => { try { return JSON.parse(v); } catch { return null; } })
       .find((v) => v?.o === o && v.d && v.t && v.tw && v.th);
-    if (before) return await save(photo.id, { rotation: { value: before } });
-    toast("Rotating…");
+    if (before) return await saveRotation(photo.id, before, quiet);
+    if (!quiet) toast("Rotating…");
     const res = await fetch(imgUrl(photo.display_key), { credentials: "same-origin" });
     if (!res.ok) throw new Error(`couldn't load the photo (${res.status})`);
     const bmp = await createImageBitmap(await res.blob());
@@ -158,10 +158,37 @@ async function rotate(photo, delta) {
     try { d = await renderTurned(bmp, delta); } finally { bmp.close?.(); }
     const put = (kind, x) => api(`/api/upload/${kind}/${x.sha}`, { method: "PUT", body: x.bytes, headers: { "content-type": "image/jpeg" } });
     const [dk, mk, tk] = await Promise.all([put("d", d.display), put("m", d.mid), put("t", d.thumb)]);
-    return await save(photo.id, { rotation: { value: { o, d: dk.key, m: mk.key, me: d.mid.edge, mq: d.mid.quality, t: tk.key, tw: d.thumb.w, th: d.thumb.h } } });
+    return await saveRotation(photo.id, { o, d: dk.key, m: mk.key, me: d.mid.edge, mq: d.mid.quality, t: tk.key, tw: d.thumb.w, th: d.thumb.h }, quiet);
   } catch (e) {
+    if (quiet) throw e;
     toast(`Rotate failed: ${e.message}`, { error: true });
+    return false;
   }
+}
+
+async function saveRotation(id, value, quiet) {
+  if (!quiet) return save(id, { rotation: { value } });
+  await api(`/api/photos/${id}/edit`, { method: "POST", body: { rotation: { value } } });
+  return true;
+}
+
+/**
+ * Rotate several photos by the same quarter turns (-1 left, 1 right, 2 upside down), two at a time, in this browser.
+ * Returns how many were turned; failures are reported once at the end.
+ */
+export async function rotateMany(ids, delta, onProgress = () => {}) {
+  let done = 0, failed = 0, next = 0;
+  const work = async () => {
+    while (next < ids.length) {
+      const id = ids[next++];
+      try { await rotate(await api(`/api/photos/${id}`), delta, { quiet: true }); done++; }
+      catch { failed++; }
+      onProgress(done + failed, ids.length);
+    }
+  };
+  await Promise.all([work(), work()]);
+  if (failed) toast(`Rotated ${done}, but couldn't rotate ${failed}. Try those again.`, { error: true });
+  return done;
 }
 
 /**
