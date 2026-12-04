@@ -295,7 +295,7 @@ export function renderInfo(photo, { onChange, onDeleted, onHover = () => {}, onM
 
   const caption = tf("caption", { label: "Caption", value: photo.caption, multiline: true, placeholder: "What's happening? Any story behind it?" });
 
-  // A ? on each of these asks the family for help with it.
+  // "Ask for help" on each of these asks the family about it.
   askable(dateField, photo, "date", onChange);
   askable(peopleField, photo, "people", onChange);
   askable(placeField.firstElementChild, photo, "place", onChange);

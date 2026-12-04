@@ -4,7 +4,7 @@ export const CHANGELOG = [
   {
     id: 18, date: "2026-12-04", title: "Ask the family about a photo",
     items: [
-      "Not sure when a photo was taken, who's in it or where? Tap the ? next to When, Who, Where, Caption or Tags in its details, and add a note if you like (\"Is this the lake house?\").",
+      "Not sure when a photo was taken, who's in it or where? Tap Ask for help next to When, Who, Where, Caption or Tags in its details, and add a note if you like (\"Is this the lake house?\").",
       "Photos with questions come first in Needs info, each labelled with what's asked. Open one and the asked detail is shown and highlighted, ready to fill in.",
       "Filling it in answers the question. Whoever asked sees \"Your question was answered\" at the top of Photos, with a dot on Needs info, and can ask again if the answer isn't right.",
     ],

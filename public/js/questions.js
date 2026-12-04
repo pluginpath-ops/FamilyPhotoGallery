@@ -1,8 +1,8 @@
-// Questions in a photo's info panel: a ? next to When, Who, Where, Caption and Tags asks the family for help with that
+// Questions in a photo's info panel: an "Ask for help" pill next to When, Who, Where, Caption and Tags asks the family for help with that
 // detail (with a note, if you like). Asked details are highlighted, with who asked and why. Filling one in answers it,
 // and the asker sees "Answered by …" the next time they look, with "Ask again" if the answer isn't right.
 import { api, state } from "./api.js";
-import { h, toast, dialog, icon, timeAgo } from "./ui.js";
+import { h, toast, dialog, timeAgo } from "./ui.js";
 import { Q_FIELDS, Q_LABELS } from "./lib/questions.js";
 
 const WHAT = { date: "when it was taken", people: "who's in it", place: "where it was taken", caption: "what's happening", tags: "tags for it" };
@@ -25,7 +25,7 @@ export function askable(el, photo, key, onChange) {
   const row = el.querySelector(".lbl-row");
   const tip = mine ? `You asked about ${Q_LABELS[key].toLowerCase()}: change or take back` : open.length ? `Asked about. Add your own question` : `Ask the family for help with ${WHAT[key]}`;
   const btn = h(`button.ask-btn${open.length ? ".on" : ""}`, { type: "button", "data-tip": tip, "aria-label": tip,
-    onclick: async (e) => { e.preventDefault(); e.stopPropagation(); if (await askDialog(photo, [key])) onChange(); } }, icon("help"));
+    onclick: async (e) => { e.preventDefault(); e.stopPropagation(); if (await askDialog(photo, [key])) onChange(); } }, open.length ? "Help asked" : "Ask for help");
   row.querySelector(".lbl").after(btn);
   el.dataset.q = key;
   if (open.length) el.classList.add("asked");
