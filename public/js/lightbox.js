@@ -84,7 +84,7 @@ export class Lightbox {
     this.infoBtn.classList.toggle("on", this.infoOpen);
     new ResizeObserver(() => this.drawFaces()).observe(this.stage);
     this.setupGestures();
-    onSaved((id, r, changes, meta) => this.saved(id, r, changes, meta));
+    onSaved((id, r, changes) => this.saved(id, r, changes));
     document.addEventListener("keydown", (e) => {
       if (this.el.hidden || e.target.closest("input, textarea, [contenteditable], dialog")) return;
       if (this.marking && e.key === "Escape") { e.preventDefault(); this.stopMarking(); return; }
@@ -101,7 +101,7 @@ export class Lightbox {
   toggleInfo() { this.setInfo(!this.infoOpen); }
 
   setInfo(open) {
-    if (!open) this.flushEdits();
+    if (!open) this.flushEdits("Saved your changes");
     this.infoOpen = open;
     this.infoBtn.classList.toggle("on", open);
     // Remembered on wide screens only: on a phone the sheet covers the photo, so each visit starts with it closed.
@@ -221,10 +221,13 @@ export class Lightbox {
     try { return await p; } catch (e) { this.cache.delete(id); throw e; }
   }
 
-  /** Save the changes still waiting on this photo now (the panel closes, or another photo opens). */
-  flushEdits() {
+  /**
+   * Save the changes still waiting on this photo now (the panel closes, or another photo opens), and once they're
+   * saved say so with `note` (no toast if nothing was waiting).
+   */
+  flushEdits(note) {
     if (this.info.contains(document.activeElement)) document.activeElement.blur();
-    if (this.id) flush(this.id);
+    if (this.id) flush(this.id, { note });
   }
 
   /**
@@ -232,7 +235,7 @@ export class Lightbox {
    * answer carries the photo's own fields, history and questions: they replace those in the cached copy, which keeps
    * its faces, strips, albums and sizes, so nothing needs loading again.
    */
-  async saved(id, r, changes, { leftover = false } = {}) {
+  async saved(id, r, changes) {
     let before = null;
     if (this.cache.has(id)) try { before = await this.cache.get(id); } catch {}
     if (r?.photo && before) {
@@ -240,12 +243,11 @@ export class Lightbox {
       this.cache.set(id, Promise.resolve({ ...before, ...r.photo, history: r.history, questions: r.questions, points: (before.points || []).filter((pt) => on.has(pt.person_id)) }));
     } else this.cache.delete(id); // refused (show what the server has), or not loaded here
     if (this.isOpen && this.id === id) this.render(id);
-    else if (r && !leftover) toast("Changes saved"); // the panel was closed, or another photo opened
     this.o.onSaved?.(id, r, changes, before);
   }
 
   show(id) {
-    if (this.id !== id) { this.flushEdits(); this.stopMarking(); this.askedShown = null; }
+    if (this.id !== id) { this.flushEdits(this.id ? "Saved your changes to the last photo" : null); this.stopMarking(); this.askedShown = null; }
     this.shareBtn.hidden = !!state.me?.viewer;
     this.infoBtn.title = state.me?.viewer ? "Info (i)" : "Info and edit (i)";
     clear(this.infoBtn, icon(state.me?.viewer ? "info" : "edit"), h("span", state.me?.viewer ? "Info" : "Edit"));
@@ -375,7 +377,7 @@ export class Lightbox {
   }
 
   hide() {
-    this.flushEdits();
+    this.flushEdits("Saved your changes");
     this.stopMarking();
     this.el.hidden = true;
     this.id = null;

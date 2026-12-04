@@ -107,11 +107,14 @@ function tick() {
 
 /**
  * Send a photo's waiting changes now. Resolves with the server's answer, or null if nothing was sent or it failed.
- * `keepalive`: the page may be going away (the request outlives it).
+ * `keepalive`: the page may be going away (the request outlives it). `note`: a toast to show once they're saved
+ * (moving on to another photo, closing it), only if there was something to save.
  */
-export async function flush(id, { keepalive = false, leftover = false } = {}) {
+export async function flush(id, { keepalive = false, leftover = false, note = null } = {}) {
   const x = queues.get(id);
   if (!x) return null;
+  // Nothing more waiting, but a save is on its way: it says so when it's done.
+  if (note && x.inflight && isEmpty(x.pending)) { x.inflight.note = note; return x.inflight.promise; }
   // One request per photo at a time; whatever came in meanwhile goes straight after it.
   while (x.inflight) {
     if (keepalive) { x.again = true; return null; } // the journal still has it if the page goes away first
@@ -124,7 +127,7 @@ export async function flush(id, { keepalive = false, leftover = false } = {}) {
   x.pending = {};
   x.deadline = 0;
   x.error = null;
-  x.inflight = { changes, keepalive };
+  x.inflight = { changes, keepalive, note };
   x.inflight.promise = send(x, changes, { keepalive, leftover });
   writeJournal(x);
   notify(id);
@@ -132,7 +135,7 @@ export async function flush(id, { keepalive = false, leftover = false } = {}) {
 }
 
 async function send(x, changes, { keepalive, leftover }) {
-  const id = x.id;
+  const id = x.id, sending = x.inflight;
   let r = null;
   try {
     r = await api(`/api/photos/${id}/edit?since=${state.rev || 0}`, { method: "POST", body: changes, keepalive, quiet: true });
@@ -151,6 +154,7 @@ async function send(x, changes, { keepalive, leftover }) {
     x.error = e.status ? e.message : "No connection";
     writeJournal(x);
     if (e.status !== 401) x.retry = setTimeout(() => flush(id), RETRY_MS);
+    if (sending?.note) toast("Your changes couldn't be saved yet. They're kept on this device and will be tried again.", { error: true, ms: 6000 });
     notify(id);
     return null;
   }
@@ -162,6 +166,7 @@ async function send(x, changes, { keepalive, leftover }) {
     try { fn(id, r, changes, { leftover }); } catch (e) { console.error(e); }
   }
   notify(id);
+  if (sending?.note) toast(sending.note);
   setTimeout(() => notify(id), SAVED_MS + 50); // "Saved" fades
   if (x.again) { x.again = false; if (!isEmpty(x.pending)) flush(id); }
   return r;
