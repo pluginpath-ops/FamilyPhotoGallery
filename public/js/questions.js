@@ -1,7 +1,7 @@
 // Questions in a photo's info panel: an "Ask for help" pill next to When, Who, Where, Caption and Tags asks the family for help with that
 // detail (with a note, if you like). Asked details are highlighted, with who asked and why. Filling one in answers it,
 // and the asker sees "Answered by …" the next time they look, with "Ask again" if the answer isn't right.
-import { api, state } from "./api.js";
+import { api, state, facetsChanged } from "./api.js";
 import { h, toast, dialog, timeAgo } from "./ui.js";
 import { Q_FIELDS, Q_LABELS } from "./lib/questions.js";
 
@@ -53,7 +53,7 @@ export function noteAnswersSeen(photo) {
 }
 
 async function withdraw(q, onChange) {
-  try { await api(`/api/questions/${q.id}/withdraw`, { method: "POST" }); onChange(); } catch (e) { toast(e.message, { error: true }); }
+  try { facetsChanged(); await api(`/api/questions/${q.id}/withdraw`, { method: "POST" }); onChange(); } catch (e) { toast(e.message, { error: true }); }
 }
 
 /** "Ask about this photo" dialog, with `fields` ticked. Returns true if anything was asked. */
@@ -74,6 +74,7 @@ export async function askDialog(photo, fields = [], note = "") {
   const picked = boxes.map((b) => b.querySelector("input")).filter((i) => i.checked).map((i) => i.value);
   if (!picked.length) { toast("Tick what you'd like to ask about"); return false; }
   try {
+    facetsChanged();
     await api(`/api/photos/${photo.id}/questions`, { method: "POST", body: { fields: picked, note: text.value } });
     toast("Asked. You'll be told when it's answered.");
     return true;

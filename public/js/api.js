@@ -60,6 +60,8 @@ export async function loadFacets() {
   facetsAt = Date.now();
   return state.facets;
 }
+/** The counts behind the shortcut chips changed here (a question asked or answered): reload them on the next check. */
+export const facetsChanged = () => { facetsAt = 0; };
 /** After changes made elsewhere: reload them, but no more than every 2 minutes per tab. Returns true if reloaded. */
 export async function refreshLists({ people = true } = {}) {
   const now = Date.now(), jobs = [];
