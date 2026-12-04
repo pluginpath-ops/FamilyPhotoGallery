@@ -144,6 +144,19 @@ export function xmpCoord(v, pos, neg) {
 }
 
 /**
+ * A point (someone marked where the face finder found no face) as a face region: a small square, 2% of the picture's
+ * shorter side, centred on the point and kept inside the picture. MWG allows a bare point (x, y with no w, h), but
+ * most programs that read regions skip one, so a tiny square keeps the name where it is. `rw` × `rh` is the upright
+ * picture's size (only its shape matters). Returns { x, y, w, h }, top-left, normalised.
+ */
+export function pointRegion(pt, rw, rh, size = 0.02) {
+  const side = size * Math.min(rw, rh);
+  const w = side / rw, h = side / rh;
+  const clamp = (v, d) => Math.min(1 - d, Math.max(0, v - d / 2));
+  return { x: clamp(pt.x, w), y: clamp(pt.y, h), w, h };
+}
+
+/**
  * p: export record { id, caption, date_text, date_from, date_to, date_precision, date_iso, place, city, state,
  *     country, lat, lng, people: [names], tags: [strings], width, height, faces: [{x,y,w,h,name}] }
  * Face boxes are normalised to the stored (unrotated) pixels, top-left origin.

@@ -4,7 +4,7 @@ import { h, clear, icon, iconButton, toast } from "./ui.js";
 import { renderInfo } from "./editor.js";
 import { downloadOne } from "./download.js";
 import { formatRange } from "./lib/dates.js";
-import { toUpright } from "./lib/faces.js";
+import { toUpright, pointToUpright, pointFromUpright, viewerToPoint } from "./lib/faces.js";
 import { shareDialog } from "./share.js";
 import { setVote } from "./collections.js";
 
@@ -44,7 +44,9 @@ export class Lightbox {
       this.infoBtn = h("button.lb-edit", { type: "button", title: "Info and edit (i)", onclick: () => this.toggleInfo() }, icon("edit"), h("span", "Edit")));
     this.prevBtn = iconButton("left", "Previous", () => this.step(-1), ".lb-nav.prev");
     this.nextBtn = iconButton("right", "Next", () => this.step(1), ".lb-nav.next");
-    this.el.append(h("div.lb-main", this.stage, top, this.prevBtn, this.nextBtn, this.caption), this.info);
+    // While marking where someone is: what to do, with Take away / Cancel.
+    this.markBar = h("div.lb-mark", { hidden: true, role: "status", "aria-live": "polite" });
+    this.el.append(h("div.lb-main", this.stage, top, this.markBar, this.prevBtn, this.nextBtn, this.caption), this.info);
     document.body.append(this.el);
     this.el.classList.toggle("info-open", this.infoOpen);
     try { this.hd = localStorage.getItem("lb-hd") === "1"; } catch { this.hd = false; }
@@ -54,6 +56,7 @@ export class Lightbox {
     this.setupGestures();
     document.addEventListener("keydown", (e) => {
       if (this.el.hidden || e.target.closest("input, textarea, [contenteditable], dialog")) return;
+      if (this.marking && e.key === "Escape") { e.preventDefault(); this.stopMarking(); return; }
       if (e.key === "ArrowLeft") this.step(-1);
       else if (e.key === "ArrowRight") this.step(1);
       else if (e.key === "Escape") this.o.onClose();
@@ -95,14 +98,16 @@ export class Lightbox {
   }
 
   /**
-   * The outline of the face(s) being pointed at in the details, over the contained image. Nothing else is drawn on
-   * the photo: no boxes or names until you point at a face or a name.
+   * The outline of the face(s) being pointed at in the details, over the contained image, or a small marker for a
+   * person marked by a point ("p<person id>"). Nothing else is drawn on the photo: no boxes or names until you point
+   * at a face or a name (or are moving someone's point).
    */
   drawFaces() {
     const p = this.photo;
-    const hl = new Set((this.hl || "").split(",").filter(Boolean).map(Number));
-    const faces = (p?.faces || []).filter((f) => hl.has(f.id));
-    if (!faces.length || this.el.hidden) { clear(this.faceLayer); return; }
+    const hl = new Set((this.hl || "").split(",").filter(Boolean));
+    const faces = (p?.faces || []).filter((f) => hl.has(String(f.id)));
+    const points = (p?.points || []).filter((pt) => hl.has(`p${pt.person_id}`) || (this.marking?.person.id === pt.person_id && this.marking.photo === p.id));
+    if ((!faces.length && !points.length) || this.el.hidden) { clear(this.faceLayer); return; }
     const W = this.stage.clientWidth, H = this.stage.clientHeight;
     const aspect = p.thumb_w / p.thumb_h;
     const rw = W / H > aspect ? H * aspect : W, rh = W / H > aspect ? H : W / aspect;
@@ -110,7 +115,72 @@ export class Lightbox {
     clear(this.faceLayer, faces.map((f) => {
       const b = toUpright(f, p.orientation);
       return h("span.face-outline", { style: { left: `${ox + b.x * rw}px`, top: `${oy + b.y * rh}px`, width: `${b.w * rw}px`, height: `${b.h * rh}px` } });
+    }), points.map((pt) => {
+      const u = pointToUpright(pt, p.orientation);
+      return h("span.point-marker", { style: { left: `${ox + u.x * rw}px`, top: `${oy + u.y * rh}px` } });
     }));
+  }
+
+  // ---------- marking where someone is (when no face was found for them) ----------
+  /** Wait for one tap or click on the photo, and put `person`'s point there (`pt`: their point now, to move it). */
+  startMarking(person, pt) {
+    if (!this.photo) return;
+    const reopen = this.phone() && this.infoOpen;
+    if (reopen) this.setInfo(false); // on a phone the details cover the photo
+    this.marking = { person, photo: this.photo.id, reopen };
+    this.hl = "";
+    this.stage.classList.add("marking");
+    clear(this.markBar,
+      h("span", `${this.phone() ? "Tap" : "Click"} where ${person.name} is`),
+      pt ? h("button", { type: "button", onclick: () => this.savePoint(null) }, "Take away") : null,
+      h("button", { type: "button", onclick: () => this.stopMarking() }, "Cancel"));
+    this.markBar.hidden = false;
+    this.drawFaces();
+  }
+
+  stopMarking() {
+    const m = this.marking;
+    if (!m) return;
+    this.marking = null;
+    this.stage.classList.remove("marking");
+    this.markBar.hidden = true;
+    clear(this.markBar);
+    if (m.reopen && this.id === m.photo) this.setInfo(true);
+    this.drawFaces();
+  }
+
+  /** A tap at viewer pixel (px, py) while marking. */
+  markAt(clientX, clientY) {
+    const p = this.photo;
+    const r = this.stage.getBoundingClientRect();
+    const up = p && viewerToPoint(clientX - r.left, clientY - r.top,
+      { W: this.stage.clientWidth, H: this.stage.clientHeight, aspect: p.thumb_w / p.thumb_h, s: this.z.s, tx: this.z.x, ty: this.z.y });
+    if (!up) { toast(`${this.phone() ? "Tap" : "Click"} on the photo itself`); return; }
+    this.savePoint(pointFromUpright(up, p.orientation));
+  }
+
+  /** Save the point being marked (null takes it away), then show it for a moment. */
+  async savePoint(pt) {
+    const m = this.marking;
+    if (!m || m.saving) return;
+    m.saving = true;
+    try {
+      await api(`/api/photos/${m.photo}/points`, { method: "POST", body: pt ? { person: m.person.id, x: pt.x, y: pt.y } : { person: m.person.id, remove: true } });
+    } catch (e) {
+      m.saving = false;
+      toast(e.message, { error: true });
+      return;
+    }
+    this.stopMarking();
+    toast(pt ? `Marked where ${m.person.name} is` : `Took away where ${m.person.name} is`);
+    if (this.id !== m.photo) return;
+    await this.render(m.photo, true);
+    this.o.onChanged(m.photo);
+    if (pt && this.id === m.photo) {
+      const key = `p${m.person.id}`;
+      this.highlightFaces([key]);
+      setTimeout(() => { if (this.hl === key) this.highlightFaces(null); }, 1600);
+    }
   }
 
   async load(id, force = false) {
@@ -126,7 +196,7 @@ export class Lightbox {
   }
 
   show(id) {
-    if (this.id !== id) this.flushEdits();
+    if (this.id !== id) { this.flushEdits(); this.stopMarking(); }
     this.shareBtn.hidden = !!state.me?.viewer;
     this.infoBtn.title = state.me?.viewer ? "Info (i)" : "Info and edit (i)";
     clear(this.infoBtn, icon(state.me?.viewer ? "info" : "edit"), h("span", state.me?.viewer ? "Info" : "Edit"));
@@ -186,6 +256,7 @@ export class Lightbox {
     clear(this.infoBody, renderInfo(p, {
       onChange: async () => { await this.render(id, true); this.o.onChanged(id); },
       onHover: (ids) => this.highlightFaces(ids),
+      onMark: (person, pt) => this.startMarking(person, pt),
       onDeleted: () => { this.cache.delete(id); this.o.onChanged(id); const ids = this.o.getIds(); ids.length > 1 ? this.step(1) || this.step(-1) : this.o.onClose(); },
     }));
     for (const [key, value] of unsaved) {
@@ -229,6 +300,7 @@ export class Lightbox {
 
   hide() {
     this.flushEdits();
+    this.stopMarking();
     this.el.hidden = true;
     this.id = null;
     document.documentElement.classList.remove("lb-lock");
@@ -335,6 +407,7 @@ export class Lightbox {
       pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (pts.size === 1) start = { x: e.clientX, y: e.clientY, zx: this.z.x, zy: this.z.y, t: Date.now() };
       if (pts.size === 2) {
+        if (start) start.pinched = true;
         const [a, b] = [...pts.values()];
         pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), s: this.z.s };
       }
@@ -358,6 +431,13 @@ export class Lightbox {
       if (pts.size < 2) pinch = null;
       if (pts.size || !start) return;
       const dx = e.clientX - start.x, dy = e.clientY - start.y;
+      // Marking where someone is: a tap or click (not a drag, swipe or pinch) puts the point there.
+      if (this.marking && Math.abs(dx) < 10 && Math.abs(dy) < 10 && !start.pinched) {
+        if (this.z.s === 1) this.img.style.transform = this.thumb.style.transform = "";
+        start = null;
+        this.markAt(e.clientX, e.clientY);
+        return;
+      }
       if (this.z.s === 1) {
         this.img.style.transform = this.thumb.style.transform = "";
         if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy)) this.step(dx < 0 ? 1 : -1);

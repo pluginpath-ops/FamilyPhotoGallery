@@ -58,6 +58,7 @@ export function icon(name) {
     sort: "M7 4v16m0 0l-3-3m3 3l3-3M17 20V4m0 0l-3 3m3-3l3 3",
     shuffle: "M4 7h3c4 0 6 10 10 10h3m0 0l-3-3m3 3l-3 3M4 17h3c1.5 0 2.7-1.4 3.7-3.2M20 7h-3c-1.5 0-2.7 1.4-3.7 3.2M20 7l-3-3m3 3l-3 3",
     move: "M4 6h16v13H4zM12 9v7m0 0l-3-3m3 3l3-3",
+    pin: "M12 21s-6-5.5-6-11a6 6 0 1 1 12 0c0 5.5-6 11-6 11zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z",
   };
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("viewBox", "0 0 24 24");
@@ -118,13 +119,14 @@ export const confirmDialog = (title, text, label = "OK", danger = false) =>
  * Chip input with autocomplete.
  * opts: { values: [{ id, label }], suggest: (query) => [{ id, label, hint, create }], onAdd(item), onRemove(item), placeholder }
  */
-export function chipInput({ values, suggest, onAdd, onRemove, placeholder, provisional }) {
+/** `extra(value)`, if given, adds something (a button) to a chip, before its ×. */
+export function chipInput({ values, suggest, onAdd, onRemove, placeholder, provisional, extra = () => null }) {
   const list = h("ul.suggest", { role: "listbox", hidden: true });
   const input = h("input", { type: "text", placeholder, autocomplete: "off", autocapitalize: "words", enterkeyhint: "done" });
   const chips = h("div.chips" + (provisional ? ".provisional" : ""));
   let items = [], active = 0;
   const render = () => clear(chips, values.map((v) =>
-    h("span.chip", v.label, h("button", { type: "button", "aria-label": `Remove ${v.label}`, onclick: () => onRemove(v) }, "×"))), input);
+    h("span.chip", v.label, extra(v), h("button", { type: "button", "aria-label": `Remove ${v.label}`, onclick: () => onRemove(v) }, "×"))), input);
   const close = () => { list.hidden = true; items = []; };
   const pick = (it) => { if (!it) return; input.value = ""; close(); onAdd(it); };
   const show = () => {

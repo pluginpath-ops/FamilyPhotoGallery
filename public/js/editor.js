@@ -135,6 +135,10 @@ function describeEdit(e) {
   };
   if (e.field === "file") return `${e.author_name || "Someone"} replaced the picture with a better copy`;
   if (e.field === "rotation_old") return `${e.author_name || "Someone"} rotated an earlier copy of the picture`;
+  if (e.field === "point") {
+    const who = state.people.find((p) => p.id === e.person_id)?.name || "someone";
+    return `${e.author_name || "Someone"} ${e.new_value && e.new_value !== "null" ? (e.old_value && e.old_value !== "null" ? "moved" : "marked") : "took away"} where ${who} is`;
+  }
   return `${e.author_name || "Someone"} set ${FIELD_LABELS[e.field] || e.field} to ${val(e.new_value)}`;
 }
 
@@ -201,7 +205,7 @@ export async function rotateMany(ids, delta, onProgress = () => {}) {
  * Render the info panel for `photo` (from GET /api/photos/:id).
  * onChange() is called after a successful save so the caller can reload the photo.
  */
-export function renderInfo(photo, { onChange, onDeleted, onHover = () => {} }) {
+export function renderInfo(photo, { onChange, onDeleted, onHover = () => {}, onMark = null }) {
   if (state.me.viewer) return renderReadOnly(photo, onHover);
   const id = photo.id;
   const me = state.me;
@@ -218,6 +222,14 @@ export function renderInfo(photo, { onChange, onDeleted, onHover = () => {} }) {
 
   const chipDone = async (key, ok, after) => { if (ok) { markSaved(id, key); await after?.(); onChange(); } return ok; };
   const peopleStatus = saveStatus(id, "people");
+  // Someone the face finder missed (back of a head, a profile, a baby): a pin on their chip marks where they are.
+  const pinFor = (v) => {
+    if (!onMark || namedFace(photo, v.id)) return null;
+    const pt = pointOf(photo, v.id);
+    const tip = pt ? `Move or take away where ${v.label} is` : `Mark where ${v.label} is in the photo`;
+    return h(`button.chip-pin${pt ? ".set" : ""}`, { type: "button", "data-tip": tip, "aria-label": tip,
+      onclick: (e) => { e.stopPropagation(); onHover(null); onMark({ id: v.id, name: v.label }, pt); } }, icon("pin"));
+  };
   const peopleField = h(`div.field${photo.provisional.people ? ".provisional" : ""}`, labelRow("Who", peopleStatus),
     chipInput({
       values: photo.people.map((p) => ({ id: p.id, label: p.name })),
@@ -225,15 +237,15 @@ export function renderInfo(photo, { onChange, onDeleted, onHover = () => {} }) {
       suggest: (q) => peopleSuggest(q, photo.people),
       onAdd: chipSaver(peopleStatus, async (it) => chipDone("people", await save(id, { people: { add: [it.create ? { name: it.create } : it.id] } }), it.create ? loadPeople : null)),
       onRemove: chipSaver(peopleStatus, async (it) => chipDone("people", await save(id, { people: { remove: [it.id] } }))),
+      extra: pinFor,
     }), provNote(photo, "people"));
   peopleField.dataset.field = "people";
-  // Pointing at a name outlines that person's face on the photo (when their face is named there).
+  // Pointing at a name outlines that person's face on the photo (when their face is named there), or shows a small
+  // marker where someone marked them.
   const hoverPerson = (e) => {
     const chip = e.target.closest?.(".chip");
     const i = chip ? [...chip.parentElement.querySelectorAll(":scope > .chip")].indexOf(chip) : -1;
-    const person = photo.people[i];
-    const ids = person ? photo.faces.filter((f) => f.status === "named" && f.person_id === person.id).map((f) => f.id) : [];
-    onHover(ids.length ? ids : null);
+    onHover(personMarks(photo, photo.people[i]?.id));
   };
   peopleField.addEventListener("mouseover", hoverPerson);
   peopleField.addEventListener("mouseleave", () => onHover(null));
@@ -312,6 +324,15 @@ export function renderInfo(photo, { onChange, onDeleted, onHover = () => {} }) {
   return h("div.info", banner, dateField, peopleField, facesRow, placeField, caption, tagsField, albumsField, requestsField(photo, onChange), nearbyStrip(photo), actions, dupes, hist, meta);
 }
 
+const namedFace = (photo, pid) => photo.faces.some((f) => f.status === "named" && f.person_id === pid);
+const pointOf = (photo, pid) => (photo.points || []).find((p) => p.person_id === pid) || null;
+/** What to show on the photo for a person: their named faces' ids, else "p<id>" for their point, else null. */
+function personMarks(photo, pid) {
+  if (!pid) return null;
+  const ids = photo.faces.filter((f) => f.status === "named" && f.person_id === pid).map((f) => f.id);
+  return ids.length ? ids : pointOf(photo, pid) ? [`p${pid}`] : null;
+}
+
 /**
  * ✓ (yes, it's the suggested person) and ✗ (not a face) on an unconfirmed face, so neither needs the dialog.
  * `done` runs after either one worked.
@@ -378,7 +399,8 @@ function renderReadOnly(photo, onHover = () => {}) {
   const named = photo.faces.filter((f) => f.status === "named");
   return h("div.info.read-only",
     row("When", ...when),
-    row("Who", photo.people.length ? h("div.ro-chips", photo.people.map((p) => h("a.chip", { href: `#/?person=${p.id}` }, p.name))) : null),
+    row("Who", photo.people.length ? h("div.ro-chips", photo.people.map((p) => h("a.chip", { href: `#/?person=${p.id}`,
+      onmouseenter: () => onHover(personMarks(photo, p.id)), onmouseleave: () => onHover(null) }, p.name))) : null),
     named.length ? h("div.face-row", named.map((f) => h("a.face-chip.named", { href: `#/?person=${f.person_id}`, title: f.name,
       onmouseenter: () => onHover([f.id]), onmouseleave: () => onHover(null) },
       h("img", { src: `/img/${f.crop_key}`, alt: "", loading: "lazy" }), h("span", f.name)))) : null,

@@ -1,11 +1,12 @@
 import { HttpError, json, rawJson, body, parseJson, placeholders, randomId, cleanMidSpec, cachedJson, forgetCachedJson } from "./util.js";
 import { requireUploader, requireAdmin, canView, uploadExif, midSpec } from "./auth.js";
 import { buildFtsQuery, applyPhotoEdits, ftsStatements, bumpRev, currentValue } from "./edits.js";
-import { buildHeader } from "./metadata.js";
+import { buildHeader, pointRegion } from "./metadata.js";
 import { checkStripped, swapsAxes } from "../public/js/lib/jpeg.js";
 import { photoFilename, nameKey } from "../public/js/lib/names.js";
 import { parseWhen } from "../public/js/lib/dates.js";
-import { toUpright } from "../public/js/lib/faces.js";
+import { toUpright, pointToUpright } from "../public/js/lib/faces.js";
+import { photoPoints } from "./points.js";
 import { cleanFingerprint, cleanMatches, pairStatements, lookalikes } from "./dupes.js";
 import { whoKey } from "./collections.js";
 import { betterCopyDone, openRequests } from "./requests.js";
@@ -216,9 +217,12 @@ export async function getPhoto(env, device, id) {
   const p = await loadPhoto(env, id);
   if (p.deleted_at && !device.is_admin) throw new HttpError(404, "This photo is in the trash");
   const ids = parseJson(p.people_json, []);
-  const [people, history, faces, dupes, heads, albums, mine, nearby, requests, taken] = await Promise.all([
+  const [people, history, faces, dupes, heads, albums, mine, nearby, requests, taken, points] = await Promise.all([
     peopleFor(env, ids),
-    env.DB.prepare("SELECT id, field, old_value, new_value, author_name, status, created_at FROM edits WHERE entity = 'photo' AND entity_id = ? ORDER BY id DESC LIMIT 40").bind(id).all(),
+    // The photo's own edits, and where people were marked on it (field 'point', with the person).
+    env.DB.prepare(`SELECT * FROM (SELECT id, field, old_value, new_value, author_name, status, created_at, NULL AS person_id FROM edits WHERE entity = 'photo' AND entity_id = ?1
+      UNION ALL SELECT e.id, 'point', e.old_value, e.new_value, e.author_name, e.status, e.created_at, pt.person_id FROM edits e JOIN photo_points pt ON pt.id = e.entity_id
+        WHERE e.entity = 'point' AND pt.photo_id = ?1) ORDER BY id DESC LIMIT 40`).bind(id).all(),
     env.DB.prepare(`SELECT f.id, f.x, f.y, f.w, f.h, f.status, f.crop_key, f.person_id, pe.name, ps.id AS suggest_id, ps.name AS suggest_name
       FROM faces f LEFT JOIN people pe ON pe.id = f.person_id
       LEFT JOIN face_clusters c ON c.id = f.cluster_id LEFT JOIN people ps ON ps.id = c.person_id AND ps.hidden = 0 AND f.status = 'detected'
@@ -237,6 +241,7 @@ export async function getPhoto(env, device, id) {
     p.date_from ? env.DB.prepare(`WITH r AS (SELECT id, ROW_NUMBER() OVER (${DATE_ORDER}) AS n FROM photos p WHERE p.date_from IS NOT NULL AND p.deleted_at IS NULL)
       SELECT json_group_array(json(x.r)) AS j FROM (SELECT ${ROW} AS r FROM r JOIN photos p ON p.id = r.id
         WHERE r.n BETWEEN (SELECT n FROM r WHERE id = ?1) - ${NEARBY} AND (SELECT n FROM r WHERE id = ?1) + ${NEARBY} ORDER BY r.n) x`).bind(id).first() : null,
+    photoPoints(env, id, ids),
   ]);
   const out = {
     id: p.id, sha256: p.sha256, width: p.width, height: p.height, bytes: p.bytes, orientation: p.orientation,
@@ -246,7 +251,7 @@ export async function getPhoto(env, device, id) {
     people, tags: parseJson(p.tags_json, []), provisional: parseJson(p.provisional_json, {}),
     deleted_at: p.deleted_at, delete_flagged_by: p.delete_flagged_by, uploaded_at: p.uploaded_at, batch_id: p.batch_id, faces_scanned: p.faces_scanned,
     // A replaced picture's record holds file names, which only the admin sees.
-    history: device.is_admin ? history.results : history.results.map((e) => (e.field === "file" ? { ...e, old_value: null, new_value: null } : e)), faces: faces.results, dupes, albums: albums.results, stars: p.stars || 0, starred: !!mine?.star, downs: p.downs || 0, downed: !!mine?.down,
+    history: device.is_admin ? history.results : history.results.map((e) => (e.field === "file" ? { ...e, old_value: null, new_value: null } : e)), faces: faces.results, points, dupes, albums: albums.results, stars: p.stars || 0, starred: !!mine?.star, downs: p.downs || 0, downed: !!mine?.down,
     sizes: { original: p.bytes, display: heads[0]?.size ?? null, mid: heads[1]?.size ?? null },
     nearby: parseJson(nearby?.j, []), taken: parseJson(taken?.j, []),
     requests, replaced_at: p.replaced_at,
@@ -302,18 +307,24 @@ export async function takeOver(request, env, device, id) {
 // ---------- download with metadata written in ----------
 export async function exportRecord(env, p) {
   const ids = parseJson(p.people_json, []);
-  const [people, faces] = await Promise.all([
+  const [people, faces, points] = await Promise.all([
     peopleFor(env, ids),
-    env.DB.prepare("SELECT f.x, f.y, f.w, f.h, pe.name FROM faces f JOIN people pe ON pe.id = f.person_id WHERE f.photo_id = ? AND f.status = 'named'").bind(p.id).all(),
+    env.DB.prepare("SELECT f.x, f.y, f.w, f.h, f.person_id, pe.name FROM faces f JOIN people pe ON pe.id = f.person_id WHERE f.photo_id = ? AND f.status = 'named'").bind(p.id).all(),
+    photoPoints(env, p.id, ids),
   ]);
+  const rw = swapsAxes(p.orientation || 1) ? p.height : p.width, rh = swapsAxes(p.orientation || 1) ? p.width : p.height;
+  const named = new Set(faces.results.map((f) => f.person_id));
+  const byId = new Map(people.map((x) => [x.id, x.name]));
   const r = {
     id: p.id, caption: p.caption, date_text: p.date_text, date_from: p.date_from, date_to: p.date_to, date_precision: p.date_precision, date_iso: p.date_iso,
     place: p.place, city: p.city, state: p.state, country: p.country, lat: p.lat, lng: p.lng,
     people: people.map((x) => x.name), tags: parseJson(p.tags_json, []), width: p.width, height: p.height, orientation: p.orientation,
     // MWG regions are written relative to the upright (displayed) image.
-    faces: faces.results.map((f) => ({ ...toUpright(f, p.orientation), name: f.name })),
-    region_w: swapsAxes(p.orientation || 1) ? p.height : p.width,
-    region_h: swapsAxes(p.orientation || 1) ? p.width : p.height,
+    // Points (someone marked where no face was found) go in as a small square region around the point.
+    faces: [...faces.results.map((f) => ({ ...toUpright(f, p.orientation), name: f.name })),
+      ...points.filter((pt) => !named.has(pt.person_id)).map((pt) => ({ ...pointRegion(pointToUpright(pt, p.orientation), rw, rh), name: byId.get(pt.person_id) }))],
+    region_w: rw,
+    region_h: rh,
   };
   r.filename = photoFilename(r);
   return r;

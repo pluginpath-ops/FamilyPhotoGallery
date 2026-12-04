@@ -79,6 +79,8 @@ export async function mergePeople(request, env, device) {
   await env.DB.batch([
     env.DB.prepare("UPDATE people SET hidden = 1, merged_into = ? WHERE id = ?").bind(into, from),
     env.DB.prepare("UPDATE faces SET person_id = ? WHERE person_id = ?").bind(into, from),
+    // Their points too (where both were marked on one photo, the kept person's point stays).
+    env.DB.prepare("UPDATE OR IGNORE photo_points SET person_id = ? WHERE person_id = ?").bind(into, from),
     env.DB.prepare("INSERT OR IGNORE INTO face_not (face_id, person_id, device_id, created_at) SELECT face_id, ?, device_id, created_at FROM face_not WHERE person_id = ?").bind(into, from),
     env.DB.prepare("DELETE FROM face_not WHERE person_id = ?").bind(from),
     env.DB.prepare("UPDATE people SET cover_face_id = ? WHERE id = ? AND cover_face_id IS NULL").bind(a.cover_face_id, into),

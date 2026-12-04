@@ -2,6 +2,14 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 16, date: "2026-12-04", title: "Show where someone is, even without a face",
+    items: [
+      "When someone in a photo has no face found for them (the back of a head, a profile, someone tiny or blurry, a baby), tap the pin next to their name in the details, then tap where they are in the photo.",
+      "On a computer, point at their name to see a small ring where they are. Nothing is drawn over the photo otherwise.",
+      "Tap the pin again to move it or take it away.",
+    ],
+  },
+  {
     id: 14, date: "2026-12-04", title: "Faces, with more to go on",
     items: [
       "When naming a group of faces on the People page, tap Photo under a face to see the whole picture it came from (handy for blurry faces and children).",

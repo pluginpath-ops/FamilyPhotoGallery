@@ -8,6 +8,7 @@ import * as people from "./people.js";
 import * as admin from "./admin.js";
 import * as requests from "./requests.js";
 import * as faces from "./faces.js";
+import * as points from "./points.js";
 import * as dupes from "./dupes.js";
 import * as coll from "./collections.js";
 
@@ -62,6 +63,7 @@ const routes = [
   ["POST", /^\/api\/faces\/reject$/, ({ request, env, device }) => faces.rejectFaces(request, env, device)],
   ["POST", /^\/api\/faces\/split$/, ({ request, env, device }) => faces.splitFaces(request, env, device)],
   ["GET", /^\/api\/faces\/learn$/, ({ env, url }) => faces.learnData(env, url)],
+  ["POST", /^\/api\/photos\/(\d+)\/points$/, ({ request, env, device }, id) => points.setPoint(request, env, device, Number(id))],
   ["POST", /^\/api\/faces\/regroup$/, ({ request, env, device }) => faces.saveRegroup(request, env, device)],
 
   ["GET", /^\/api\/dupes\/fingerprints$/, ({ request, env, device }) => dupes.fingerprints(request, env, device)],

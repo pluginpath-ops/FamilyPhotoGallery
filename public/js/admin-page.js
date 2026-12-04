@@ -117,6 +117,7 @@ async function edits(body) {
     if (field === "people" && Array.isArray(v)) return v.map((id) => state.people.find((p) => p.id === id)?.name || `#${id}`).join(", ") || "—";
     if ((field === "rotation" || field === "rotation_old") && v?.o) return `orientation ${v.o}`;
     if (field === "file" && v?.sha) return `${v.w} × ${v.h} picture (${fmtBytes(v.bytes)})`;
+    if (field === "xy" && v && "x" in v) return `marked at ${Math.round(v.x * 100)}%, ${Math.round(v.y * 100)}%`;
     if (field === "person" && v && "s" in v) return v.s === "rejected" ? "not a face" : v.p ? state.people.find((p) => p.id === v.p)?.name || `#${v.p}` : "unnamed";
     return typeof v === "object" ? JSON.stringify(v).slice(0, 80) : String(v).slice(0, 80);
   };
@@ -125,7 +126,7 @@ async function edits(body) {
     list.length ? h("ul.edit-log", list.map((e) => h(`li.${e.status}`,
       e.thumb_key ? h("a", { href: `#/?photo=${e.photo_id}` }, h("img", { src: `/img/${e.thumb_key}`, alt: "", loading: "lazy" })) : h("span.ph", "👤"),
       h("div",
-        h("strong", e.author_name || e.device_name || "Someone"), ` changed ${e.entity === "person" ? `person “${e.person_name}” ` : e.entity === "face" ? "a face" : ""}${e.entity === "face" ? "" : e.field}: `,
+        h("strong", e.author_name || e.device_name || "Someone"), e.entity === "point" ? ` changed where ${e.person_name || "someone"} is: ` : ` changed ${e.entity === "person" ? `person “${e.person_name}” ` : e.entity === "face" ? "a face" : ""}${e.entity === "face" ? "" : e.field}: `,
         h("span.old", val(e.old_value, e.field)), " → ", h("span.new", val(e.new_value, e.field)),
         h("br"), h("small", `${timeAgo(e.created_at)} · ${e.status}`)),
       e.status !== "reverted" ? h("button", {

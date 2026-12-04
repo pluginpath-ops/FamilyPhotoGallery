@@ -380,6 +380,19 @@ div.actions button { padding: 4px 10px; min-height: 30px; font-size: 13px; }
 .lb-faces { position: absolute; inset: 0; pointer-events: none; }
 .lb-stage.zoomed .lb-faces { display: none; }
 .face-outline { position: absolute; border: 3px solid #ffd54a; border-radius: 6px; box-shadow: 0 0 0 1px rgba(0,0,0,.5), 0 0 12px rgba(255,213,74,.55); }
+/* Where someone was marked (no face found for them): a small ring, shown only while pointing at their name. */
+.point-marker { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; border: 3px solid #ffd54a; border-radius: 50%; box-shadow: 0 0 0 1px rgba(0,0,0,.5), 0 0 10px rgba(255,213,74,.6), inset 0 0 0 1px rgba(0,0,0,.4); }
+.point-marker::after { content: ""; position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px; border-radius: 50%; background: #ffd54a; }
+.lb-stage.marking, .lb-stage.marking img { cursor: crosshair; }
+.lb-mark { position: absolute; z-index: 5; top: calc(max(8px, env(safe-area-inset-top)) + 52px); left: 50%; transform: translateX(-50%); max-width: calc(100% - 32px);
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center; padding: 8px 10px 8px 16px; border-radius: 999px; background: rgba(20,20,20,.88); color: #fff; font-size: 14px; box-shadow: 0 4px 18px rgba(0,0,0,.45); }
+.lb-mark[hidden] { display: none; }
+.lb-mark button { min-height: 32px; padding: 4px 12px; border-radius: 999px; border: 1px solid rgba(255,255,255,.35); background: transparent; color: #fff; font-size: 13px; }
+.lb-mark button:hover { background: rgba(255,255,255,.15); }
+.chip .chip-pin { display: inline-grid; place-items: center; padding: 0 3px; color: var(--fg-2); opacity: .55; }
+.chip .chip-pin .icon { width: 15px; height: 15px; }
+.chip .chip-pin:hover, .chip .chip-pin:focus-visible { opacity: 1; color: var(--accent); }
+.chip .chip-pin.set { opacity: 1; color: var(--accent); }
 .lb-top .icon-btn.on { background: rgba(255,255,255,.25); }
 .scan-pill { position: fixed; left: 12px; bottom: calc(var(--bottom-h) + 12px + env(safe-area-inset-bottom)); z-index: 60; display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px; background: var(--bg-2); border: 1px solid var(--line); box-shadow: var(--shadow); font-size: 13px; }
 .face-dialog { display: grid; gap: 12px; justify-items: center; }

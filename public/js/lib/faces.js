@@ -31,6 +31,38 @@ export const toUpright = (box, o = 1) => mapBox(box, o || 1);
 /** Upright box (e.g. found on the upright display copy) → stored-frame box. */
 export const fromUpright = (box, o = 1) => mapBox(box, INVERSE[o] || o || 1);
 
+// ---------- points: where someone is when no face was found for them ----------
+// Stored like face boxes (normalised, in the original's stored frame), so they turn with the photo.
+
+/** A point { x, y } inside the picture (0..1), rounded to 4 places (about a pixel on a 10,000 px scan), or null. */
+export function cleanPoint(x, y) {
+  if ([x, y].some((v) => v === null || v === undefined || v === "" || typeof v === "boolean")) return null;
+  x = Number(x); y = Number(y);
+  if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x > 1 || y < 0 || y > 1) return null;
+  const r = (v) => Math.round(v * 1e4) / 1e4;
+  return { x: r(x), y: r(y) };
+}
+/** Stored-frame point → upright (as displayed). */
+export const pointToUpright = (pt, o = 1) => { const [x, y] = mapPoint(pt.x, pt.y, o || 1); return { x, y }; };
+/** Upright point (where someone tapped on the displayed photo) → stored frame. */
+export const pointFromUpright = (pt, o = 1) => { const [x, y] = mapPoint(pt.x, pt.y, INVERSE[o] || o || 1); return { x, y }; };
+
+/**
+ * Where the upright picture sits in a W×H viewer that shows it whole ("contain"), centred, then zoomed by `s` about the
+ * viewer's centre and moved by (tx, ty): { left, top, width, height } in viewer pixels.
+ */
+export function shownRect({ W, H, aspect, s = 1, tx = 0, ty = 0 }) {
+  const rw = W / H > aspect ? H * aspect : W, rh = W / H > aspect ? H : W / aspect;
+  const cx = W / 2, cy = H / 2;
+  return { left: cx + tx + s * ((W - rw) / 2 - cx), top: cy + ty + s * ((H - rh) / 2 - cy), width: rw * s, height: rh * s };
+}
+/** A viewer pixel (px, py) → upright normalised point on the picture, or null when it's off the picture. */
+export function viewerToPoint(px, py, view) {
+  const r = shownRect(view);
+  const x = (px - r.left) / r.width, y = (py - r.top) / r.height;
+  return x >= 0 && x <= 1 && y >= 0 && y <= 1 ? { x, y } : null;
+}
+
 /** Euclidean distance between two descriptors (Float32Array or arrays). */
 export function distance(a, b) {
   let s = 0;
