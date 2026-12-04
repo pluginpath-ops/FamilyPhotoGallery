@@ -305,18 +305,23 @@ export function renderInfo(photo, { onChange, onDeleted }) {
 }
 
 /**
- * Uploaded around the same time: thumbnails of the photos uploaded just before and after this one. Tapping one opens it
- * in a list of everything uploaded around then, in upload order, so the arrows walk through that upload.
+ * Taken / uploaded around the same time: thumbnails of the photos just before and after this one in date order or in
+ * upload order. Tapping one opens it in a list of everything from around then, in that order, so the arrows walk on.
  */
 function nearbyStrip(photo) {
-  const rows = (photo.nearby || []);
-  if (rows.length < 2) return null;
-  const near = (extra = "") => `#/?near=${photo.id}${extra}`;
+  return [
+    aroundStrip(photo, photo.taken, "dnear", "Taken around then"),
+    aroundStrip(photo, photo.nearby, "near", "Uploaded around then", photo.batch_id ? [" · ", h("a", { href: `#/?batch=${encodeURIComponent(photo.batch_id)}` }, "Same upload")] : null),
+  ];
+}
+
+function aroundStrip(photo, rows, param, label, extra = null) {
+  if (!rows || rows.length < 2) return null;
+  const link = (more = "") => `#/?${param}=${photo.id}${more}`;
   return h("div.field.nearby",
-    h("span.lbl-row", h("span.lbl", "Uploaded around then"),
-      h("small", h("a", { href: near() }, "See all"), photo.batch_id ? [" · ", h("a", { href: `#/?batch=${encodeURIComponent(photo.batch_id)}` }, "Same upload")] : null)),
+    h("span.lbl-row", h("span.lbl", label), h("small", h("a", { href: link() }, "See all"), extra)),
     h("div.nearby-strip", rows.map((r) => h(`a.nearby-tile${r[0] === photo.id ? ".current" : ""}`, {
-      href: r[0] === photo.id ? near() : near(`&photo=${r[0]}`), title: `#${r[0]}`, "aria-label": r[0] === photo.id ? "This photo" : `Photo ${r[0]}`,
+      href: r[0] === photo.id ? link() : link(`&photo=${r[0]}`), title: `#${r[0]}`, "aria-label": r[0] === photo.id ? "This photo" : `Photo ${r[0]}`,
       style: { aspectRatio: `${r[2]} / ${r[3]}` },
     }, h("img", { src: thumbUrl(r[1]), alt: "", loading: "lazy" })))));
 }

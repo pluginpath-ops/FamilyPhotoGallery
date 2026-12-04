@@ -5,6 +5,7 @@ import { api, state, loadPeople, loadFacets, loadCollections, refreshLists, matc
 import { setStars, setVote, addToAlbumDialog, moveToAlbumDialog, renderAlbumsPage, editAlbumDialog } from "./collections.js";
 import { h, clear, $, icon, iconButton, toast, dialog, confirmDialog, chipInput } from "./ui.js";
 import { Grid, R } from "./grid.js";
+import { parseWhen } from "./lib/dates.js";
 import { Lightbox } from "./lightbox.js";
 import { bulkEdit, rotateMany } from "./editor.js";
 import { fixCrops } from "./faces.js";
@@ -15,7 +16,7 @@ import { renderAdminPage } from "./admin-page.js";
 import { shareDialog } from "./share.js";
 
 const app = $("#app");
-const LIST_PARAMS = ["q", "newer", "near", "person", "pmode", "group", "album", "starred", "down", "requests", "with", "added", "tag", "place", "decade", "needs", "batch", "sort", "trash"];
+const LIST_PARAMS = ["q", "newer", "near", "dnear", "when", "person", "pmode", "group", "album", "starred", "down", "requests", "with", "added", "tag", "place", "decade", "needs", "batch", "sort", "trash"];
 let listSince = null; // where the "uploaded since" filter starts, as the server worked it out
 let grid, lightbox, view, listKey = null, listRows = [], pollTimer, searchInput, selBar, chipsBar, jumpBar, countEl, toolsEl;
 
@@ -102,6 +103,9 @@ function renderShell() {
     const q = searchInput.value.trim().toLowerCase();
     const items = [];
     if (q) {
+      // "June", "summer", "August 1993", "Christmas in the 80s": a When filter (by the photo's date, not words in it).
+      const w = parseWhen(q);
+      if (w) items.push({ label: w.label, kind: "When", set: { when: searchInput.value.trim(), q: null } });
       // Picking a person adds them to anyone already chosen: photos with all of them together.
       const chosen = route().path === "/" ? route().params.getAll("person") : [];
       for (const p of matchPeople(q).filter((p) => !chosen.includes(String(p.id))).slice(0, 4)) {
@@ -121,7 +125,16 @@ function renderShell() {
     t = setTimeout(() => { if (route().path === "/") setParams({ q: searchInput.value.trim() || null }, { replace: true }); }, 450);
   });
   searchInput.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") { clearTimeout(t); suggest.hidden = true; searchInput.blur(); if (route().path !== "/") location.hash = `#/?q=${encodeURIComponent(searchInput.value.trim())}`; else setParams({ q: searchInput.value.trim() || null }); }
+    if (e.key === "Enter") {
+      clearTimeout(t); suggest.hidden = true; searchInput.blur();
+      const text = searchInput.value.trim();
+      // Months, seasons and holidays (any year), or a month of a year: filter by date. Plain years and decades stay
+      // a word search, which also finds them in captions and tags.
+      const w = parseWhen(text);
+      const set = w && (w.months || !/^\d{4}s?$|^'?\d0s$/.test(text.toLowerCase())) ? { when: text, q: null } : { q: text || null };
+      if (set.when) searchInput.value = "";
+      if (route().path !== "/") location.hash = `#/?${new URLSearchParams(Object.entries(set).filter(([, v]) => v)).toString()}`; else setParams(set);
+    }
     if (e.key === "Escape") suggest.hidden = true;
   });
   searchInput.addEventListener("blur", () => setTimeout(() => (suggest.hidden = true), 150));
@@ -163,8 +176,9 @@ function listQuery(params) {
 }
 const isUnfiltered = (params) => LIST_PARAMS.every((k) => k === "sort" || !params.get(k));
 // The order: shuffled unless chosen; lists about uploads (new since your visit, a batch, around a photo) in upload order.
-const SORTS = [["random", "Shuffled"], ["date", "By date"], ["added", "Newest uploads first"], ["upload", "Upload order"]];
-const defaultSort = (params) => (params.get("newer") || params.get("batch") || params.get("near") ? "upload" : "random");
+const SORTS = [["random", "Shuffle"], ["date", "Date: Oldest to Newest"], ["date_desc", "Date: Newest to Oldest"], ["upload", "Upload: Oldest to Newest"],
+  ["added", "Upload: Newest to Oldest"], ["place", "Location: A → Z"], ["place_desc", "Location: Z → A"], ["people", "People: Most to Least"]];
+const defaultSort = (params) => (params.get("newer") || params.get("batch") || params.get("near") ? "upload" : params.get("dnear") ? "date" : "random");
 const sortOf = (params) => (SORTS.some(([v]) => v === params.get("sort")) ? params.get("sort") : defaultSort(params));
 
 function renderPhotosView(params) {
@@ -177,7 +191,7 @@ function renderPhotosView(params) {
   const tools = toolsEl = h("div.tools",
     countEl,
     h("span.spacer"),
-    h("button.tool", { type: "button", onclick: filtersDialog, title: "Filter by people, place or when uploaded" }, icon("filter"), "Filters"),
+    h("button.tool", { type: "button", onclick: filtersDialog, title: "Filter by people, place, when taken or when uploaded" }, icon("filter"), "Filters"),
     h("label.tool", icon("sort"), sortSel),
     sort === "random" ? h("button.tool.icon-only", { type: "button", title: "Shuffle again", "aria-label": "Shuffle again", onclick: () => { reshuffle(); grid.setData(listRows, "random"); window.scrollTo(0, 0); } }, icon("shuffle")) : null,
     h("button.tool", { type: "button", onclick: () => grid.setSelecting(!grid.selecting), title: "Select photos" }, icon("select"), "Select"));
@@ -200,6 +214,8 @@ function renderChips(params) {
   if (params.get("q")) chip(`“${params.get("q")}”`, "q");
   if (params.get("newer")) chip("✨ New since your last visit", "newer");
   if (params.get("near")) chip(`⏱ Uploaded around the same time as #${params.get("near")}`, "near");
+  if (params.get("dnear")) chip(`📅 Taken around the same time as #${params.get("dnear")}`, "dnear");
+  if (params.get("when")) chip(`📅 ${parseWhen(params.get("when"))?.label || params.get("when")}`, "when");
   const persons = params.getAll("person");
   const any = params.get("pmode") === "any";
   persons.forEach((id, i) => chip(`${i ? (any ? "or " : "+ ") : "👤 "}${personName(Number(id))}`, "person", id));
@@ -283,22 +299,28 @@ async function filtersDialog() {
   const albumSel = sel([["", "Any album or none"], ...state.collections.albums.map((a) => [String(a.id), `${a.name} (${a.n})`])], params.get("album"));
   const starSel = sel([["", "Starred or not"], ["me", "My stars"], ["any", "Starred by anyone"]], params.get("starred"));
   const downSel = sel([["", "Show them"], ["hide", "Hide them"], ["any", "Only those (anyone's)"], ["me", "Only my thumbs down"]], params.get("down"));
+  const whenHint = h("small.muted.when-hint");
+  const showWhen = () => { const w = parseWhen(whenIn.value); whenHint.textContent = !whenIn.value.trim() ? "" : w ? `→ ${w.label}` : "Not a date I understand"; };
+  const whenIn = h("input", { type: "text", value: params.get("when") || "", placeholder: "June, summer, August 1993, Christmas in the 80s…", autocomplete: "off", oninput: showWhen });
+  showWhen();
   const r = await dialog("Filters", h("div.filters-form",
     h("label.field", h("span.lbl", "These people"), pickerWrap),
     h("label.field", h("span.lbl", "Photos with"), modeSel),
     state.collections.groups.length ? h("label.field", h("span.lbl", "People group (anyone in it)"), groupSel) : null,
     h("label.field", h("span.lbl", "People"), withSel),
     h("label.field", h("span.lbl", "Place"), placeSel),
+    h("label.field", h("span.lbl", "When taken"), whenIn, whenHint),
     state.collections.albums.length ? h("label.field", h("span.lbl", "Album"), albumSel) : null,
     state.me.viewer ? null : h("label.field", h("span.lbl", "Stars"), starSel),
     state.me.viewer ? null : h("label.field", h("span.lbl", "Thumbs down"), downSel),
     h("label.field", h("span.lbl", "Uploaded"), addedSel),
     h("p.muted", "“Since my last edits” counts from your last edit made more than a day ago, on any browser signed in with your name.")),
   [{ label: "Clear all", value: "clear" }, { label: "Cancel", value: false }, { label: "Show photos", value: true, primary: true }]);
-  if (r === "clear") return setParams({ person: null, pmode: null, group: null, album: null, starred: null, down: null, requests: null, with: null, place: null, added: null, tag: null, decade: null, needs: null, q: null });
+  if (r === "clear") return setParams({ person: null, pmode: null, group: null, album: null, starred: null, down: null, requests: null, with: null, place: null, when: null, dnear: null, added: null, tag: null, decade: null, needs: null, q: null });
   if (r !== true) return;
   setParams({ person: people.map((p) => p.id), pmode: people.length > 1 ? modeSel.value || null : null, group: groupSel.value || null, album: albumSel.value || null,
-    starred: starSel.value || null, down: downSel.value || null, with: withSel.value || null, place: placeSel.value || null, added: addedSel.value || null });
+    starred: starSel.value || null, down: downSel.value || null, with: withSel.value || null, place: placeSel.value || null,
+    when: parseWhen(whenIn.value) ? whenIn.value.trim() : null, added: addedSel.value || null });
 }
 
 function renderJump(params) {
@@ -309,7 +331,7 @@ function renderJump(params) {
     if (params.get("decade") || decades.length < 2) return clear(jumpBar);
     return clear(jumpBar, decades.map((d) => h("button", { type: "button", title: `Only the ${d.v}s`, onclick: () => setParams({ decade: d.v }) }, `${d.v}s`)));
   }
-  if (sort !== "date") return clear(jumpBar);
+  if (sort !== "date" && sort !== "date_desc") return clear(jumpBar);
   const secs = grid.sections();
   if (secs.length < 2) return clear(jumpBar);
   clear(jumpBar, secs.map((s) => h("button", { type: "button", onclick: () => grid.scrollToSection(s.key) }, s.label)));
@@ -332,7 +354,8 @@ async function loadList(params) {
     grid.setData(listRows, sortOf(params));
     countEl.textContent = `${listRows.length.toLocaleString()} photo${listRows.length === 1 ? "" : "s"}`;
     renderJump(params);
-    if (params.get("near")) grid.scrollToPhoto(Number(params.get("photo") || params.get("near")), Number(params.get("near")));
+    const centre = params.get("near") || params.get("dnear");
+    if (centre) grid.scrollToPhoto(Number(params.get("photo") || centre), Number(centre));
     if (lightbox?.isOpen) lightbox.updateNav(); // the list it steps through has just arrived
     // ?select=all (from the Upload page's "Review this batch"): start with every photo selected, ready to edit.
     if (params.get("select") === "all" && listRows.length && !state.me.viewer) {

@@ -111,8 +111,12 @@ nav.bottom { display: none; }
 .tools .count { color: var(--fg-2); font-size: 14px; }
 .tool { background: none; border: 0; padding: 6px 8px; min-height: 34px; color: var(--fg-2); font-size: 14px; }
 .tool .icon { width: 18px; height: 18px; }
-label.tool { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
-.tool-select { appearance: none; -webkit-appearance: none; background: none; border: 0; padding: 0 2px; color: inherit; font: inherit; cursor: pointer; max-width: 11em; }
+/* The order menu: the select covers the whole button (icon included), so tapping the arrows opens it too. */
+label.tool { display: inline-flex; align-items: center; position: relative; padding: 0; }
+label.tool > .icon { position: absolute; left: 8px; top: 50%; translate: 0 -50%; pointer-events: none; }
+.tool-select { appearance: none; -webkit-appearance: none; background: none; border: 0; padding: 6px 8px 6px 30px; min-height: 34px; color: inherit; font: inherit; cursor: pointer; max-width: 15em; text-overflow: ellipsis; }
+@media (max-width: 520px) { .tool-select { max-width: 10.5em; } }
+.when-hint { display: block; min-height: 1.3em; margin-top: 2px; }
 .tool-select:focus-visible { outline: 2px solid var(--accent); border-radius: 4px; }
 .tool.icon-only { padding: 6px; }
 .tile.marked { outline: 3px solid var(--accent); outline-offset: -3px; z-index: 1; }

@@ -2,6 +2,14 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 13, date: "2026-12-04", title: "More ways to find and order photos",
+    items: [
+      "Search by when: type \"June\", \"summer\", \"Christmas\" (any year), \"August 1993\" or \"Christmas in the 80s\" and pick When, or press Enter. It's also in Filters → When taken.",
+      "More orders: date or upload, oldest or newest first; by location, A to Z or Z to A; or the photos with the most people first. Tapping the arrows opens the menu too.",
+      "In a photo's details: the photos taken just before and after it, next to the ones uploaded around then. Tap one to go through that time in order.",
+    ],
+  },
+  {
     id: 12, date: "2026-12-04", title: "Dates from the files, and faces that turn",
     items: [
       "Whoever uploaded photos can fill in their When from the files' own dates: select them, Edit, then Use file dates… It shows the dates first, and only fills photos without a When unless you say so.",

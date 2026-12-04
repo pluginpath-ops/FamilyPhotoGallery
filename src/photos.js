@@ -4,6 +4,7 @@ import { buildFtsQuery, applyPhotoEdits, ftsStatements, bumpRev, currentValue } 
 import { buildHeader } from "./metadata.js";
 import { checkStripped, swapsAxes } from "../public/js/lib/jpeg.js";
 import { photoFilename, nameKey } from "../public/js/lib/names.js";
+import { parseWhen } from "../public/js/lib/dates.js";
 import { toUpright } from "../public/js/lib/faces.js";
 import { cleanFingerprint, cleanMatches, pairStatements, lookalikes } from "./dupes.js";
 import { whoKey } from "./collections.js";
@@ -81,6 +82,21 @@ async function filters(env, device, sp) {
   if (sp.get("down") === "any") where.push("p.downs > 0");
   if (sp.get("down") === "hide") where.push("p.downs = 0");
   if (sp.get("down") === "me" && !device.viewer) { where.push("EXISTS (SELECT 1 FROM downs d WHERE d.photo_id = p.id AND d.who = ?)"); binds.push(whoKey(device)); }
+  // when=<text>: dated within a span ("August 1993", "the 1970s"), and/or in given months of any year ("June", "summer",
+  // "Christmas"): the photo's whole date range has to fall in those months, and span no more than a season.
+  const when = parseWhen(sp.get("when"));
+  if (when?.from) { where.push("p.date_from >= ? AND p.date_to <= ?"); binds.push(when.from, when.to); }
+  if (when?.months) {
+    const ms = when.months.join(",");
+    where.push(`p.date_from IS NOT NULL AND julianday(p.date_to) - julianday(p.date_from) <= 92
+      AND CAST(strftime('%m', p.date_from) AS INTEGER) IN (${ms}) AND CAST(strftime('%m', p.date_to) AS INTEGER) IN (${ms})`);
+  }
+  // dnear=<id>: dated around the same time as that photo (this many either side of it in date order).
+  if (sp.get("dnear")) {
+    where.push(`p.id IN (WITH r AS (SELECT id, ROW_NUMBER() OVER (${DATE_ORDER}) AS n FROM photos p WHERE p.date_from IS NOT NULL AND p.deleted_at IS NULL)
+      SELECT id FROM r WHERE n BETWEEN (SELECT n FROM r WHERE id = ?) - ${NEAR_RANGE} AND (SELECT n FROM r WHERE id = ?) + ${NEAR_RANGE})`);
+    const d = Number(sp.get("dnear")) || 0; binds.push(d, d);
+  }
   // requests=open: photos someone asked about (a better copy, or keep the slide).
   if (sp.get("requests") === "open") where.push("p.requests > 0");
   for (const t of sp.getAll("tag")) { where.push("EXISTS (SELECT 1 FROM photo_tags pt WHERE pt.photo_id = p.id AND pt.tag = ?)"); binds.push(t); }
@@ -125,15 +141,19 @@ async function uploadedSince(env, device, added) {
   return r.edit ? { at: r.edit, how: "edit" } : { at: r.first || "1970-01-01 00:00:00", how: "first" };
 }
 
-// Compact row: [id, thumbHash, thumbW, thumbH, dateFrom, dateTo, uploadedDay, flags, sortKey]
+// Compact row: [id, thumbHash, thumbW, thumbH, dateFrom, dateTo, uploadedDay, flags, sortKey, place, peopleCount]
 // flags: 1 = has provisional values, 2 = flagged for deletion, 4 = deleted (trash), 8 = starred by someone, 16 = voted down,
 // 32 = someone asked for a better copy or for the slide/print to be kept
 const ROW = `json_array(p.id, substr(p.thumb_key, 3, 20), p.thumb_w, p.thumb_h, p.date_from, p.date_to, substr(p.uploaded_at, 1, 10),
-  (p.provisional_json != '{}') + 2 * (p.delete_flagged_by IS NOT NULL) + 4 * (p.deleted_at IS NOT NULL) + 8 * (p.stars > 0) + 16 * (p.downs > 0) + 32 * (p.requests > 0), COALESCE(p.scanned_at, p.uploaded_at))`;
-const NEARBY = 6; // photos either side in a photo's "uploaded around the same time" strip
+  (p.provisional_json != '{}') + 2 * (p.delete_flagged_by IS NOT NULL) + 4 * (p.deleted_at IS NOT NULL) + 8 * (p.stars > 0) + 16 * (p.downs > 0) + 32 * (p.requests > 0), COALESCE(p.scanned_at, p.uploaded_at),
+  p.place, json_array_length(p.people_json))`;
+const NEARBY = 6; // photos either side in a photo's "uploaded around then" and "taken around then" strips
 const NEAR_RANGE = 150; // near=<id>: this many uploads either side
+const DATE_ORDER = "ORDER BY p.date_from, p.date_to, COALESCE(p.scanned_at, p.uploaded_at), p.id";
+// The browser puts the list in order itself (grid.js compareRows); these just send it roughly right.
 const ORDER = {
   date: "ORDER BY p.date_from IS NULL, p.date_from, p.date_to, COALESCE(p.scanned_at, p.uploaded_at), p.id",
+  date_desc: "ORDER BY p.date_from IS NULL, p.date_to DESC, p.date_from DESC, COALESCE(p.scanned_at, p.uploaded_at) DESC, p.id DESC",
   added: "ORDER BY p.id DESC",
   upload: "ORDER BY p.id",
 };
@@ -143,7 +163,7 @@ export async function listPhotos(request, env, device, url) {
   const sp = url.searchParams;
   const rev = await getRev(env);
   const { where, binds, since } = await filters(env, device, sp);
-  const etag = `W/"${rev}-${device.is_admin}-${url.search}${since ? `-${since.at}` : ""}"`;
+  const etag = `W/"r2-${rev}-${device.is_admin}-${url.search}${since ? `-${since.at}` : ""}"`;
   if (request.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers: { etag } });
   const order = ORDER[sp.get("sort")] || ORDER.date;
   const row = await env.DB.prepare(`SELECT json_group_array(json(r)) AS j FROM (SELECT ${ROW} AS r FROM photos p WHERE ${where} ${order})`).bind(...binds).first();
@@ -196,7 +216,7 @@ export async function getPhoto(env, device, id) {
   const p = await loadPhoto(env, id);
   if (p.deleted_at && !device.is_admin) throw new HttpError(404, "This photo is in the trash");
   const ids = parseJson(p.people_json, []);
-  const [people, history, faces, dupes, heads, albums, mine, nearby, requests] = await Promise.all([
+  const [people, history, faces, dupes, heads, albums, mine, nearby, requests, taken] = await Promise.all([
     peopleFor(env, ids),
     env.DB.prepare("SELECT id, field, old_value, new_value, author_name, status, created_at FROM edits WHERE entity = 'photo' AND entity_id = ? ORDER BY id DESC LIMIT 40").bind(id).all(),
     env.DB.prepare(`SELECT f.id, f.x, f.y, f.w, f.h, f.status, f.crop_key, f.person_id, pe.name, ps.id AS suggest_id, ps.name AS suggest_name
@@ -213,6 +233,10 @@ export async function getPhoto(env, device, id) {
         SELECT id FROM (SELECT id FROM photos WHERE id < ?1 AND deleted_at IS NULL ORDER BY id DESC LIMIT ${NEARBY})
         UNION ALL SELECT id FROM (SELECT id FROM photos WHERE id >= ?1 AND deleted_at IS NULL ORDER BY id LIMIT ${NEARBY + 1})) ORDER BY p.id)`).bind(id).first(),
     openRequests(env, device, id),
+    // Taken around the same time: the photos just before and after this one in date order (only for dated photos).
+    p.date_from ? env.DB.prepare(`WITH r AS (SELECT id, ROW_NUMBER() OVER (${DATE_ORDER}) AS n FROM photos p WHERE p.date_from IS NOT NULL AND p.deleted_at IS NULL)
+      SELECT json_group_array(json(x.r)) AS j FROM (SELECT ${ROW} AS r FROM r JOIN photos p ON p.id = r.id
+        WHERE r.n BETWEEN (SELECT n FROM r WHERE id = ?1) - ${NEARBY} AND (SELECT n FROM r WHERE id = ?1) + ${NEARBY} ORDER BY r.n) x`).bind(id).first() : null,
   ]);
   const out = {
     id: p.id, sha256: p.sha256, width: p.width, height: p.height, bytes: p.bytes, orientation: p.orientation,
@@ -224,7 +248,7 @@ export async function getPhoto(env, device, id) {
     // A replaced picture's record holds file names, which only the admin sees.
     history: device.is_admin ? history.results : history.results.map((e) => (e.field === "file" ? { ...e, old_value: null, new_value: null } : e)), faces: faces.results, dupes, albums: albums.results, stars: p.stars || 0, starred: !!mine?.star, downs: p.downs || 0, downed: !!mine?.down,
     sizes: { original: p.bytes, display: heads[0]?.size ?? null, mid: heads[1]?.size ?? null },
-    nearby: parseJson(nearby?.j, []),
+    nearby: parseJson(nearby?.j, []), taken: parseJson(taken?.j, []),
     requests, replaced_at: p.replaced_at,
   };
   out.filename = photoFilename({ ...out, people: people.map((x) => x.name) });

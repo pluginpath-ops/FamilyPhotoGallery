@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseDate, dateSearchTerms, decadeOf } from "../public/js/lib/dates.js";
+import { parseDate, dateSearchTerms, decadeOf, parseWhen } from "../public/js/lib/dates.js";
 
 const cases = [
   ["1978", "1978-01-01", "1978-12-31", "year", "1978"],
@@ -57,3 +57,25 @@ test("search terms include years and decades", () => {
   assert.ok(dateSearchTerms("1962-01-01", "1968-12-31").split(" ").includes("1965"));
   assert.equal(decadeOf("1969-01-01", "1971-12-31"), 1970);
 });
+
+// The "When" filter: spans (photos dated inside them) and months of any year.
+const WHEN = [
+  ["June", { months: [6], label: "June, any year" }],
+  ["summer", { months: [6, 7, 8], label: "Summer, any year" }],
+  ["Christmas", { months: [12], label: "Christmas, any year" }],
+  ["New Years Eve", { months: [1, 12], label: "New Year, any year" }],
+  ["4th of July", { months: [7], label: "4th of July, any year" }],
+  ["June or July", { months: [6, 7], label: "June or July, any year" }],
+  ["August 1993", { from: "1993-08-01", to: "1993-08-31" }],
+  ["1970s", { from: "1970-01-01", to: "1979-12-31", label: "1970s" }],
+  ["Christmas in the 80s", { months: [12], from: "1980-01-01", to: "1989-12-31", label: "Christmas in the 1980s" }],
+];
+for (const [text, want] of WHEN) {
+  test(`when "${text}"`, () => {
+    const w = parseWhen(text);
+    assert.ok(w, "parses");
+    for (const [k, v] of Object.entries(want)) assert.deepEqual(w[k], v, k);
+    if (!want.months) assert.equal(w.months, undefined);
+  });
+}
+for (const text of ["", "beach", "june beach", "grandma"]) test(`when rejects "${text}"`, () => assert.equal(parseWhen(text), null));

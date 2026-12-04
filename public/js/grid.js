@@ -4,8 +4,8 @@ import { thumbUrl } from "./api.js";
 import { decadeOf } from "./lib/dates.js";
 import { shuffleSeed } from "./news.js";
 
-// Compact row from the API: [id, thumbHash, thumbW, thumbH, dateFrom, dateTo, uploadedDay, flags, sortKey]
-export const R = { id: 0, hash: 1, w: 2, h: 3, from: 4, to: 5, day: 6, flags: 7, key: 8 };
+// Compact row from the API: [id, thumbHash, thumbW, thumbH, dateFrom, dateTo, uploadedDay, flags, sortKey, place, peopleCount]
+export const R = { id: 0, hash: 1, w: 2, h: 3, from: 4, to: 5, day: 6, flags: 7, key: 8, place: 9, np: 10 };
 const GAP = 3;
 
 /** Where a photo lands in the shuffled order: a hash of its id and this visit's seed (stable as photos come and go). */
@@ -16,25 +16,57 @@ function shuffleKey(id, seed) {
   return (x ^ (x >>> 16)) >>> 0;
 }
 
-/** The orders: random (shuffled), date, added (newest upload first), upload (oldest upload first). */
+/** The orders: random (shuffled), date / date_desc, upload (oldest upload first) / added (newest first),
+ *  place / place_desc (by place name), people (most people first). */
+export const SORT_KEYS = ["random", "date", "date_desc", "upload", "added", "place", "place_desc", "people"];
+
+const dayLabel = (day) => new Date(day + "T12:00:00").toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+const placeOf = (row) => (row[R.place] || "").trim();
+
 export function sectionOf(row, sort) {
   if (sort === "random") return { key: "all", label: null };
-  if (sort === "added" || sort === "upload") return { key: row[R.day], label: `Added ${new Date(row[R.day] + "T12:00:00").toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}` };
+  if (sort === "added" || sort === "upload") return { key: row[R.day], label: `Added ${dayLabel(row[R.day])}` };
+  if (sort === "place" || sort === "place_desc") {
+    const p = placeOf(row);
+    return p ? { key: "p:" + p.toLowerCase(), label: p } : { key: "noplace", label: "No place" };
+  }
+  if (sort === "people") {
+    const n = row[R.np] || 0;
+    return { key: "n" + n, label: n === 0 ? "Nobody named" : n === 1 ? "1 person" : `${n} people` };
+  }
   if (!row[R.from]) return { key: "undated", label: "Undated" };
   const d = decadeOf(row[R.from], row[R.to]);
   return { key: String(d), label: `${d}s` };
 }
 
+const dateAsc = (a, b) =>
+  (a[R.from] === null) - (b[R.from] === null) ||
+  String(a[R.from]).localeCompare(String(b[R.from])) ||
+  String(a[R.to]).localeCompare(String(b[R.to])) ||
+  String(a[R.key]).localeCompare(String(b[R.key])) ||
+  a[R.id] - b[R.id];
+
+const dateDesc = (a, b) =>
+  (a[R.from] === null) - (b[R.from] === null) ||
+  String(b[R.to]).localeCompare(String(a[R.to])) ||
+  String(b[R.from]).localeCompare(String(a[R.from])) ||
+  String(b[R.key]).localeCompare(String(a[R.key])) ||
+  b[R.id] - a[R.id];
+
+const byPlace = (dir) => (a, b) => {
+  const pa = placeOf(a), pb = placeOf(b);
+  return (!pa) - (!pb) || dir * pa.localeCompare(pb, undefined, { sensitivity: "base", numeric: true }) || dateAsc(a, b);
+};
+
 export function compareRows(sort) {
   if (sort === "added") return (a, b) => b[R.id] - a[R.id];
   if (sort === "upload") return (a, b) => a[R.id] - b[R.id];
   if (sort === "random") { const seed = shuffleSeed(); return (a, b) => shuffleKey(a[R.id], seed) - shuffleKey(b[R.id], seed) || a[R.id] - b[R.id]; }
-  return (a, b) =>
-    (a[R.from] === null) - (b[R.from] === null) ||
-    String(a[R.from]).localeCompare(String(b[R.from])) ||
-    String(a[R.to]).localeCompare(String(b[R.to])) ||
-    String(a[R.key]).localeCompare(String(b[R.key])) ||
-    a[R.id] - b[R.id];
+  if (sort === "date_desc") return dateDesc;
+  if (sort === "place") return byPlace(1);
+  if (sort === "place_desc") return byPlace(-1);
+  if (sort === "people") return (a, b) => (b[R.np] || 0) - (a[R.np] || 0) || dateAsc(a, b);
+  return dateAsc;
 }
 
 export class Grid {
@@ -67,7 +99,7 @@ export class Grid {
 
   setData(rows, sort) {
     this.sort = sort;
-    this.rows = sort === "date" || sort === "added" ? rows : [...rows].sort(compareRows(sort)); // the server sends date or added order
+    this.rows = [...rows].sort(compareRows(sort)); // the server's order may not match exactly (and changes merge in at the end)
     this.byId = new Map(rows.map((r) => [r[R.id], r]));
     for (const id of [...this.selected]) if (!this.byId.has(id)) this.selected.delete(id);
     this.render(false);

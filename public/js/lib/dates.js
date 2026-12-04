@@ -187,3 +187,51 @@ export function decadeOf(from, to) {
   const y1 = Number(from.slice(0, 4)), y2 = Number((to || from).slice(0, 4));
   return Math.floor(Math.round((y1 + y2) / 2) / 10) * 10;
 }
+
+// ---------- date filters ("June", "summer", "August 1993", "Christmas in the 80s") ----------
+const LONG_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const SEASON_MONTHS = { spring: [3, 4, 5], summer: [6, 7, 8], fall: [9, 10, 11], autumn: [9, 10, 11], winter: [12, 1, 2] };
+const HOLIDAY_MONTHS = { christmas: [12], xmas: [12], "x-mas": [12], thanksgiving: [11], easter: [3, 4], halloween: [10] };
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/**
+ * A "When" filter. Anything parseDate understands is a span: { from, to, label } (photos dated inside it match).
+ * Months, seasons and holidays without a year match every year: { months: [6, 7, 8], label: "Summer, any year" },
+ * optionally within a span too ("June in the 1970s" -> { months: [6], from, to, label }). null if it isn't a date.
+ */
+export function parseWhen(text) {
+  const s = String(text || "").toLowerCase().trim().replace(/[–—]/g, "-").replace(/\s+/g, " ").replace(/[.,]$/, "");
+  if (!s) return null;
+  const whole = parseDate(s);
+  if (whole) return { from: whole.from, to: whole.to, label: decadeLabel(whole.from, whole.to) || whole.label };
+  const tokens = s.split(/[\s,]+/).filter((t) => t && !FILLER.has(t) && t !== "any" && t !== "every");
+  const months = new Set(), names = [];
+  const rest = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i];
+    let m;
+    if ((m = monthToken(t))) { months.add(m); names.push(LONG_MONTHS[m - 1]); }
+    else if (SEASON_MONTHS[t]) { SEASON_MONTHS[t].forEach((x) => months.add(x)); names.push(cap(t)); }
+    else if (HOLIDAY_MONTHS[t]) { HOLIDAY_MONTHS[t].forEach((x) => months.add(x)); names.push(t === "xmas" || t === "x-mas" ? "Christmas" : cap(t)); }
+    else if (/^(4th|fourth)$/.test(t) && tokens[i + 1] === "july") { months.add(7); names.push("4th of July"); i++; }
+    else if (t === "new" && /^years?'?s?$/.test(tokens[i + 1] || "")) { months.add(12); months.add(1); names.push("New Year"); i++; }
+    else if (/^(eve|day)$/.test(t) && names.length) continue;
+    else if (/^(or|and|&|\/)$/.test(t) && names.length) continue; // "June or July", "summer and fall"
+    else rest.push(t);
+  }
+  if (!months.size) return null;
+  if (rest.length === 1 && /^years?$/.test(rest[0])) rest.length = 0; // "June, any year"
+  const within = rest.length ? parseDate(rest.join(" ")) : null;
+  if (rest.length && !within) return null;
+  const what = names.join(" or ");
+  const list = [...months].sort((a, b) => a - b);
+  if (!within) return { months: list, label: `${what}, any year` };
+  const dec = decadeLabel(within.from, within.to);
+  return { months: list, from: within.from, to: within.to, label: `${what} in ${dec ? `the ${dec}` : within.label}` };
+}
+
+/** "1970s" when from–to is exactly a decade, else null. */
+function decadeLabel(from, to) {
+  const [y1, y2] = [Number(from.slice(0, 4)), Number(to.slice(0, 4))];
+  return from.endsWith("-01-01") && to.endsWith("-12-31") && y1 % 10 === 0 && y2 === y1 + 9 ? `${y1}s` : null;
+}
