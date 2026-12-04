@@ -202,7 +202,7 @@ export async function rotateMany(ids, delta, onProgress = () => {}) {
  * onChange() is called after a successful save so the caller can reload the photo.
  */
 export function renderInfo(photo, { onChange, onDeleted, onHover = () => {} }) {
-  if (state.me.viewer) return renderReadOnly(photo);
+  if (state.me.viewer) return renderReadOnly(photo, onHover);
   const id = photo.id;
   const me = state.me;
   const saveField = (field) => async (value) => {
@@ -370,7 +370,7 @@ function downloadButtons(photo) {
 }
 
 /** What a view-only visitor sees: the information, as text, and the download buttons. */
-function renderReadOnly(photo) {
+function renderReadOnly(photo, onHover = () => {}) {
   const row = (label, ...value) => value.some(Boolean) ? h("div.field.ro", h("span.lbl", label), h("div.ro-val", ...value)) : null;
   const when = photo.date_text ? [photo.date_text, photo.date_from && formatRange(photo.date_from, photo.date_to) !== photo.date_text ? h("small.muted", ` (${formatRange(photo.date_from, photo.date_to)})`) : null] : [];
   const where = [photo.place, [photo.city, photo.state, photo.country].filter(Boolean).join(", ")].filter(Boolean);
@@ -378,7 +378,8 @@ function renderReadOnly(photo) {
   return h("div.info.read-only",
     row("When", ...when),
     row("Who", photo.people.length ? h("div.ro-chips", photo.people.map((p) => h("a.chip", { href: `#/?person=${p.id}` }, p.name))) : null),
-    named.length ? h("div.face-row", named.map((f) => h("a.face-chip.named", { href: `#/?person=${f.person_id}`, title: f.name },
+    named.length ? h("div.face-row", named.map((f) => h("a.face-chip.named", { href: `#/?person=${f.person_id}`, title: f.name,
+      onmouseenter: () => onHover([f.id]), onmouseleave: () => onHover(null) },
       h("img", { src: `/img/${f.crop_key}`, alt: "", loading: "lazy" }), h("span", f.name)))) : null,
     row("Where", where.length ? where.join(" · ") : null),
     row("Caption", photo.caption ? h("p.ro-caption", photo.caption) : null),

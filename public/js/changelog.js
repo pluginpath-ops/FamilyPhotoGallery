@@ -5,8 +5,8 @@ export const CHANGELOG = [
     id: 14, date: "2026-12-04", title: "Faces, with more to go on",
     items: [
       "When naming a group of faces on the People page, tap Photo under a face to see the whole picture it came from (handy for blurry faces and children).",
-      "Faces not yet confirmed have ✓ (yes, it's who's suggested) and ✕ (not a face) right on them, in the details and on the photo.",
-      "On a computer, point at a face or a name in the details to see where that person is in the photo.",
+      "Faces not yet confirmed have ✓ (yes, it's who's suggested) and ✕ (not a face) right on them in the details.",
+      "No more boxes and names over the photo: on a computer, point at a face or a name in the details to see where that person is.",
     ],
   },
   {

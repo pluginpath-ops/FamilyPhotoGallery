@@ -1,11 +1,10 @@
 // Full-screen viewer: swipe/arrow navigation, double-tap and pinch zoom, info panel with editors.
 import { api, state, imgUrl, thumbUrl } from "./api.js";
 import { h, clear, icon, iconButton, toast } from "./ui.js";
-import { renderInfo, faceQuickButtons } from "./editor.js";
+import { renderInfo } from "./editor.js";
 import { downloadOne } from "./download.js";
 import { formatRange } from "./lib/dates.js";
 import { toUpright } from "./lib/faces.js";
-import { nameFace, faceLabel } from "./faces.js";
 import { shareDialog } from "./share.js";
 import { setVote } from "./collections.js";
 
@@ -24,7 +23,6 @@ export class Lightbox {
     this.img = h("img.lb-img", { alt: "" });
     this.faceLayer = h("div.lb-faces");
     this.stage.append(this.thumb, this.img, this.faceLayer);
-    this.showFaces = (() => { try { return localStorage.getItem("lb-faces") === "1"; } catch { return false; } })();
     this.caption = h("div.lb-caption");
     // The info panel: a side panel on wide screens, a sheet over the lower part of the photo on phones (with a
     // handle and Done, and it can be dragged down to close).
@@ -40,7 +38,6 @@ export class Lightbox {
       h("span.spacer"),
       this.starBtn = state.me?.viewer ? null : h("button.lb-star", { type: "button", title: "Star this photo (s)", onclick: () => this.toggleVote("star") }, icon("star"), h("span")),
       this.downBtn = state.me?.viewer ? null : h("button.lb-star.lb-down", { type: "button", title: "Thumbs down: nobody needs this one", onclick: () => this.toggleVote("down") }, icon("down"), h("span")),
-      this.faceBtn = iconButton("face", "Show faces (f)", () => this.toggleFaces()),
       this.shareBtn = iconButton("share", "Share a view-only link to this photo", () => this.id && shareDialog(this.id)),
       iconButton("download", "Download", () => this.id && downloadOne(this.id)),
       this.hdBtn = h("button.lb-hd", { type: "button", onclick: () => this.toggleHd() }, "HD"),
@@ -61,7 +58,6 @@ export class Lightbox {
       else if (e.key === "ArrowRight") this.step(1);
       else if (e.key === "Escape") this.o.onClose();
       else if (e.key === "i") this.toggleInfo();
-      else if (e.key === "f") this.toggleFaces();
       else if (e.key === "s" && this.starBtn) this.toggleVote("star");
     });
   }
@@ -98,40 +94,22 @@ export class Lightbox {
     this.drawFaces();
   }
 
-  toggleFaces() {
-    this.showFaces = !this.showFaces;
-    try { localStorage.setItem("lb-faces", this.showFaces ? "1" : "0"); } catch {}
-    this.drawFaces();
-  }
-
-  /** Boxes over the photo for each face (positioned over the contained image). */
+  /**
+   * The outline of the face(s) being pointed at in the details, over the contained image. Nothing else is drawn on
+   * the photo: no boxes or names until you point at a face or a name.
+   */
   drawFaces() {
     const p = this.photo;
-    this.faceBtn.classList.toggle("on", this.showFaces);
-    this.faceBtn.hidden = !p?.faces?.length;
     const hl = new Set((this.hl || "").split(",").filter(Boolean).map(Number));
-    if ((!this.showFaces && !hl.size) || !p?.faces?.length || this.el.hidden) { clear(this.faceLayer); return; }
+    const faces = (p?.faces || []).filter((f) => hl.has(f.id));
+    if (!faces.length || this.el.hidden) { clear(this.faceLayer); return; }
     const W = this.stage.clientWidth, H = this.stage.clientHeight;
     const aspect = p.thumb_w / p.thumb_h;
     const rw = W / H > aspect ? H * aspect : W, rh = W / H > aspect ? H : W / aspect;
     const ox = (W - rw) / 2, oy = (H - rh) / 2;
-    let faces = state.me?.viewer ? p.faces.filter((f) => f.status === "named") : p.faces;
-    if (!this.showFaces) faces = faces.filter((f) => hl.has(f.id)); // faces off: only the one pointed at
     clear(this.faceLayer, faces.map((f) => {
       const b = toUpright(f, p.orientation);
-      const canQuick = !state.me?.viewer && f.status === "detected" && this.showFaces;
-      return h(`div.face-box-wrap${hl.has(f.id) ? ".hl" : ""}`, {
-        style: { left: `${ox + b.x * rw}px`, top: `${oy + b.y * rh}px`, width: `${b.w * rw}px`, height: `${b.h * rh}px` } },
-      h(`button.face-box.${f.status === "named" ? "named" : f.suggest_name ? "suggested" : "unknown"}`, {
-        type: "button", "aria-label": f.status === "named" ? f.name : "Name this face",
-        onclick: async (e) => {
-          e.stopPropagation();
-          if (state.me?.viewer) return;
-          if (await nameFace(f)) { await this.render(p.id, true); this.o.onChanged(p.id); }
-        },
-      }, h("span", faceLabel(f))),
-      // ✓ / ✕ under an unconfirmed face's label, as in the details.
-      canQuick ? faceQuickButtons(f, async () => { await this.render(p.id, true); this.o.onChanged(p.id); }) : null);
+      return h("span.face-outline", { style: { left: `${ox + b.x * rw}px`, top: `${oy + b.y * rh}px`, width: `${b.w * rw}px`, height: `${b.h * rh}px` } });
     }));
   }
 
@@ -353,7 +331,6 @@ export class Lightbox {
       this.zoomAt(e.clientX, e.clientY, Math.min(6, Math.max(1, this.z.s * Math.exp(-e.deltaY / 200))));
     }, { passive: false });
     st.addEventListener("pointerdown", (e) => {
-      if (e.target.closest(".face-box, .face-quick")) return; // let taps on face boxes (and their ✓ / ✕) through as clicks
       st.setPointerCapture(e.pointerId);
       pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (pts.size === 1) start = { x: e.clientX, y: e.clientY, zx: this.z.x, zy: this.z.y, t: Date.now() };
