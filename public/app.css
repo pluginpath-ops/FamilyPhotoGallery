@@ -379,6 +379,12 @@ div.actions button { padding: 4px 10px; min-height: 30px; font-size: 13px; }
 .face-chip.unknown span { color: var(--fg-2); }
 .lb-faces { position: absolute; inset: 0; pointer-events: none; }
 .lb-stage.zoomed .lb-faces { display: none; }
+.face-box-wrap { position: absolute; }
+.face-box-wrap > .face-box { position: absolute; inset: 0; width: 100%; height: 100%; }
+.face-box-wrap.hl > .face-box { border: 3px solid #ffd54a; border-style: solid; box-shadow: 0 0 0 1px rgba(0,0,0,.5), 0 0 12px rgba(255,213,74,.6); }
+/* ✓ / ✕ under an unconfirmed face's name on the photo */
+.face-box-wrap > .face-quick { position: absolute; top: calc(100% + 26px); left: 50%; transform: translateX(-50%); display: flex; gap: 6px; pointer-events: auto; }
+.face-box-wrap > .face-quick button { position: static; }
 .face-box { position: absolute; pointer-events: auto; padding: 0; min-height: 0; background: transparent; border: 2px solid rgba(255,255,255,.85); border-radius: 6px; box-shadow: 0 0 0 1px rgba(0,0,0,.4); }
 .face-box.suggested { border-style: dashed; border-color: #9db8ff; }
 .face-box.unknown { border-style: dashed; }
@@ -619,6 +625,20 @@ dialog.dlg:has(.replace-compare) { width: min(760px, calc(100% - 24px)); }
 .face-wrap { position: relative; }
 .face-yes { position: absolute; top: -4px; right: -2px; width: 26px; height: 26px; min-height: 0; padding: 0; border-radius: 50%; border: 2px solid var(--bg);
   background: var(--ok); color: #0b2416; font-weight: 800; font-size: 14px; line-height: 1; display: grid; place-items: center; cursor: pointer; }
+.face-no { position: absolute; top: -4px; left: -2px; width: 22px; height: 22px; min-height: 0; padding: 0; border-radius: 50%; border: 2px solid var(--bg);
+  background: var(--bg-3); color: var(--fg-2); font-weight: 700; font-size: 11px; line-height: 1; display: grid; place-items: center; cursor: pointer; }
+.face-wrap > .face-quick { display: contents; }
 .face-yes:hover { filter: brightness(1.1); }
-.face-yes:disabled { opacity: .5; }
+.face-no:hover { background: var(--danger); color: #fff; }
+.face-yes:disabled, .face-no:disabled { opacity: .5; }
+/* "Are these …?": each face with "Photo" under it, and the whole photo shown over the dialog */
+.face-cell { display: grid; gap: 2px; justify-items: center; }
+.face-cell .face-pick { width: 100%; }
+.face-photo { font-size: 12px; padding: 0 4px; min-height: 0; }
+.photo-peek { position: fixed; inset: 0; z-index: 10; background: rgba(0,0,0,.88); display: grid; place-items: center; align-content: center; gap: 10px; padding: 16px; cursor: zoom-out; }
+.photo-peek-frame { position: relative; line-height: 0; }
+.photo-peek-frame img { max-width: calc(100vw - 32px); max-height: calc(100vh - 90px); object-fit: contain; border-radius: 6px; }
+.photo-peek-box { position: absolute; border: 3px solid #ffd54a; border-radius: 6px; box-shadow: 0 0 0 1px rgba(0,0,0,.5), 0 0 14px rgba(255,213,74,.6); }
+.photo-peek-bar { display: flex; gap: 16px; align-items: center; color: #fff; font-size: 14px; }
+.photo-peek-bar a { color: #9db8ff; }
 .opt-check { display: flex; gap: 8px; align-items: center; cursor: pointer; } .opt-check input { width: auto; }

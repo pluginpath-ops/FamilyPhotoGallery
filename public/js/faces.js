@@ -280,6 +280,11 @@ export async function acceptSuggestion(face) {
   return !!(await post("/api/faces/name", { faces: [face.id], person: face.suggest_id }));
 }
 
+/** "Not a face" without opening the dialog. Resolves true if it was set aside. */
+export async function rejectFace(face) {
+  return !!(await post("/api/faces/reject", { faces: [face.id] }));
+}
+
 /**
  * Name one face (from the info panel or the boxes on the photo).
  * `face` comes from GET /api/photos/:id. Resolves true if anything changed.
@@ -326,15 +331,18 @@ export async function reviewGroup([clusterId, personId]) {
   let yesBtn = null, notBtn = null;
   const count = h("span.muted");
   const sync = () => {
-    for (const b of grid.children) { const on = !off.has(Number(b.dataset.id)); b.classList.toggle("off", !on); b.setAttribute("aria-pressed", String(on)); }
+    for (const b of grid.querySelectorAll(".face-pick")) { const on = !off.has(Number(b.dataset.id)); b.classList.toggle("off", !on); b.setAttribute("aria-pressed", String(on)); }
     const n = shown.length - off.size;
     count.textContent = `${n} of ${shown.length} selected`;
     if (yesBtn) { yesBtn.textContent = person ? `Yes, ${person.name}${off.size ? ` (${n})` : ""}` : yesBtn.textContent; yesBtn.disabled = !n; }
     if (notBtn) { notBtn.textContent = `Not ${person.name}${off.size ? ` (${n})` : ""}`; notBtn.disabled = !n; }
   };
-  const grid = h("div.face-grid", shown.map((f) => h("button.face-pick", { type: "button", title: "Tap to leave this face out (or back in)", "aria-pressed": "true", "data-id": f.id,
-    onclick: () => { off.has(f.id) ? off.delete(f.id) : off.add(f.id); sync(); } },
-    h("img", { src: imgUrl(f.crop_key), alt: "", loading: "lazy" }))));
+  // Each face, with "Photo" under it to see the whole picture (handy for blurry faces and children).
+  const grid = h("div.face-grid", shown.map((f) => h("div.face-cell",
+    h("button.face-pick", { type: "button", title: "Tap to leave this face out (or back in)", "aria-pressed": "true", "data-id": f.id,
+      onclick: () => { off.has(f.id) ? off.delete(f.id) : off.add(f.id); sync(); } },
+      h("img", { src: imgUrl(f.crop_key), alt: "", loading: "lazy" })),
+    f.display_key ? h("button.link.face-photo", { type: "button", title: "See the whole photo", onclick: (e) => showInPhoto(f, e.currentTarget.closest("dialog")) }, "Photo") : null)));
   const all = h("button.link", { type: "button", onclick: () => { off.clear(); sync(); } }, "Select all");
   const none = h("button.link", { type: "button", onclick: () => { shown.forEach((f) => off.add(f.id)); sync(); } }, "Select none");
   let picked = null, dlg = null;
@@ -374,6 +382,24 @@ export async function reviewGroup([clusterId, personId]) {
     return !!ok;
   }
   return false;
+}
+
+/**
+ * The whole photo a face is in, with that face outlined, over the dialog it was opened from. Tap anywhere to close;
+ * "Open photo" opens it in a new tab.
+ */
+function showInPhoto(face, host) {
+  const b = toUpright(face, face.orientation);
+  const close = () => layer.remove();
+  const layer = h("div.photo-peek", { onclick: (e) => { if (!e.target.closest("a")) close(); } },
+    h("div.photo-peek-frame",
+      h("img", { src: imgUrl(face.display_key), alt: "" }),
+      h("span.photo-peek-box", { style: { left: `${b.x * 100}%`, top: `${b.y * 100}%`, width: `${b.w * 100}%`, height: `${b.h * 100}%` } })),
+    h("div.photo-peek-bar", h("a", { href: `#/?photo=${face.photo_id}`, target: "_blank", rel: "noopener" }, `Open photo #${face.photo_id}`), h("span.muted", "Tap to close")));
+  const onKey = (e) => { if (e.key === "Escape" && layer.isConnected) { e.preventDefault(); e.stopPropagation(); close(); } };
+  host.addEventListener("keydown", onKey, { capture: true });
+  host.addEventListener("cancel", (e) => { if (layer.isConnected) { e.preventDefault(); close(); } }, { once: true });
+  host.append(layer);
 }
 
 /**

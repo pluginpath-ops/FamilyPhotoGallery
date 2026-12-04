@@ -159,7 +159,8 @@ export async function groups(env, url) {
 export async function clusterFaces(env, id) {
   const c = await env.DB.prepare("SELECT id, person_id, count FROM face_clusters WHERE id = ?").bind(id).first();
   if (!c) throw new HttpError(404, "No such group");
-  const { results } = await env.DB.prepare(`SELECT f.id, f.photo_id, f.crop_key FROM faces f JOIN photos p ON p.id = f.photo_id AND p.deleted_at IS NULL
+  // With each face's box and its photo's display copy, so a face can be seen in its whole picture.
+  const { results } = await env.DB.prepare(`SELECT f.id, f.photo_id, f.crop_key, f.x, f.y, f.w, f.h, p.display_key, p.orientation FROM faces f JOIN photos p ON p.id = f.photo_id AND p.deleted_at IS NULL
     WHERE f.cluster_id = ? AND f.status = 'detected' ORDER BY f.score DESC LIMIT 500`).bind(id).all();
   return json({ ...c, faces: results });
 }

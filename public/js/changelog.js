@@ -2,6 +2,14 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 14, date: "2026-12-04", title: "Faces, with more to go on",
+    items: [
+      "When naming a group of faces on the People page, tap Photo under a face to see the whole picture it came from (handy for blurry faces and children).",
+      "Faces not yet confirmed have ✓ (yes, it's who's suggested) and ✕ (not a face) right on them, in the details and on the photo.",
+      "On a computer, point at a face or a name in the details to see where that person is in the photo.",
+    ],
+  },
+  {
     id: 13, date: "2026-12-04", title: "More ways to find and order photos",
     items: [
       "Search by when: type \"June\", \"summer\", \"Christmas\" (any year), \"August 1993\" or \"Christmas in the 80s\" and pick When, or press Enter. It's also in Filters → When taken.",

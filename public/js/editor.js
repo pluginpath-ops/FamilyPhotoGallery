@@ -5,7 +5,7 @@ import { parseDate, formatRange } from "./lib/dates.js";
 import { rotateOrientation } from "./lib/jpeg.js";
 import { renderTurned } from "./imaging.js";
 import { downloadOne } from "./download.js";
-import { nameFace, acceptSuggestion, faceLabel, scanAll, fixCrops } from "./faces.js";
+import { nameFace, acceptSuggestion, rejectFace, faceLabel, scanAll, fixCrops } from "./faces.js";
 import { addToAlbumDialog } from "./collections.js";
 import { requestsField } from "./requests.js";
 
@@ -201,7 +201,7 @@ export async function rotateMany(ids, delta, onProgress = () => {}) {
  * Render the info panel for `photo` (from GET /api/photos/:id).
  * onChange() is called after a successful save so the caller can reload the photo.
  */
-export function renderInfo(photo, { onChange, onDeleted }) {
+export function renderInfo(photo, { onChange, onDeleted, onHover = () => {} }) {
   if (state.me.viewer) return renderReadOnly(photo);
   const id = photo.id;
   const me = state.me;
@@ -227,21 +227,29 @@ export function renderInfo(photo, { onChange, onDeleted }) {
       onRemove: chipSaver(peopleStatus, async (it) => chipDone("people", await save(id, { people: { remove: [it.id] } }))),
     }), provNote(photo, "people"));
   peopleField.dataset.field = "people";
+  // Pointing at a name outlines that person's face on the photo (when their face is named there).
+  const hoverPerson = (e) => {
+    const chip = e.target.closest?.(".chip");
+    const i = chip ? [...chip.parentElement.querySelectorAll(":scope > .chip")].indexOf(chip) : -1;
+    const person = photo.people[i];
+    const ids = person ? photo.faces.filter((f) => f.status === "named" && f.person_id === person.id).map((f) => f.id) : [];
+    onHover(ids.length ? ids : null);
+  };
+  peopleField.addEventListener("mouseover", hoverPerson);
+  peopleField.addEventListener("mouseleave", () => onHover(null));
 
   // Faces found in the photo: tap one to name it (or confirm a suggestion).
   const canScan = me.can_upload || me.is_admin;
   const facesRow = photo.faces.length
     ? h("div.field", h("span.lbl-row", h("span.lbl", "Faces"), h("small.muted", photo.faces.some((f) => f.status !== "named") ? "Tap a face to name it" : "")),
-        h("div.face-row", photo.faces.map((f) => h("div.face-wrap",
+        h("div.face-row", photo.faces.map((f) => h("div.face-wrap", {
+            // Pointing at a face outlines it on the photo.
+            onmouseenter: () => onHover([f.id]), onmouseleave: () => onHover(null), onfocusin: () => onHover([f.id]), onfocusout: () => onHover(null) },
           h(`button.face-chip.${f.status === "named" ? "named" : f.suggest_name ? "suggested" : "unknown"}`, {
             type: "button", title: f.status === "named" ? f.name : "Who is this?",
             onclick: async () => { if (await nameFace(f)) { markSaved(id, "people"); onChange(); } },
           }, h("img", { src: `/img/${f.crop_key}`, alt: "", loading: "lazy" }), h("span", faceLabel(f))),
-          // A suggestion ("Bob?") can be said yes to straight away.
-          f.status === "detected" && f.suggest_name ? h("button.face-yes", {
-            type: "button", title: `Yes, this is ${f.suggest_name}`, "aria-label": `Yes, this is ${f.suggest_name}`,
-            onclick: async (e) => { e.currentTarget.disabled = true; if (await acceptSuggestion(f)) { markSaved(id, "people"); onChange(); } else e.currentTarget.disabled = false; },
-          }, "✓") : null))))
+          f.status === "detected" ? faceQuickButtons(f, () => { onHover(null); markSaved(id, "people"); onChange(); }) : null))))
     : !photo.faces_scanned && canScan
       ? h("p.hint", h("button.link", { type: "button", onclick: () => scanAll() }, "Find faces"), " in this and other new photos")
       : null;
@@ -302,6 +310,22 @@ export function renderInfo(photo, { onChange, onDeleted }) {
   const dupes = photo.dupes?.length ? h("p.hint.dupe-hint", "Possibly the same photo as ",
     photo.dupes.map((d, i) => [i ? ", " : "", h("a", { href: `#/?photo=${d.id}` }, `#${d.id}`)]), me.is_admin || me.can_upload ? [" (", h("a", { href: "#/admin/dupes" }, "sort it out"), ")"] : null) : null;
   return h("div.info", banner, dateField, peopleField, facesRow, placeField, caption, tagsField, albumsField, requestsField(photo, onChange), nearbyStrip(photo), actions, dupes, hist, meta);
+}
+
+/**
+ * ✓ (yes, it's the suggested person) and ✗ (not a face) on an unconfirmed face, so neither needs the dialog.
+ * `done` runs after either one worked.
+ */
+export function faceQuickButtons(f, done) {
+  const run = (fn) => async (e) => {
+    e.stopPropagation();
+    const btns = e.currentTarget.parentElement.querySelectorAll("button.face-yes, button.face-no");
+    btns.forEach((b) => (b.disabled = true));
+    if (await fn(f)) done(); else btns.forEach((b) => (b.disabled = false));
+  };
+  return h("span.face-quick",
+    f.suggest_name ? h("button.face-yes", { type: "button", title: `Yes, this is ${f.suggest_name}`, "aria-label": `Yes, this is ${f.suggest_name}`, onclick: run(acceptSuggestion) }, "✓") : null,
+    h("button.face-no", { type: "button", title: "Not a face (hide it)", "aria-label": "Not a face", onclick: run(rejectFace) }, "✕"));
 }
 
 /**

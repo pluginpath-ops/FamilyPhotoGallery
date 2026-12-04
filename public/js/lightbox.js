@@ -1,7 +1,7 @@
 // Full-screen viewer: swipe/arrow navigation, double-tap and pinch zoom, info panel with editors.
 import { api, state, imgUrl, thumbUrl } from "./api.js";
 import { h, clear, icon, iconButton, toast } from "./ui.js";
-import { renderInfo } from "./editor.js";
+import { renderInfo, faceQuickButtons } from "./editor.js";
 import { downloadOne } from "./download.js";
 import { formatRange } from "./lib/dates.js";
 import { toUpright } from "./lib/faces.js";
@@ -90,6 +90,14 @@ export class Lightbox {
     f.closest(".field")?.scrollIntoView({ block: "nearest" });
   }
 
+  /** Outline just these faces (pointing at a face or a name in the details), or null to stop. */
+  highlightFaces(ids) {
+    const key = ids?.length ? ids.join(",") : "";
+    if (key === (this.hl || "")) return;
+    this.hl = key;
+    this.drawFaces();
+  }
+
   toggleFaces() {
     this.showFaces = !this.showFaces;
     try { localStorage.setItem("lb-faces", this.showFaces ? "1" : "0"); } catch {}
@@ -101,23 +109,29 @@ export class Lightbox {
     const p = this.photo;
     this.faceBtn.classList.toggle("on", this.showFaces);
     this.faceBtn.hidden = !p?.faces?.length;
-    if (!this.showFaces || !p?.faces?.length || this.el.hidden) { clear(this.faceLayer); return; }
+    const hl = new Set((this.hl || "").split(",").filter(Boolean).map(Number));
+    if ((!this.showFaces && !hl.size) || !p?.faces?.length || this.el.hidden) { clear(this.faceLayer); return; }
     const W = this.stage.clientWidth, H = this.stage.clientHeight;
     const aspect = p.thumb_w / p.thumb_h;
     const rw = W / H > aspect ? H * aspect : W, rh = W / H > aspect ? H : W / aspect;
     const ox = (W - rw) / 2, oy = (H - rh) / 2;
-    const faces = state.me?.viewer ? p.faces.filter((f) => f.status === "named") : p.faces;
+    let faces = state.me?.viewer ? p.faces.filter((f) => f.status === "named") : p.faces;
+    if (!this.showFaces) faces = faces.filter((f) => hl.has(f.id)); // faces off: only the one pointed at
     clear(this.faceLayer, faces.map((f) => {
       const b = toUpright(f, p.orientation);
-      return h(`button.face-box.${f.status === "named" ? "named" : f.suggest_name ? "suggested" : "unknown"}`, {
+      const canQuick = !state.me?.viewer && f.status === "detected" && this.showFaces;
+      return h(`div.face-box-wrap${hl.has(f.id) ? ".hl" : ""}`, {
+        style: { left: `${ox + b.x * rw}px`, top: `${oy + b.y * rh}px`, width: `${b.w * rw}px`, height: `${b.h * rh}px` } },
+      h(`button.face-box.${f.status === "named" ? "named" : f.suggest_name ? "suggested" : "unknown"}`, {
         type: "button", "aria-label": f.status === "named" ? f.name : "Name this face",
-        style: { left: `${ox + b.x * rw}px`, top: `${oy + b.y * rh}px`, width: `${b.w * rw}px`, height: `${b.h * rh}px` },
         onclick: async (e) => {
           e.stopPropagation();
           if (state.me?.viewer) return;
           if (await nameFace(f)) { await this.render(p.id, true); this.o.onChanged(p.id); }
         },
-      }, h("span", faceLabel(f)));
+      }, h("span", faceLabel(f))),
+      // ✓ / ✕ under an unconfirmed face's label, as in the details.
+      canQuick ? faceQuickButtons(f, async () => { await this.render(p.id, true); this.o.onChanged(p.id); }) : null);
     }));
   }
 
@@ -170,6 +184,7 @@ export class Lightbox {
       };
       this.img.src = src;
     }
+    if (this.photo?.id !== p.id) this.hl = "";
     this.photo = p;
     this.drawStar();
     this.drawFaces();
@@ -192,6 +207,7 @@ export class Lightbox {
     const unsaved = fields().filter((f) => f.isDirty?.()).map((f) => [f.dataset.key, f.value]);
     clear(this.infoBody, renderInfo(p, {
       onChange: async () => { await this.render(id, true); this.o.onChanged(id); },
+      onHover: (ids) => this.highlightFaces(ids),
       onDeleted: () => { this.cache.delete(id); this.o.onChanged(id); const ids = this.o.getIds(); ids.length > 1 ? this.step(1) || this.step(-1) : this.o.onClose(); },
     }));
     for (const [key, value] of unsaved) {
@@ -337,7 +353,7 @@ export class Lightbox {
       this.zoomAt(e.clientX, e.clientY, Math.min(6, Math.max(1, this.z.s * Math.exp(-e.deltaY / 200))));
     }, { passive: false });
     st.addEventListener("pointerdown", (e) => {
-      if (e.target.closest(".face-box")) return; // let taps on face boxes through as clicks
+      if (e.target.closest(".face-box, .face-quick")) return; // let taps on face boxes (and their ✓ / ✕) through as clicks
       st.setPointerCapture(e.pointerId);
       pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (pts.size === 1) start = { x: e.clientX, y: e.clientY, zx: this.z.x, zy: this.z.y, t: Date.now() };
