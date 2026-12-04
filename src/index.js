@@ -7,6 +7,7 @@ import * as photos from "./photos.js";
 import * as people from "./people.js";
 import * as admin from "./admin.js";
 import * as requests from "./requests.js";
+import * as questions from "./questions.js";
 import * as faces from "./faces.js";
 import * as points from "./points.js";
 import * as dupes from "./dupes.js";
@@ -21,7 +22,7 @@ const routes = [
   ["GET", /^\/api\/me$/, async ({ env, device }) => {
     if (device.viewer) return json({ viewer: true, via: device.via, shared_by: device.shared_by, status: "viewer", can_upload: false, is_admin: false, view_mode: await viewMode(env) });
     const mode = await env.DB.prepare("SELECT value FROM settings WHERE key = 'trust_mode'").first();
-    return json({ id: device.id, name: device.name, status: device.status, can_upload: !!device.can_upload, is_admin: !!device.is_admin, warmup: !!device.warmup, trust_mode: mode.value, view_mode: await viewMode(env), upload_exif: await uploadExif(env), mid: await midSpec(env) });
+    return json({ id: device.id, name: device.name, status: device.status, can_upload: !!device.can_upload, is_admin: !!device.is_admin, warmup: !!device.warmup, trust_mode: mode.value, view_mode: await viewMode(env), upload_exif: await uploadExif(env), mid: await midSpec(env), answered: await questions.answeredCount(env, device) });
   }, VIEW],
   ["POST", /^\/api\/me$/, async ({ request, env, device }) => {
     const { name } = await body(request);
@@ -81,6 +82,10 @@ const routes = [
   ["POST", /^\/api\/photos\/(\d+)\/requests$/, ({ request, env, device }, id) => requests.addRequest(request, env, device, Number(id))],
   ["POST", /^\/api\/photos\/(\d+)\/requests\/state$/, ({ request, env, device }, id) => requests.setRequestState(request, env, device, Number(id))],
   ["POST", /^\/api\/requests\/(\d+)\/withdraw$/, ({ env, device }, id) => requests.withdrawRequest(env, device, Number(id))],
+  ["POST", /^\/api\/photos\/(\d+)\/questions$/, ({ request, env, device }, id) => questions.ask(request, env, device, Number(id))],
+  ["POST", /^\/api\/photos\/(\d+)\/questions\/seen$/, ({ env, device }, id) => questions.seen(env, device, Number(id))],
+  ["POST", /^\/api\/questions\/(\d+)\/withdraw$/, ({ env, device }, id) => questions.withdraw(env, device, Number(id))],
+  ["GET", /^\/api\/questions\/answered$/, async ({ env, device }) => json({ answered: await questions.answeredCount(env, device) }), VIEW],
   ["GET", /^\/api\/requests$/, ({ env, device }) => requests.listRequests(env, device)],
   ["POST", /^\/api\/photos\/file-dates$/, ({ request, env, device }) => photos.useFileDates(request, env, device)],
   ["POST", /^\/api\/photos\/(\d+)\/replace$/, ({ request, env, device }, id) => photos.replacePhoto(request, env, device, Number(id))],

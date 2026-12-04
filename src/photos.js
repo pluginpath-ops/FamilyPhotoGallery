@@ -10,6 +10,7 @@ import { photoPoints } from "./points.js";
 import { cleanFingerprint, cleanMatches, pairStatements, lookalikes } from "./dupes.js";
 import { whoKey } from "./collections.js";
 import { betterCopyDone, openRequests } from "./requests.js";
+import { photoQuestions, askedFilter } from "./questions.js";
 
 /** Fit w × h in a box (same arithmetic as imaging.js drawOriented). */
 const fit = (w, h, box) => { const s = Math.min(1, box / w, box / h); return { width: Math.max(1, Math.round(w * s)), height: Math.max(1, Math.round(h * s)) }; };
@@ -100,6 +101,9 @@ async function filters(env, device, sp) {
   }
   // requests=open: photos someone asked about (a better copy, or keep the slide).
   if (sp.get("requests") === "open") where.push("p.requests > 0");
+  // asked=open: photos with questions about their details; asked=answered: yours that were answered since you looked.
+  const asked = askedFilter(sp.get("asked"), device);
+  if (asked) { where.push(asked.sql); binds.push(...asked.binds); }
   for (const t of sp.getAll("tag")) { where.push("EXISTS (SELECT 1 FROM photo_tags pt WHERE pt.photo_id = p.id AND pt.tag = ?)"); binds.push(t); }
   if (sp.get("place")) { where.push("p.place = ? COLLATE NOCASE"); binds.push(sp.get("place")); }
   if (sp.get("decade")) {
@@ -115,7 +119,7 @@ async function filters(env, device, sp) {
     since = await uploadedSince(env, device, sp.get("added"));
     if (since) { where.push("p.uploaded_at > ?"); binds.push(since.at); }
   }
-  if (sp.get("needs") === "1") where.push("(p.date_from IS NULL OR p.people_json = '[]')");
+  if (sp.get("needs") === "1") where.push("(p.date_from IS NULL OR p.people_json = '[]' OR p.asked IS NOT NULL)");
   if (sp.get("needs") === "date") where.push("p.date_from IS NULL");
   if (sp.get("needs") === "people") where.push("p.people_json = '[]'");
   if (sp.get("batch")) { where.push("p.batch_id = ?"); binds.push(sp.get("batch")); }
@@ -142,12 +146,13 @@ async function uploadedSince(env, device, added) {
   return r.edit ? { at: r.edit, how: "edit" } : { at: r.first || "1970-01-01 00:00:00", how: "first" };
 }
 
-// Compact row: [id, thumbHash, thumbW, thumbH, dateFrom, dateTo, uploadedDay, flags, sortKey, place, peopleCount]
+// Compact row: [id, thumbHash, thumbW, thumbH, dateFrom, dateTo, uploadedDay, flags, sortKey, place, peopleCount, asked]
+// (asked: the details someone asked about, "date,people", or null)
 // flags: 1 = has provisional values, 2 = flagged for deletion, 4 = deleted (trash), 8 = starred by someone, 16 = voted down,
 // 32 = someone asked for a better copy or for the slide/print to be kept
 const ROW = `json_array(p.id, substr(p.thumb_key, 3, 20), p.thumb_w, p.thumb_h, p.date_from, p.date_to, substr(p.uploaded_at, 1, 10),
   (p.provisional_json != '{}') + 2 * (p.delete_flagged_by IS NOT NULL) + 4 * (p.deleted_at IS NOT NULL) + 8 * (p.stars > 0) + 16 * (p.downs > 0) + 32 * (p.requests > 0), COALESCE(p.scanned_at, p.uploaded_at),
-  p.place, json_array_length(p.people_json))`;
+  p.place, json_array_length(p.people_json), p.asked)`;
 const NEARBY = 6; // photos either side in a photo's "uploaded around then" and "taken around then" strips
 const NEAR_RANGE = 150; // near=<id>: this many uploads either side
 const DATE_ORDER = "ORDER BY p.date_from, p.date_to, COALESCE(p.scanned_at, p.uploaded_at), p.id";
@@ -164,7 +169,7 @@ export async function listPhotos(request, env, device, url) {
   const sp = url.searchParams;
   const rev = await getRev(env);
   const { where, binds, since } = await filters(env, device, sp);
-  const etag = `W/"r2-${rev}-${device.is_admin}-${url.search}${since ? `-${since.at}` : ""}"`;
+  const etag = `W/"r3-${rev}-${device.is_admin}-${url.search}${since ? `-${since.at}` : ""}"`;
   if (request.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers: { etag } });
   const order = ORDER[sp.get("sort")] || ORDER.date;
   const row = await env.DB.prepare(`SELECT json_group_array(json(r)) AS j FROM (SELECT ${ROW} AS r FROM photos p WHERE ${where} ${order})`).bind(...binds).first();
@@ -193,7 +198,7 @@ async function computeFacets(env) {
     env.DB.prepare("SELECT place AS v, COUNT(*) AS n FROM photos WHERE deleted_at IS NULL AND place IS NOT NULL GROUP BY place COLLATE NOCASE ORDER BY n DESC LIMIT 300"),
     env.DB.prepare("SELECT pt.tag AS v, COUNT(*) AS n FROM photo_tags pt JOIN photos p ON p.id = pt.photo_id WHERE p.deleted_at IS NULL GROUP BY pt.tag ORDER BY n DESC LIMIT 300"),
     env.DB.prepare("SELECT CAST(substr(date_from, 1, 3) AS INTEGER) * 10 AS v, COUNT(*) AS n FROM photos WHERE deleted_at IS NULL AND date_from IS NOT NULL GROUP BY v ORDER BY v"),
-    env.DB.prepare("SELECT COUNT(*) AS total, SUM(date_from IS NULL OR people_json = '[]') AS needs, SUM(downs > 0) AS downs, SUM(requests > 0) AS requests, MAX(id) AS latest_id FROM photos WHERE deleted_at IS NULL"),
+    env.DB.prepare("SELECT COUNT(*) AS total, SUM(date_from IS NULL OR people_json = '[]' OR asked IS NOT NULL) AS needs, SUM(asked IS NOT NULL) AS questions, SUM(downs > 0) AS downs, SUM(requests > 0) AS requests, MAX(id) AS latest_id FROM photos WHERE deleted_at IS NULL"),
   ]);
   return JSON.stringify({ places: places.results, tags: tags.results, decades: decades.results, ...counts.results[0] });
 }
@@ -217,7 +222,7 @@ export async function getPhoto(env, device, id) {
   const p = await loadPhoto(env, id);
   if (p.deleted_at && !device.is_admin) throw new HttpError(404, "This photo is in the trash");
   const ids = parseJson(p.people_json, []);
-  const [people, history, faces, dupes, heads, albums, mine, nearby, requests, taken, points] = await Promise.all([
+  const [people, history, faces, dupes, heads, albums, mine, nearby, requests, taken, points, questions] = await Promise.all([
     peopleFor(env, ids),
     // The photo's own edits, and where people were marked on it (field 'point', with the person).
     env.DB.prepare(`SELECT * FROM (SELECT id, field, old_value, new_value, author_name, status, created_at, NULL AS person_id FROM edits WHERE entity = 'photo' AND entity_id = ?1
@@ -242,6 +247,7 @@ export async function getPhoto(env, device, id) {
       SELECT json_group_array(json(x.r)) AS j FROM (SELECT ${ROW} AS r FROM r JOIN photos p ON p.id = r.id
         WHERE r.n BETWEEN (SELECT n FROM r WHERE id = ?1) - ${NEARBY} AND (SELECT n FROM r WHERE id = ?1) + ${NEARBY} ORDER BY r.n) x`).bind(id).first() : null,
     photoPoints(env, id, ids),
+    photoQuestions(env, device, id),
   ]);
   const out = {
     id: p.id, sha256: p.sha256, width: p.width, height: p.height, bytes: p.bytes, orientation: p.orientation,
@@ -254,7 +260,7 @@ export async function getPhoto(env, device, id) {
     history: device.is_admin ? history.results : history.results.map((e) => (e.field === "file" ? { ...e, old_value: null, new_value: null } : e)), faces: faces.results, points, dupes, albums: albums.results, stars: p.stars || 0, starred: !!mine?.star, downs: p.downs || 0, downed: !!mine?.down,
     sizes: { original: p.bytes, display: heads[0]?.size ?? null, mid: heads[1]?.size ?? null },
     nearby: parseJson(nearby?.j, []), taken: parseJson(taken?.j, []),
-    requests, replaced_at: p.replaced_at,
+    requests, questions, replaced_at: p.replaced_at,
   };
   out.filename = photoFilename({ ...out, people: people.map((x) => x.name) });
   if (device.is_admin) Object.assign(out, { original_filename: p.original_filename, raw_filename: p.raw_filename, source: parseJson(p.source_json, null), scanned_at: p.scanned_at });

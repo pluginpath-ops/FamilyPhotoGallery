@@ -3,6 +3,7 @@
 // the value from before the first edit). Current values are kept on the photos row for speed.
 import { parseDate, dateSearchTerms } from "../public/js/lib/dates.js";
 import { HttpError, parseJson, placeholders, cleanMidSpec, forgetCachedJson } from "./util.js";
+import { answerStatements } from "./questions.js";
 
 export const FIELDS = {
   caption: { kind: "text", max: 5000 },
@@ -245,7 +246,9 @@ export async function applyPhotoEdits(env, device, ids, changes, { rateLimit = t
       count++;
     }
     if (!stmts.length) continue;
-    groups.push([bumpRev(env.DB), ...stmts, ...materialize(env.DB, p, states, parseJson(p.provisional_json, {}))]);
+    // Filling in a detail someone asked about answers their question.
+    const saved = Object.fromEntries(Object.entries(states).map(([f, s]) => [f, s.value]));
+    groups.push([bumpRev(env.DB), ...stmts, ...materialize(env.DB, p, states, parseJson(p.provisional_json, {})), ...answerStatements(env.DB, device, p, saved)]);
   }
   await runGroups(env.DB, groups);
   return count;

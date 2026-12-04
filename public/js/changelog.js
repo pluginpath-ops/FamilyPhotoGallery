@@ -2,6 +2,14 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 18, date: "2026-12-04", title: "Ask the family about a photo",
+    items: [
+      "Not sure when a photo was taken, who's in it or where? Tap the ? next to When, Who, Where, Caption or Tags in its details, and add a note if you like (\"Is this the lake house?\").",
+      "Photos with questions come first in Needs info, each labelled with what's asked. Open one and the asked detail is shown and highlighted, ready to fill in.",
+      "Filling it in answers the question. Whoever asked sees \"Your question was answered\" at the top of Photos, with a dot on Needs info, and can ask again if the answer isn't right.",
+    ],
+  },
+  {
     id: 17, date: "2026-12-04", title: "Bigger on phones",
     items: [
       "Text, buttons and faces are larger on phones and tablets, so everything is easier to read and tap. On a computer nothing changes.",

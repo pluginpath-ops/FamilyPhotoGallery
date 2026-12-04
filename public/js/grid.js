@@ -1,11 +1,13 @@
 // Justified photo grid with sections (decades or upload days), lazy tiles and multi-select.
+import { askedLabel } from "./lib/questions.js";
 import { h, clear } from "./ui.js";
 import { thumbUrl } from "./api.js";
 import { decadeOf } from "./lib/dates.js";
 import { shuffleSeed } from "./news.js";
 
-// Compact row from the API: [id, thumbHash, thumbW, thumbH, dateFrom, dateTo, uploadedDay, flags, sortKey, place, peopleCount]
-export const R = { id: 0, hash: 1, w: 2, h: 3, from: 4, to: 5, day: 6, flags: 7, key: 8, place: 9, np: 10 };
+// Compact row from the API: [id, thumbHash, thumbW, thumbH, dateFrom, dateTo, uploadedDay, flags, sortKey, place, peopleCount, asked]
+// (asked: the details someone asked about, "date,people", or null)
+export const R = { id: 0, hash: 1, w: 2, h: 3, from: 4, to: 5, day: 6, flags: 7, key: 8, place: 9, np: 10, asked: 11 };
 const GAP = 3;
 
 /** Where a photo lands in the shuffled order: a hash of its id and this visit's seed (stable as photos come and go). */
@@ -58,7 +60,13 @@ const byPlace = (dir) => (a, b) => {
   return (!pa) - (!pb) || dir * pa.localeCompare(pb, undefined, { sensitivity: "base", numeric: true }) || dateAsc(a, b);
 };
 
-export function compareRows(sort) {
+/** The order for `sort`; with askedFirst, photos someone asked about come first (in that order among themselves). */
+export function compareRows(sort, askedFirst = false) {
+  const cmp = sortOrder(sort);
+  return askedFirst ? (a, b) => !a[R.asked] - !b[R.asked] || cmp(a, b) : cmp;
+}
+
+function sortOrder(sort) {
   if (sort === "added") return (a, b) => b[R.id] - a[R.id];
   if (sort === "upload") return (a, b) => a[R.id] - b[R.id];
   if (sort === "random") { const seed = shuffleSeed(); return (a, b) => shuffleKey(a[R.id], seed) - shuffleKey(b[R.id], seed) || a[R.id] - b[R.id]; }
@@ -70,7 +78,9 @@ export function compareRows(sort) {
 }
 
 export class Grid {
-  constructor(container, { onOpen, onSelect }) {
+  /** askedFirst (the Needs info and Questions lists): photos with questions first, under their own heading, each labelled with what's asked. */
+  constructor(container, { onOpen, onSelect, askedFirst = false }) {
+    this.askedFirst = askedFirst;
     this.el = h("div.grid");
     container.append(this.el);
     this.el.addEventListener("dragstart", (e) => e.preventDefault()); // the browser's own image drag would cut drag-select short
@@ -99,7 +109,7 @@ export class Grid {
 
   setData(rows, sort) {
     this.sort = sort;
-    this.rows = [...rows].sort(compareRows(sort)); // the server's order may not match exactly (and changes merge in at the end)
+    this.rows = [...rows].sort(compareRows(sort, this.askedFirst)); // the server's order may not match exactly (and changes merge in at the end)
     this.byId = new Map(rows.map((r) => [r[R.id], r]));
     for (const id of [...this.selected]) if (!this.byId.has(id)) this.selected.delete(id);
     this.render(false);
@@ -111,7 +121,7 @@ export class Grid {
     const out = [];
     let cur = null;
     for (const r of this.rows) {
-      const s = sectionOf(r, this.sort);
+      const s = this.askedFirst && r[R.asked] ? { key: "asked", label: "❓ Questions" } : sectionOf(r, this.sort);
       if (!cur || cur.key !== s.key) { cur = { ...s, rows: [] }; out.push(cur); }
       cur.rows.push(r);
     }
@@ -172,6 +182,8 @@ export class Grid {
       flags & 2 ? h("span.badge.del", { title: "Flagged for deletion" }, "🗑") : null,
       flags & 8 || flags & 16 || flags & 32 ? h("span.badge.votes", flags & 8 ? h("span.star", { title: "Starred" }, "★") : null, flags & 16 ? h("span.down", { title: "Someone voted this down" }, "👎") : null,
         flags & 32 ? h("span.req", { title: "Someone asked for a better copy, or for the original to be kept" }, "🛠") : null) : null,
+      // What's been asked about: spelled out in the questions lists, just a ❓ elsewhere.
+      r[R.asked] ? (this.askedFirst ? h("span.q-pill", `❓ ${askedLabel(r[R.asked])}`) : h("span.badge.q-badge", { title: `Someone asked: ${askedLabel(r[R.asked])}` }, "❓")) : null,
       h("span.check"));
     let timer = null, longPressed = false;
     t.addEventListener("pointerdown", (e) => {
@@ -321,7 +333,7 @@ export class Grid {
       } else { this.rows.push(c); touched = true; }
     }
     if (touched) {
-      this.rows.sort(compareRows(this.sort));
+      this.rows.sort(compareRows(this.sort, this.askedFirst));
       this.byId = new Map(this.rows.map((r) => [r[R.id], r]));
       this.render(true);
     }

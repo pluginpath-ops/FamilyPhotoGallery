@@ -16,7 +16,7 @@ import { renderAdminPage } from "./admin-page.js";
 import { shareDialog } from "./share.js";
 
 const app = $("#app");
-const LIST_PARAMS = ["q", "newer", "near", "dnear", "when", "person", "pmode", "group", "album", "starred", "down", "requests", "with", "added", "tag", "place", "decade", "needs", "batch", "sort", "trash"];
+const LIST_PARAMS = ["q", "newer", "near", "dnear", "when", "person", "pmode", "group", "album", "starred", "down", "requests", "asked", "with", "added", "tag", "place", "decade", "needs", "batch", "sort", "trash"];
 let listSince = null; // where the "uploaded since" filter starts, as the server worked it out
 let grid, lightbox, view, listKey = null, listRows = [], pollTimer, searchInput, selBar, chipsBar, jumpBar, countEl, toolsEl;
 
@@ -196,14 +196,16 @@ function renderPhotosView(params) {
     h("label.tool", icon("sort"), sortSel),
     sort === "random" ? h("button.tool.icon-only", { type: "button", title: "Shuffle again", "aria-label": "Shuffle again", onclick: () => { reshuffle(); grid.setData(listRows, "random"); window.scrollTo(0, 0); } }, icon("shuffle")) : null,
     h("button.tool", { type: "button", onclick: () => grid.setSelecting(!grid.selecting), title: "Select photos" }, icon("select"), "Select"));
-  const needs = params.get("needs") && !state.me.viewer ? h("div.callout.needs-callout",
-    h("div", h("strong", "Can you help?"), " These photos are missing a date or the people in them. Even a guess like “early 60s” helps. Tap a photo, then ⓘ."),
+  const needs = (params.get("needs") || params.get("asked") === "open") && !state.me.viewer ? h("div.callout.needs-callout",
+    h("div", h("strong", "Can you help?"), params.get("needs")
+      ? " Someone has asked about the first ones (❓). The rest are missing a date or the people in them. Even a guess like “early 60s” helps. Tap a photo to fill it in."
+      : " Someone has asked about these. Tap a photo to see the question and fill it in. Even a guess helps."),
     h("button", { type: "button", onclick: leaderboardDialog }, "🏆 Leaderboard")) : null;
   const container = h("div.grid-wrap");
   // The selection bar takes the place of the count/sort/select row while selecting, so it's right where you tapped Select.
   clear(view, h("div.photos-head", chipsBar, tools, selBar, jumpBar), needs, container);
   grid?.destroy();
-  grid = new Grid(container, { onOpen: (id) => setParams({ photo: id }, { histState: { lb: true } }), onSelect: renderSelBar });
+  grid = new Grid(container, { onOpen: (id) => setParams({ photo: id }, { histState: { lb: true } }), onSelect: renderSelBar, askedFirst: isAskedView(params) });
   renderSelBar(grid.selected);
   renderChips(params);
 }
@@ -217,6 +219,9 @@ function fitSelect(sel) {
   const w = ctx.measureText(sel.selectedOptions[0].text).width + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + 4;
   sel.style.width = `${Math.ceil(w)}px`;
 }
+
+/** The lists made for answering questions: open a photo there and its asked details are shown straight away. */
+const isAskedView = (params) => !!(params.get("needs") || params.get("asked"));
 
 function renderChips(params) {
   const chips = [];
@@ -252,6 +257,8 @@ function renderChips(params) {
   if (params.get("down") === "me") chip("👎 My thumbs down", "down");
   if (params.get("down") === "hide") chip("Hiding thumbs down", "down");
   if (params.get("requests") === "open") chip("🛠 Better copy or original asked for", "requests");
+  if (params.get("asked") === "open") chip("❓ Questions", "asked");
+  if (params.get("asked") === "answered") chip("✅ Your questions, answered", "asked");
   if (params.get("with") === "people") chip("👥 With people", "with");
   if (params.get("with") === "nobody") chip("No people named", "with");
   if (params.get("added")) chip(`⏱ ${sinceLabel(params.get("added"))}`, "added");
@@ -269,11 +276,16 @@ function renderChips(params) {
   }
   if (!chips.filter((c) => !c.classList.contains("new-chip")).length && state.facets.total && !state.me.viewer) {
     const needsN = state.facets.needs || 0;
+    if (state.facets.questions) chips.push(h("a.fchip.suggest-chip", { href: "#/?asked=open" }, `❓ ${state.facets.questions} question${state.facets.questions === 1 ? "" : "s"}`));
     if (needsN) chips.push(h("a.fchip.suggest-chip", { href: "#/?needs=1" }, `${needsN} need info`));
     chips.push(h("a.fchip.suggest-chip", { href: "#/?added=edit" }, "New since your last edits"));
     if (state.facets.downs && (state.me.is_admin || state.me.can_upload)) chips.push(h("a.fchip.suggest-chip", { href: "#/?down=any" }, `👎 ${state.facets.downs} voted down`));
     if (state.facets.requests && (state.me.is_admin || state.me.can_upload)) chips.push(h("a.fchip.suggest-chip", { href: "#/admin/requests" }, `🛠 ${state.facets.requests} request${state.facets.requests === 1 ? "" : "s"}`));
   }
+  // Your questions that someone answered: first, until you've looked at each (so you can ask again if it isn't right).
+  const answered = state.me.answered || 0;
+  if (answered && params.get("asked") !== "answered") chips.unshift(h("a.fchip.suggest-chip.answered-chip", { href: "#/?asked=answered" },
+    `✅ ${answered === 1 ? "One of your questions was" : `${answered} of your questions were`} answered`));
   clear(chipsBar, chips);
   chipsBar.hidden = !chips.length;
 }
@@ -333,7 +345,7 @@ async function filtersDialog() {
     h("label.field", h("span.lbl", "Uploaded"), addedSel),
     h("p.muted", "“Since my last edits” counts from your last edit made more than a day ago, on any browser signed in with your name.")),
   [{ label: "Clear all", value: "clear" }, { label: "Cancel", value: false }, { label: "Show photos", value: true, primary: true }]);
-  if (r === "clear") return setParams({ person: null, pmode: null, group: null, album: null, starred: null, down: null, requests: null, with: null, place: null, when: null, dnear: null, added: null, tag: null, decade: null, needs: null, q: null });
+  if (r === "clear") return setParams({ person: null, pmode: null, group: null, album: null, starred: null, down: null, requests: null, asked: null, with: null, place: null, when: null, dnear: null, added: null, tag: null, decade: null, needs: null, q: null });
   if (r !== true) return;
   setParams({ person: people.map((p) => p.id), pmode: people.length > 1 ? modeSel.value || null : null, group: groupSel.value || null, album: albumSel.value || null,
     starred: starSel.value || null, down: downSel.value || null, with: withSel.value || null, place: placeSel.value || null,
@@ -491,7 +503,7 @@ function onRoute() {
   if (path === "/" && params.get("newer")) caughtUp(state.facets.latest_id); // looking at the new ones
   updateDots();
   document.querySelectorAll("[data-nav]").forEach((a) => a.classList.toggle("active",
-    (a.dataset.nav === "photos" && path === "/" && !params.get("needs")) || (a.dataset.nav === "needs" && path === "/" && params.get("needs")) ||
+    (a.dataset.nav === "photos" && path === "/" && !isAskedView(params)) || (a.dataset.nav === "needs" && path === "/" && isAskedView(params)) ||
     (a.dataset.nav !== "photos" && a.dataset.nav !== "needs" && path.startsWith(`/${a.dataset.nav}`))));
   const lq = listQuery(params);
   if (path === "/") {
@@ -559,6 +571,7 @@ async function boot() {
       if (history.state?.lb) history.back(); else setParams({ photo: null }, { replace: true });
     },
     onChanged: () => poll(),
+    askedView: () => isAskedView(route().params),
   });
   lastPath = null;
   await Promise.all([loadPeople(), loadFacets(), loadCollections()]).catch(() => {});
@@ -580,6 +593,7 @@ function updateDots() {
   const newPhotos = state.facets.latest_id > newSince();
   document.querySelectorAll('[data-nav="photos"]').forEach((a) => a.classList.toggle("has-dot", newPhotos));
   document.querySelectorAll(".about-btn").forEach((b) => b.classList.toggle("has-dot", hasNewChange()));
+  document.querySelectorAll('[data-nav="needs"]').forEach((a) => a.classList.toggle("has-dot", !!state.me.answered));
 }
 window.addEventListener("news-changed", updateDots);
 

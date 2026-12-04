@@ -172,6 +172,7 @@ export async function purgePhoto(request, env, device, id) {
     env.DB.prepare("DELETE FROM stars WHERE photo_id = ?").bind(id),
     env.DB.prepare("DELETE FROM downs WHERE photo_id = ?").bind(id),
     env.DB.prepare("DELETE FROM photo_requests WHERE photo_id = ?").bind(id),
+    env.DB.prepare("DELETE FROM photo_questions WHERE photo_id = ?").bind(id),
     env.DB.prepare("DELETE FROM album_photos WHERE photo_id = ?").bind(id),
     env.DB.prepare("UPDATE albums SET cover_photo_id = NULL WHERE cover_photo_id = ?").bind(id),
     env.DB.prepare("DELETE FROM dupe_pairs WHERE a = ? OR b = ?").bind(id, id),

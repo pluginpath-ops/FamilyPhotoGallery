@@ -8,6 +8,7 @@ import { downloadOne } from "./download.js";
 import { nameFace, acceptSuggestion, rejectFace, faceLabel, scanAll, fixCrops } from "./faces.js";
 import { addToAlbumDialog } from "./collections.js";
 import { requestsField } from "./requests.js";
+import { askable, noteAnswersSeen } from "./questions.js";
 
 const FIELD_LABELS = { file: "picture (a better copy)", caption: "caption", date_text: "date", place: "place", city: "city", state: "state", country: "country", geo: "coordinates", people: "people", tags: "tags", rotation: "rotation", deleted: "deletion" };
 
@@ -54,13 +55,16 @@ function saveStatus(photoId, key) {
   return { el, set };
 }
 
-function labelRow(label, status) { return h("span.lbl-row", h("span.lbl", label), status.el); }
+// The label row is a div with a <label> in it (not the whole field in a <label>), so the ? and Save buttons in the row
+// don't become what tapping the label activates.
+function labelRow(label, status, forId) { return h("span.lbl-row", forId ? h("label.lbl", { for: forId }, label) : h("span.lbl", label), status.el); }
 
 function textField({ photoId, key, label, value, placeholder, multiline, onSave, prov, hint, list }) {
   const input = multiline
     ? h("textarea", { rows: 2, placeholder, value: value || "" })
     : h("input", { type: "text", placeholder, value: value || "", list, enterkeyhint: "done" });
   input.dataset.key = key;
+  input.id = `f-${photoId}-${key}`;
   const status = saveStatus(photoId, key);
   let last = value || "";
   let inflight = null;
@@ -90,7 +94,7 @@ function textField({ photoId, key, label, value, placeholder, multiline, onSave,
     input.addEventListener("input", fit);
     requestAnimationFrame(fit);
   }
-  return h(`label.field${prov ? ".provisional" : ""}`, labelRow(label, status), input, hint || null, prov);
+  return h(`div.field${prov ? ".provisional" : ""}`, labelRow(label, status, input.id), input, hint || null, prov);
 }
 
 /** Wrap a chip add/remove so the field's label shows Saving… / Saved. */
@@ -290,6 +294,14 @@ export function renderInfo(photo, { onChange, onDeleted, onHover = () => {}, onM
     }), provNote(photo, "tags"));
 
   const caption = tf("caption", { label: "Caption", value: photo.caption, multiline: true, placeholder: "What's happening? Any story behind it?" });
+
+  // A ? on each of these asks the family for help with it.
+  askable(dateField, photo, "date", onChange);
+  askable(peopleField, photo, "people", onChange);
+  askable(placeField.firstElementChild, photo, "place", onChange);
+  askable(caption, photo, "caption", onChange);
+  askable(tagsField, photo, "tags", onChange);
+  noteAnswersSeen(photo);
 
   // Albums this photo is in: tap one to open it, × to take the photo out, or add it to another.
   const albumsField = h("div.field", h("span.lbl", "Albums"),

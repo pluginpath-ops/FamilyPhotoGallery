@@ -2,6 +2,8 @@
 import { api, state, imgUrl, thumbUrl } from "./api.js";
 import { h, clear, icon, iconButton, toast } from "./ui.js";
 import { renderInfo } from "./editor.js";
+import { showAsked } from "./questions.js";
+import { parseAsked } from "./lib/questions.js";
 import { downloadOne } from "./download.js";
 import { formatRange } from "./lib/dates.js";
 import { toUpright, pointToUpright, pointFromUpright, viewerToPoint } from "./lib/faces.js";
@@ -9,7 +11,7 @@ import { shareDialog } from "./share.js";
 import { setVote } from "./collections.js";
 
 export class Lightbox {
-  /** opts: { getIds(), getHash(id), onNavigate(id), onClose(), onChanged(id) } */
+  /** opts: { getIds(), getHash(id), onNavigate(id), onClose(), onChanged(id), askedView() } */
   constructor(opts) {
     this.o = opts;
     this.cache = new Map();
@@ -196,7 +198,7 @@ export class Lightbox {
   }
 
   show(id) {
-    if (this.id !== id) { this.flushEdits(); this.stopMarking(); }
+    if (this.id !== id) { this.flushEdits(); this.stopMarking(); this.askedShown = null; }
     this.shareBtn.hidden = !!state.me?.viewer;
     this.infoBtn.title = state.me?.viewer ? "Info (i)" : "Info and edit (i)";
     clear(this.infoBtn, icon(state.me?.viewer ? "info" : "edit"), h("span", state.me?.viewer ? "Info" : "Edit"));
@@ -239,9 +241,12 @@ export class Lightbox {
     const when = p.date_from ? (p.date_text || formatRange(p.date_from, p.date_to)) : null;
     // Under the photo: what's known, each one a button to edit it, and big "+ When?" prompts for what isn't.
     const editable = !state.me?.viewer;
+    // Details someone asked about are marked ❓ here too.
+    const asked = new Set((p.questions || []).filter((q) => q.state === "open").map((q) => q.field));
+    const Q = { date_text: "date", people: "people", place: "place" };
     const fact = (key, value, prompt) => value
-      ? h(`button.lb-fact${key === "date_text" ? ".when" : ""}`, { type: "button", onclick: () => this.editField(key) }, value)
-      : editable ? h("button.lb-fact.empty", { type: "button", onclick: () => this.editField(key) }, `+ ${prompt}`) : null;
+      ? h(`button.lb-fact${key === "date_text" ? ".when" : ""}${asked.has(Q[key]) ? ".asked" : ""}`, { type: "button", onclick: () => this.editField(key) }, asked.has(Q[key]) ? "❓ " : null, value)
+      : editable ? h(`button.lb-fact.empty${asked.has(Q[key]) ? ".asked" : ""}`, { type: "button", onclick: () => this.editField(key) }, asked.has(Q[key]) ? `❓ ${prompt}` : `+ ${prompt}`) : null;
     clear(this.caption,
       h("div.lb-facts",
         fact("date_text", when, "When?"),
@@ -265,6 +270,12 @@ export class Lightbox {
     }
     this.info.scrollTop = scroll;
     if (focused >= 0) fields()[focused]?.focus({ preventScroll: true });
+    // Opened from a questions list: show what's asked (once per photo, not on every re-render after a save).
+    if (editable && this.askedShown !== id && this.o.askedView?.() && (asked.size || p.questions?.some((q) => q.unseen))) {
+      this.askedShown = id;
+      this.setInfo(true);
+      requestAnimationFrame(() => showAsked(this.info, parseAsked([...asked].join(","))[0]));
+    }
     // Preload neighbours.
     const ids = this.o.getIds();
     const i = ids.indexOf(id);
