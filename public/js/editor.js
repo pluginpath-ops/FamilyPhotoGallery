@@ -246,7 +246,7 @@ export function renderInfo(photo, { onChange, onDeleted, onHover = () => {} }) {
             // Pointing at a face outlines it on the photo.
             onmouseenter: () => onHover([f.id]), onmouseleave: () => onHover(null), onfocusin: () => onHover([f.id]), onfocusout: () => onHover(null) },
           h(`button.face-chip.${f.status === "named" ? "named" : f.suggest_name ? "suggested" : "unknown"}`, {
-            type: "button", title: f.status === "named" ? f.name : "Who is this?",
+            type: "button", "data-tip": "Edit", "aria-label": f.status === "named" ? `${f.name}: edit` : "Who is this? Edit",
             onclick: async () => { if (await nameFace(f)) { markSaved(id, "people"); onChange(); } },
           }, h("img", { src: `/img/${f.crop_key}`, alt: "", loading: "lazy" }), h("span", faceLabel(f))),
           f.status === "detected" ? faceQuickButtons(f, () => { onHover(null); markSaved(id, "people"); onChange(); }) : null))))
