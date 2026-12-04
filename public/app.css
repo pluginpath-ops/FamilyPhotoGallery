@@ -622,6 +622,9 @@ dialog.dlg:has(.replace-compare) { width: min(760px, calc(100% - 24px)); }
 .face-yes:hover { filter: brightness(1.1); }
 .face-no:hover { background: var(--danger); color: #fff; }
 .face-yes:disabled, .face-no:disabled { opacity: .5; }
+/* Instant tooltips (data-tip, placed by ui.js) */
+.tip { position: fixed; z-index: 1000; pointer-events: none; white-space: nowrap; padding: 4px 8px; border-radius: 6px; background: var(--fg); color: var(--bg);
+  font-size: 12px; font-weight: 600; line-height: 1.2; box-shadow: 0 2px 8px rgba(0,0,0,.35); }
 /* "Are these …?": each face with "Photo" under it, and the whole photo shown over the dialog */
 .face-cell { display: grid; gap: 2px; justify-items: center; }
 .face-cell .face-pick { width: 100%; }

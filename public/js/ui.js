@@ -162,3 +162,28 @@ export function timeAgo(iso) {
 }
 
 export const fmtBytes = (n) => n > 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n > 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.round(n / 1e3)} KB`;
+
+/**
+ * Instant tooltips: any element with data-tip shows it as soon as the pointer is over it (the browser's own title
+ * tooltip waits a second or more). Kept inside the scrolling panel or window it's in, so it's never cut off.
+ */
+(() => {
+  if (typeof document === "undefined" || !matchMedia("(hover: hover)").matches) return;
+  let tip = null, on = null;
+  const hide = () => { tip?.remove(); tip = null; on = null; };
+  document.addEventListener("mouseover", (e) => {
+    const el = e.target.closest?.("[data-tip]");
+    if (el === on) return;
+    hide();
+    if (!el) return;
+    on = el;
+    tip = h("div.tip", el.dataset.tip);
+    (el.closest("dialog[open]") || document.body).append(tip);
+    const r = el.getBoundingClientRect(), t = tip.getBoundingClientRect();
+    const box = el.closest(".lb-info, .info, dialog")?.getBoundingClientRect() || { left: 0, right: innerWidth };
+    const left = Math.max(box.left + 4, Math.min(r.left + r.width / 2 - t.width / 2, box.right - t.width - 4));
+    const top = r.top - t.height - 6 >= 4 ? r.top - t.height - 6 : r.bottom + 6;
+    Object.assign(tip.style, { left: `${left}px`, top: `${top}px` });
+  });
+  for (const ev of ["scroll", "pointerdown", "keydown"]) addEventListener(ev, hide, true);
+})();
