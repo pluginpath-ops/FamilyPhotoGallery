@@ -162,6 +162,7 @@ How it's built:
 - `public/` is the app: plain ES modules, no framework and no build step.
 - `public/js/lib/` holds pure helpers (JPEG stripping, date parsing, file names, appearance fingerprints) shared by the browser, the Worker and the archive script.
 - `migrations/` holds the D1 schema.
+- `public/app.css` sizes everything in `rem`, so the root font size scales the whole interface: 16px on computers, and on touch screens up to about 1.2× by screen width (a phone with Display Zoom, already bigger, gets less). Use `rem` for new sizes (hairline borders and shadows can stay in px), and check changes at phone width (393 and 320 CSS px) as well as on a computer.
 
 Edits are stored as an append-only log, which is what makes per-edit and per-browser undo possible. Full-text search uses SQLite FTS5.
 

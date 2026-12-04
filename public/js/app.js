@@ -188,6 +188,7 @@ function renderPhotosView(params) {
   const sort = sortOf(params);
   const sortSel = h("select.tool-select", { title: "Order", "aria-label": "Order", onchange: () => setParams({ sort: sortSel.value === defaultSort(params) ? null : sortSel.value }) },
     SORTS.map(([v, label]) => h("option", { value: v, selected: v === sort }, label)));
+  requestAnimationFrame(() => fitSelect(sortSel));
   const tools = toolsEl = h("div.tools",
     countEl,
     h("span.spacer"),
@@ -205,6 +206,16 @@ function renderPhotosView(params) {
   grid = new Grid(container, { onOpen: (id) => setParams({ photo: id }, { histState: { lb: true } }), onSelect: renderSelBar });
   renderSelBar(grid.selected);
   renderChips(params);
+}
+
+/** A select is as wide as its longest option; make it as wide as the chosen one, so the tools row fits on a phone. */
+function fitSelect(sel) {
+  if (!sel.isConnected || !sel.selectedOptions[0]) return;
+  const cs = getComputedStyle(sel);
+  const ctx = (fitSelect.ctx ||= document.createElement("canvas").getContext("2d"));
+  ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+  const w = ctx.measureText(sel.selectedOptions[0].text).width + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + 4;
+  sel.style.width = `${Math.ceil(w)}px`;
 }
 
 function renderChips(params) {

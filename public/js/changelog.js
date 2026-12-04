@@ -2,6 +2,12 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 17, date: "2026-12-04", title: "Bigger on phones",
+    items: [
+      "Text, buttons and faces are larger on phones and tablets, so everything is easier to read and tap. On a computer nothing changes.",
+    ],
+  },
+  {
     id: 16, date: "2026-12-04", title: "Show where someone is, even without a face",
     items: [
       "When someone in a photo has no face found for them (the back of a head, a profile, someone tiny or blurry, a baby), tap the pin next to their name in the details, then tap where they are in the photo.",
