@@ -541,6 +541,7 @@ export async function registerPhoto(request, env, device) {
       forgetCachedJson(env.DB, "collections"),
     ]).catch(() => {});
   }
+  await forgetCachedJson(env.DB, "facets").run().catch(() => {}); // the counts include it now
   return json({ id: row.id, camera: Object.keys(camera).filter((k) => !(k in batchEdits)), batch: Object.keys(batchEdits), edit_error: editError }, { status: 201 });
 }
 

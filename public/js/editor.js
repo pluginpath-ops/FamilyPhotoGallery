@@ -1,5 +1,5 @@
 // Info panel: inline metadata editors for one photo, plus the bulk-edit dialog.
-import { api, state, imgUrl, thumbUrl, matchPeople, loadPeople, noteFacet, facetsChanged } from "./api.js";
+import { api, state, imgUrl, thumbUrl, matchPeople, loadPeople, noteFacet } from "./api.js";
 import { h, clear, chipInput, toast, dialog, confirmDialog, icon, iconButton, timeAgo, fmtBytes } from "./ui.js";
 import { parseDate, formatRange } from "./lib/dates.js";
 import { rotateOrientation } from "./lib/jpeg.js";
@@ -15,7 +15,6 @@ const FIELD_LABELS = { file: "picture (a better copy)", caption: "caption", date
 async function save(id, changes) {
   try {
     await api(`/api/photos/${id}/edit`, { method: "POST", body: changes });
-    facetsChanged(); // it may have answered a question, or filled in what a photo needed (the chips' counts)
     return true;
   } catch (e) {
     toast(e.message, { error: true });

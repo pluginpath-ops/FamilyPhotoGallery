@@ -251,6 +251,8 @@ export async function applyPhotoEdits(env, device, ids, changes, { rateLimit = t
     groups.push([bumpRev(env.DB), ...stmts, ...materialize(env.DB, p, states, parseJson(p.provisional_json, {})), ...answerStatements(env.DB, device, p, saved)]);
   }
   await runGroups(env.DB, groups);
+  // The search chips' counts (needs info, questions…) are kept exact, not just cached for a few minutes.
+  if (groups.length) await forgetCachedJson(env.DB, "facets").run();
   return count;
 }
 
@@ -284,6 +286,7 @@ export async function recomputePhotos(env, ids) {
     groups.push([bumpRev(db), ...materialize(db, p, states, {})]);
   }
   await runGroups(db, groups);
+  if (groups.length) await forgetCachedJson(db, "facets").run();
 }
 
 export async function recomputePeople(env, ids) {

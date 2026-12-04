@@ -40,34 +40,30 @@ export async function api(path, { method = "GET", body, headers = {}, raw = fals
 export const imgUrl = (key) => `/img/${key}`;
 export const thumbUrl = (hash) => `/img/t/${hash}.jpg`;
 
-// People and facets: the server keeps them for a few minutes (see cachedJson); `fresh` asks it to recompute people.
-let peopleAt = 0, facetsAt = 0, collectionsAt = 0;
+// People, facets and albums: the server caches each until something changes it (see cachedJson); `fresh` asks it to recompute people.
 export async function loadCollections() {
   state.collections = await api("/api/collections");
-  collectionsAt = Date.now();
   return state.collections;
 }
 export const albumName = (id) => state.collections.albums.find((a) => a.id === Number(id))?.name || "Album";
 export const groupName = (id) => state.collections.groups.find((g) => g.id === Number(id))?.name || "Group";
 export async function loadPeople({ fresh = false } = {}) {
   state.people = await api(`/api/people${fresh ? "?fresh=1" : ""}`);
-  peopleAt = Date.now();
   return state.people;
 }
 
 export async function loadFacets() {
   state.facets = await api("/api/facets");
-  facetsAt = Date.now();
   return state.facets;
 }
-/** The counts behind the shortcut chips changed here (a question asked or answered): reload them on the next check. */
-export const facetsChanged = () => { facetsAt = 0; };
-/** After changes made elsewhere: reload them, but no more than every 2 minutes per tab. Returns true if reloaded. */
+/**
+ * After changes (this tab's own, or others' it has just noticed): reload the chips' counts, people and albums, so
+ * what's shown is never minutes behind. The server keeps each cached until something changes it, so this is cheap.
+ * Returns true if anything was reloaded.
+ */
 export async function refreshLists({ people = true } = {}) {
-  const now = Date.now(), jobs = [];
-  if (now - facetsAt > 120_000) jobs.push(loadFacets());
-  if (people && now - peopleAt > 120_000) jobs.push(loadPeople());
-  if (now - collectionsAt > 120_000) jobs.push(loadCollections());
+  const jobs = [loadFacets(), loadCollections()];
+  if (people) jobs.push(loadPeople());
   await Promise.all(jobs);
   return jobs.length > 0;
 }

@@ -487,7 +487,7 @@ async function poll() {
             if (grid.patch(photos)) { listRows = grid.rows; countEl.textContent = `${listRows.length.toLocaleString()} photos`; renderJump(params); }
           } else { listKey = null; loadList(params); }
         }
-        // Chips and people suggestions: at most every 2 minutes (each reload is a full count on the server).
+        // Chips' counts, people and albums: reloaded so they're never behind.
         refreshLists({ people: photos.length > 0 }).then((did) => { if (!did) return; noteNewest(state.facets.latest_id); updateDots(); if (route().path === "/" && chipsBar) renderChips(route().params); }).catch(() => {});
       }
     }
