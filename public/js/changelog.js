@@ -5,6 +5,8 @@ export const CHANGELOG = [
     id: 17, date: "2026-12-04", title: "Bigger on phones",
     items: [
       "Text, buttons and faces are larger on phones and tablets, so everything is easier to read and tap. On a computer nothing changes.",
+      "On a phone, the photos are bigger too: two across (three if they're tall), instead of four or five.",
+      "While selecting photos on a phone, the filters and the bar at the bottom step aside to make room.",
     ],
   },
   {

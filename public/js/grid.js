@@ -128,7 +128,8 @@ export class Grid {
     this.io.disconnect();
     this.rowEls.clear();
     const W = this.el.clientWidth || window.innerWidth;
-    const target = W < 600 ? 118 : W < 1100 ? 170 : 210;
+    // Phones: rows about half the screen width tall, so a row holds at most two landscape photos or three portrait ones.
+    const target = W < 600 ? W * 0.52 : W < 1100 ? 170 : 210;
     const frag = document.createDocumentFragment();
     for (const sec of this.sections()) {
       // Shuffled: one section with no heading (just "Select all" while selecting).
