@@ -368,7 +368,7 @@ div.actions button { padding: 4px 10px; min-height: 30px; font-size: 13px; }
 .trash-item button { padding: 4px 8px; min-height: 30px; font-size: 13px; }
 
 /* ---------- faces ---------- */
-.face-row { display: flex; flex-wrap: wrap; gap: 10px 14px; padding: 4px 0 0 6px; }
+.face-row { display: flex; flex-wrap: wrap; gap: 10px 16px; padding: 4px 0 0 6px; }
 .face-chip { display: grid; justify-items: center; gap: 3px; padding: 0; border: 0; background: none; min-height: 0; width: 64px; font-size: 12px; color: var(--fg); }
 .face-chip img { width: 56px; height: 56px; border-radius: 50%; object-fit: cover; border: 2px solid transparent; background: var(--bg-3); }
 .face-chip span { max-width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -614,7 +614,7 @@ nav.bottom a.has-dot::after { top: 6px; right: calc(50% - 18px); }
 @media (max-width: 700px) { .req-card { grid-template-columns: 1fr; } }
 dialog.dlg:has(.replace-compare) { width: min(760px, calc(100% - 24px)); }
 .face-wrap { position: relative; }
-.face-yes { position: absolute; top: -8px; right: -9px; width: 22px; height: 22px; min-height: 0; padding: 0; border-radius: 50%; border: 2px solid var(--bg);
+.face-yes { position: absolute; top: 42px; right: -9px; /* bottom right of the 56px face, clear of the next face's ✕ */ width: 22px; height: 22px; min-height: 0; padding: 0; border-radius: 50%; border: 2px solid var(--bg);
   background: var(--ok); color: #0b2416; font-weight: 800; font-size: 12px; line-height: 1; display: grid; place-items: center; cursor: pointer; }
 .face-no { position: absolute; top: -8px; left: -9px; width: 22px; height: 22px; min-height: 0; padding: 0; border-radius: 50%; border: 2px solid var(--bg);
   background: var(--fg-2); color: var(--bg); font-weight: 800; font-size: 12px; line-height: 1; display: grid; place-items: center; cursor: pointer; }
