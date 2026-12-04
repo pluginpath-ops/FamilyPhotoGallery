@@ -11,7 +11,7 @@ import { bulkEdit, rotateMany } from "./editor.js";
 import { fixCrops } from "./faces.js";
 import { downloadZip, downloadFiles } from "./download.js";
 import { renderUploadPage, onUploaded } from "./upload.js";
-import { renderPeoplePage, leaderboardDialog } from "./people-page.js";
+import { renderPeoplePage, leaderboardDialog, editPerson } from "./people-page.js";
 import { renderAdminPage } from "./admin-page.js";
 import { shareDialog } from "./share.js";
 
@@ -223,6 +223,12 @@ function renderChips(params) {
   if (persons.length > 1) chips.push(h("button.fchip.mode-chip", { type: "button", title: "Switch between photos with all of them and photos with any of them",
     onclick: () => setParams({ pmode: any ? null : "any" }) }, any ? "Any of them ⇄" : "All together ⇄"));
   if (persons.length) chips.push(h("button.fchip.add-chip", { type: "button", onclick: () => addPersonDialog(persons) }, "+ Add person"));
+  // One person: rename them (or fix their aliases) right here. Merged or deleted: drop the filter.
+  const one = persons.length === 1 && !state.me.viewer && state.people?.find((p) => p.id === Number(persons[0]));
+  if (one) chips.push(h("button.fchip.add-chip", { type: "button", onclick: async () => {
+    if (!(await editPerson(one))) return;
+    if (state.people.some((p) => p.id === one.id)) renderChips(route().params); else setParams({ person: null, pmode: null });
+  } }, "Edit person"));
   for (const g of params.getAll("group")) chip(`👥 ${groupName(g)}`, "group", g);
   if (params.get("album")) {
     const a = state.collections.albums.find((x) => x.id === Number(params.get("album")));

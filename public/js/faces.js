@@ -295,6 +295,7 @@ export async function nameFace(face) {
   const suggest = face.status === "detected" && face.suggest_name;
   const buttons = [{ label: "Cancel", value: false }];
   if (face.status === "named") buttons.push({ label: "Remove name", value: "clear" }, { label: `Use as ${face.name}'s picture`, value: "cover" });
+  if (face.status === "named" && face.person_id && !state.me.viewer) buttons.push({ label: `Edit ${face.name}…`, value: "edit" });
   buttons.push({ label: "Not a face / ignore", value: "reject" });
   if (suggest) buttons.push({ label: `Not ${face.suggest_name}`, value: "not" });
   if (suggest) buttons.push({ label: `Yes, ${face.suggest_name}`, value: "yes", primary: true });
@@ -309,6 +310,14 @@ export async function nameFace(face) {
   if (r === "cover") {
     if (await post(`/api/people/${face.person_id}`, { cover: face.id })) { loadPeople(); toast(`${face.name}'s picture on the People page changed`); }
     return false;
+  }
+  if (r === "edit") {
+    // Rename (or fix the aliases of) the person, in the People page's dialog. Imported here: people-page.js imports this file.
+    const find = () => (state.people || []).find((p) => p.id === face.person_id);
+    const person = find() || (await loadPeople().then(find, () => null));
+    if (!person) { toast(`Couldn't find ${face.name} in the People list`, { error: true }); return false; }
+    const { editPerson } = await import("./people-page.js");
+    return !!(await editPerson(person));
   }
   if (r === "reject") return !!(await post("/api/faces/reject", { faces: [face.id] }));
   if (r === "not") return !!(await post("/api/faces/split", { faces: [face.id], not: face.suggest_id }));

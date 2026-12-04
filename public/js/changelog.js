@@ -10,6 +10,14 @@ export const CHANGELOG = [
     ],
   },
   {
+    id: 15, date: "2026-12-04", title: "Fix a misspelled name from anywhere",
+    items: [
+      "Spotted a name spelled wrong on a photo? Tap the face, then Edit (with their name) to fix it for every photo at once.",
+      "When the photos are showing just one person, the Edit person button next to their name does the same.",
+      "The old spelling is kept as an also-known-as, so searching for it still finds them. Remove it there if it was only a typo.",
+    ],
+  },
+  {
     id: 14, date: "2026-12-04", title: "Faces, with more to go on",
     items: [
       "When naming a group of faces on the People page, tap Photo under a face to see the whole picture it came from (handy for blurry faces and children).",

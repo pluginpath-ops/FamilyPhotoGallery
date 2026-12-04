@@ -120,8 +120,15 @@ export async function leaderboardDialog() {
   [{ label: "Close", value: true, primary: true }]);
 }
 
-async function editPerson(p) {
-  const name = h("input", { type: "text", value: p.name });
+/**
+ * Rename someone, or change their aliases, picture, or merge/delete them. Used from the People page, a named face's
+ * dialog and the person filter chip. `p` is a row of state.people. Resolves true if anything changed.
+ */
+export async function editPerson(p) {
+  // A new name keeps the old one as an alias (so searches for it still work), unless only case or spacing changed.
+  const renamed = () => squash(name.value) && squash(name.value) !== squash(p.name);
+  const renameHint = h("p.muted", { hidden: true }, "The old name is kept as an also-known-as, so searches for it still work; remove it there if it was just a typo.");
+  const name = h("input", { type: "text", value: p.name, oninput: () => { renameHint.hidden = !renamed(); } });
   const aliases = h("input", { type: "text", value: p.aliases || "", placeholder: "Nicknames, maiden name… (comma-separated)" });
   const buttons = [{ label: "Cancel", value: false }];
   if (state.me.is_admin || state.me.status === "trusted") buttons.push({ label: "Delete…", value: "delete", danger: true });
@@ -134,18 +141,25 @@ async function editPerson(p) {
         h("button", { type: "button", onclick: () => dlg?.close("picture") }, "Choose picture…"))),
     h("label.field", h("span.lbl", "Name"), name),
     h("label.field", h("span.lbl", "Also known as"), aliases),
-    h("p.muted", "Searching for any of these names finds this person.")), [...buttons, { label: "Picture", value: "picture", hidden: true }],
+    h("p.muted", "Searching for any of these names finds this person."), renameHint), [...buttons, { label: "Picture", value: "picture", hidden: true }],
     { onOpen: (d) => { dlg = d; d.querySelector('.dlg-actions button[value="picture"]').hidden = true; } });
   if (r === "picture") return choosePicture(p);
   if (r === "merge") return mergePerson(p);
   if (r === "delete") return deletePerson(p);
-  if (!r) return;
+  if (!r) return false;
+  let akas = aliases.value;
+  const old = p.name.trim().replace(/\s+/g, " ");
+  if (renamed() && !akas.split(",").some((a) => a.trim().replace(/\s+/g, " ").toLowerCase() === old.toLowerCase()))
+    akas = akas.trim() ? `${akas.trim().replace(/,\s*$/, "")}, ${old}` : old;
   try {
-    await api(`/api/people/${p.id}`, { method: "POST", body: { name: name.value, aliases: aliases.value } });
+    await api(`/api/people/${p.id}`, { method: "POST", body: { name: name.value, aliases: akas } });
     await loadPeople();
     toast("Saved");
-  } catch (e) { toast(e.message, { error: true }); }
+    return true;
+  } catch (e) { toast(e.message, { error: true }); return false; }
 }
+/** For "only differs by case or spacing": lower case, no spaces. */
+const squash = (s) => String(s || "").toLowerCase().replace(/\s+/g, "");
 
 /** Merge p into someone else: type to find them, or tap one of the similar names offered. Resolves true if merged. */
 async function mergePerson(p, preset = null) {
@@ -229,10 +243,11 @@ async function deletePerson(p) {
     `${p.name} will be removed from ${p.n ? `all ${photos} they're tagged in` : "the People list"}${p.n ? " and from the People list" : ""}. ` +
     "The photos themselves are not deleted. If this is a duplicate of someone else, use Merge instead so their photos keep a name. " +
     `${state.site.admin.charAt(0).toUpperCase() + state.site.admin.slice(1)} can undo this from the Admin page.`, "Delete person", true);
-  if (!ok) return;
+  if (!ok) return false;
   try {
     await untilDone(`/api/people/${p.id}/delete`, {}, (r) => toast(`Removing ${p.name}… ${r.remaining} photos left`));
     await loadPeople();
     toast(`${p.name} deleted`);
-  } catch (e) { toast(e.message, { error: true }); }
+    return true;
+  } catch (e) { toast(e.message, { error: true }); return false; }
 }
