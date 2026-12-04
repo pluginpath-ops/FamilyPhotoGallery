@@ -102,8 +102,8 @@ function textField({ photoId, key, label, value, placeholder, multiline, prov, h
   input.id = `f-${photoId}-${key}`;
   const status = saveStatus(photoId, key);
   let base = value || "";
-  // After a save while this field has the focus, the panel isn't rebuilt (that would close a phone's keyboard), so
-  // the field is told the new saved value instead.
+  // After a save while this field has the focus, the panel is rebuilt around it (see graft in lightbox.js), so this
+  // very field stays and is told the new saved value.
   input.setBase = (v) => { base = v || ""; };
   input.addEventListener("input", () => {
     const v = input.value.trim();
