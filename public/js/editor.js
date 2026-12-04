@@ -1,7 +1,9 @@
 // Info panel: inline metadata editors for one photo, plus the bulk-edit dialog.
-import { api, state, imgUrl, thumbUrl, matchPeople, loadPeople, noteFacet } from "./api.js";
+import { api, state, imgUrl, thumbUrl, matchPeople, loadPeople, noteFacet, personName } from "./api.js";
 import { h, clear, chipInput, toast, dialog, confirmDialog, icon, iconButton, timeAgo, fmtBytes } from "./ui.js";
 import { parseDate, formatRange } from "./lib/dates.js";
+import { applyPending, parseGeo } from "./lib/pending.js";
+import { queueEdit, dropField, flush, pendingFor, fieldStatus, isSending, markSaved, onSaved, onStatus } from "./saving.js";
 import { rotateOrientation } from "./lib/jpeg.js";
 import { renderTurned } from "./imaging.js";
 import { downloadOne } from "./download.js";
@@ -27,67 +29,97 @@ function provNote(photo, ...fields) {
   return who ? h("small.prov-note", `Suggested by ${who}, not yet confirmed`) : null;
 }
 
-// The panel is rebuilt after every save, so "just saved" is remembered here and replayed on the new panel.
-let lastSaved = null; // { id, key, at }
-const SAVED_MS = 2200;
-function markSaved(id, key) { lastSaved = { id, key, at: Date.now() }; }
-
 /**
- * The little status next to a field's label: a Save button while there are unsaved changes,
- * "Saving…" during the request, then a green "Saved" tick that pops in and fades away.
+ * The little status next to a field's label, drawn from saving.js: "Saving in 5" (counting down; tap it to save
+ * now) while a change waits, "Saving…" during the request, then a green "Saved" tick that pops in and fades away.
+ * Found again by photo and field whenever that changes, so it keeps up after the panel is rebuilt.
  */
 function saveStatus(photoId, key) {
-  const el = h("span.save-state", { "aria-live": "polite" });
-  let timer = null;
-  const set = (s, { onSave, onRetry } = {}) => {
-    clearTimeout(timer);
-    el.className = `save-state ${s}`;
-    if (s === "dirty") clear(el, h("button.save-btn", { type: "button", onclick: onSave }, "Save"));
-    else if (s === "saving") clear(el, h("span.spinner"), "Saving…");
-    else if (s === "saved") {
-      clear(el, icon("check"), "Saved");
-      const left = lastSaved && lastSaved.id === photoId && lastSaved.key === key ? SAVED_MS - (Date.now() - lastSaved.at) : SAVED_MS;
-      timer = setTimeout(() => { el.classList.add("gone"); }, Math.max(left, 600));
-    } else if (s === "error") clear(el, "Not saved · ", h("button.link", { type: "button", onclick: onRetry }, "Retry"));
-    else clear(el);
-  };
-  if (lastSaved && lastSaved.id === photoId && lastSaved.key === key && Date.now() - lastSaved.at < SAVED_MS) set("saved");
-  return { el, set };
+  const el = h("span.save-state", { "aria-live": "polite", "data-photo": photoId, "data-save": key });
+  paintStatus(el);
+  return { el };
 }
+
+function paintStatus(el) {
+  const id = Number(el.dataset.photo), key = el.dataset.save;
+  const s = fieldStatus(id, key);
+  const sig = s?.state || "idle";
+  if (sig === "counting") {
+    let b = el.querySelector(".save-btn");
+    if (el.dataset.sig !== "counting" || !b) {
+      el.className = "save-state counting";
+      // Read out once ("Saving in 5 seconds"), not every second.
+      el.setAttribute("aria-live", "off");
+      b = h("button.save-btn", { type: "button", "aria-label": "Save now", "data-tip": "Tap to save now", onclick: (e) => { e.preventDefault(); flush(id); } });
+      clear(el, b);
+    }
+    const text = `Saving in ${s.left}`;
+    if (b.textContent !== text) b.textContent = text;
+  } else if (sig !== el.dataset.sig) {
+    clearTimeout(el.fade);
+    el.className = `save-state ${sig}`;
+    el.setAttribute("aria-live", "polite");
+    if (sig === "saving") clear(el, h("span.spinner"), "Saving…");
+    else if (sig === "saved") {
+      clear(el, icon("check"), "Saved");
+      el.fade = setTimeout(() => el.classList.add("gone"), Math.max(s.left, 600));
+    } else if (sig === "error") clear(el, "Not saved · ", h("button.link", { type: "button", title: s.message, onclick: () => flush(id) }, "Retry"));
+    else clear(el);
+  }
+  el.dataset.sig = sig;
+}
+onStatus((id) => document.querySelectorAll(`.save-state[data-photo="${id}"]`).forEach(paintStatus));
+// Tags and places used in a save are suggested at once (the server's counts catch up later).
+onSaved((id, r, changes) => {
+  if (!r) return;
+  for (const t of changes.tags?.add || []) noteFacet("tags", t);
+  if (changes.place?.value) noteFacet("places", changes.place.value);
+});
 
 // The label row is a div with a <label> in it (not the whole field in a <label>), so the ? and Save buttons in the row
 // don't become what tapping the label activates.
 function labelRow(label, status, forId) { return h("span.lbl-row", forId ? h("label.lbl", { for: forId }, label) : h("span.lbl", label), status.el); }
 
-function textField({ photoId, key, label, value, placeholder, multiline, onSave, prov, hint, list }) {
+/** A text field's saved value as its input shows it. */
+export function fieldText(photo, key) {
+  if (key === "geo") return photo.lat !== null && photo.lat !== undefined ? `${photo.lat}, ${photo.lng}` : "";
+  return photo[key] || "";
+}
+
+const MAX = { caption: 5000, date_text: 120, place: 200, city: 100, state: 100, country: 100, geo: 60 };
+
+/**
+ * A text field. Each keystroke queues the change (saving.js saves it a few seconds after the last one); Enter saves
+ * at once, Escape puts back what's saved. `value` is the saved value; a change still waiting is shown instead.
+ */
+function textField({ photoId, key, label, value, placeholder, multiline, prov, hint, list, onLocal, valid = () => true }) {
+  const waiting = pendingFor(photoId)[key];
+  const shown = waiting ? waiting.value ?? "" : value || "";
   const input = multiline
-    ? h("textarea", { rows: 2, placeholder, value: value || "" })
-    : h("input", { type: "text", placeholder, value: value || "", list, enterkeyhint: "done" });
+    ? h("textarea", { rows: 2, placeholder, value: shown, maxlength: MAX[key] })
+    : h("input", { type: "text", placeholder, value: shown, list, enterkeyhint: "done", maxlength: MAX[key] });
   input.dataset.key = key;
   input.id = `f-${photoId}-${key}`;
   const status = saveStatus(photoId, key);
-  let last = value || "";
-  let inflight = null;
-  const dirty = () => input.value.trim() !== last.trim();
-  input.isDirty = dirty;
-  const commit = async () => {
+  let base = value || "";
+  // After a save while this field has the focus, the panel isn't rebuilt (that would close a phone's keyboard), so
+  // the field is told the new saved value instead.
+  input.setBase = (v) => { base = v || ""; };
+  input.addEventListener("input", () => {
     const v = input.value.trim();
-    if (v === last.trim() || v === inflight) return;
-    inflight = v;
-    status.set("saving");
-    const ok = await onSave(v || null);
-    inflight = null;
-    if (ok) {
-      last = v;
-      status.set(dirty() ? "dirty" : "saved", { onSave: commit });
-      if (!input.isConnected || !input.offsetParent) toast(`${label} saved`); // the panel was closed or moved on
-    } else status.set("error", { onRetry: commit });
-  };
-  input.addEventListener("input", () => { if (!inflight) status.set(dirty() ? "dirty" : "idle", { onSave: commit }); });
-  input.addEventListener("blur", commit);
+    if ((v === base.trim() && !isSending(photoId, key)) || !valid(v, input)) dropField(photoId, key);
+    else queueEdit(photoId, key, { value: v || null });
+    onLocal?.();
+  });
   input.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && (!multiline || e.metaKey || e.ctrlKey)) { e.preventDefault(); input.blur(); }
-    if (e.key === "Escape") { input.value = last; status.set("idle"); input.blur(); e.stopPropagation(); }
+    if (e.key === "Enter" && (!multiline || e.metaKey || e.ctrlKey)) { e.preventDefault(); flush(photoId); input.blur(); }
+    if (e.key === "Escape") {
+      input.value = base;
+      dropField(photoId, key);
+      input.dispatchEvent(new Event("input"));
+      input.blur();
+      e.stopPropagation();
+    }
   });
   if (multiline) {
     const fit = () => { input.style.height = "auto"; input.style.height = `${input.scrollHeight + 2}px`; };
@@ -95,15 +127,6 @@ function textField({ photoId, key, label, value, placeholder, multiline, onSave,
     requestAnimationFrame(fit);
   }
   return h(`div.field${prov ? ".provisional" : ""}`, labelRow(label, status, input.id), input, hint || null, prov);
-}
-
-/** Wrap a chip add/remove so the field's label shows Saving… / Saved. */
-function chipSaver(status, fn) {
-  return async (it) => {
-    status.set("saving");
-    const ok = await fn(it);
-    status.set(ok ? "saved" : "error", { onRetry: () => chipSaver(status, fn)(it) });
-  };
 }
 
 function datePreview(text) {
@@ -206,29 +229,30 @@ export async function rotateMany(ids, delta, onProgress = () => {}) {
 }
 
 /**
- * Render the info panel for `photo` (from GET /api/photos/:id).
- * onChange() is called after a successful save so the caller can reload the photo.
+ * Render the info panel for `photo` (from GET /api/photos/:id), showing changes still waiting to be saved.
+ * onChange() is called after an action that needs the photo reloaded (naming a face, asking, albums…);
+ * onLocal(rebuild) after a change is queued: redraw what's under the photo, and with `rebuild` this panel too.
  */
-export function renderInfo(photo, { onChange, onDeleted, onHover = () => {}, onMark = null }) {
+export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onHover = () => {}, onMark = null }) {
   if (state.me.viewer) return renderReadOnly(photo, onHover);
   const id = photo.id;
   const me = state.me;
-  const saveField = (field) => async (value) => {
-    const ok = await save(id, { [field]: { value } });
-    if (ok) { markSaved(id, field); onChange(); }
-    return ok;
-  };
-  const tf = (field, opts) => textField({ photoId: id, key: field, onSave: saveField(field), prov: provNote(photo, field), ...opts });
-  const dateHint = h("small.hint", datePreview(photo.date_text));
+  const view = applyPending(photo, pendingFor(id), personName);
+  const tf = (field, opts) => textField({ photoId: id, key: field, prov: provNote(photo, field), onLocal: () => onLocal(false), ...opts });
+  const dateHint = h("small.hint", datePreview(view.date_text));
 
   const dateField = tf("date_text", { label: "When", value: photo.date_text, placeholder: "Add a date, even a rough one", hint: dateHint });
-  dateField.querySelector("input").addEventListener("input", (e) => (dateHint.textContent = datePreview(e.target.value)));
+  // (Found from the field each time: after a save the panel is rebuilt around a field being typed in.)
+  const hintOf = (input) => input.closest(".field")?.querySelector(".hint");
+  dateField.querySelector("input").addEventListener("input", (e) => { const el = hintOf(e.target); if (el) el.textContent = datePreview(e.target.value); });
 
-  const chipDone = async (key, ok, after) => { if (ok) { markSaved(id, key); await after?.(); onChange(); } return ok; };
+  // People and tags: each add or remove is queued (and shown at once); they're saved together a few seconds later.
+  const chipChange = (field, change) => { queueEdit(id, field, change); onLocal(true); };
   const peopleStatus = saveStatus(id, "people");
   // Someone the face finder missed (back of a head, a profile, a baby): a pin on their chip marks where they are.
+  // Only for people already saved on the photo.
   const pinFor = (v) => {
-    if (!onMark || namedFace(photo, v.id)) return null;
+    if (!onMark || typeof v.id !== "number" || !photo.people.some((p) => p.id === v.id) || namedFace(photo, v.id)) return null;
     const pt = pointOf(photo, v.id);
     const tip = pt ? `Move or take away where ${v.label} is` : `Mark where ${v.label} is in the photo`;
     return h(`button.chip-pin${pt ? ".set" : ""}`, { type: "button", "data-tip": tip, "aria-label": tip,
@@ -236,11 +260,11 @@ export function renderInfo(photo, { onChange, onDeleted, onHover = () => {}, onM
   };
   const peopleField = h(`div.field${photo.provisional.people ? ".provisional" : ""}`, labelRow("Who", peopleStatus),
     chipInput({
-      values: photo.people.map((p) => ({ id: p.id, label: p.name })),
-      placeholder: photo.people.length ? "Add someone" : "Who's in this photo?",
-      suggest: (q) => peopleSuggest(q, photo.people),
-      onAdd: chipSaver(peopleStatus, async (it) => chipDone("people", await save(id, { people: { add: [it.create ? { name: it.create } : it.id] } }), it.create ? loadPeople : null)),
-      onRemove: chipSaver(peopleStatus, async (it) => chipDone("people", await save(id, { people: { remove: [it.id] } }))),
+      values: view.people.map((p) => ({ id: p.id, label: p.name })),
+      placeholder: view.people.length ? "Add someone" : "Who's in this photo?",
+      suggest: (q) => peopleSuggest(q, view.people),
+      onAdd: (it) => chipChange("people", { add: [it.create ? { name: it.create } : it.id] }),
+      onRemove: (it) => chipChange("people", { remove: [it.id] }),
       extra: pinFor,
     }), provNote(photo, "people"));
   peopleField.dataset.field = "people";
@@ -249,7 +273,7 @@ export function renderInfo(photo, { onChange, onDeleted, onHover = () => {}, onM
   const hoverPerson = (e) => {
     const chip = e.target.closest?.(".chip");
     const i = chip ? [...chip.parentElement.querySelectorAll(":scope > .chip")].indexOf(chip) : -1;
-    onHover(personMarks(photo, photo.people[i]?.id));
+    onHover(personMarks(photo, view.people[i]?.id));
   };
   peopleField.addEventListener("mouseover", hoverPerson);
   peopleField.addEventListener("mouseleave", () => onHover(null));
@@ -271,12 +295,15 @@ export function renderInfo(photo, { onChange, onDeleted, onHover = () => {}, onM
       : null;
 
   const placeList = `places-${id}`;
+  // Coordinates are only saved once they look like coordinates.
+  const geoHint = h("small.hint", { hidden: true }, "Not saved until it looks like 39.0968, -120.0324");
   const details = h("details.place-details", { open: !!(photo.city || photo.state || photo.country || photo.lat !== null) },
     h("summary", "Place details"),
     tf("city", { label: "City / town", value: photo.city }),
     tf("state", { label: "State / region", value: photo.state }),
     tf("country", { label: "Country", value: photo.country }),
-    tf("geo", { label: "Coordinates", value: photo.lat !== null ? `${photo.lat}, ${photo.lng}` : "", placeholder: "39.0968, -120.0324 (paste from a maps app)" }),
+    tf("geo", { label: "Coordinates", value: fieldText(photo, "geo"), placeholder: "39.0968, -120.0324 (paste from a maps app)", hint: geoHint,
+      valid: (v, input) => { const ok = parseGeo(v) !== undefined; const el = hintOf(input); if (el) el.hidden = ok; return ok; } }),
   );
   const placeField = h("div",
     tf("place", { label: "Where", value: photo.place, placeholder: "e.g. Lake Tahoe, Grandma's house", list: placeList }),
@@ -286,11 +313,11 @@ export function renderInfo(photo, { onChange, onDeleted, onHover = () => {}, onM
   const tagsStatus = saveStatus(id, "tags");
   const tagsField = h(`div.field${photo.provisional.tags ? ".provisional" : ""}`, labelRow("Tags", tagsStatus),
     chipInput({
-      values: photo.tags.map((t) => ({ id: t, label: t })),
+      values: view.tags.map((t) => ({ id: t, label: t })),
       placeholder: "Add a tag (wedding, christmas, beach…)",
-      suggest: (q) => tagSuggest(q, photo.tags),
-      onAdd: chipSaver(tagsStatus, async (it) => chipDone("tags", await save(id, { tags: { add: [it.id] } }), () => noteFacet("tags", it.id))),
-      onRemove: chipSaver(tagsStatus, async (it) => chipDone("tags", await save(id, { tags: { remove: [it.id] } }))),
+      suggest: (q) => tagSuggest(q, view.tags),
+      onAdd: (it) => chipChange("tags", { add: [it.id] }),
+      onRemove: (it) => chipChange("tags", { remove: [it.id] }),
     }), provNote(photo, "tags"));
 
   const caption = tf("caption", { label: "Caption", value: photo.caption, multiline: true, placeholder: "What's happening? Any story behind it?" });
@@ -316,10 +343,13 @@ export function renderInfo(photo, { onChange, onDeleted, onHover = () => {}, onM
   const actions = h("div.info-actions",
     downloadButtons(photo),
     h("div.tool-group",
-      canRotate ? iconButton("rotl", "Rotate left", async () => { if (await rotate(photo, -1)) { onChange(); afterRotate(photo, onChange); } }) : null,
-      canRotate ? iconButton("rotr", "Rotate right", async () => { if (await rotate(photo, 1)) { onChange(); afterRotate(photo, onChange); } }) : null,
+      // Changes still waiting are saved first.
+      canRotate ? iconButton("rotl", "Rotate left", async () => { await flush(id); if (await rotate(photo, -1)) { onChange(); afterRotate(photo, onChange); } }) : null,
+      canRotate ? iconButton("rotr", "Rotate right", async () => { await flush(id); if (await rotate(photo, 1)) { onChange(); afterRotate(photo, onChange); } }) : null,
       photo.deleted_at || photo.delete_flagged_by ? null : iconButton("trash", "Delete", async () => {
+        flush(id);
         if (!(await confirmDialog("Delete this photo?", me.status === "trusted" ? `It goes to the trash, where ${state.site.admin} can restore it.` : `It will be flagged for deletion. ${state.site.admin.charAt(0).toUpperCase() + state.site.admin.slice(1)} decides.`, "Delete", true))) return;
+        await flush(id);
         if (await save(id, { deleted: { value: true } })) { toast(me.status === "trusted" ? "Moved to trash" : "Flagged for deletion"); onDeleted(); }
       }, ".danger")));
 

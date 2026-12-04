@@ -167,6 +167,8 @@ How it's built:
 
 Edits are stored as an append-only log, which is what makes per-edit and per-browser undo possible. Full-text search uses SQLite FTS5.
 
+Saving a photo's details (`public/js/saving.js`): changes in the details panel wait 5 seconds after the last keystroke or chip, counting down next to the field, then go to the server as one `POST /api/photos/:id/edit` per photo (`public/js/lib/pending.js` merges them; adding and then removing someone cancels out). They're sent at once on Enter, tapping the countdown, Done, closing or leaving the photo, rotate/delete, sign-out, and when the page is hidden or closed (`keepalive`). Until the server confirms, they're also kept in `localStorage` and sent again on the next visit. The edit's answer carries the photo's fields, history, questions, list row and rev, so the panel, the grid tile and the "need info" counts update without reloading the photo. Bulk edits, face naming, points, stars, albums and questions still save at once.
+
 ## Licence
 
 MIT, see [LICENSE](LICENSE). Bundled third-party code keeps its own licence:

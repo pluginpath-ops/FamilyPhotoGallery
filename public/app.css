@@ -283,6 +283,9 @@ body.has-selbar { --bottom-h: 0px; }
 .save-state.gone { opacity: 0; }
 .save-state.error { color: var(--danger); }
 .save-btn { min-height: 1.375rem; padding: 1px 0.625rem; border-radius: 999px; font-size: 0.75rem; font-weight: 600; background: var(--accent); color: var(--accent-fg); border: 0; animation: saved-pop .2s ease-out; }
+/* The countdown before a change is saved ("Saving in 5"): tap it to save now. Big enough to hit on a phone. */
+.save-state.counting .save-btn { min-height: 2rem; margin: -0.3125rem 0; padding: 0 0.875rem; font-size: 0.875rem; font-variant-numeric: tabular-nums; }
+@media (pointer: coarse) { .save-state.counting .save-btn { min-height: 2.5rem; margin: -0.5rem 0; padding: 0 1rem; } }
 .spinner { width: 0.6875rem; height: 0.6875rem; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .7s linear infinite; }
 @keyframes saved-pop { from { opacity: 0; transform: scale(.6); } to { opacity: 1; transform: none; } }
 @keyframes saved-draw { to { stroke-dashoffset: 0; } }

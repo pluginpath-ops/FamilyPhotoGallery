@@ -1,0 +1,218 @@
+// Saving a photo's details: changes typed into the details panel (date, place, caption, people, tags…) wait a few
+// seconds and then go to the server together, as one request per photo. Every change starts the wait again, so a
+// burst of typing or of names added is one save. They're sent at once when the panel closes, another photo is
+// opened, the page is hidden or closed, or the countdown is tapped.
+//
+// Until the server has them they're kept in this browser's storage too (the "journal"), so a closed tab, a crash or
+// a dropped connection doesn't lose them: the next visit sends what's left.
+import { api, state } from "./api.js";
+import { toast } from "./ui.js";
+import { mergeChange, combine, isEmpty, countChanges } from "./lib/pending.js";
+
+export const DELAY = 5000; // ms after the last change
+const SAVED_MS = 2200;      // how long "Saved" shows
+const RETRY_MS = 15000;     // after a dropped connection
+const JOURNAL = "photo-edits-unsent";
+const DAY = 86400000;
+
+/** id -> { pending, inflight: { changes, keepalive } | null, deadline, error, timer, retry, again, savedAt: { key: ms } } */
+const queues = new Map();
+const savedHandlers = [], statusHandlers = [];
+let ticker = null;
+
+function q(id) {
+  let x = queues.get(id);
+  if (!x) queues.set(id, (x = { id, pending: {}, inflight: null, deadline: 0, error: null, savedAt: {} }));
+  return x;
+}
+
+/**
+ * fn(id, answer, changes, { leftover }): after a save went through (answer from POST /api/photos/:id/edit), or was
+ * refused (answer null). `leftover`: changes from a previous visit, sent as this page loaded.
+ */
+export const onSaved = (fn) => savedHandlers.push(fn);
+/** fn(id): something about that photo's saving changed (countdown, saving, saved, failed). */
+export const onStatus = (fn) => statusHandlers.push(fn);
+const notify = (id) => statusHandlers.forEach((fn) => fn(id));
+
+/** Everything not yet saved for a photo (being sent, and waiting), as one set of changes. */
+export function pendingFor(id) {
+  const x = queues.get(id);
+  return x ? combine(x.inflight?.changes, x.pending) : {};
+}
+/** Whether a field's change is on its way to the server right now. */
+export const isSending = (id, key) => !!queues.get(id)?.inflight && key in queues.get(id).inflight.changes;
+
+/**
+ * One field's state, for the status next to its label: { state: "counting", left } (seconds), "saving", "error",
+ * "saved" (for a moment after it was saved), or null.
+ */
+export function fieldStatus(id, key) {
+  const x = queues.get(id);
+  if (!x) return null;
+  if (key in x.pending) return x.error ? { state: "error", message: x.error } : { state: "counting", left: Math.max(1, Math.ceil((x.deadline - Date.now()) / 1000)) };
+  if (x.inflight && key in x.inflight.changes) return { state: "saving" };
+  const at = x.savedAt[key];
+  if (at && Date.now() - at < SAVED_MS) return { state: "saved", left: SAVED_MS - (Date.now() - at) };
+  return null;
+}
+/** Show "Saved" on a field for a moment (for changes saved some other way, such as naming a face). */
+export function markSaved(id, key) { q(id).savedAt[key] = Date.now(); notify(id); }
+
+/** Queue a change ({ value } or { add, remove }) to one field. The countdown starts again. */
+export function queueEdit(id, field, change) {
+  const x = q(id);
+  x.pending = mergeChange(x.pending, field, change);
+  restart(x);
+}
+
+/** Forget a field's waiting change (it's back to what's saved, or Escape). */
+export function dropField(id, field) {
+  const x = queues.get(id);
+  if (!x || !(field in x.pending)) return;
+  const { [field]: _, ...rest } = x.pending;
+  x.pending = rest;
+  restart(x);
+}
+
+function restart(x) {
+  clearTimeout(x.timer);
+  clearTimeout(x.retry);
+  x.error = null;
+  writeJournal(x);
+  if (isEmpty(x.pending)) x.deadline = 0;
+  else {
+    x.deadline = Date.now() + DELAY;
+    x.timer = setTimeout(() => flush(x.id), DELAY);
+    tick();
+  }
+  notify(x.id);
+}
+
+// The countdown on screen: repaint each photo with a countdown when its number changes.
+function tick() {
+  if (ticker) return;
+  const shown = new Map();
+  ticker = setInterval(() => {
+    let any = false;
+    for (const x of queues.values()) {
+      if (!x.deadline) continue;
+      any = true;
+      const left = Math.ceil((x.deadline - Date.now()) / 1000);
+      if (shown.get(x.id) !== left) { shown.set(x.id, left); notify(x.id); }
+    }
+    if (!any) { clearInterval(ticker); ticker = null; }
+  }, 200);
+}
+
+/**
+ * Send a photo's waiting changes now. Resolves with the server's answer, or null if nothing was sent or it failed.
+ * `keepalive`: the page may be going away (the request outlives it).
+ */
+export async function flush(id, { keepalive = false, leftover = false } = {}) {
+  const x = queues.get(id);
+  if (!x) return null;
+  // One request per photo at a time; whatever came in meanwhile goes straight after it.
+  while (x.inflight) {
+    if (keepalive) { x.again = true; return null; } // the journal still has it if the page goes away first
+    await x.inflight.promise;
+  }
+  if (isEmpty(x.pending)) return null;
+  clearTimeout(x.timer);
+  clearTimeout(x.retry);
+  const changes = x.pending;
+  x.pending = {};
+  x.deadline = 0;
+  x.error = null;
+  x.inflight = { changes, keepalive };
+  x.inflight.promise = send(x, changes, { keepalive, leftover });
+  writeJournal(x);
+  notify(id);
+  return x.inflight.promise;
+}
+
+async function send(x, changes, { keepalive, leftover }) {
+  const id = x.id;
+  let r = null;
+  try {
+    r = await api(`/api/photos/${id}/edit?since=${state.rev || 0}`, { method: "POST", body: changes, keepalive, quiet: true });
+  } catch (e) {
+    x.inflight = null;
+    // The server refused it (a mistake in it, or the photo has gone): it won't go through by trying again.
+    if (e.status && e.status < 500 && ![401, 408, 429].includes(e.status)) {
+      writeJournal(x);
+      toast(`${leftover ? "A change you made last time" : "Your change"} to photo #${id} couldn't be saved: ${e.message}`, { error: true, ms: 8000 });
+      notify(id);
+      for (const fn of savedHandlers) fn(id, null, changes, { leftover });
+      return null;
+    }
+    // No connection, a server hiccup, or signed out: keep it, and try again.
+    x.pending = combine(changes, x.pending);
+    x.error = e.status ? e.message : "No connection";
+    writeJournal(x);
+    if (e.status !== 401) x.retry = setTimeout(() => flush(id), RETRY_MS);
+    notify(id);
+    return null;
+  }
+  x.inflight = null;
+  const now = Date.now();
+  for (const k of Object.keys(changes)) x.savedAt[k] = now;
+  writeJournal(x);
+  for (const fn of savedHandlers) {
+    try { fn(id, r, changes, { leftover }); } catch (e) { console.error(e); }
+  }
+  notify(id);
+  setTimeout(() => notify(id), SAVED_MS + 50); // "Saved" fades
+  if (x.again) { x.again = false; if (!isEmpty(x.pending)) flush(id); }
+  return r;
+}
+
+/** Send every photo's waiting changes now (signing out, the page being hidden or closed). */
+export function flushAll(opts) {
+  return Promise.all([...queues.keys()].map((id) => flush(id, opts)));
+}
+
+// ---------- the journal ----------
+function readJournal() {
+  try { return JSON.parse(localStorage.getItem(JOURNAL) || "{}") || {}; } catch { return {}; }
+}
+function writeJournal(x) {
+  try {
+    const j = readJournal();
+    const c = combine(x.inflight?.changes, x.pending);
+    if (isEmpty(c)) delete j[x.id];
+    // Sent as the page went away: it probably arrived, but the answer never came back to clear it.
+    else j[x.id] = { c, at: Date.now(), sent: x.inflight?.keepalive && isEmpty(x.pending) ? Date.now() : null };
+    if (Object.keys(j).length) localStorage.setItem(JOURNAL, JSON.stringify(j)); else localStorage.removeItem(JOURNAL);
+  } catch {}
+}
+
+/**
+ * On page load: send the changes a previous visit didn't get to save (closed mid-countdown, or offline), and say so.
+ * Ones sent as that page closed are sent again, which changes nothing if they arrived (unless that was over a day ago:
+ * then they surely arrived, and someone may have changed the photo since).
+ */
+export async function sendLeftovers() {
+  if (!state.me || state.me.viewer) return;
+  const j = readJournal();
+  let saved = 0;
+  for (const [key, e] of Object.entries(j)) {
+    const id = Number(key);
+    if (!Number.isInteger(id) || !e?.c || (e.sent && Date.now() - e.sent > DAY)) { delete j[key]; continue; }
+    const x = q(id);
+    x.pending = combine(e.c, x.pending);
+  }
+  try { localStorage.setItem(JOURNAL, JSON.stringify(j)); } catch {}
+  for (const x of [...queues.values()]) {
+    if (isEmpty(x.pending)) continue;
+    const c = x.pending;
+    const r = await flush(x.id, { leftover: true });
+    if (r?.edits) saved += countChanges(c);
+  }
+  if (saved) toast(`Saved ${saved} change${saved === 1 ? "" : "s"} from last time`);
+}
+
+// The page is being hidden (another app, another tab, the phone locked) or closed: send what's waiting now.
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushAll({ keepalive: true }); });
+window.addEventListener("pagehide", () => flushAll({ keepalive: true }));
+window.addEventListener("online", () => { for (const x of queues.values()) if (x.error) flush(x.id); });

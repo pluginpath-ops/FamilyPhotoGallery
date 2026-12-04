@@ -217,6 +217,28 @@ async function peopleFor(env, ids) {
   return ids.map((id) => byId.get(id)).filter(Boolean);
 }
 
+// The photo's own edits, and where people were marked on it (field 'point', with the person).
+const historyQuery = (env, id) => env.DB.prepare(`SELECT * FROM (SELECT id, field, old_value, new_value, author_name, status, created_at, NULL AS person_id FROM edits WHERE entity = 'photo' AND entity_id = ?1
+  UNION ALL SELECT e.id, 'point', e.old_value, e.new_value, e.author_name, e.status, e.created_at, pt.person_id FROM edits e JOIN photo_points pt ON pt.id = e.entity_id
+    WHERE e.entity = 'point' AND pt.photo_id = ?1) ORDER BY id DESC LIMIT 40`).bind(id);
+// A replaced picture's record holds file names, which only the admin sees.
+const shapeHistory = (device, rows) => (device.is_admin ? rows : rows.map((e) => (e.field === "file" ? { ...e, old_value: null, new_value: null } : e)));
+
+/** A photo's own fields as GET /api/photos/:id gives them (without its faces, strips, albums and so on). */
+function coreFields(p, people) {
+  const out = {
+    id: p.id, sha256: p.sha256, width: p.width, height: p.height, bytes: p.bytes, orientation: p.orientation,
+    orig_key: p.orig_key, display_key: p.display_key, mid_key: p.mid_key, mid_edge: p.mid_edge, thumb_key: p.thumb_key, thumb_w: p.thumb_w, thumb_h: p.thumb_h,
+    caption: p.caption, date_text: p.date_text, date_from: p.date_from, date_to: p.date_to, date_precision: p.date_precision, date_iso: p.date_iso,
+    place: p.place, city: p.city, state: p.state, country: p.country, lat: p.lat, lng: p.lng,
+    people, tags: parseJson(p.tags_json, []), provisional: parseJson(p.provisional_json, {}),
+    deleted_at: p.deleted_at, delete_flagged_by: p.delete_flagged_by, uploaded_at: p.uploaded_at, batch_id: p.batch_id, faces_scanned: p.faces_scanned,
+    stars: p.stars || 0, downs: p.downs || 0, replaced_at: p.replaced_at,
+  };
+  out.filename = photoFilename({ ...out, people: people.map((x) => x.name) });
+  return out;
+}
+
 /** GET /api/photos/:id */
 export async function getPhoto(env, device, id) {
   const p = await loadPhoto(env, id);
@@ -224,10 +246,7 @@ export async function getPhoto(env, device, id) {
   const ids = parseJson(p.people_json, []);
   const [people, history, faces, dupes, heads, albums, mine, nearby, requests, taken, points, questions] = await Promise.all([
     peopleFor(env, ids),
-    // The photo's own edits, and where people were marked on it (field 'point', with the person).
-    env.DB.prepare(`SELECT * FROM (SELECT id, field, old_value, new_value, author_name, status, created_at, NULL AS person_id FROM edits WHERE entity = 'photo' AND entity_id = ?1
-      UNION ALL SELECT e.id, 'point', e.old_value, e.new_value, e.author_name, e.status, e.created_at, pt.person_id FROM edits e JOIN photo_points pt ON pt.id = e.entity_id
-        WHERE e.entity = 'point' AND pt.photo_id = ?1) ORDER BY id DESC LIMIT 40`).bind(id).all(),
+    historyQuery(env, id).all(),
     env.DB.prepare(`SELECT f.id, f.x, f.y, f.w, f.h, f.status, f.crop_key, f.person_id, pe.name, ps.id AS suggest_id, ps.name AS suggest_name
       FROM faces f LEFT JOIN people pe ON pe.id = f.person_id
       LEFT JOIN face_clusters c ON c.id = f.cluster_id LEFT JOIN people ps ON ps.id = c.person_id AND ps.hidden = 0 AND f.status = 'detected'
@@ -250,33 +269,48 @@ export async function getPhoto(env, device, id) {
     photoQuestions(env, device, id),
   ]);
   const out = {
-    id: p.id, sha256: p.sha256, width: p.width, height: p.height, bytes: p.bytes, orientation: p.orientation,
-    orig_key: p.orig_key, display_key: p.display_key, mid_key: p.mid_key, mid_edge: p.mid_edge, thumb_key: p.thumb_key, thumb_w: p.thumb_w, thumb_h: p.thumb_h,
-    caption: p.caption, date_text: p.date_text, date_from: p.date_from, date_to: p.date_to, date_precision: p.date_precision, date_iso: p.date_iso,
-    place: p.place, city: p.city, state: p.state, country: p.country, lat: p.lat, lng: p.lng,
-    people, tags: parseJson(p.tags_json, []), provisional: parseJson(p.provisional_json, {}),
-    deleted_at: p.deleted_at, delete_flagged_by: p.delete_flagged_by, uploaded_at: p.uploaded_at, batch_id: p.batch_id, faces_scanned: p.faces_scanned,
-    // A replaced picture's record holds file names, which only the admin sees.
-    history: device.is_admin ? history.results : history.results.map((e) => (e.field === "file" ? { ...e, old_value: null, new_value: null } : e)), faces: faces.results, points, dupes, albums: albums.results, stars: p.stars || 0, starred: !!mine?.star, downs: p.downs || 0, downed: !!mine?.down,
+    ...coreFields(p, people),
+    history: shapeHistory(device, history.results), faces: faces.results, points, dupes, albums: albums.results, starred: !!mine?.star, downed: !!mine?.down,
     sizes: { original: p.bytes, display: heads[0]?.size ?? null, mid: heads[1]?.size ?? null },
     nearby: parseJson(nearby?.j, []), taken: parseJson(taken?.j, []),
-    requests, questions, replaced_at: p.replaced_at,
+    requests, questions,
   };
-  out.filename = photoFilename({ ...out, people: people.map((x) => x.name) });
   if (device.is_admin) Object.assign(out, { original_filename: p.original_filename, raw_filename: p.raw_filename, source: parseJson(p.source_json, null), scanned_at: p.scanned_at });
   // View-only visitors don't see who edited what, or unconfirmed suggestions.
   if (device.viewer) Object.assign(out, { history: [], provisional: {}, dupes: [], faces: out.faces.filter((f) => f.status === "named").map((f) => ({ ...f, suggest_id: null, suggest_name: null })) });
   return json(out);
 }
 
-/** POST /api/photos/:id/edit { field: change, ... }  and  POST /api/edit { ids: [...], changes: {...} } */
-export async function editPhotos(request, env, device, id) {
+/**
+ * POST /api/photos/:id/edit { field: change, ... }  and  POST /api/edit { ids: [...], changes: {...} }
+ * For one photo the answer also carries what its details panel and grid tile need, so the browser can show the
+ * change without loading the whole photo again: `photo` (its own fields), `history`, `questions`, `row` (the compact
+ * list row) and `rev`. With ?since=<rev> it also says whether any other photo changed since then (`others`), so the
+ * browser knows whether it needs to ask what else changed.
+ */
+export async function editPhotos(request, env, device, id, url) {
   const b = await body(request);
   const ids = id ? [id] : (b.ids || []).map(Number).filter(Number.isInteger);
   const changes = id ? b : b.changes || {};
   if (!ids.length) throw new HttpError(400, "No photos");
   const count = await applyPhotoEdits(env, device, ids, changes);
-  return json({ ok: true, edits: count, rev: await getRev(env) });
+  if (!id) return json({ ok: true, edits: count, rev: await getRev(env) });
+  const since = Number(url?.searchParams.get("since"));
+  const db = env.DB;
+  const [rows, history, list, rev, others] = await db.batch([
+    db.prepare("SELECT * FROM photos WHERE id = ?").bind(id),
+    historyQuery(env, id),
+    db.prepare(`SELECT ${ROW} AS r FROM photos p WHERE p.id = ?`).bind(id),
+    db.prepare("SELECT value FROM settings WHERE key = 'rev'"),
+    db.prepare("SELECT EXISTS (SELECT 1 FROM photos WHERE rev > ? AND id != ?) AS x").bind(Number.isFinite(since) && since > 0 ? since : 0, id),
+  ]);
+  const p = rows.results[0];
+  if (!p) throw new HttpError(404, "No such photo");
+  const [people, questions] = await Promise.all([peopleFor(env, parseJson(p.people_json, [])), photoQuestions(env, device, id)]);
+  return json({
+    ok: true, edits: count, rev: Number(rev.results[0].value), others: Number.isFinite(since) && since > 0 ? !!others.results[0].x : null,
+    photo: coreFields(p, people), history: shapeHistory(device, history.results), questions, row: parseJson(list.results[0]?.r, null),
+  });
 }
 
 const COPY_FIELDS = ["date_text", "place", "city", "state", "country", "geo", "caption"];

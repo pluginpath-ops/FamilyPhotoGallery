@@ -1,7 +1,9 @@
 // Full-screen viewer: swipe/arrow navigation, double-tap and pinch zoom, info panel with editors.
-import { api, state, imgUrl, thumbUrl } from "./api.js";
+import { api, state, imgUrl, thumbUrl, personName } from "./api.js";
 import { h, clear, icon, iconButton, toast } from "./ui.js";
-import { renderInfo } from "./editor.js";
+import { renderInfo, fieldText } from "./editor.js";
+import { flush, pendingFor, onSaved } from "./saving.js";
+import { applyPending } from "./lib/pending.js";
 import { showAsked } from "./questions.js";
 import { parseAsked } from "./lib/questions.js";
 import { downloadOne } from "./download.js";
@@ -10,8 +12,34 @@ import { toUpright, pointToUpright, pointFromUpright, viewerToPoint } from "./li
 import { shareDialog } from "./share.js";
 import { setVote } from "./collections.js";
 
+/**
+ * Put the newly built panel `fresh` in place of `old`, except for `keep` (a text field in `old` with the focus),
+ * which stays where it is, in place of its twin in `fresh` (same tag and data-key). Its ancestors stay too, with their
+ * other children swapped for the new ones, so nothing on its way up is ever taken out of the page (which would
+ * take the focus away, and close a phone's keyboard). Returns false, changing nothing, if the two don't line up.
+ */
+function graft(old, fresh, keep) {
+  const twin = fresh.querySelector(`${keep.tagName}[data-key="${keep.dataset.key}"]`);
+  const up = (el, root) => { const path = []; for (let x = el; x !== root; x = x.parentElement) { if (!x) return null; path.unshift(x); } return path; };
+  const a = up(keep, old), b = twin && up(twin, fresh);
+  if (!a || !b || a.length !== b.length) return false;
+  let into = old, from = fresh;
+  old.className = fresh.className;
+  for (let i = 0; i < a.length; i++) {
+    for (const c of [...into.childNodes]) if (c !== a[i]) c.remove();
+    let before = true;
+    for (const c of [...from.childNodes]) {
+      if (c === b[i]) { before = false; continue; }
+      if (before) into.insertBefore(c, a[i]); else into.append(c);
+    }
+    if (i < a.length - 1) a[i].className = b[i].className;
+    into = a[i]; from = b[i];
+  }
+  return true;
+}
+
 export class Lightbox {
-  /** opts: { getIds(), getHash(id), onNavigate(id), onClose(), onChanged(id), askedView() } */
+  /** opts: { getIds(), getHash(id), onNavigate(id), onClose(), onChanged(id), onSaved(id, answer, changes, before), askedView() } */
   constructor(opts) {
     this.o = opts;
     this.cache = new Map();
@@ -56,6 +84,7 @@ export class Lightbox {
     this.infoBtn.classList.toggle("on", this.infoOpen);
     new ResizeObserver(() => this.drawFaces()).observe(this.stage);
     this.setupGestures();
+    onSaved((id, r, changes, meta) => this.saved(id, r, changes, meta));
     document.addEventListener("keydown", (e) => {
       if (this.el.hidden || e.target.closest("input, textarea, [contenteditable], dialog")) return;
       if (this.marking && e.key === "Escape") { e.preventDefault(); this.stopMarking(); return; }
@@ -192,9 +221,27 @@ export class Lightbox {
     try { return await p; } catch (e) { this.cache.delete(id); throw e; }
   }
 
-  /** Blurring the focused field saves it (the editor saves on blur); do that before the panel goes away. */
+  /** Save the changes still waiting on this photo now (the panel closes, or another photo opens). */
   flushEdits() {
     if (this.info.contains(document.activeElement)) document.activeElement.blur();
+    if (this.id) flush(this.id);
+  }
+
+  /**
+   * A save of this browser's own changes went through (`r`, the server's answer) or was refused (r null). The
+   * answer carries the photo's own fields, history and questions: they replace those in the cached copy, which keeps
+   * its faces, strips, albums and sizes, so nothing needs loading again.
+   */
+  async saved(id, r, changes, { leftover = false } = {}) {
+    let before = null;
+    if (this.cache.has(id)) try { before = await this.cache.get(id); } catch {}
+    if (r?.photo && before) {
+      const on = new Set(r.photo.people.map((p) => p.id));
+      this.cache.set(id, Promise.resolve({ ...before, ...r.photo, history: r.history, questions: r.questions, points: (before.points || []).filter((pt) => on.has(pt.person_id)) }));
+    } else this.cache.delete(id); // refused (show what the server has), or not loaded here
+    if (this.isOpen && this.id === id) this.render(id);
+    else if (r && !leftover) toast("Changes saved"); // the panel was closed, or another photo opened
+    this.o.onSaved?.(id, r, changes, before);
   }
 
   show(id) {
@@ -238,38 +285,34 @@ export class Lightbox {
     this.photo = p;
     this.drawStar();
     this.drawFaces();
-    const when = p.date_from ? (p.date_text || formatRange(p.date_from, p.date_to)) : null;
-    // Under the photo: what's known, each one a button to edit it, and big "+ When?" prompts for what isn't.
+    this.drawFacts();
     const editable = !state.me?.viewer;
-    // Details someone asked about are marked ❓ here too.
     const asked = new Set((p.questions || []).filter((q) => q.state === "open").map((q) => q.field));
-    const Q = { date_text: "date", people: "people", place: "place" };
-    const fact = (key, value, prompt) => value
-      ? h(`button.lb-fact${key === "date_text" ? ".when" : ""}${asked.has(Q[key]) ? ".asked" : ""}`, { type: "button", onclick: () => this.editField(key) }, asked.has(Q[key]) ? "❓ " : null, value)
-      : editable ? h(`button.lb-fact.empty${asked.has(Q[key]) ? ".asked" : ""}`, { type: "button", onclick: () => this.editField(key) }, asked.has(Q[key]) ? `❓ ${prompt}` : `+ ${prompt}`) : null;
-    clear(this.caption,
-      h("div.lb-facts",
-        fact("date_text", when, "When?"),
-        fact("people", p.people.map((x) => x.name).join(", "), "Who?"),
-        fact("place", p.place || [p.city, p.state, p.country].filter(Boolean).join(", "), "Where?")));
-    // Keep focus on the same field across the re-render (saving one field happens when you tap the next).
+    // Keep focus (and the caret) on the same field across the re-render. Changes still waiting to be saved are
+    // drawn by the editor from saving.js, so they survive it.
     const fields = () => [...this.info.querySelectorAll("input, textarea")];
-    const focused = fields().indexOf(document.activeElement);
+    const active = document.activeElement;
+    const focused = fields().indexOf(active);
+    const caret = focused >= 0 ? [active.selectionStart, active.selectionEnd] : null;
     const scroll = this.info.scrollTop;
-    // Text typed into another field while this save was in flight must survive the rebuild.
-    const unsaved = fields().filter((f) => f.isDirty?.()).map((f) => [f.dataset.key, f.value]);
-    clear(this.infoBody, renderInfo(p, {
-      onChange: async () => { await this.render(id, true); this.o.onChanged(id); },
+    const panel = renderInfo(p, {
+      onChange: async () => { await flush(id); await this.render(id, true); this.o.onChanged(id); },
+      onLocal: (rebuild) => (rebuild ? this.render(id) : this.drawFacts()),
       onHover: (ids) => this.highlightFaces(ids),
       onMark: (person, pt) => this.startMarking(person, pt),
       onDeleted: () => { this.cache.delete(id); this.o.onChanged(id); const ids = this.o.getIds(); ids.length > 1 ? this.step(1) || this.step(-1) : this.o.onClose(); },
-    }));
-    for (const [key, value] of unsaved) {
-      const f = this.info.querySelector(`[data-key="${key}"]`);
-      if (f) { f.value = value; f.dispatchEvent(new Event("input")); }
-    }
+    });
+    // Someone typing in a text field (a save just came back, say): the panel is rebuilt around that very field, so
+    // it keeps its text, caret and the phone's keyboard. Otherwise it's simply replaced.
+    const kept = focused >= 0 && active.dataset.key && this.infoBody.firstChild && graft(this.infoBody.firstChild, panel, active);
+    if (kept) active.setBase?.(fieldText(p, active.dataset.key));
+    else clear(this.infoBody, panel);
     this.info.scrollTop = scroll;
-    if (focused >= 0) fields()[focused]?.focus({ preventScroll: true });
+    const f = !kept && focused >= 0 ? fields()[focused] : null;
+    if (f) {
+      f.focus({ preventScroll: true });
+      try { if (caret[0] !== null) f.setSelectionRange(caret[0], caret[1]); } catch {}
+    }
     // Opened from a questions list: show what's asked (once per photo, not on every re-render after a save).
     if (editable && this.askedShown !== id && this.o.askedView?.() && (asked.size || p.questions?.some((q) => q.unseen))) {
       this.askedShown = id;
@@ -283,6 +326,28 @@ export class Lightbox {
       if (n === undefined) continue;
       this.load(n).then((q) => { const im = new Image(); im.src = this.srcFor(q); }).catch(() => {});
     }
+  }
+
+  /**
+   * Under the photo: what's known, each one a button to edit it, and big "+ When?" prompts for what isn't. Changes
+   * still waiting to be saved show here at once.
+   */
+  drawFacts() {
+    if (!this.photo) return;
+    const p = applyPending(this.photo, pendingFor(this.photo.id), personName);
+    const when = p.date_from ? (p.date_text || formatRange(p.date_from, p.date_to)) : null;
+    const editable = !state.me?.viewer;
+    // Details someone asked about are marked ❓ here too.
+    const asked = new Set((p.questions || []).filter((q) => q.state === "open").map((q) => q.field));
+    const Q = { date_text: "date", people: "people", place: "place" };
+    const fact = (key, value, prompt) => value
+      ? h(`button.lb-fact${key === "date_text" ? ".when" : ""}${asked.has(Q[key]) ? ".asked" : ""}`, { type: "button", onclick: () => this.editField(key) }, asked.has(Q[key]) ? "❓ " : null, value)
+      : editable ? h(`button.lb-fact.empty${asked.has(Q[key]) ? ".asked" : ""}`, { type: "button", onclick: () => this.editField(key) }, asked.has(Q[key]) ? `❓ ${prompt}` : `+ ${prompt}`) : null;
+    clear(this.caption,
+      h("div.lb-facts",
+        fact("date_text", when, "When?"),
+        fact("people", p.people.map((x) => x.name).join(", "), "Who?"),
+        fact("place", p.place || [p.city, p.state, p.country].filter(Boolean).join(", "), "Where?")));
   }
 
   /** Reload the shown photo if it changed elsewhere (unless someone is typing in the panel). */

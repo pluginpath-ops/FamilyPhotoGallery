@@ -9,6 +9,8 @@ import { parseWhen } from "./lib/dates.js";
 import { Lightbox } from "./lightbox.js";
 import { bulkEdit, rotateMany } from "./editor.js";
 import { fixCrops } from "./faces.js";
+import { flushAll, sendLeftovers } from "./saving.js";
+import { rowFacts, photoFacts, countsDelta } from "./lib/pending.js";
 import { downloadZip, downloadFiles } from "./download.js";
 import { renderUploadPage, onUploaded } from "./upload.js";
 import { renderPeoplePage, leaderboardDialog, editPerson } from "./people-page.js";
@@ -161,6 +163,7 @@ async function meMenu() {
   if (r === "share") shareDialog();
   if (r === "out") {
     if (!(await confirmDialog("Sign out?", "You'll need the family password to sign back in. Your edits stay.", "Sign out"))) return;
+    await flushAll(); // changes still counting down
     await api("/api/logout", { method: "POST" });
     location.hash = "#/";
     location.reload();
@@ -493,6 +496,26 @@ async function poll() {
     }
   } catch {}
 }
+/**
+ * A save of this tab's own changes to one photo went through (`r`, the server's answer; see saving.js). The answer
+ * has the photo's list row and the new rev, so the tile and the "need info" / "questions" counts are updated here
+ * without asking the server again; the next ordinary check corrects the counts if anything else moved them. Only if
+ * other photos changed meanwhile is that check made now.
+ */
+function ownSave(id, r, changes, before) {
+  if (!r) return;
+  const d = countsDelta(before ? photoFacts(before) : rowFacts(grid?.byId?.get(id)), rowFacts(r.row));
+  if (d.needs || d.questions) {
+    state.facets.needs = Math.max(0, (state.facets.needs || 0) + d.needs);
+    state.facets.questions = Math.max(0, (state.facets.questions || 0) + d.questions);
+    if (route().path === "/" && chipsBar) renderChips(route().params);
+  }
+  if (r.row && grid?.byId?.has(id) && grid.patch([r.row])) { listRows = grid.rows; renderJump(route().params); }
+  if (r.others === false) state.rev = Math.max(state.rev, r.rev);
+  else poll();
+  if (changes.people) loadPeople().catch(() => {}); // new people, and everyone's photo counts
+}
+
 // After this tab changes something (any successful POST/PUT that isn't background work), check once, shortly after.
 window.addEventListener("changed-here", () => { clearTimeout(pollTimer); pollTimer = setTimeout(poll, 1500); });
 
@@ -573,6 +596,7 @@ async function boot() {
       if (history.state?.lb) history.back(); else setParams({ photo: null }, { replace: true });
     },
     onChanged: () => poll(),
+    onSaved: ownSave,
     askedView: () => isAskedView(route().params),
   });
   lastPath = null;
@@ -582,6 +606,7 @@ async function boot() {
   onRoute();
   poll();
   if (!state.me.viewer && !state.me.name) askName();
+  sendLeftovers(); // changes a previous visit didn't get to save
   // Face crops of photos rotated since their faces were found are re-cut quietly (browsers that can upload).
   setTimeout(() => fixCrops(), 5000);
 }

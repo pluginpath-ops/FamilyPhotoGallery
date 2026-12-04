@@ -17,8 +17,12 @@ export class ApiError extends Error {
 
 const BACKGROUND = /^\/api\/(upload\/|photos\/\d+\/(mid|dupes|faces)$|faces\/(scan|save|regroup)|rev$|changes|export$)/;
 
-export async function api(path, { method = "GET", body, headers = {}, raw = false, signal } = {}) {
-  const init = { method, headers: { "x-requested-with": "photos", ...headers }, credentials: "same-origin", signal };
+/**
+ * `keepalive`: the request still goes through if the page is closed or reloaded meanwhile. `quiet`: the caller
+ * updates the page from the answer itself, so it isn't followed by the usual check for changes (see poll in app.js).
+ */
+export async function api(path, { method = "GET", body, headers = {}, raw = false, signal, keepalive = false, quiet = false } = {}) {
+  const init = { method, headers: { "x-requested-with": "photos", ...headers }, credentials: "same-origin", signal, keepalive };
   if (body !== undefined) {
     if (body instanceof Blob || body instanceof ArrayBuffer || ArrayBuffer.isView(body)) init.body = body;
     else { init.body = JSON.stringify(body); init.headers["content-type"] = "application/json"; }
@@ -33,7 +37,7 @@ export async function api(path, { method = "GET", body, headers = {}, raw = fals
   }
   // Lets the page refresh what it shows after the user's own actions (see poll in app.js). Background work
   // (uploading files, face scans, duplicate checks, phone-size copies) doesn't count.
-  if (method !== "GET" && !BACKGROUND.test(path)) window.dispatchEvent(new CustomEvent("changed-here"));
+  if (method !== "GET" && !quiet && !BACKGROUND.test(path)) window.dispatchEvent(new CustomEvent("changed-here"));
   return res.status === 204 ? null : res.json();
 }
 

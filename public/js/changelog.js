@@ -2,6 +2,14 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 19, date: "2026-12-05", title: "Details save by themselves",
+    items: [
+      "Type a date, place or caption, or add or take off people and tags, and it saves a few seconds after you stop. \"Saving in 5\" counts down next to what you changed. Tap it to save straight away.",
+      "Adding several people at once is one quick save instead of one for each, and what you changed shows under the photo at once.",
+      "It also saves when you tap Done, close the photo or go to the next one. If you close the page or lose your connection first, it's kept on your device and saved the next time you visit.",
+    ],
+  },
+  {
     id: 18, date: "2026-12-04", title: "Ask the family about a photo",
     items: [
       "Not sure when a photo was taken, who's in it or where? Tap Ask for help next to When, Who, Where, Caption or Tags in its details, and add a note if you like (\"Is this the lake house?\").",
