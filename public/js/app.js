@@ -205,7 +205,9 @@ function renderPhotosView(params) {
   // The selection bar takes the place of the count/sort/select row while selecting, so it's right where you tapped Select.
   clear(view, h("div.photos-head", chipsBar, tools, selBar, jumpBar), needs, container);
   grid?.destroy();
-  grid = new Grid(container, { onOpen: (id) => setParams({ photo: id }, { histState: { lb: true } }), onSelect: renderSelBar, askedFirst: isAskedView(params) });
+  grid = new Grid(container, { onOpen: (id) => setParams({ photo: id }, { histState: { lb: true } }), onSelect: renderSelBar, askedFirst: isAskedView(params),
+    empty: params.get("asked") === "open" ? "No questions right now. Use “Ask for help” in any photo's details to ask one."
+      : params.get("asked") === "answered" ? "Nothing new: you've seen every answer to your questions." : undefined });
   renderSelBar(grid.selected);
   renderChips(params);
 }

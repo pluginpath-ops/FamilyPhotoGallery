@@ -79,8 +79,9 @@ function sortOrder(sort) {
 
 export class Grid {
   /** askedFirst (the Needs info and Questions lists): photos with questions first, under their own heading, each labelled with what's asked. */
-  constructor(container, { onOpen, onSelect, askedFirst = false }) {
+  constructor(container, { onOpen, onSelect, askedFirst = false, empty = "No photos here yet." }) {
     this.askedFirst = askedFirst;
+    this.emptyText = empty;
     this.el = h("div.grid");
     container.append(this.el);
     this.el.addEventListener("dragstart", (e) => e.preventDefault()); // the browser's own image drag would cut drag-select short
@@ -160,7 +161,7 @@ export class Grid {
       frag.append(h("section.sec", { id: `sec-${sec.key}` }, header, body));
     }
     clear(this.el, frag);
-    if (!this.rows.length) this.el.append(h("p.empty", "No photos here yet."));
+    if (!this.rows.length) this.el.append(h("p.empty", this.emptyText));
     if (anchor !== null && this.rowEls.has(anchor)) {
       const r = this.rowEls.get(anchor);
       window.scrollBy(0, r.getBoundingClientRect().top - offset);
