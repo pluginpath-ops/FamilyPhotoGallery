@@ -9,6 +9,7 @@ import { toUpright, pointToUpright } from "../public/js/lib/faces.js";
 import { photoPoints } from "./points.js";
 import { cleanFingerprint, cleanMatches, pairStatements, lookalikes } from "./dupes.js";
 import { whoKey } from "./collections.js";
+import { DATE_ORDER, datedAroundSql } from "./dateorder.js";
 import { betterCopyDone, openRequests } from "./requests.js";
 import { photoQuestions, askedFilter } from "./questions.js";
 
@@ -95,8 +96,7 @@ async function filters(env, device, sp) {
   }
   // dnear=<id>: dated around the same time as that photo (this many either side of it in date order).
   if (sp.get("dnear")) {
-    where.push(`p.id IN (WITH r AS (SELECT id, ROW_NUMBER() OVER (${DATE_ORDER}) AS n FROM photos p WHERE p.date_from IS NOT NULL AND p.deleted_at IS NULL)
-      SELECT id FROM r WHERE n BETWEEN (SELECT n FROM r WHERE id = ?) - ${NEAR_RANGE} AND (SELECT n FROM r WHERE id = ?) + ${NEAR_RANGE})`);
+    where.push(`p.id IN (${datedAroundSql(NEAR_RANGE, NEAR_RANGE)})`);
     const d = Number(sp.get("dnear")) || 0; binds.push(d, d);
   }
   // requests=open: photos someone asked about (a better copy, or keep the slide).
@@ -155,7 +155,6 @@ const ROW = `json_array(p.id, substr(p.thumb_key, 3, 20), p.thumb_w, p.thumb_h, 
   p.place, json_array_length(p.people_json), p.asked)`;
 const NEARBY = 6; // photos either side in a photo's "uploaded around then" and "taken around then" strips
 const NEAR_RANGE = 150; // near=<id>: this many uploads either side
-const DATE_ORDER = "ORDER BY p.date_from, p.date_to, COALESCE(p.scanned_at, p.uploaded_at), p.id";
 // The browser puts the list in order itself (grid.js compareRows); these just send it roughly right.
 const ORDER = {
   date: "ORDER BY p.date_from IS NULL, p.date_from, p.date_to, COALESCE(p.scanned_at, p.uploaded_at), p.id",
@@ -262,9 +261,8 @@ export async function getPhoto(env, device, id) {
         UNION ALL SELECT id FROM (SELECT id FROM photos WHERE id >= ?1 AND deleted_at IS NULL ORDER BY id LIMIT ${NEARBY + 1})) ORDER BY p.id)`).bind(id).first(),
     openRequests(env, device, id),
     // Taken around the same time: the photos just before and after this one in date order (only for dated photos).
-    p.date_from ? env.DB.prepare(`WITH r AS (SELECT id, ROW_NUMBER() OVER (${DATE_ORDER}) AS n FROM photos p WHERE p.date_from IS NOT NULL AND p.deleted_at IS NULL)
-      SELECT json_group_array(json(x.r)) AS j FROM (SELECT ${ROW} AS r FROM r JOIN photos p ON p.id = r.id
-        WHERE r.n BETWEEN (SELECT n FROM r WHERE id = ?1) - ${NEARBY} AND (SELECT n FROM r WHERE id = ?1) + ${NEARBY} ORDER BY r.n) x`).bind(id).first() : null,
+    p.date_from ? env.DB.prepare(`SELECT json_group_array(json(x.r)) AS j FROM (SELECT ${ROW} AS r FROM photos p
+      WHERE p.id IN (${datedAroundSql(NEARBY, NEARBY)}) ${DATE_ORDER}) x`).bind(id, id).first() : null,
     photoPoints(env, id, ids),
     photoQuestions(env, device, id),
   ]);
