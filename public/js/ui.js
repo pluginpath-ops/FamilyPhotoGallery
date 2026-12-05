@@ -103,11 +103,13 @@ export function dialog(title, content, buttons = [{ label: "OK", value: true, pr
     dlg.addEventListener("close", () => {
       const v = dlg.returnValue;
       dlg.remove();
+      window.dispatchEvent(new Event("dialog-closed"));
       const btn = buttons.find((b) => String(b.value) === v);
       resolve(btn ? btn.value : null);
     });
     dlg.addEventListener("cancel", () => (dlg.returnValue = ""));
     dlg.showModal();
+    window.dispatchEvent(new Event("dialog-opened"));
     onOpen?.(dlg);
   });
 }

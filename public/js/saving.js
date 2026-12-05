@@ -1,6 +1,7 @@
 // Saving a photo's details: changes typed into the details panel (date, place, caption, people, tags…) wait a few
 // seconds and then go to the server together, as one request per photo. Every change starts the wait again, so a
-// burst of typing or of names added is one save. They're sent at once when the panel closes, another photo is
+// burst of typing or of names added is one save. While a dialog is open (naming a face, say) the countdown pauses, and
+// starts again from the top when the dialog closes. They're sent at once when the panel closes, another photo is
 // opened, the page is hidden or closed, or the countdown is tapped.
 //
 // Until the server has them they're kept in this browser's storage too (the "journal"), so a closed tab, a crash or
@@ -9,7 +10,7 @@ import { api, state } from "./api.js";
 import { toast } from "./ui.js";
 import { mergeChange, combine, isEmpty, countChanges } from "./lib/pending.js";
 
-export const DELAY = 5000; // ms after the last change
+export const DELAY = 10000; // ms after the last change
 const SAVED_MS = 2200;      // how long "Saved" shows
 const RETRY_MS = 15000;     // after a dropped connection
 const JOURNAL = "photo-edits-unsent";
@@ -19,6 +20,7 @@ const DAY = 86400000;
 const queues = new Map();
 const savedHandlers = [], statusHandlers = [];
 let ticker = null;
+let held = 0; // dialogs open: no countdown runs while there are any
 
 function q(id) {
   let x = queues.get(id);
@@ -50,7 +52,7 @@ export const isSending = (id, key) => !!queues.get(id)?.inflight && key in queue
 export function fieldStatus(id, key) {
   const x = queues.get(id);
   if (!x) return null;
-  if (key in x.pending) return x.error ? { state: "error", message: x.error } : { state: "counting", left: Math.max(1, Math.ceil((x.deadline - Date.now()) / 1000)) };
+  if (key in x.pending) return x.error ? { state: "error", message: x.error } : { state: "counting", left: Math.max(1, Math.ceil((x.deadline === Infinity ? x.paused : x.deadline - Date.now()) / 1000)) };
   if (x.inflight && key in x.inflight.changes) return { state: "saving" };
   const at = x.savedAt[key];
   if (at && Date.now() - at < SAVED_MS) return { state: "saved", left: SAVED_MS - (Date.now() - at) };
@@ -81,6 +83,7 @@ function restart(x) {
   x.error = null;
   writeJournal(x);
   if (isEmpty(x.pending)) x.deadline = 0;
+  else if (held) { x.deadline = Infinity; x.paused = DELAY; } // counts down once the dialog closes
   else {
     x.deadline = Date.now() + DELAY;
     x.timer = setTimeout(() => flush(x.id), DELAY);
@@ -96,7 +99,7 @@ function tick() {
   ticker = setInterval(() => {
     let any = false;
     for (const x of queues.values()) {
-      if (!x.deadline) continue;
+      if (!x.deadline || x.deadline === Infinity) continue;
       any = true;
       const left = Math.ceil((x.deadline - Date.now()) / 1000);
       if (shown.get(x.id) !== left) { shown.set(x.id, left); notify(x.id); }
@@ -216,6 +219,23 @@ export async function sendLeftovers() {
   }
   if (saved) toast(`Saved ${saved} change${saved === 1 ? "" : "s"} from last time`);
 }
+
+// A dialog opened (naming a face…): pause every countdown. When the last one closes, each starts again from the top.
+window.addEventListener("dialog-opened", () => {
+  held++;
+  for (const x of queues.values()) {
+    if (!x.deadline || x.deadline === Infinity) continue;
+    clearTimeout(x.timer);
+    x.paused = Math.max(1000, x.deadline - Date.now());
+    x.deadline = Infinity;
+    notify(x.id);
+  }
+});
+window.addEventListener("dialog-closed", () => {
+  held = Math.max(0, held - 1);
+  if (held) return;
+  for (const x of queues.values()) if (x.deadline === Infinity) restart(x);
+});
 
 // The page is being hidden (another app, another tab, the phone locked) or closed: send what's waiting now.
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushAll({ keepalive: true }); });

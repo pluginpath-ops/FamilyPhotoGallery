@@ -30,7 +30,7 @@ function provNote(photo, ...fields) {
 }
 
 /**
- * The little status next to a field's label, drawn from saving.js: "Saving in 5" (counting down; tap it to save
+ * The little status next to a field's label, drawn from saving.js: "Saving in 10" (counting down; tap it to save
  * now) while a change waits, "Saving…" during the request, then a green "Saved" tick that pops in and fades away.
  * Found again by photo and field whenever that changes, so it keeps up after the panel is rebuilt.
  */
@@ -48,7 +48,7 @@ function paintStatus(el) {
     let b = el.querySelector(".save-btn");
     if (el.dataset.sig !== "counting" || !b) {
       el.className = "save-state counting";
-      // Read out once ("Saving in 5 seconds"), not every second.
+      // Read out once ("Saving in 10 seconds"), not every second.
       el.setAttribute("aria-live", "off");
       b = h("button.save-btn", { type: "button", "aria-label": "Save now", "data-tip": "Tap to save now", onclick: (e) => { e.preventDefault(); flush(id); } });
       clear(el, b);

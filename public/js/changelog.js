@@ -19,7 +19,7 @@ export const CHANGELOG = [
   {
     id: 19, date: "2026-12-05", title: "Details save by themselves",
     items: [
-      "Type a date, place or caption, or add or take off people and tags, and it saves a few seconds after you stop. \"Saving in 5\" counts down next to what you changed. Tap it to save straight away.",
+      "Type a date, place or caption, or add or take off people and tags, and it saves a few seconds after you stop. \"Saving in 10\" counts down next to what you changed. Tap it to save straight away.",
       "Adding several people at once is one quick save instead of one for each, and what you changed shows under the photo at once.",
       "It also saves when you tap Done, close the photo or go to the next one. If you close the page or lose your connection first, it's kept on your device and saved the next time you visit.",
     ],
