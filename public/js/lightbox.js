@@ -474,7 +474,13 @@ export class Lightbox {
     const pts = new Map();
     let start = null, lastTap = 0, pinch = null;
     const st = this.stage;
-    st.addEventListener("dblclick", (e) => this.zoomAt(e.clientX, e.clientY, this.z.s > 1 ? 1 : 2.5));
+    // Mouse double-click. On a touch screen the browser fires this too after a double-tap, which the tap handler
+    // below has already zoomed: acting on it again zoomed straight back out.
+    let touchZoomAt = 0;
+    st.addEventListener("dblclick", (e) => {
+      if (Date.now() - touchZoomAt < 800) return;
+      this.zoomAt(e.clientX, e.clientY, this.z.s > 1 ? 1 : 2.5);
+    });
     st.addEventListener("wheel", (e) => {
       if (!e.ctrlKey && this.z.s === 1) return;
       e.preventDefault();
@@ -524,7 +530,7 @@ export class Lightbox {
       }
       // Double-tap to zoom on touch screens.
       if (e.pointerType === "touch" && Math.abs(dx) < 10 && Math.abs(dy) < 10) {
-        if (Date.now() - lastTap < 300) { this.zoomAt(e.clientX, e.clientY, this.z.s > 1 ? 1 : 2.5); lastTap = 0; }
+        if (Date.now() - lastTap < 300) { this.zoomAt(e.clientX, e.clientY, this.z.s > 1 ? 1 : 2.5); lastTap = 0; touchZoomAt = Date.now(); }
         else lastTap = Date.now();
       }
       start = null;
