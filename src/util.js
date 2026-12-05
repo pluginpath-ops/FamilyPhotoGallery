@@ -49,14 +49,39 @@ export function cleanMidSpec(edge, quality) {
 /**
  * A computed JSON answer kept in D1 (table `cached`) for up to maxAgeMs, so a request reads one row instead of
  * scanning every photo. Falls back to computing it if the table isn't there yet (migration not applied).
+ * Gives { at, value }: `at` (when it was computed) changes whenever the answer is recomputed or cleared, so it
+ * serves as the answer's version (see cacheTag).
  */
-export async function cachedJson(env, key, maxAgeMs, compute) {
+export async function cachedRow(env, key, maxAgeMs, compute) {
   const row = await env.DB.prepare("SELECT at, value FROM cached WHERE key = ?").bind(key).first().catch(() => null);
-  if (row && Date.now() - row.at < maxAgeMs) return row.value;
-  const value = await compute();
+  if (row && Date.now() - row.at < maxAgeMs) return row;
+  return storeCached(env, key, await compute());
+}
+/** Keep a freshly computed answer (see cachedRow); gives { at, value }. */
+export async function storeCached(env, key, value) {
+  const at = Date.now();
   await env.DB.prepare("INSERT INTO cached (key, at, value) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET at = excluded.at, value = excluded.value")
-    .bind(key, Date.now(), value).run().catch(() => {});
-  return value;
+    .bind(key, at, value).run().catch(() => {});
+  return { at, value };
+}
+export const cachedJson = async (env, key, maxAgeMs, compute) => (await cachedRow(env, key, maxAgeMs, compute)).value;
+
+/** The version of a cached answer, as an ETag: it changes when the answer is recomputed or cleared. */
+export const cacheTag = (key, at) => `"${key}-${at}"`;
+/** Does an If-None-Match header (a list of tags, or *) include this tag? */
+export function tagMatches(header, tag) {
+  if (!header || !tag) return false;
+  return header.split(",").some((t) => { t = t.trim().replace(/^W\//, ""); return t === "*" || t === tag; });
+}
+/**
+ * A cached answer as a response with its ETag; 304 (no body) if the browser already has this version. The tag is
+ * checked against the cached row before anything is computed.
+ */
+export async function cachedResponse(request, env, key, maxAgeMs, compute) {
+  const { at, value } = await cachedRow(env, key, maxAgeMs, compute);
+  const tag = cacheTag(key, at);
+  if (tagMatches(request?.headers.get("if-none-match"), tag)) return new Response(null, { status: 304, headers: { etag: tag, "cache-control": "no-store" } });
+  return rawJson(value, { etag: tag });
 }
 /** Statement that drops a cached answer (add it to the batch that changes what it's computed from). */
 export const forgetCachedJson = (db, key) => db.prepare("DELETE FROM cached WHERE key = ?").bind(key);

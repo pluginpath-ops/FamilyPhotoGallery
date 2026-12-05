@@ -2,6 +2,14 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 21, date: "2026-12-05", title: "Opens faster",
+    items: [
+      "The page now starts with a single request, and shows the people, albums and counts it remembers from your last visit straight away, then checks whether anything changed. Coming back to the photos from another page checks again, quickly.",
+      "Opening a photo is lighter too: the photos \"taken around then\" are found without looking through the whole archive.",
+      "Signing out forgets what the browser kept.",
+    ],
+  },
+  {
     id: 20, date: "2026-12-05", title: "Uploading from a phone's cloud gallery",
     items: [
       "Picking lots of photos from a phone's cloud gallery (Google Photos and the like) no longer stops after the first few: each photo is fetched from the phone as soon as it's picked, then uploaded in turn.",

@@ -1,7 +1,7 @@
 // Family photo archive: one Worker + D1 + R2 per site (several sites can share this code; see wrangler.example.jsonc).
 // Static files in ./public are served directly; this Worker handles /api/* and /img/*.
 import { HttpError, json, body } from "./util.js";
-import { login, logout, elevate, requireDevice, viewMode, uploadExif, midSpec } from "./auth.js";
+import { login, logout, elevate, requireDevice } from "./auth.js";
 import * as shares from "./shares.js";
 import * as photos from "./photos.js";
 import * as people from "./people.js";
@@ -12,6 +12,7 @@ import * as faces from "./faces.js";
 import * as points from "./points.js";
 import * as dupes from "./dupes.js";
 import * as coll from "./collections.js";
+import { boot, siteInfo, meInfo } from "./boot.js";
 
 /**
  * [method, pattern, handler(ctx, ...captures), view?] — handlers get { request, env, ctx, url, device }.
@@ -20,10 +21,11 @@ import * as coll from "./collections.js";
 const VIEW = true;
 const routes = [
   ["GET", /^\/api\/me$/, async ({ env, device }) => {
-    if (device.viewer) return json({ viewer: true, via: device.via, shared_by: device.shared_by, status: "viewer", can_upload: false, is_admin: false, view_mode: await viewMode(env) });
-    const mode = await env.DB.prepare("SELECT value FROM settings WHERE key = 'trust_mode'").first();
-    return json({ id: device.id, name: device.name, status: device.status, can_upload: !!device.can_upload, is_admin: !!device.is_admin, warmup: !!device.warmup, trust_mode: mode.value, view_mode: await viewMode(env), upload_exif: await uploadExif(env), mid: await midSpec(env), answered: await questions.answeredCount(env, device) });
+    if (device.viewer) return json(await meInfo(env, device));
+    const [mode, answered] = await Promise.all([env.DB.prepare("SELECT value FROM settings WHERE key = 'trust_mode'").first(), questions.answeredCount(env, device)]);
+    return json(await meInfo(env, device, mode?.value, answered));
   }, VIEW],
+  ["GET", /^\/api\/boot$/, ({ env, device, url }) => boot(env, device, url), VIEW],
   ["POST", /^\/api\/me$/, async ({ request, env, device }) => {
     const { name } = await body(request);
     const clean = String(name || "").trim().replace(/\s+/g, " ").slice(0, 60);
@@ -37,7 +39,7 @@ const routes = [
   ["POST", /^\/api\/photos$/, ({ request, env, device }) => photos.registerPhoto(request, env, device)],
   ["GET", /^\/api\/rev$/, ({ env }) => photos.revision(env), VIEW],
   ["GET", /^\/api\/changes$/, ({ env, url }) => photos.changes(env, url), VIEW],
-  ["GET", /^\/api\/facets$/, ({ env }) => photos.facets(env), VIEW],
+  ["GET", /^\/api\/facets$/, ({ request, env }) => photos.facets(request, env), VIEW],
   ["GET", /^\/api\/photos\/(\d+)$/, ({ env, device }, id) => photos.getPhoto(env, device, Number(id)), VIEW],
   ["POST", /^\/api\/photos\/(\d+)\/edit$/, ({ request, env, device, url }, id) => photos.editPhotos(request, env, device, Number(id), url)],
   ["POST", /^\/api\/edit$/, ({ request, env, device }) => photos.editPhotos(request, env, device, null)],
@@ -73,10 +75,10 @@ const routes = [
   ["GET", /^\/api\/dupes$/, ({ env, device }) => dupes.listPairs(env, device)],
   ["POST", /^\/api\/dupes\/keep$/, ({ request, env, device }) => dupes.keepBoth(request, env, device)],
 
-  ["GET", /^\/api\/people$/, ({ env, url }) => people.listPeople(env, url), VIEW],
+  ["GET", /^\/api\/people$/, ({ request, env, url }) => people.listPeople(request, env, url), VIEW],
   ["GET", /^\/api\/people\/(\d+)\/faces$/, ({ env }, id) => people.personFaces(env, Number(id))],
   ["GET", /^\/api\/leaderboard$/, ({ env }) => people.leaderboard(env)],
-  ["GET", /^\/api\/collections$/, ({ env }) => coll.collections(env), VIEW],
+  ["GET", /^\/api\/collections$/, ({ request, env }) => coll.collections(request, env), VIEW],
   ["POST", /^\/api\/star$/, ({ request, env, device }) => coll.vote(request, env, device, "star")],
   ["POST", /^\/api\/down$/, ({ request, env, device }) => coll.vote(request, env, device, "down")],
   ["POST", /^\/api\/photos\/(\d+)\/requests$/, ({ request, env, device }, id) => requests.addRequest(request, env, device, Number(id))],
@@ -125,7 +127,7 @@ async function handleApi(request, env, ctx, url) {
   }
   // Public: the site's name for the sign-in page (set per site with `vars` in wrangler.jsonc).
   // Public (no sign-in): what the sign-in page and "How this site works" need. upload_exif: whether uploads keep the camera's date and location.
-  if (url.pathname === "/api/site" && method === "GET") return json({ title: env.SITE_TITLE || "Family Photos", admin: env.ADMIN_NAME || "the admin", upload_exif: await uploadExif(env) });
+  if (url.pathname === "/api/site" && method === "GET") return json(await siteInfo(env));
   if (url.pathname === "/api/login" && method === "POST") return login(request, env);
   if (url.pathname === "/api/logout" && method === "POST") return logout(request);
   for (const [m, re, handler, viewOk] of routes) {

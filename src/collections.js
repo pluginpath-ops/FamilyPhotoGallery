@@ -1,6 +1,6 @@
 // Stars (each person's own favourites), albums (named collections of photos) and people groups (saved sets of people).
 // None of these change what a photo IS, so they aren't logged in `edits`; they bump `rev` so open lists catch up.
-import { HttpError, json, rawJson, body, placeholders, cachedJson, forgetCachedJson } from "./util.js";
+import { HttpError, json, rawJson, body, placeholders, cachedResponse, forgetCachedJson } from "./util.js";
 import { bumpRev } from "./edits.js";
 
 const ints = (a, max = 500) => [...new Set((Array.isArray(a) ? a : []).map(Number).filter(Number.isInteger))].slice(0, max);
@@ -41,22 +41,22 @@ export async function vote(request, env, device, kind) {
 
 // ---------- the lists (albums and groups, for menus and the Albums page) ----------
 /** GET /api/collections — { albums: [{ id, name, n, cover }], groups: [{ id, name, members: [person ids] }] }, cached. */
-export async function collections(env) {
-  return rawJson(await cachedJson(env, "collections", 10 * 60_000, async () => {
-    const [albums, groups] = await env.DB.batch([
-      env.DB.prepare(`SELECT json_group_array(json_object('id', id, 'name', name, 'n', n, 'cover', cover)) AS j FROM (
-        SELECT a.id, a.name,
-          (SELECT COUNT(*) FROM album_photos ap JOIN photos p ON p.id = ap.photo_id AND p.deleted_at IS NULL WHERE ap.album_id = a.id) AS n,
-          COALESCE((SELECT substr(p.thumb_key, 3, 20) FROM photos p WHERE p.id = a.cover_photo_id AND p.deleted_at IS NULL),
-            (SELECT substr(p.thumb_key, 3, 20) FROM album_photos ap JOIN photos p ON p.id = ap.photo_id AND p.deleted_at IS NULL
-              WHERE ap.album_id = a.id ORDER BY ap.added_at DESC, ap.photo_id DESC LIMIT 1)) AS cover
-        FROM albums a ORDER BY a.updated_at DESC)`),
-      env.DB.prepare(`SELECT json_group_array(json_object('id', g.id, 'name', g.name, 'members',
-          (SELECT json_group_array(m.person_id) FROM person_group_members m JOIN people pe ON pe.id = m.person_id AND pe.hidden = 0 WHERE m.group_id = g.id))) AS j
-        FROM person_groups g ORDER BY g.name COLLATE NOCASE`),
-    ]);
-    return `{"albums":${albums.results[0].j},"groups":${groups.results[0].j}}`;
-  }));
+export const collections = (request, env) => cachedResponse(request, env, "collections", COLLECTIONS_MS, () => computeCollections(env));
+export const COLLECTIONS_MS = 10 * 60_000;
+export async function computeCollections(env) {
+  const [albums, groups] = await env.DB.batch([
+    env.DB.prepare(`SELECT json_group_array(json_object('id', id, 'name', name, 'n', n, 'cover', cover)) AS j FROM (
+      SELECT a.id, a.name,
+        (SELECT COUNT(*) FROM album_photos ap JOIN photos p ON p.id = ap.photo_id AND p.deleted_at IS NULL WHERE ap.album_id = a.id) AS n,
+        COALESCE((SELECT substr(p.thumb_key, 3, 20) FROM photos p WHERE p.id = a.cover_photo_id AND p.deleted_at IS NULL),
+          (SELECT substr(p.thumb_key, 3, 20) FROM album_photos ap JOIN photos p ON p.id = ap.photo_id AND p.deleted_at IS NULL
+            WHERE ap.album_id = a.id ORDER BY ap.added_at DESC, ap.photo_id DESC LIMIT 1)) AS cover
+      FROM albums a ORDER BY a.updated_at DESC)`),
+    env.DB.prepare(`SELECT json_group_array(json_object('id', g.id, 'name', g.name, 'members',
+        (SELECT json_group_array(m.person_id) FROM person_group_members m JOIN people pe ON pe.id = m.person_id AND pe.hidden = 0 WHERE m.group_id = g.id))) AS j
+      FROM person_groups g ORDER BY g.name COLLATE NOCASE`),
+  ]);
+  return `{"albums":${albums.results[0].j},"groups":${groups.results[0].j}}`;
 }
 const forget = (db) => forgetCachedJson(db, "collections");
 

@@ -1,4 +1,4 @@
-import { HttpError, json, rawJson, body, parseJson, cachedJson, forgetCachedJson } from "./util.js";
+import { HttpError, json, rawJson, body, parseJson, cachedJson, cachedResponse, forgetCachedJson } from "./util.js";
 import { createPerson, applyPersonEdit, applyPhotoEdits, bumpRev, editStatus } from "./edits.js";
 import { requireAdmin } from "./auth.js";
 
@@ -8,11 +8,12 @@ import { requireAdmin } from "./auth.js";
  * photo's people); adding, renaming, merging or removing a person clears it, and ?fresh=1 (the People page after
  * naming faces) recomputes it.
  */
-export async function listPeople(env, url) {
+export async function listPeople(request, env, url) {
   const fresh = url?.searchParams.get("fresh") === "1";
-  return rawJson(await cachedJson(env, "people", fresh ? 0 : 5 * 60_000, () => computePeople(env)));
+  return cachedResponse(request, env, "people", fresh ? 0 : PEOPLE_MS, () => computePeople(env));
 }
-async function computePeople(env) {
+export const PEOPLE_MS = 5 * 60_000;
+export async function computePeople(env) {
   const { results } = await env.DB.prepare(`
     SELECT pe.id, pe.name, pe.aliases, COUNT(p.id) AS n,
       COALESCE(

@@ -52,10 +52,10 @@ export async function photoQuestions(env, device, id) {
 /** How many of your questions have been answered since you last looked (for the "answered" note). */
 export async function answeredCount(env, device) {
   if (device.viewer) return 0;
-  const r = await env.DB.prepare("SELECT COUNT(DISTINCT photo_id) AS n FROM photo_questions WHERE who = ? AND state = 'answered' AND seen_at IS NULL")
-    .bind(whoKey(device)).first();
-  return r?.n || 0;
+  return (await answeredStatement(env.DB, device).first())?.n || 0;
 }
+export const answeredStatement = (db, device) =>
+  db.prepare("SELECT COUNT(DISTINCT photo_id) AS n FROM photo_questions WHERE who = ? AND state = 'answered' AND seen_at IS NULL").bind(whoKey(device));
 
 /**
  * POST /api/photos/:id/questions { fields: ['date', 'people'…], note } — ask about one or more details. Asking again

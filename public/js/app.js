@@ -1,7 +1,8 @@
 // App shell: sign-in, routing, the photo grid view, search and filters, live updates.
 import { aboutDialog } from "./about.js";
 import { noteNewest, newSince, caughtUp, hasNewChange, reshuffle } from "./news.js";
-import { api, state, loadPeople, loadFacets, loadCollections, refreshLists, matchPeople, personName, albumName, groupName } from "./api.js";
+import { api, state, loadPeople, loadFacets, loadCollections, refreshLists, showStored, bootRequest, forgetLists, remember, matchPeople, personName, albumName, groupName } from "./api.js";
+import { whoIs, shellOf } from "./lib/listcache.js";
 import { setStars, setVote, addToAlbumDialog, moveToAlbumDialog, renderAlbumsPage, editAlbumDialog } from "./collections.js";
 import { h, clear, $, icon, iconButton, toast, dialog, confirmDialog, chipInput } from "./ui.js";
 import { Grid, R } from "./grid.js";
@@ -73,6 +74,7 @@ async function askName(force = false) {
     try {
       await api("/api/me", { method: "POST", body: { name } });
       state.me.name = name;
+      remember();
       const me = $(".me");
       if (me) me.textContent = name[0].toUpperCase();
       return;
@@ -165,6 +167,7 @@ async function meMenu() {
     if (!(await confirmDialog("Sign out?", "You'll need the family password to sign back in. Your edits stay.", "Sign out"))) return;
     await flushAll(); // changes still counting down
     await api("/api/logout", { method: "POST" });
+    forgetLists(); // the saved people, counts and albums go with the sign-in
     location.hash = "#/";
     location.reload();
   }
@@ -491,10 +494,17 @@ async function poll() {
           } else { listKey = null; loadList(params); }
         }
         // Chips' counts, people and albums: reloaded so they're never behind.
-        refreshLists({ people: photos.length > 0 }).then((did) => { if (!did) return; noteNewest(state.facets.latest_id); updateDots(); if (route().path === "/" && chipsBar) renderChips(route().params); }).catch(() => {});
+        refreshLists({ people: photos.length > 0 }).then(listsChanged).catch(() => {});
       }
     }
   } catch {}
+}
+/** The chips' counts, people or albums came back different: redraw what shows them. */
+function listsChanged(did = true) {
+  if (!did || !state.me) return;
+  noteNewest(state.facets.latest_id);
+  updateDots();
+  if (route().path === "/" && chipsBar) renderChips(route().params);
 }
 /**
  * A save of this tab's own changes to one photo went through (`r`, the server's answer; see saving.js). The answer
@@ -531,6 +541,8 @@ function onRoute() {
     (a.dataset.nav === "photos" && path === "/" && !isAskedView(params)) || (a.dataset.nav === "needs" && path === "/" && isAskedView(params)) ||
     (a.dataset.nav !== "photos" && a.dataset.nav !== "needs" && path.startsWith(`/${a.dataset.nav}`))));
   const lq = listQuery(params);
+  // Coming back to the gallery from another page: ask once whether the counts, people or albums changed (a 304 if not).
+  if (path === "/" && lastPath && lastPath !== "/") refreshLists().then(listsChanged).catch(() => {});
   if (path === "/") {
     if (lastPath !== "/" || lq !== lastListParams || !grid) {
       renderPhotosView(params);
@@ -569,23 +581,14 @@ window.addEventListener("me-changed", () => { renderShell(); lastPath = null; gr
 window.addEventListener("signed-out", () => {
   const wasViewer = state.me?.viewer;
   state.me = null;
+  forgetLists();
   renderLogin(wasViewer ? "This view-only link has been turned off, or the site is now private. Sign in with the family password, or ask for a new link." : "Please sign in again.");
 });
 
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
-async function boot() {
-  try {
-    state.site = await api("/api/site");
-    document.title = state.site.title;
-  } catch {}
-  try {
-    state.me = await api("/api/me");
-  } catch (e) {
-    if (e.status === 401) return renderLogin();
-    if (e.status === 403) return clear(app, h("div.login", h("div.login-card", h("h1", "Blocked"), h("p", e.message))));
-    return clear(app, h("div.login", h("div.login-card", h("h1", "Can't connect"), h("p.error", e.message))));
-  }
+/** Draw the app for state.me (the shell, the lightbox, the page the address asks for). */
+function startApp() {
   renderShell();
   lightbox ||= new Lightbox({
     getIds: () => (grid ? grid.ids() : []),
@@ -600,10 +603,32 @@ async function boot() {
     askedView: () => isAskedView(route().params),
   });
   lastPath = null;
-  await Promise.all([loadPeople(), loadFacets(), loadCollections()]).catch(() => {});
   noteNewest(state.facets.latest_id);
   updateDots();
   onRoute();
+}
+
+// One request starts the page (/api/boot: site, who, people, counts, albums). If this browser kept the lists from its
+// last visit, the page is drawn from them straight away and the answer then updates it.
+async function boot() {
+  const stored = showStored();
+  const shown = stored ? state.me : null;
+  if (stored) { document.title = state.site.title; startApp(); }
+  try {
+    await bootRequest();
+  } catch (e) {
+    const denied = e.status === 401 || e.status === 403;
+    if (denied) { forgetLists(); state.me = null; }
+    if (stored && !denied) return; // can't reach the server: what's drawn stays
+    try { state.site = await api("/api/site"); document.title = state.site.title; } catch {}
+    if (e.status === 401) return renderLogin();
+    if (e.status === 403) return clear(app, h("div.login", h("div.login-card", h("h1", "Blocked"), h("p", e.message))));
+    return clear(app, h("div.login", h("div.login-card", h("h1", "Can't connect"), h("p.error", e.message))));
+  }
+  document.title = state.site.title;
+  if (!shown) startApp();
+  else if (whoIs(shown) !== whoIs(state.me) || shellOf(shown) !== shellOf(state.me)) window.dispatchEvent(new CustomEvent("me-changed")); // not who the saved copy was for: draw it again
+  else listsChanged();
   poll();
   if (!state.me.viewer && !state.me.name) askName();
   sendLeftovers(); // changes a previous visit didn't get to save

@@ -1,5 +1,6 @@
 // API client and shared app state.
 import { closeSpelling } from "./lib/names.js";
+import { LIST_NAMES, whoIs, readStored, writeStored, clearStored, bootQuery, listsFromBoot } from "./lib/listcache.js";
 
 export const state = {
   site: { title: "Family Photos", admin: "the admin" }, // from GET /api/site
@@ -21,7 +22,8 @@ const BACKGROUND = /^\/api\/(upload\/|photos\/\d+\/(mid|dupes|faces)$|faces\/(sc
  * `keepalive`: the request still goes through if the page is closed or reloaded meanwhile. `quiet`: the caller
  * updates the page from the answer itself, so it isn't followed by the usual check for changes (see poll in app.js).
  */
-export async function api(path, { method = "GET", body, headers = {}, raw = false, signal, keepalive = false, quiet = false } = {}) {
+export async function api(path, { method = "GET", body, headers = {}, raw = false, signal, keepalive = false, quiet = false, tagged = false, tag = null } = {}) {
+  if (tag) headers = { ...headers, "if-none-match": tag };
   const init = { method, headers: { "x-requested-with": "photos", ...headers }, credentials: "same-origin", signal, keepalive };
   if (body !== undefined) {
     if (body instanceof Blob || body instanceof ArrayBuffer || ArrayBuffer.isView(body)) init.body = body;
@@ -29,47 +31,97 @@ export async function api(path, { method = "GET", body, headers = {}, raw = fals
   }
   const res = await fetch(path, init);
   if (raw) return res;
+  if (res.status === 304) return { notModified: true }; // `tag` is still the current version
   if (!res.ok) {
     let msg = res.statusText;
     try { msg = (await res.json()).error || msg; } catch {}
-    if (res.status === 401 && !path.endsWith("/login")) window.dispatchEvent(new CustomEvent("signed-out"));
+    if (res.status === 401 && !path.endsWith("/login")) { forgetLists(); window.dispatchEvent(new CustomEvent("signed-out")); }
     throw new ApiError(res.status, msg);
   }
   // Lets the page refresh what it shows after the user's own actions (see poll in app.js). Background work
   // (uploading files, face scans, duplicate checks, phone-size copies) doesn't count.
   if (method !== "GET" && !quiet && !BACKGROUND.test(path)) window.dispatchEvent(new CustomEvent("changed-here"));
+  if (tagged) return { data: await res.json(), tag: res.headers.get("etag") }; // with the version tag, to ask again with
   return res.status === 204 ? null : res.json();
 }
 
 export const imgUrl = (key) => `/img/${key}`;
 export const thumbUrl = (hash) => `/img/t/${hash}.jpg`;
 
-// People, facets and albums: the server caches each until something changes it (see cachedJson); `fresh` asks it to recompute people.
-export async function loadCollections() {
-  state.collections = await api("/api/collections");
-  return state.collections;
+// People, facets and albums: the server caches each until something changes it (see cachedJson) and gives each a version
+// tag (ETag). This browser keeps the last copy of each, with its tag, in localStorage for the signed-in browser (see
+// lib/listcache.js), shows it at once on the next visit, and asks again with the tag: the server answers 304 (nothing
+// to send) when nothing changed. The copy is dropped on sign-out and when someone else is signed in.
+const storage = () => { try { return window.localStorage; } catch { return null; } };
+const held = { who: null, lists: {} }; // what's kept for the signed-in browser: { name: { tag, data } }
+/** Save the lists (and who and what this site is) for the next visit. */
+export function remember() {
+  const s = storage();
+  if (s && held.who) writeStored(s, { who: held.who, site: state.site, me: state.me, lists: held.lists });
+}
+/** Drop the saved copies (signing out, or someone else is signed in). */
+export function forgetLists() {
+  held.who = null; held.lists = {};
+  const s = storage();
+  if (s) clearStored(s);
+}
+/** Put the saved copy (if there is a whole one) into the page's state, so it can be drawn before the server answers. */
+export function showStored() {
+  const s = storage() && readStored(storage());
+  if (!s) return false;
+  if (!LIST_NAMES.every((n) => s.lists[n])) { forgetLists(); return false; }
+  held.who = s.who; held.lists = s.lists;
+  if (s.site) state.site = s.site;
+  state.me = s.me;
+  for (const n of LIST_NAMES) state[n] = structuredClone(s.lists[n].data);
+  return true;
+}
+/**
+ * GET /api/boot: the site, who this is, and the three lists in one request (sending the tags of the saved copies, so
+ * lists that haven't changed aren't sent again). Sets state and the saved copies from the answer.
+ */
+export async function bootRequest() {
+  const q = held.who ? bootQuery(held.lists) : "";
+  let answer = await api(`/api/boot${q ? `?${q}` : ""}`);
+  const who = whoIs(answer.me);
+  if (held.who && who !== held.who) { // someone else's copies: drop them (and ask for the lists in full if they were left out)
+    forgetLists();
+    if (LIST_NAMES.some((n) => answer[n] == null)) answer = await api("/api/boot");
+  }
+  let { lists, missing } = listsFromBoot(held.lists, answer);
+  if (missing.length) { forgetLists(); answer = await api("/api/boot"); ({ lists } = listsFromBoot({}, answer)); }
+  state.site = answer.site;
+  state.me = answer.me;
+  for (const n of LIST_NAMES) state[n] = structuredClone(lists[n].data);
+  held.who = who; held.lists = lists;
+  remember();
+  return answer;
+}
+
+// Reload one list; false if the server said it hasn't changed.
+async function loadList(name, path) {
+  const have = held.who ? held.lists[name] : null;
+  const r = await api(path, { tagged: true, tag: have?.tag });
+  if (r.notModified) return false;
+  state[name] = r.data;
+  if (held.who && r.tag) { held.lists[name] = { tag: r.tag, data: structuredClone(r.data) }; remember(); }
+  return true;
 }
 export const albumName = (id) => state.collections.albums.find((a) => a.id === Number(id))?.name || "Album";
 export const groupName = (id) => state.collections.groups.find((g) => g.id === Number(id))?.name || "Group";
-export async function loadPeople({ fresh = false } = {}) {
-  state.people = await api(`/api/people${fresh ? "?fresh=1" : ""}`);
-  return state.people;
-}
-
-export async function loadFacets() {
-  state.facets = await api("/api/facets");
-  return state.facets;
-}
+// `fresh` asks the server to recompute people.
+export const loadCollections = async () => (await loadList("collections", "/api/collections"), state.collections);
+export const loadPeople = async ({ fresh = false } = {}) => (await loadList("people", `/api/people${fresh ? "?fresh=1" : ""}`), state.people);
+export const loadFacets = async () => (await loadList("facets", "/api/facets"), state.facets);
 /**
- * After changes (this tab's own, or others' it has just noticed): reload the chips' counts, people and albums, so
- * what's shown is never minutes behind. The server keeps each cached until something changes it, so this is cheap.
- * Returns true if anything was reloaded.
+ * After changes (this tab's own, or others' it has just noticed) or on coming back to the gallery: ask for the chips'
+ * counts, people and albums again, so what's shown is never minutes behind. Each is a 304 unless it changed.
+ * Returns true if anything was different.
  */
 export async function refreshLists({ people = true } = {}) {
-  const jobs = [loadFacets(), loadCollections()];
-  if (people) jobs.push(loadPeople());
-  await Promise.all(jobs);
-  return jobs.length > 0;
+  const jobs = [loadList("facets", "/api/facets"), loadList("collections", "/api/collections")];
+  if (people) jobs.push(loadList("people", "/api/people"));
+  return (await Promise.all(jobs)).some(Boolean);
 }
 /** A tag or place this browser just used, so it shows in suggestions before the next reload. */
 export function noteFacet(kind, v) {
