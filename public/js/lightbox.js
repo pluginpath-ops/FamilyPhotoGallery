@@ -298,7 +298,9 @@ export class Lightbox {
     const caret = focused >= 0 ? [active.selectionStart, active.selectionEnd] : null;
     const scroll = this.info.scrollTop;
     const panel = renderInfo(p, {
-      onChange: async () => { await flush(id); await this.render(id, true); this.o.onChanged(id); },
+      // Something saved straight away (naming a face, asking, albums): reload the photo. Details still counting down
+      // stay waiting: the editor draws them over the reloaded photo, and they're saved when their countdown ends.
+      onChange: async () => { await this.render(id, true); this.o.onChanged(id); },
       onLocal: (rebuild) => (rebuild ? this.render(id) : this.drawFacts()),
       onHover: (ids) => this.highlightFaces(ids),
       onMark: (person, pt) => this.startMarking(person, pt),
