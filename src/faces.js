@@ -168,14 +168,21 @@ export async function clusterFaces(env, id) {
 /**
  * Set faces' person and status, log each change as a face edit, and keep the photos' people in step:
  * the new person is added to each photo; a previous name is removed from a photo when no other confirmed
- * face there carries it.
+ * face there carries it. With `defer`, the photos' people aren't changed here: the changes they need come back as
+ * { photoId: { add, remove } } in `people`, for the browser to save along with the photo's other waiting details
+ * (so naming several faces is one change to the photo's people, not one each). Returns { n, people }.
  */
-async function setFaces(env, device, ids, pid, status) {
-  if (!ids.length) return 0;
+async function setFaces(env, device, ids, pid, status, defer = false) {
+  const people = {};
+  const need = (photoIds, change) => {
+    if (defer) for (const ph of photoIds) for (const [k, v] of Object.entries(change)) ((people[ph] ||= {})[k] ||= []).push(...v);
+    else return applyPhotoEdits(env, device, photoIds, { people: change });
+  };
+  if (!ids.length) return { n: 0, people };
   const db = env.DB;
   const { results: faces } = await db.prepare(`SELECT id, photo_id, person_id, status, cluster_id FROM faces WHERE id IN (${placeholders(ids.length)})`).bind(...ids).all();
   const changed = faces.filter((f) => f.person_id !== pid || f.status !== status);
-  if (!changed.length) return 0;
+  if (!changed.length) return { n: 0, people };
   await checkRate(env, device, changed.length);
   const st = editStatus(device);
   const stmts = [];
@@ -191,7 +198,7 @@ async function setFaces(env, device, ids, pid, status) {
   stmts.push(setPhotoRev(db, [...new Set(changed.map((f) => f.photo_id))]));
   for (let i = 0; i < stmts.length; i += 80) await db.batch(stmts.slice(i, i + 80));
 
-  if (pid) await applyPhotoEdits(env, device, [...new Set(changed.map((f) => f.photo_id))], { people: { add: [pid] } });
+  if (pid) await need([...new Set(changed.map((f) => f.photo_id))], { add: [pid] });
   // Previous names that no longer have a confirmed face on that photo.
   const byOld = new Map();
   for (const f of changed) if (f.person_id && f.person_id !== pid) {
@@ -204,12 +211,15 @@ async function setFaces(env, device, ids, pid, status) {
     const { results: still } = await db.prepare(`SELECT DISTINCT photo_id FROM faces WHERE person_id = ? AND status = 'named' AND photo_id IN (${placeholders(uniq.length)})`).bind(old, ...uniq).all();
     const keep = new Set(still.map((r) => r.photo_id));
     const drop = uniq.filter((p) => !keep.has(p));
-    if (drop.length) await applyPhotoEdits(env, device, drop, { people: { remove: [old] } });
+    if (drop.length) await need(drop, { remove: [old] });
   }
-  return changed.length;
+  return { n: changed.length, people };
 }
 
-/** POST /api/faces/name { faces: [ids], person: id | { name } | null } — confirm who these faces are (null clears the name). */
+/**
+ * POST /api/faces/name { faces: [ids], person: id | { name } | null, defer } — confirm who these faces are (null clears
+ * the name). `defer`: leave the photos' people to the browser (see setFaces).
+ */
 export async function nameFaces(request, env, device) {
   const b = await body(request);
   const ids = ints(b.faces);
@@ -221,15 +231,17 @@ export async function nameFaces(request, env, device) {
     pid = p.id;
   } else if (b.person?.name) pid = await createPerson(env, device, b.person.name);
   else if (b.person !== null) throw new HttpError(400, "Who is it?");
-  const n = await setFaces(env, device, ids, pid, pid ? "named" : "detected");
-  return json({ ok: true, changed: n, person: pid });
+  const { n, people } = await setFaces(env, device, ids, pid, pid ? "named" : "detected", !!b.defer);
+  return json({ ok: true, changed: n, person: pid, people });
 }
 
 /** POST /api/faces/reject { faces: [ids] } — not a face, or someone not worth naming. */
 export async function rejectFaces(request, env, device) {
-  const ids = ints((await body(request)).faces);
+  const b = await body(request);
+  const ids = ints(b.faces);
   if (!ids.length) throw new HttpError(400, "No faces");
-  return json({ ok: true, changed: await setFaces(env, device, ids, null, "rejected") });
+  const { n, people } = await setFaces(env, device, ids, null, "rejected", !!b.defer);
+  return json({ ok: true, changed: n, people });
 }
 
 /**

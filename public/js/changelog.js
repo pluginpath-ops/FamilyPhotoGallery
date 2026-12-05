@@ -2,6 +2,13 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 22, date: "2026-12-05", title: "More time before saving",
+    items: [
+      "Details now wait 10 seconds after your last change before saving, and the countdown waits while a box like \"Who is this?\" is open.",
+      "Naming faces joins in: name everyone in a photo and they're added to Who together, in one change.",
+    ],
+  },
+  {
     id: 21, date: "2026-12-05", title: "Opens faster",
     items: [
       "The page now starts with a single request, and shows the people, albums and counts it remembers from your last visit straight away, then checks whether anything changed. Coming back to the photos from another page checks again, quickly.",

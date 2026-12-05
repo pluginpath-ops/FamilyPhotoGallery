@@ -5,6 +5,7 @@ import { api, state, loadPeople, imgUrl, matchPeople, ApiError } from "./api.js"
 import { h, clear, toast, dialog, chipInput } from "./ui.js";
 import { fromUpright, toUpright, nearestCluster, addToCentroid, f32ToHex, hexToF32, nms, regroup } from "./lib/faces.js";
 import { cropJpeg } from "./imaging.js";
+import { queueEdit } from "./saving.js";
 
 export const SOURCE = "face-api-1.7.15-ssd";
 const MIN_SCORE = 0.5;    // detector confidence
@@ -275,14 +276,25 @@ async function post(path, body) {
   catch (e) { toast(e.message, { error: true }); return null; }
 }
 
+/**
+ * Name (or set aside) faces on the photo that's open. The face is named at once, but the photo's people are left to
+ * wait with its other unsaved details (saving.js), so naming several faces in a row is one change to who's in it.
+ */
+async function nameOnPhoto(path, body) {
+  const r = await post(path, { ...body, defer: true });
+  if (!r) return false;
+  for (const [photo, change] of Object.entries(r.people || {})) queueEdit(Number(photo), "people", change);
+  return true;
+}
+
 /** Say yes to a face's suggestion ("Bob?") without opening the dialog. Resolves true if it was named. */
 export async function acceptSuggestion(face) {
-  return !!(await post("/api/faces/name", { faces: [face.id], person: face.suggest_id }));
+  return nameOnPhoto("/api/faces/name", { faces: [face.id], person: face.suggest_id });
 }
 
 /** "Not a face" without opening the dialog. Resolves true if it was set aside. */
 export async function rejectFace(face) {
-  return !!(await post("/api/faces/reject", { faces: [face.id] }));
+  return nameOnPhoto("/api/faces/reject", { faces: [face.id] });
 }
 
 /**
@@ -304,9 +316,14 @@ export async function nameFace(face) {
       h("img.face-big", { src: imgUrl(face.crop_key), alt: "" }),
       h("label.field", h("span.lbl", face.name || suggest ? "Someone else?" : "Name"), picker)),
     buttons, { onOpen: (d) => { dlg = d; setTimeout(() => d.querySelector(".chip-input input")?.focus(), 50); } });
-  if (picked) { await loadPeopleIfNew(picked); return !!(await post("/api/faces/name", { faces: [face.id], person: personBody(picked) })); }
-  if (r === "yes") return !!(await post("/api/faces/name", { faces: [face.id], person: face.suggest_id }));
-  if (r === "clear") return !!(await post("/api/faces/name", { faces: [face.id], person: null }));
+  if (picked) {
+    // A new person: the people list must know them before the photo's (waiting) people can show their name.
+    const ok = await nameOnPhoto("/api/faces/name", { faces: [face.id], person: personBody(picked) });
+    if (ok && picked.create) await loadPeople().catch(() => {});
+    return ok;
+  }
+  if (r === "yes") return nameOnPhoto("/api/faces/name", { faces: [face.id], person: face.suggest_id });
+  if (r === "clear") return nameOnPhoto("/api/faces/name", { faces: [face.id], person: null });
   if (r === "cover") {
     if (await post(`/api/people/${face.person_id}`, { cover: face.id })) { loadPeople(); toast(`${face.name}'s picture on the People page changed`); }
     return false;
@@ -319,11 +336,10 @@ export async function nameFace(face) {
     const { editPerson } = await import("./people-page.js");
     return !!(await editPerson(person));
   }
-  if (r === "reject") return !!(await post("/api/faces/reject", { faces: [face.id] }));
+  if (r === "reject") return nameOnPhoto("/api/faces/reject", { faces: [face.id] });
   if (r === "not") return !!(await post("/api/faces/split", { faces: [face.id], not: face.suggest_id }));
   return false;
 }
-async function loadPeopleIfNew(it) { if (it.create) setTimeout(loadPeople, 300); }
 
 /**
  * Review a whole group: tap faces that don't belong, then name the rest in one go.

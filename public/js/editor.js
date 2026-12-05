@@ -3,7 +3,7 @@ import { api, state, imgUrl, thumbUrl, matchPeople, loadPeople, noteFacet, perso
 import { h, clear, chipInput, toast, dialog, confirmDialog, icon, iconButton, timeAgo, fmtBytes } from "./ui.js";
 import { parseDate, formatRange } from "./lib/dates.js";
 import { applyPending, parseGeo } from "./lib/pending.js";
-import { queueEdit, dropField, flush, pendingFor, fieldStatus, isSending, markSaved, onSaved, onStatus } from "./saving.js";
+import { queueEdit, dropField, flush, pendingFor, fieldStatus, isSending, onSaved, onStatus } from "./saving.js";
 import { rotateOrientation } from "./lib/jpeg.js";
 import { renderTurned } from "./imaging.js";
 import { downloadOne } from "./download.js";
@@ -287,9 +287,9 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
             onmouseenter: () => onHover([f.id]), onmouseleave: () => onHover(null), onfocusin: () => onHover([f.id]), onfocusout: () => onHover(null) },
           h(`button.face-chip.${f.status === "named" ? "named" : f.suggest_name ? "suggested" : "unknown"}`, {
             type: "button", "data-tip": "Edit", "aria-label": f.status === "named" ? `${f.name}: edit` : "Who is this? Edit",
-            onclick: async () => { if (await nameFace(f)) { markSaved(id, "people"); onChange(); } },
+            onclick: async () => { if (await nameFace(f)) onChange(); },
           }, h("img", { src: `/img/${f.crop_key}`, alt: "", loading: "lazy" }), h("span", faceLabel(f))),
-          f.status === "detected" ? faceQuickButtons(f, () => { onHover(null); markSaved(id, "people"); onChange(); }) : null))))
+          f.status === "detected" ? faceQuickButtons(f, () => { onHover(null); onChange(); }) : null))))
     : !photo.faces_scanned && canScan
       ? h("p.hint", h("button.link", { type: "button", onclick: () => scanAll() }, "Find faces"), " in this and other new photos")
       : null;
