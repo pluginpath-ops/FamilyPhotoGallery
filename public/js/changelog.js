@@ -2,6 +2,13 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 20, date: "2026-12-05", title: "Uploading from a phone's cloud gallery",
+    items: [
+      "Picking lots of photos from a phone's cloud gallery (Google Photos and the like) no longer stops after the first few: each photo is fetched from the phone as soon as it's picked, then uploaded in turn.",
+      "If a phone still won't hand one over, it says so plainly (choose that one again), and the file's name stays visible.",
+    ],
+  },
+  {
     id: 19, date: "2026-12-05", title: "Details save by themselves",
     items: [
       "Type a date, place or caption, or add or take off people and tags, and it saves a few seconds after you stop. \"Saving in 5\" counts down next to what you changed. Tap it to save straight away.",

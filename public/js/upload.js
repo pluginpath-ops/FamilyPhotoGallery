@@ -126,6 +126,36 @@ export async function replaceWithFile(id, file, onStatus = () => {}) {
   return { width: s.width, height: s.height, bytes: s.bytes.length };
 }
 
+// Phones (Android especially) let the page read a photo picked from a cloud gallery only for a short while: read
+// minutes later, after the ones before it have uploaded, it fails with "the requested file could not be read". So on
+// a phone or tablet every file is copied into the page as soon as it's picked (a few at a time), and uploads come
+// from the copies. On a computer files are read when their turn comes, as a big drop could be gigabytes.
+const COPY_FIRST = matchMedia("(pointer: coarse)").matches;
+const COPY_AT_ONCE = 4;
+const copyQueue = [];
+let copying = 0;
+function copyIn(item) {
+  item.ready = new Promise((res) => copyQueue.push({ item, res }));
+  pumpCopies();
+}
+function pumpCopies() {
+  while (copying < COPY_AT_ONCE && copyQueue.length) {
+    const { item, res } = copyQueue.shift();
+    const f = item.file;
+    copying++;
+    if (item.state === "wait") setStatus(item, "Getting it from your phone");
+    f.arrayBuffer()
+      .then((buf) => { item.file = new File([buf], f.name, { type: f.type, lastModified: f.lastModified }); res(null); }, (e) => res(e))
+      .finally(() => { copying--; if (item.state === "wait") setStatus(item, "Waiting"); pumpCopies(); });
+  }
+}
+/** A file the phone wouldn't hand over: choosing it again is the only fix, so there's no Retry. */
+function unreadable() {
+  const e = new Error("Couldn't get this photo from your phone. Choose it again to upload it.");
+  e.final = true;
+  return e;
+}
+
 export async function enqueue(files) {
   if (!files.length) return;
   // Photos already here with the same file name (ignoring case and .jpg/.jpeg). One request per drop; each file
@@ -140,6 +170,8 @@ export async function enqueue(files) {
     item.el = h("li.up-item", h("span.name", f.name), h("span.status", item.status));
     listEl?.append(item.el);
     queue.push(item);
+    item.ready = Promise.resolve(null);
+    if (COPY_FIRST) copyIn(item);
   }
   pump();
   renderSummary();
@@ -161,7 +193,10 @@ async function pump() {
     running++;
     setStatus(item, "Reading", "busy");
     b.idP ||= api("/api/upload/batch").then((r) => (b.id = r.batch_id)).catch((e) => { b.idP = null; throw e; });
-    b.idP.then(() => uploadFile(item.file, b.id, (s) => setStatus(item, s), () => ({ changes: b.details?.changes, version: b.version, album: b.album?.id }), (d) => lookalike(item, d), item.keepCamera))
+    b.idP.then(() => item.ready).then((readErr) => {
+      if (readErr) throw unreadable();
+      return uploadFile(item.file, b.id, (s) => setStatus(item, s), () => ({ changes: b.details?.changes, version: b.version, album: b.album?.id }), (d) => lookalike(item, d), item.keepCamera);
+    })
       .then(async (r) => {
         if (r.parked) return park(item);
         item.id = r.id;
@@ -177,6 +212,7 @@ async function pump() {
         if (item.phash) remember(r.id, item.phash);
         if (r.replace?.length) { setStatus(item, "Copying details from the old one"); await replaceOld(item, r.replace); }
         setStatus(item, doneText(item), "done");
+        item.file = null; // let go of the copy
         // The batch's album was chosen (or changed) while this one was on its way.
         if (b.album && r.album !== b.album.id) await api(`/api/albums/${b.album.id}/photos`, { method: "POST", body: { add: [r.id] } }).catch(() => {});
         listeners.forEach((fn) => fn(r.id));
@@ -187,7 +223,9 @@ async function pump() {
       .catch((e) => {
         item.gotId(null);
         // fetch() failing outright ("Failed to fetch", "Load failed", "NetworkError…") means the connection dropped.
-        setStatus(item, e instanceof TypeError && /fetch|load failed|network/i.test(e.message) ? "Failed: the connection dropped" : e.message, "error");
+        setStatus(item, e instanceof TypeError && /fetch|load failed|network/i.test(e.message) ? "Failed: the connection dropped"
+          : e.name === "NotReadableError" ? unreadable().message : e.message, "error");
+        if (e.name === "NotReadableError") e.final = true;
         // A dropped connection or a server hiccup is worth another go; a file that isn't a JPEG isn't.
         item.retryable = !e.final;
         if (item.retryable) item.el.append(h("button.link.retry", { type: "button", onclick: () => retry([item]) }, "Retry"));

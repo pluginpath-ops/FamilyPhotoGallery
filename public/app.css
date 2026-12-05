@@ -355,7 +355,8 @@ dialog.dlg h2 { margin: 0; font-size: 1.125rem; }
 .up-item .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .up-item .status { color: var(--fg-2); text-align: right; }
 .up-item.done .status { color: #2a9d55; }
-.up-item.error .status { color: var(--danger); white-space: normal; }
+.up-item.error { flex-wrap: wrap; }
+.up-item.error .status { color: var(--danger); white-space: normal; text-align: left; flex: 1 1 100%; order: 3; } /* under the file name, which stays visible */
 .up-item .see { white-space: nowrap; }
 .up-item .retry { white-space: nowrap; font-weight: 600; }
 .up-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem 0.75rem; flex-wrap: wrap; }
