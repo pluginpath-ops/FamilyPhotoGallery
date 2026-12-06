@@ -66,7 +66,7 @@ async function main() {
   const todo = [];
   for (const r of records) {
     let name = photoFilename(r);
-    if (seen.has(name)) name = name.replace(/\.jpg$/, `_${r.sha256.slice(0, 6)}.jpg`);
+    if (seen.has(name)) name = name.replace(/\.(jpg|heic)$/, (e) => `_${r.sha256.slice(0, 6)}${e}`);
     seen.add(name);
     const folder = r.date_from ? `${decadeOf(r.date_from, r.date_to)}s` : "undated";
     r.filename = name;

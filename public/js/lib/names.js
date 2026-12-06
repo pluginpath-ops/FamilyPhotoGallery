@@ -33,7 +33,7 @@ export function photoFilename(p, suffix = "") {
   const people = (p.people || []).slice(0, 3).map((n) => slugify(String(n).split(/\s+/)[0], 12)).filter(Boolean);
   if (people.length) parts.push(people.join("-"));
   let base = parts.join("_").slice(0, 90).replace(/[-_]+$/, "");
-  return `${base}_${p.id}${suffix}.jpg`;
+  return `${base}_${p.id}${suffix}.${p.ext || "jpg"}`;
 }
 
 export function csvCell(v) {
@@ -57,12 +57,12 @@ export const EXPORT_COLUMNS = [
 ];
 
 /**
- * The key for spotting the same file uploaded twice by name: no folder, no .jpg/.jpeg, A–Z lowercased
+ * The key for spotting the same file uploaded twice by name: no folder, no .jpg/.jpeg/.heic/.heif, A–Z lowercased
  * (ASCII only, to match SQLite's lower() used when the column was filled in). "IMG_1234.JPG" → "img_1234".
  */
 export function nameKey(name) {
   const base = String(name || "").split(/[\\/]/).pop().trim();
-  return base.replace(/\.jpe?g$/i, "").replace(/[A-Z]/g, (c) => c.toLowerCase()) || null;
+  return base.replace(/\.(jpe?g|hei[cf])$/i, "").replace(/[A-Z]/g, (c) => c.toLowerCase()) || null;
 }
 
 // ---------- people who might be the same person ----------

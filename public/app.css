@@ -711,3 +711,7 @@ dialog.dlg:has(.replace-compare) { width: min(47.5rem, calc(100% - 1.5rem)); }
 .badge.q-badge { position: absolute; right: 0.25rem; top: 0.25rem; font-size: 0.875rem; filter: drop-shadow(0 1px 2px rgba(0,0,0,.7)); pointer-events: none; }
 .lb-fact.asked { border-color: var(--prov); background: color-mix(in srgb, var(--prov) 45%, rgba(0,0,0,.4)); }
 .fchip.answered-chip { background: color-mix(in srgb, var(--ok) 18%, transparent); box-shadow: inset 0 0 0 1px var(--ok); font-weight: 600; }
+
+/* Upload: "Only JPEG" and the note about files that were left out of a drop */
+.jpeg-only { display: flex; gap: 0.5rem; align-items: center; margin: 0.5rem 0; font-size: 0.9rem; }
+.up-left-out { margin: 0.25rem 0; font-size: 0.9rem; }

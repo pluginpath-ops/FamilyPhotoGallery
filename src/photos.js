@@ -3,6 +3,7 @@ import { requireUploader, requireAdmin, canView, uploadExif, midSpec } from "./a
 import { buildFtsQuery, applyPhotoEdits, ftsStatements, bumpRev, currentValue } from "./edits.js";
 import { buildHeader, pointRegion } from "./metadata.js";
 import { checkStripped, swapsAxes } from "../public/js/lib/jpeg.js";
+import { checkHeicStripped } from "../public/js/lib/heic.js";
 import { photoFilename, nameKey } from "../public/js/lib/names.js";
 import { parseWhen } from "../public/js/lib/dates.js";
 import { toUpright, pointToUpright } from "../public/js/lib/faces.js";
@@ -28,8 +29,11 @@ function midSize(p) {
 }
 
 const IMMUTABLE = "private, max-age=31536000, immutable";
-const KEY_RE = { o: /^o\/[0-9a-f]{64}\.jpg$/, d: /^d\/[0-9a-f]{20}\.jpg$/, m: /^m\/[0-9a-f]{20}\.jpg$/, t: /^t\/[0-9a-f]{20}\.jpg$/, f: /^f\/[0-9a-f]{20}\.jpg$/ };
+const KEY_RE = { o: /^o\/[0-9a-f]{64}\.jpg$/, h: /^o\/[0-9a-f]{64}\.heic$/, d: /^d\/[0-9a-f]{20}\.jpg$/, m: /^m\/[0-9a-f]{20}\.jpg$/, t: /^t\/[0-9a-f]{20}\.jpg$/, f: /^f\/[0-9a-f]{20}\.jpg$/ };
 const MAX_UPLOAD = 90 * 1024 * 1024;
+/** The key of an uploaded original: `o/<sha>.heic` for a HEIC (the browser says so with orig_type), else `o/<sha>.jpg`. */
+const origKey = (sha, type) => `o/${sha}.${type === "heic" ? "heic" : "jpg"}`;
+const isHeicKey = (key) => /\.heic$/.test(key || "");
 
 export const getRev = async (env) => Number((await env.DB.prepare("SELECT value FROM settings WHERE key = 'rev'").first()).value);
 
@@ -38,13 +42,13 @@ export const getRev = async (env) => Number((await env.DB.prepare("SELECT value 
 export async function serveImage(request, env, path) {
   if (!(await canView(request, env))) return new Response("Sign in required", { status: 401 });
   const key = path.slice("/img/".length);
-  const kind = key[0];
+  const kind = key[0] === "o" && key.endsWith(".heic") ? "h" : key[0];
   if (!KEY_RE[kind]?.test(key)) return new Response("Not found", { status: 404 });
   const etag = `"${key.slice(2, 22)}"`;
   if (request.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers: { etag, "cache-control": IMMUTABLE } });
   const obj = await env.BUCKET.get(key);
   if (!obj) return new Response("Not found", { status: 404 });
-  return new Response(obj.body, { headers: { "content-type": "image/jpeg", "content-length": String(obj.size), "cache-control": IMMUTABLE, etag } });
+  return new Response(obj.body, { headers: { "content-type": kind === "h" ? "image/heic" : "image/jpeg", "content-length": String(obj.size), "cache-control": IMMUTABLE, etag } });
 }
 
 // ---------- listing and search ----------
@@ -233,7 +237,8 @@ function coreFields(p, people) {
     deleted_at: p.deleted_at, delete_flagged_by: p.delete_flagged_by, uploaded_at: p.uploaded_at, batch_id: p.batch_id, faces_scanned: p.faces_scanned,
     stars: p.stars || 0, downs: p.downs || 0, replaced_at: p.replaced_at,
   };
-  out.filename = photoFilename({ ...out, people: people.map((x) => x.name) });
+  out.format = isHeicKey(p.orig_key) ? "heic" : "jpeg"; // what the original is; the copies the site shows are always JPEG
+  out.filename = photoFilename({ ...out, people: people.map((x) => x.name), ext: out.format === "heic" ? "heic" : "jpg" });
   return out;
 }
 
@@ -363,16 +368,29 @@ export async function exportRecord(env, p) {
     region_w: rw,
     region_h: rh,
   };
+  r.ext = isHeicKey(p.orig_key) ? "heic" : "jpg";
   r.filename = photoFilename(r);
   return r;
 }
 
-/** GET /api/photos/:id/download?size=original|display|mid */
+/**
+ * GET /api/photos/:id/download?size=original|display|mid
+ * Every download is a JPEG with the photo's details written in, except a HEIC photo's original: that is the file as
+ * uploaded (HEIC has no metadata writer here; its details are in the metadata.json/csv beside it in a ZIP). Its
+ * 2048 px and phone-size copies are ordinary JPEGs with the details written in.
+ */
 export async function download(env, ctx, id, url) {
   const p = await loadPhoto(env, id);
   const size = url.searchParams.get("size");
+  const inline = url.searchParams.get("inline") === "1";
   const copy = size === "display" ? { key: p.display_key, ...displaySize(p) } : size === "mid" && p.mid_key ? { key: p.mid_key, ...midSize(p) } : null;
   const rec = { ...(await exportRecord(env, p)), source: url.host };
+  const disposition = (name) => `${inline ? "inline" : "attachment"}; filename="${name}"; filename*=UTF-8''${encodeURIComponent(name)}`;
+  if (!copy && isHeicKey(p.orig_key)) {
+    const obj = await env.BUCKET.get(p.orig_key);
+    if (!obj) throw new HttpError(404, "File missing from storage");
+    return new Response(obj.body, { headers: { "content-type": "image/heic", "content-length": String(obj.size), "content-disposition": disposition(rec.filename), "cache-control": "private, no-store" } });
+  }
   // The smaller copies are already upright: orientation 1, and the (upright) face regions apply to them as they are.
   const header = buildHeader(copy ? { ...rec, orientation: 1, width: copy.width, height: copy.height, region_w: copy.width, region_h: copy.height } : rec);
   const obj = await env.BUCKET.get(copy ? copy.key : p.orig_key, { range: { offset: 2 } });
@@ -385,13 +403,12 @@ export async function download(env, ctx, id, url) {
     w.releaseLock();
     await obj.body.pipeTo(writable);
   })());
-  const name = copy ? rec.filename.replace(/\.jpg$/, `_${Math.max(copy.width, copy.height)}.jpg`) : rec.filename;
-  const inline = url.searchParams.get("inline") === "1";
+  const name = copy ? photoFilename({ ...rec, ext: "jpg" }, `_${Math.max(copy.width, copy.height)}`) : rec.filename;
   return new Response(readable, {
     headers: {
       "content-type": "image/jpeg",
       "content-length": String(total),
-      "content-disposition": `${inline ? "inline" : "attachment"}; filename="${name}"; filename*=UTF-8''${encodeURIComponent(name)}`,
+      "content-disposition": disposition(name),
       "cache-control": "private, no-store",
     },
   });
@@ -432,23 +449,35 @@ export async function uploadCheckNames(request, env, device) {
   return json({ matches });
 }
 
-/** PUT /api/upload/{o|d|m|t|f}/<sha256> — raw JPEG body streamed straight into R2 (R2 checks the hash). */
+/** PUT /api/upload/{o|h|d|m|t|f}/<sha256> — raw body streamed straight into R2 (R2 checks the hash). `h` is a HEIC original; the rest are JPEG. */
 export async function uploadBlob(request, env, device, kind, sha) {
   if (kind === "f") { if (!device.is_admin && !device.can_upload) throw new HttpError(403, "Not allowed"); }
   else requireUploader(device);
   if (!/^[0-9a-f]{64}$/.test(sha) || !KEY_RE[kind]) throw new HttpError(400, "Bad upload path");
   const len = Number(request.headers.get("content-length"));
   if (!len || len > MAX_UPLOAD) throw new HttpError(413, "File too large (max 90 MB)");
-  const key = kind === "o" ? `o/${sha}.jpg` : `${kind}/${sha.slice(0, 20)}.jpg`;
+  const key = kind === "o" ? origKey(sha, "jpeg") : kind === "h" ? origKey(sha, "heic") : `${kind}/${sha.slice(0, 20)}.jpg`;
   if (await env.BUCKET.head(key)) { await request.body?.cancel(); return json({ key, existed: true }); }
   try {
-    await env.BUCKET.put(key, request.body, { sha256: sha, httpMetadata: { contentType: "image/jpeg" } });
+    await env.BUCKET.put(key, request.body, { sha256: sha, httpMetadata: { contentType: kind === "h" ? "image/heic" : "image/jpeg" } });
   } catch (e) {
     throw new HttpError(400, `Upload failed: ${e.message}`);
   }
   if (kind === "o") {
     const head = await env.BUCKET.get(key, { range: { offset: 0, length: 262144 } });
     const problem = checkStripped(new Uint8Array(await head.arrayBuffer()));
+    if (problem) {
+      await env.BUCKET.delete(key);
+      throw new HttpError(422, `Rejected: ${problem}`);
+    }
+  }
+  if (kind === "h") {
+    // Stored HEICs have their Exif and XMP blanked by the uploading browser, as stored JPEGs have theirs removed.
+    const head = new Uint8Array(await (await env.BUCKET.get(key, { range: { offset: 0, length: 262144 } })).arrayBuffer());
+    const problem = await checkHeicStripped(head, async (offset, length) => {
+      const part = await env.BUCKET.get(key, { range: { offset, length } });
+      return part ? new Uint8Array(await part.arrayBuffer()) : null;
+    });
     if (problem) {
       await env.BUCKET.delete(key);
       throw new HttpError(422, `Rejected: ${problem}`);
@@ -526,7 +555,7 @@ export async function registerPhoto(request, env, device) {
   const b = await body(request);
   const sha = String(b.sha256 || "");
   if (!/^[0-9a-f]{64}$/.test(sha)) throw new HttpError(400, "Bad sha256");
-  const orig = `o/${sha}.jpg`;
+  const orig = origKey(sha, b.orig_type);
   if (!KEY_RE.d.test(b.display_key) || !KEY_RE.t.test(b.thumb_key)) throw new HttpError(400, "Bad keys");
   const mid = b.mid_key === undefined || b.mid_key === null ? null : String(b.mid_key); // optional: older upload pages don't send one
   if (mid !== null && !KEY_RE.m.test(mid)) throw new HttpError(400, "Bad keys");
@@ -633,7 +662,7 @@ export async function replacePhoto(request, env, device, id) {
   const b = await body(request);
   const sha = String(b.sha256 || "");
   if (!/^[0-9a-f]{64}$/.test(sha)) throw new HttpError(400, "Bad sha256");
-  const orig = `o/${sha}.jpg`;
+  const orig = origKey(sha, b.orig_type);
   if (!KEY_RE.d.test(b.display_key || "") || !KEY_RE.t.test(b.thumb_key || "") || !KEY_RE.m.test(b.mid_key || "")) throw new HttpError(400, "Bad keys");
   const p = await loadPhoto(env, id);
   if (p.deleted_at) throw new HttpError(409, "This photo is in the trash");
@@ -748,7 +777,8 @@ const EXPORT_SQL = `SELECT json_group_array(json_object(
   'caption', p.caption, 'place', p.place, 'city', p.city, 'state', p.state, 'country', p.country, 'lat', p.lat, 'lng', p.lng,
   'people', (SELECT json_group_array(pe.name) FROM (SELECT pe.name FROM photo_people pp JOIN people pe ON pe.id = pp.person_id WHERE pp.photo_id = p.id ORDER BY pp.pos) pe),
   'tags', json(p.tags_json), 'width', p.width, 'height', p.height, 'orientation', p.orientation, 'sha256', p.sha256,
-  'bytes', p.bytes, 'updated_at', p.updated_at, 'provisional', json(p.provisional_json)%ADMIN%
+  'bytes', p.bytes, 'updated_at', p.updated_at, 'provisional', json(p.provisional_json),
+  'ext', CASE WHEN p.orig_key LIKE '%.heic' THEN 'heic' ELSE 'jpg' END%ADMIN%
 )) AS j FROM (SELECT * FROM photos p WHERE %WHERE% ORDER BY p.id) p`;
 
 /** GET /api/export (admin: everything) or POST /api/export { ids } (anyone: a selection). JSON records; clients add file names. */

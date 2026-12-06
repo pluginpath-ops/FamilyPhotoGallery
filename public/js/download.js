@@ -27,7 +27,7 @@ export async function downloadOne(id, size = "original") {
   const res = await fetch(url, { credentials: "same-origin" });
   if (!res.ok) return toast("Download failed", { error: true });
   const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") || "")?.[1] || `photo_${id}.jpg`;
-  const file = new File([await res.blob()], name, { type: "image/jpeg" });
+  const file = new File([await res.blob()], name, { type: res.headers.get("content-type") || "image/jpeg" });
   // Sharing needs a fresh tap, so ask for one.
   const go = await dialog("Photo ready", h("p", name), [{ label: "Cancel", value: false }, { label: "Save / Share", value: true, primary: true }]);
   if (go) await navigator.share({ files: [file] }).catch(() => {});
@@ -40,7 +40,7 @@ export async function selectionMetadata(ids) {
   const seen = new Set();
   for (const r of records) {
     let name = photoFilename(r);
-    if (seen.has(name)) name = name.replace(/\.jpg$/, `_${r.sha256.slice(0, 6)}.jpg`);
+    if (seen.has(name)) name = name.replace(/\.(jpg|heic)$/, (e) => `_${r.sha256.slice(0, 6)}${e}`);
     seen.add(name);
     r.filename = name;
   }

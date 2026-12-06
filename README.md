@@ -40,7 +40,7 @@ It runs entirely on Cloudflare: one Worker, a D1 database for the metadata and a
 
 **Privacy by design:**
 
-- Uploads are stripped of all camera, GPS and Lightroom metadata in the browser before they leave the computer. The only exception is the colour profile, and the image isn't re-compressed.
+- Uploads are stripped of all camera, GPS and Lightroom metadata in the browser before they leave the computer. The only exception is the colour profile, and the image isn't re-compressed. (A HEIC's metadata is blanked in place instead of removed; see [HEIC photos](#heic-photos).)
 - Optionally, the camera's date and location become ordinary, editable fields first. The default is set per site, and whoever uploads can choose for their own files.
 - Face detection runs in the browser (face-api / TensorFlow.js), so no photo is sent to any outside service.
 - **How this site works** (the ⓘ in the header, and a link on the sign-in page) explains all of this in plain language for family members.
@@ -98,6 +98,7 @@ The admin sees the file name and "from IMG_1234.CR2" under each photo's details,
 - **When from the files:** each upload keeps the file's own date privately (the camera's date taken, or else when the file was last changed). **Edit → Use file dates…** on a selection sets When from it, for photos without one (or, if ticked, replacing theirs). It first shows the range of dates and how many per year, since for scans it's only the scan date. Only for the uploader's own photos, or any for the admin; each change is an ordinary edit.
 - **Batch details:** **Add details…** on the Upload page sets the date, place, people, tags or caption for the whole batch, such as a trip name or roll number. You can set them before, during or after the upload. When a batch finishes, **Review this batch** opens those photos, all selected, ready to edit. **Who's in this upload?** then offers that batch's faces to name.
 - **Possible duplicates:** a file that looks like a photo already on the site (see [Duplicates by appearance](#duplicates-by-appearance)), or has the same file name (ignoring case and .jpg/.jpeg), or matches another file in the same upload in either way, steps aside while the rest of the upload carries on, and waits in a panel at the top of the Upload page (the Upload tab shows how many are waiting). There it is shown next to the photo it may be, with the reason ("same file name · looks very similar", "same file name · looks different"…) and **Skip it**, **Upload anyway, keep both** or **Replace the one here**, plus "do the same for the rest". Uploading anyway marks it as a possible duplicate for **Admin → Duplicates**, unless the only reason was the name and the pictures plainly look different (cameras reuse names like IMG_0001). Replacing uploads the new file, copies the old photo's date, place, caption, people and tags onto it (the old values win, since they were filled in by hand), and moves the old photo to the Trash; both steps are ordinary edits, so they can be undone.
+- **Choosing files:** the Upload page takes JPEG and HEIC (see [HEIC photos](#heic-photos)). Any other file in a drop or a chosen folder (RAW, XMP sidecars, videos, PNG) is **left out rather than failing the batch**, with a note saying how many and of what kind ("Left out 37 files that aren't JPEG or HEIC (20 .cr2, 17 .xmp)"). Tick **Only JPEG** to leave HEIC out too, which is handy for picking all the JPEGs in a folder that also holds phone HEICs. It's remembered per browser and also changes what the file picker offers.
 - **Failed uploads** (a dropped connection, say) show a **Retry** link, and **Retry the N that failed** when there are several. Retried files stay in their batch.
 - **Clear list and start a new batch** (top of the Upload page) empties the list once an upload has finished, so the next files dropped are clearly a batch of their own.
 - **Image sizes:** each upload stores the original (untouched, for downloads), a 2048 px display copy, a phone-size copy and a 480 px-tall thumbnail for the grid (JPEG quality 0.70, about 50 KB), all made in the uploading browser. The phone-size copy is 1024 px at JPEG quality 0.75 by default (about 100 KB, a quarter of the display copy). The viewer always loads it first. It switches to the display copy when the photo is zoomed, or shown more than a quarter bigger than the phone copy on a large screen (never on phones). On desktop, the viewer's **HD** button (remembered per browser) skips the small copy altogether, which is handy for a slideshow on a big screen.
@@ -148,6 +149,19 @@ Everything starts on Cloudflare's free tiers. The allowances are per Cloudflare 
 | Workers | 100,000 requests/day | Thumbnails are cached by browsers. Workers Paid is $5/month if you ever need more. |
 | D1 | 5M reads, 100k writes/day, 5 GB | Far below the limits. |
 
+## HEIC photos
+
+Phones (iPhones by default) shoot HEIC, which most browsers can't show. Uploading one works like uploading a JPEG:
+
+- **Converted in the uploading browser, on upload.** The site makes the same three copies as for any photo: a 2048 px and a phone-size JPEG (1024 px by default, the site setting) and the thumbnail. Everything else (duplicate and look-alike checks, finding faces, rotating, replacing a picture) then works from those JPEGs unchanged.
+- **Why in the browser:** that's where this app already does all its image work, and it's the only place that fits. A Worker has 10 ms of CPU on the free plan (30 s on Paid) and 128 MB of memory, and a HEIC decoder (about 1.5 MB of WebAssembly) would spend that on every photo, with the cost growing with the family's uploads; Cloudflare's image transformation is a paid add-on whose HEIC support and metadata handling I didn't rely on. Safari opens HEIC itself. Other browsers load **libheif** (WebAssembly, ~2 MB, fetched only when a HEIC is first dropped) from `public/vendor/libheif/`. Run `node scripts/vendor-libheif.mjs` once and commit the files (LGPL-3.0, see [Licence](#licence)); without them, only Safari can upload HEIC and other browsers say so. Nothing leaves the computer for conversion.
+- **The original is kept as uploaded:** the HEIC file goes to storage untouched, apart from its metadata (below), and the **Original (HEIC)** download gives it back byte for byte. Orientation comes from the file's own rotation, so photos are upright. A HEIC photo's other downloads (**HD** and **SD**, and the viewer) are JPEGs with its details written in.
+- **Details through conversion:** date taken, GPS and any location names are read from the HEIC's Exif/XMP like a JPEG's and follow the same *Keep photo data / Clear photo data* choice. HEIC can't carry the family's edited details, so a HEIC original download doesn't have them; the JPEG downloads do, and a ZIP's `metadata.json`/`.csv` lists them for every photo. In a ZIP or the archive, a HEIC photo's file ends `.heic`.
+- **Metadata is blanked, not removed:** to keep the file byte-identical otherwise (every offset in it stays valid), the Exif and XMP blocks are overwritten with zeros, and the Worker refuses a HEIC that still has them, as it does for a JPEG.
+- **Phones:** HEIC conversion happens one photo at a time (a 12-megapixel photo is about 48 MB of pixels while it's converted), alongside the usual 50-photos-at-a-time pick, copying files into the page as they're chosen, and the **Retry** link for photos that ran out of memory. On an iPhone, Safari decodes natively, so no extra memory is needed beyond the picture.
+- **Storage:** a HEIC original is usually about half the size of the same JPEG, plus the ~0.5 MB of copies.
+- **Not done yet:** videos and Live Photos (opt-in) are not part of this; see the issue. iPhone HEIC uses wide (Display P3) colour; the libheif path doesn't convert it to sRGB, so photos converted in browsers other than Safari can look slightly flatter. Not yet checked on a real iPhone photo in each browser.
+
 ## Development
 
 ```bash
@@ -161,7 +175,7 @@ How it's built:
 
 - `src/` is the Worker: routing, auth, edits, uploads, downloads, faces and sharing.
 - `public/` is the app: plain ES modules, no framework and no build step.
-- `public/js/lib/` holds pure helpers (JPEG stripping, date parsing, file names, appearance fingerprints) shared by the browser, the Worker and the archive script.
+- `public/js/lib/` holds pure helpers (JPEG and HEIC stripping, date parsing, file names, appearance fingerprints) shared by the browser, the Worker and the archive script.
 - `migrations/` holds the D1 schema.
 - `public/app.css` sizes everything in `rem`, so the root font size scales the whole interface: 16px on computers, and on touch screens up to about 1.2× by screen width (a phone with Display Zoom, already bigger, gets less). Use `rem` for new sizes (hairline borders and shadows can stay in px), and check changes at phone width (393 and 320 CSS px) as well as on a computer.
 
@@ -175,3 +189,4 @@ MIT, see [LICENSE](LICENSE). Bundled third-party code keeps its own licence:
 
 - `public/vendor/face-api/`: [@vladmandic/face-api](https://github.com/vladmandic/face-api), MIT, which bundles TensorFlow.js (Apache-2.0).
 - `public/vendor/client-zip.js`: [client-zip](https://github.com/Touffy/client-zip), MIT.
+- `public/vendor/libheif/` (added by `node scripts/vendor-libheif.mjs`): [libheif-js](https://github.com/catdad-experiments/libheif-js), a WebAssembly build of [libheif](https://github.com/strukturag/libheif), LGPL-3.0. It's loaded as a separate file, unmodified, only when a browser can't open HEIC itself.

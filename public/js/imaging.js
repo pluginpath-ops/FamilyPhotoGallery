@@ -99,7 +99,11 @@ async function fromDisplay(display) {
 
 /** Make the upright display, phone-size and thumbnail copies from stripped original bytes, and the thumbnail's appearance grid. */
 export async function renderDerivatives(bytes, orientation) {
-  const src = await decode(bytes);
+  return renderDerivativesFrom(await decode(bytes), orientation);
+}
+
+/** The same from an already decoded image (an ImageBitmap, image or canvas), which is closed afterwards. */
+export async function renderDerivativesFrom(src, orientation) {
   const display = drawOriented(stepDown(src, DISPLAY_MAX), orientation, DISPLAY_MAX, DISPLAY_MAX);
   src.close?.();
   return fromDisplay(display);

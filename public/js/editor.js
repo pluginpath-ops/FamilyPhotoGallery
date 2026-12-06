@@ -424,12 +424,14 @@ function downloadButtons(photo) {
     h("span", label), bytes ? h("small", fmtBytes(bytes)) : null);
   // A smaller copy is only offered when it really is smaller than the original.
   const long = Math.max(photo.width, photo.height), midEdge = photo.mid_edge || 1024;
+  // A HEIC original is downloaded as it is (HEIC can't carry the details); its JPEG copies have them written in.
+  const heic = photo.format === "heic";
   return h("div.dl",
     h("div.dl-head", h("strong", "Download"),
-      h("a.link", { href: `/api/photos/${photo.id}/download?inline=1`, target: "_blank", rel: "noopener" }, "View original in a new tab")),
+      h("a.link", { href: `/api/photos/${photo.id}/download?${heic ? "size=display&" : ""}inline=1`, target: "_blank", rel: "noopener" }, heic ? "View in a new tab" : "View original in a new tab")),
     h("div.dl-group",
-      btn("original", "Original", s.original, true),
-      long > 2048 ? btn("display", "HD (2048 px)", s.display) : null,
+      btn("original", heic ? "Original (HEIC)" : "Original", s.original, true),
+      heic || long > 2048 ? btn("display", "HD (2048 px)", s.display) : null,
       photo.mid_key && long > midEdge ? btn("mid", `SD (${midEdge} px)`, s.mid) : null));
 }
 

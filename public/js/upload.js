@@ -1,12 +1,15 @@
-// Upload page: JPEGs only. Each file is stripped losslessly in the browser, de-duplicated by
-// hash, given a display copy and thumbnail, then streamed to R2 through the Worker.
+// Upload page: JPEG and HEIC photos (other files are left out of a drop, not rejected). Each file has its metadata
+// removed in the browser (a JPEG's losslessly; a HEIC's blanked in place), is de-duplicated by hash, given the 2048 px and
+// phone-size copies (JPEG, converted from the HEIC when that's what it is) and a thumbnail, then streamed to R2 through the Worker.
 import { api, state, loadCollections } from "./api.js";
 import { h, clear, toast, fmtBytes, dialog } from "./ui.js";
 import { stripJpeg, isJpeg } from "./lib/jpeg.js";
+import { isHeic, readHeicMetadata, stripHeic, looksUploadable as looksOk } from "./lib/heic.js";
+import { decodeHeic } from "./heicdecode.js";
 import { nameKey } from "./lib/names.js";
 import { prepare, findMatches, words } from "./lib/phash.js";
 import { fingerprintList, remember, forget, conflictView } from "./dupes.js";
-import { renderDerivatives, sha256Hex } from "./imaging.js";
+import { renderDerivatives, renderDerivativesFrom, sha256Hex } from "./imaging.js";
 import { findFacesIn, freshLeft, onScanProgress } from "./faces.js";
 import { drawFaces } from "./people-page.js";
 import { detailsDialog, describeDetails, applyDetails } from "./editor.js";
@@ -36,8 +39,42 @@ export const onUploaded = (fn) => listeners.add(fn);
 const localIso = (ms) => new Date(ms - new Date(ms).getTimezoneOffset() * 60000).toISOString().slice(0, 19);
 
 async function putBlob(kind, sha, bytes) {
-  const res = await api(`/api/upload/${kind}/${sha}`, { method: "PUT", body: bytes, headers: { "content-type": "image/jpeg" } });
+  const res = await api(`/api/upload/${kind}/${sha}`, { method: "PUT", body: bytes, headers: { "content-type": kind === "h" ? "image/heic" : "image/jpeg" } });
   return res.key;
+}
+
+// "Only JPEG": leave HEIC files out too (a folder from a phone has both; this is for picking just the JPEGs). Remembered per browser.
+const JPEG_ONLY_KEY = "upload-jpeg-only";
+export const jpegOnly = () => { try { return localStorage.getItem(JPEG_ONLY_KEY) === "1"; } catch { return false; } };
+const setJpegOnly = (on) => { try { localStorage.setItem(JPEG_ONLY_KEY, on ? "1" : "0"); } catch {} };
+export const looksUploadable = (file, onlyJpeg = jpegOnly()) => looksOk(file, onlyJpeg);
+const WRONG_FILE = "Not a JPEG or HEIC photo. Export JPEG from Lightroom (RAW and PNG aren't accepted).";
+
+/**
+ * Take a file apart for upload: what gets stored as the original (`bytes`, without the camera's metadata, `kind` "o" or
+ * "h" for JPEG or HEIC), what the camera recorded, and `render()`, which makes the copies the site shows. For a HEIC, the
+ * picture is only decoded in render() (after the duplicate check), and sets width and height then. A HEIC is always
+ * upright once decoded, so its orientation is 1.
+ */
+function prepareFile(raw, onStatus, allowHeic = !jpegOnly()) {
+  if (isJpeg(raw)) {
+    onStatus("Stripping metadata");
+    const s = stripJpeg(raw);
+    return { ...s, kind: "o", type: "jpeg", render: () => renderDerivatives(s.bytes, s.orientation) };
+  }
+  if (isHeic(raw) && allowHeic) {
+    onStatus("Stripping metadata");
+    const meta = readHeicMetadata(raw);
+    const s = { ...meta, ...stripHeic(raw), kind: "h", type: "heic", orientation: 1, width: 0, height: 0 };
+    s.render = async () => {
+      onStatus("Converting HEIC");
+      const dec = await decodeHeic(s.bytes);
+      s.width = dec.width; s.height = dec.height;
+      return renderDerivativesFrom(dec.source, 1);
+    };
+    return s;
+  }
+  throw Object.assign(new Error(isHeic(raw) ? "HEIC photos are switched off (\"Only JPEG\" is ticked on the Upload page)." : WRONG_FILE), { final: true });
 }
 
 /**
@@ -47,20 +84,18 @@ async function putBlob(kind, sha, bytes) {
  */
 export async function uploadFile(file, batch, onStatus = () => {}, edits = () => ({}), lookalike = async () => ({}), keepCamera = state.me.upload_exif === "use") {
   const raw = new Uint8Array(await file.arrayBuffer());
-  if (!isJpeg(raw)) throw Object.assign(new Error("Not a JPEG. Export JPEG from Lightroom (RAW, HEIC and PNG aren't accepted)."), { final: true });
-  onStatus("Stripping metadata");
-  const s = stripJpeg(raw);
+  const s = prepareFile(raw, onStatus);
   const sha = await sha256Hex(s.bytes);
   const { existing } = await api("/api/upload/check", { method: "POST", body: { hashes: [sha] } });
   if (existing[sha]) return { id: existing[sha].id, existed: true, trashed: existing[sha].trashed };
   onStatus("Making preview");
-  const d = await renderDerivatives(s.bytes, s.orientation);
+  const d = await s.render();
   const look = await lookalike(d);
   if (look.ask) return { parked: true };
   if (look.skip) return { skipped: true, like: look.like, why: look.why };
   onStatus(`Uploading ${fmtBytes(s.bytes.length)}`);
   const [, displayKey, midKey, thumbKey] = await Promise.all([
-    putBlob("o", sha, s.bytes),
+    putBlob(s.kind, sha, s.bytes),
     putBlob("d", d.display.sha, d.display.bytes),
     putBlob("m", d.mid.sha, d.mid.bytes),
     putBlob("t", d.thumb.sha, d.thumb.bytes),
@@ -69,7 +104,7 @@ export async function uploadFile(file, batch, onStatus = () => {}, edits = () =>
   const r = await api("/api/photos", {
     method: "POST",
     body: {
-      sha256: sha, display_key: displayKey, mid_key: midKey, mid_edge: d.mid.edge, mid_quality: d.mid.quality, thumb_key: thumbKey,
+      sha256: sha, orig_type: s.type, display_key: displayKey, mid_key: midKey, mid_edge: d.mid.edge, mid_quality: d.mid.quality, thumb_key: thumbKey,
       width: s.width, height: s.height, thumb_w: d.thumb.w, thumb_h: d.thumb.h,
       orientation: s.orientation,
       original_filename: file.name,
@@ -94,16 +129,14 @@ export async function uploadFile(file, batch, onStatus = () => {}, edits = () =>
  */
 export async function replaceWithFile(id, file, onStatus = () => {}) {
   const raw = new Uint8Array(await file.arrayBuffer());
-  if (!isJpeg(raw)) throw new Error("Not a JPEG. Export JPEG from Lightroom (RAW, HEIC and PNG aren't accepted).");
-  onStatus("Stripping metadata");
-  const s = stripJpeg(raw);
+  const s = prepareFile(raw, onStatus);
   const sha = await sha256Hex(s.bytes);
   onStatus("Making preview");
-  const d = await renderDerivatives(s.bytes, s.orientation);
+  const d = await s.render();
   const phash = prepare(d.grid).stored;
   onStatus(`Uploading ${fmtBytes(s.bytes.length)}`);
   const [, displayKey, midKey, thumbKey] = await Promise.all([
-    putBlob("o", sha, s.bytes),
+    putBlob(s.kind, sha, s.bytes),
     putBlob("d", d.display.sha, d.display.bytes),
     putBlob("m", d.mid.sha, d.mid.bytes),
     putBlob("t", d.thumb.sha, d.thumb.bytes),
@@ -112,7 +145,7 @@ export async function replaceWithFile(id, file, onStatus = () => {}) {
   await api(`/api/photos/${id}/replace`, {
     method: "POST",
     body: {
-      sha256: sha, display_key: displayKey, mid_key: midKey, mid_edge: d.mid.edge, mid_quality: d.mid.quality, thumb_key: thumbKey,
+      sha256: sha, orig_type: s.type, display_key: displayKey, mid_key: midKey, mid_edge: d.mid.edge, mid_quality: d.mid.quality, thumb_key: thumbKey,
       width: s.width, height: s.height, thumb_w: d.thumb.w, thumb_h: d.thumb.h, orientation: s.orientation,
       original_filename: file.name, source: s.source,
       scanned_at: s.scannedAt || localIso(file.lastModified),
@@ -165,7 +198,28 @@ function unreadable() {
   return e;
 }
 
+/** Files this page won't take (RAW, XMP, video…) are left out of a drop rather than failing it; say how many, and of what. */
+let leftOut = { n: 0, kinds: new Map() };
+let leftOutEl = null;
+function noteLeftOut(files) {
+  for (const f of files) {
+    const ext = /\.([^.\\/]+)$/.exec(f.name || "")?.[1]?.toLowerCase() || "no extension";
+    leftOut.kinds.set(ext, (leftOut.kinds.get(ext) || 0) + 1);
+  }
+  leftOut.n += files.length;
+  renderLeftOut();
+}
+function renderLeftOut() {
+  if (!leftOutEl) return;
+  const kinds = [...leftOut.kinds].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${n} ${k === "no extension" ? k : "." + k}`).join(", ");
+  leftOutEl.hidden = !leftOut.n;
+  clear(leftOutEl, leftOut.n ? [`Left out ${leftOut.n} file${leftOut.n === 1 ? "" : "s"} that ${jpegOnly() ? "aren't JPEG" : "aren't JPEG or HEIC"} (${kinds}). `,
+    h("button.link", { type: "button", onclick: () => { leftOut = { n: 0, kinds: new Map() }; renderLeftOut(); } }, "Dismiss")] : []);
+}
+
 export async function enqueue(files) {
+  const skipped = files.filter((f) => !looksUploadable(f));
+  if (skipped.length) { noteLeftOut(skipped); files = files.filter((f) => looksUploadable(f)); }
   if (!files.length) return;
   // Too many for a phone at once: offer to take the first ones, and say which to choose next.
   const waiting = queue.filter((i) => ["wait", "busy"].includes(i.state)).length;
@@ -575,11 +629,16 @@ export function renderUploadPage(root) {
     return clear(root, h("div.page", h("h1", "Upload"), h("p", `This browser isn't set up for uploading. Ask ${state.site.admin} to allow uploads for you on the admin page.`)));
   }
   const stopped = COPY_FIRST && !inFlight() ? stoppedNote() : null; // before renderSummary, which clears the note
-  const input = h("input", { type: "file", multiple: true, accept: "image/jpeg,.jpg,.jpeg", hidden: true, onchange: () => { enqueue([...input.files]); input.value = ""; } });
+  const acceptTypes = () => (jpegOnly() ? "image/jpeg,.jpg,.jpeg" : "image/jpeg,image/heic,image/heif,.jpg,.jpeg,.heic,.heif");
+  const input = h("input", { type: "file", multiple: true, accept: acceptTypes(), hidden: true, onchange: () => { enqueue([...input.files]); input.value = ""; } });
   const drop = h("div.drop", { tabIndex: 0, role: "button", onclick: () => input.click(), onkeydown: (e) => (e.key === "Enter" || e.key === " ") && input.click() },
-    COPY_FIRST ? h("p.big", "Tap to choose photos") : h("p.big", "Drop JPEGs here"),
+    COPY_FIRST ? h("p.big", "Tap to choose photos") : h("p.big", "Drop photos here"),
     COPY_FIRST ? h("p", `Up to ${PHONE_MAX} at a time`) : h("p", "or click to choose files"),
     input);
+  const onlyJpeg = h("input", { type: "checkbox", checked: jpegOnly(), onchange: () => { setJpegOnly(onlyJpeg.checked); input.accept = acceptTypes(); renderLeftOut(); } });
+  const jpegOnlyRow = h("label.jpeg-only", onlyJpeg, h("span", " Only JPEG: leave out HEIC and everything else when I choose or drop files"));
+  leftOutEl = h("p.muted.up-left-out", { hidden: true, role: "status" });
+  renderLeftOut();
   for (const ev of ["dragenter", "dragover"]) drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("over"); });
   for (const ev of ["dragleave", "drop"]) drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove("over"); });
   drop.addEventListener("drop", (e) => enqueue([...e.dataTransfer.files]));
@@ -613,12 +672,12 @@ export function renderUploadPage(root) {
   renderDetails();
   clear(root, h("div.page",
     h("div.up-head", h("h1", "Upload"), clearBtn),
-    h("p.muted", "Recommend full size JPEG at 75–90% quality. Duplicates and faces are detected on upload. ",
+    h("p.muted", "JPEG (full size, 75–90% quality) or HEIC from a phone; HEIC is kept as it is and shown as JPEG. Duplicates and faces are detected on upload. ",
       h("a", { href: "#/admin/dupes" }, "Review possible duplicates")),
     stopped,
     askEl,
     h("section.card.batch-card", detailsEl, cameraCard), // both are for the current batch
-    drop, summaryEl, listEl));
+    drop, jpegOnlyRow, leftOutEl, summaryEl, listEl));
   renderAsk();
 }
 
