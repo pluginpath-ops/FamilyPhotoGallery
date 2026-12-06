@@ -38,10 +38,16 @@ const jsonBody = (b) => new Request("https://x/api/share/codes", { method: "POST
 async function makeCode(env, device, label = "Mum's iPhone") {
   return (await (await share.createCode(jsonBody({ label }), env, device)).json());
 }
+/** A multipart request with its Content-Length, as a phone sends it. */
+async function post(fd, headers = {}) {
+  const r = new Response(fd);
+  const bytes = new Uint8Array(await r.arrayBuffer());
+  return new Request("https://photos.example/api/share-upload", { method: "POST", body: bytes, headers: { "content-type": r.headers.get("content-type"), "content-length": String(bytes.length), ...headers } });
+}
 function form(files, headers = {}) {
   const fd = new FormData();
   for (const [name, bytes, type = ""] of files) fd.append("photos", new File([bytes], name, { type }));
-  return new Request("https://photos.example/api/share-upload", { method: "POST", body: fd, headers });
+  return post(fd, headers);
 }
 const bearer = (code) => ({ authorization: `Bearer ${code}` });
 const cookie = async (env, d) => ({ cookie: `ph=${await sign(env, { d, t: 1 })}` });
@@ -63,7 +69,7 @@ test("the Shortcut sends photos with a code: kept untouched under a claim, JSON 
   const { env, dev } = await setup();
   const { code } = await makeCode(env, dev("up"));
   const jpeg = base();
-  const res = await share.shareUpload(form([["IMG_1.JPG", jpeg, "image/jpeg"], ["IMG_2.HEIC", heic()], ["notes.txt", new TextEncoder().encode("hello")]], bearer(code)), env);
+  const res = await share.shareUpload(await form([["IMG_1.JPG", jpeg, "image/jpeg"], ["IMG_2.HEIC", heic()], ["notes.txt", new TextEncoder().encode("hello")]], bearer(code)), env);
   assert.equal(res.status, 200);
   const out = await res.json();
   assert.match(out.claim, /^[0-9a-f]{32}$/);
@@ -81,39 +87,39 @@ test("a code stops working when turned off, or when its browser is blocked or ca
   const { env, dev } = await setup();
   const files = [["a.jpg", base()]];
   const { id, code } = await makeCode(env, dev("up"));
-  assert.equal(await status(share.shareUpload(form(files, bearer("fps_" + "0".repeat(40))), env)), 401, "unknown code");
-  assert.equal(await status(share.shareUpload(form(files, bearer("nonsense")), env)), 401);
+  assert.equal(await status(share.shareUpload(await form(files, bearer("fps_" + "0".repeat(40))), env)), 401, "unknown code");
+  assert.equal(await status(share.shareUpload(await form(files, bearer("nonsense")), env)), 401);
   env.DB.raw.prepare("UPDATE devices SET can_upload = 0 WHERE id = 'up'").run();
-  assert.equal(await status(share.shareUpload(form(files, bearer(code)), env)), 403, "uploads taken away");
+  assert.equal(await status(share.shareUpload(await form(files, bearer(code)), env)), 403, "uploads taken away");
   env.DB.raw.prepare("UPDATE devices SET can_upload = 1, status = 'blocked' WHERE id = 'up'").run();
-  assert.equal(await status(share.shareUpload(form(files, bearer(code)), env)), 403, "blocked");
+  assert.equal(await status(share.shareUpload(await form(files, bearer(code)), env)), 403, "blocked");
   env.DB.raw.prepare("UPDATE devices SET status = 'trusted' WHERE id = 'up'").run();
-  assert.equal(await status(share.shareUpload(form(files, bearer(code)), env)), 200);
+  assert.equal(await status(share.shareUpload(await form(files, bearer(code)), env)), 200);
   assert.equal(await status(share.revokeCode(env, dev("other"), id)), 404, "not another browser's code");
   await share.revokeCode(env, dev("up"), id);
-  assert.equal(await status(share.shareUpload(form(files, bearer(code)), env)), 401, "turned off");
+  assert.equal(await status(share.shareUpload(await form(files, bearer(code)), env)), 401, "turned off");
   const second = await makeCode(env, dev("up"));
   await share.revokeCode(env, dev("admin"), second.id);
-  assert.equal(await status(share.shareUpload(form(files, bearer(second.code)), env)), 401, "the admin can turn any off");
+  assert.equal(await status(share.shareUpload(await form(files, bearer(second.code)), env)), 401, "the admin can turn any off");
 });
 
 test("a browser's share (no code) uses its cookie and is sent on to the Upload page; never from another site", async () => {
   const { env } = await setup();
   const files = [["a.jpg", base()]];
-  const res = await share.shareUpload(form(files, { ...(await cookie(env, "up")), "sec-fetch-site": "none" }), env);
+  const res = await share.shareUpload(await form(files, { ...(await cookie(env, "up")), "sec-fetch-site": "none" }), env);
   assert.equal(res.status, 303);
   assert.match(res.headers.get("location"), /^https:\/\/photos\.example\/#\/upload\?claim=[0-9a-f]{32}$/);
   // Signed out: still sent to the Upload page, which says what to do.
-  const out = await share.shareUpload(form(files), env);
+  const out = await share.shareUpload(await form(files), env);
   assert.equal(out.status, 303);
   const err = (r) => new URLSearchParams(r.headers.get("location").split("?")[1]).get("share_error");
   assert.match(err(out), /^Sign in on this site first/);
   // From another website, even with the cookie.
-  const x = await share.shareUpload(form(files, { ...(await cookie(env, "up")), "sec-fetch-site": "cross-site" }), env);
+  const x = await share.shareUpload(await form(files, { ...(await cookie(env, "up")), "sec-fetch-site": "cross-site" }), env);
   assert.match(err(x), /^Sharing from another website/);
   assert.equal(env.DB.raw.prepare("SELECT COUNT(*) AS n FROM share_claims").get().n, 1, "only the first one was kept");
   // Asking for JSON gets the error as JSON (a status), not a redirect.
-  assert.equal(await status(share.shareUpload(form(files, { accept: "application/json" }), env)), 401);
+  assert.equal(await status(share.shareUpload(await form(files, { accept: "application/json" }), env)), 401);
 });
 
 test("limits: nothing shared, nothing that's a photo, too many, too big, too much waiting", async () => {
@@ -121,14 +127,16 @@ test("limits: nothing shared, nothing that's a photo, too many, too big, too muc
   const { code } = await makeCode(env, dev("up"));
   const h = bearer(code);
   const fd = new FormData(); fd.append("text", "just words");
-  assert.equal(await status(share.shareUpload(new Request("https://x/api/share-upload", { method: "POST", body: fd, headers: h }), env)), 400);
-  assert.equal(await status(share.shareUpload(form([["x.svg", new TextEncoder().encode("<svg/>"), "image/svg+xml"]], h), env)), 415, "SVG is never kept");
-  assert.equal(await status(share.shareUpload(form(Array.from({ length: 51 }, (_, i) => [`${i}.png`, png()]), h), env)), 413);
-  assert.equal(await status(share.shareUpload(new Request("https://x/api/share-upload", { method: "POST", body: "x", headers: { ...h, "content-type": "text/plain" } }), env)), 415);
+  assert.equal(await status(share.shareUpload(await post(fd, h), env)), 400);
+  assert.equal(await status(share.shareUpload(await form([["x.svg", new TextEncoder().encode("<svg/>"), "image/svg+xml"]], h), env)), 415, "SVG is never kept");
+  assert.equal(await status(share.shareUpload(await form(Array.from({ length: 51 }, (_, i) => [`${i}.png`, png()]), h), env)), 413);
+  assert.equal(await status(share.shareUpload(new Request("https://x/api/share-upload", { method: "POST", body: "x", headers: { ...h, "content-type": "text/plain", "content-length": "1" } }), env)), 415);
+  const unknown = new Request("https://x/api/share-upload", { method: "POST", body: new ReadableStream({ start(c) { c.enqueue(new Uint8Array(10)); c.close(); } }), duplex: "half", headers: { ...h, "content-type": "multipart/form-data; boundary=a" } });
+  assert.equal(await status(share.shareUpload(unknown, env)), 411, "a size that isn't known up front");
   const big = new Request("https://x/api/share-upload", { method: "POST", body: "x", headers: { ...h, "content-type": "multipart/form-data; boundary=a", "content-length": String(share.MAX_REQUEST + 1) } });
   assert.equal(await status(share.shareUpload(big, env)), 413);
-  for (let i = 0; i < share.MAX_CLAIMS; i++) await share.shareUpload(form([["a.png", png()]], h), env);
-  assert.equal(await status(share.shareUpload(form([["a.png", png()]], h), env)), 429, "until the Upload page has taken some");
+  for (let i = 0; i < share.MAX_CLAIMS; i++) await share.shareUpload(await form([["a.png", png()]], h), env);
+  assert.equal(await status(share.shareUpload(await form([["a.png", png()]], h), env)), 429, "until the Upload page has taken some");
 });
 
 test("file names lose any folders and control characters", () => {
@@ -141,7 +149,7 @@ test("file names lose any folders and control characters", () => {
 test("the Upload page takes a claim: files as downloads, then deleted; expired claims are cleaned up", async () => {
   const { env, dev } = await setup();
   const { code } = await makeCode(env, dev("up"));
-  const { claim } = await (await share.shareUpload(form([["a.png", png()], ["b.jpg", base()]], bearer(code)), env)).json();
+  const { claim } = await (await share.shareUpload(await form([["a.png", png()], ["b.jpg", base()]], bearer(code)), env)).json();
   const f = await share.claimFile(env, dev("up"), claim, 0);
   assert.equal(f.headers.get("content-type"), "image/png");
   assert.equal(f.headers.get("content-disposition"), "attachment");
@@ -154,8 +162,8 @@ test("the Upload page takes a claim: files as downloads, then deleted; expired c
   assert.equal(env.BUCKET.store.size, 0);
   assert.equal(await status(share.getClaim(env, dev("up"), claim)), 404);
 
-  const { claim: old } = await (await share.shareUpload(form([["a.png", png()]], bearer(code)), env)).json();
-  const { claim: fresh } = await (await share.shareUpload(form([["b.png", png()]], bearer(code)), env)).json();
+  const { claim: old } = await (await share.shareUpload(await form([["a.png", png()]], bearer(code)), env)).json();
+  const { claim: fresh } = await (await share.shareUpload(await form([["b.png", png()]], bearer(code)), env)).json();
   env.DB.raw.prepare("UPDATE share_claims SET expires_at = 1 WHERE id = ?").run(old);
   assert.equal(await status(share.getClaim(env, dev("up"), old)), 404, "expired");
   assert.equal(await share.cleanup(env), 1);

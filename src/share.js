@@ -113,7 +113,9 @@ export async function shareUpload(request, env, ctx) {
 }
 
 async function stage(request, env, device) {
+  // formData() reads the whole request into memory, so its size must be known (and capped) before that.
   const len = Number(request.headers.get("content-length"));
+  if (!len) throw new HttpError(411, "Send the photos with a Content-Length.");
   if (len > MAX_REQUEST) throw new HttpError(413, `That's too much at once (more than ${MAX_REQUEST >> 20} MB). Share fewer photos at a time.`);
   if (!/^multipart\/form-data/i.test(request.headers.get("content-type") || "")) throw new HttpError(415, "Send the photos as multipart/form-data.");
   let form;
