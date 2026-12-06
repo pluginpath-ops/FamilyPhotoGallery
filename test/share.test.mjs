@@ -230,7 +230,9 @@ test("the iPhone Shortcut: in the Share Sheet, posts the input to this site with
   assert.equal(P.WFURL, "https://photos.example/api/share-upload");
   assert.equal(P.WFHTTPMethod, "POST");
   const [file] = P.WFFormValues.Value.WFDictionaryFieldValueItems;
-  assert.equal(file.WFValue.Value.Type, "ExtensionInput");
+  assert.equal(file.WFItemType, 5, "a file field");
+  assert.equal(file.WFValue.WFSerializationType, "WFTokenAttachmentParameterState", "iOS aborts on a bare attachment here");
+  assert.equal(file.WFValue.Value.Value.Type, "ExtensionInput");
   const [auth] = P.WFHTTPHeaders.Value.WFDictionaryFieldValueItems;
   assert.equal(auth.WFKey.Value.string, "Authorization");
   assert.equal(auth.WFValue.Value.string, "Bearer ￼");

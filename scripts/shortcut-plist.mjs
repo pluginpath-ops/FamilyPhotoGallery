@@ -17,6 +17,10 @@ const uuid = (n) => `5F0F1C3A-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const output = (n, name) => ({ Type: "ActionOutput", OutputUUID: uuid(n), OutputName: name });
 const attachment = (value) => ({ Value: value, WFSerializationType: "WFTextTokenAttachment" });
 const text = (string, vars = {}) => ({ Value: { string, attachmentsByRange: vars }, WFSerializationType: "WFTextTokenString" });
+// A file in a form is a variable wrapped once more, as a "token attachment" parameter state. A bare
+// WFTextTokenAttachment there made Shortcuts on iOS 26 abort when loading the Shortcut (WFPropertyListParameterValue
+// assertion), while macOS still showed its preview.
+const fileValue = (value) => ({ Value: attachment(value), WFSerializationType: "WFTokenAttachmentParameterState" });
 const field = (key, type, value) => ({ WFItemType: type, WFKey: text(key), WFValue: value });
 const dict = (items) => ({ Value: { WFDictionaryFieldValueItems: items }, WFSerializationType: "WFDictionaryFieldValue" });
 const action = (id, params) => ({ WFWorkflowActionIdentifier: `is.workflow.actions.${id}`, WFWorkflowActionParameters: params });
@@ -33,7 +37,7 @@ export function shortcutPlist({ url, title }) {
       WFHTTPMethod: "POST",
       WFHTTPBodyType: "Form",
       // WFItemType 5 is a file field.
-      WFFormValues: dict([field("photos", 5, attachment({ Type: "ExtensionInput" }))]),
+      WFFormValues: dict([field("photos", 5, fileValue({ Type: "ExtensionInput" }))]),
       ShowHeaders: true,
       WFHTTPHeaders: dict([
         field("Authorization", 0, text(bearer, { [`{${bearer.indexOf(OBJ)}, 1}`]: output(0, "Text") })),
