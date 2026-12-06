@@ -6,7 +6,7 @@
 // phone work as for photos chosen on the page.
 import { api, state } from "./api.js";
 import { h, clear, toast, dialog, confirmDialog } from "./ui.js";
-import { countShared, takeShared, clearShared } from "./lib/sharing.js";
+import { countShared, takeShared, clearShared, shortName } from "./lib/sharing.js";
 
 const ua = navigator.userAgent;
 export const isAndroid = /Android/i.test(ua);
@@ -116,8 +116,8 @@ function androidSteps() {
     installed() ? null : step(h("span", installPrompt
       ? h("span", "Install this site as an app: ", h("button.primary", { type: "button", onclick: async () => { installPrompt.prompt(); await installPrompt.userChoice.catch(() => {}); installPrompt = null; draw(); } }, "Install"))
       : h("span", "Install this site as an app: in Chrome, tap the ", h("strong", "⋮"), " menu, then ", h("strong", "Add to Home screen"), " (or ", h("strong", "Install app"), "), then ", h("strong", "Install"), ". Open it once from your home screen.")),
-    shot("android-1-install.png", "Chrome's menu with Install app")),
-    step(h("span", "In Google Photos or Gallery, select photos, tap ", h("strong", "Share"), ", then ", h("strong", title), ". The first time it may be under ", h("strong", "More"), "."), shot("android-2-share.png", "The Share Sheet with this site in it")),
+    shot("android-1-install.png", "Chrome's Install app box, with Install")),
+    step(h("span", "In Google Photos or Gallery, select photos, tap ", h("strong", "Share"), ", then ", h("strong", shortName(title)), ". The first time it may be under ", h("strong", "More"), "."), shot("android-2-share.png", `The Share Sheet with ${shortName(title)} in it`)),
     step(h("span", "This page opens with the photos listed. Choose an album if you like, and keep it open until they're done."), shot("android-3-upload.png", "The Upload page with shared photos"))),
     h("p.muted.small", "Works in Chrome. The photos are prepared on your phone like any other upload."));
   draw();

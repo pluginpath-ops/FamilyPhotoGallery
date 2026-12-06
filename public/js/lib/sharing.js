@@ -6,6 +6,10 @@
 export const ACCEPT = ["image/jpeg", "image/heic", "image/heif", "image/png", "image/gif", "image/webp", "image/avif",
   ".jpg", ".jpeg", ".heic", ".heif", ".png", ".gif", ".webp", ".avif"];
 
+/** The installed app's short name, which Android shows under its icon in the Share Sheet: the title, or its first word
+ * (12 characters at most) if the title is longer than that. Used by the manifest and the steps on the Upload page. */
+export const shortName = (title) => (title.length > 12 ? title.split(/\s+/)[0].slice(0, 12) : title);
+
 /** Shared photos not taken within this long are dropped (they're copies; the originals are still on the phone). */
 export const INBOX_DAYS = 2;
 

@@ -2,7 +2,7 @@
 // app with its own name (SITE_TITLE) and colour (SITE_COLOR, or one worked out from the title). The manifest's
 // share_target puts the app in Android's Share Sheet (see public/sw.js and src/share.js).
 // Public, like /api/site: browsers fetch the manifest and icons without the sign-in cookie.
-import { ACCEPT } from "../public/js/lib/sharing.js";
+import { ACCEPT, shortName } from "../public/js/lib/sharing.js";
 
 // Colours the white picture stands out on, different enough to tell apart on a home screen.
 const PALETTE = ["#2f5fd0", "#0f766e", "#2e7d32", "#6d3fc0", "#a21caf", "#c0392b", "#b45309", "#3730a3", "#475569", "#be123c"];
@@ -25,7 +25,7 @@ export function manifest(env) {
   return {
     id: "/",
     name: title,
-    short_name: title.length > 12 ? title.split(/\s+/)[0].slice(0, 12) : title,
+    short_name: shortName(title),
     description: `Share photos into ${title}`,
     start_url: "/",
     scope: "/",
