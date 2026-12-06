@@ -178,6 +178,10 @@ test("the Shortcut download: 404 until it's been made, then an attachment named 
   const res = await share.shortcut(env);
   assert.equal(res.headers.get("content-type"), "application/octet-stream");
   assert.match(res.headers.get("content-disposition"), /^attachment; filename="Share to Smith Photos\.shortcut"/);
+  const named = await share.shortcut({ ...env, SITE_SHORTCUT_NAME: "Send to Gran’s Album/../" });
+  const cd = named.headers.get("content-disposition");
+  assert.match(cd, /^attachment; filename="Send to Gran's Album\.\.\.shortcut"/, "an ASCII fallback");
+  assert.equal(decodeURIComponent(cd.split("filename*=UTF-8''")[1]), "Send to Gran’s Album...shortcut", "the site's own name, nothing that could be a path");
   assert.deepEqual([...new Uint8Array(await res.arrayBuffer())], [1, 2, 3]);
 });
 

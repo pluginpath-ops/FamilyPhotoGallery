@@ -12,6 +12,7 @@
 import { HttpError, json, body, randomId, hex } from "./util.js";
 import { readSession, requireDevice, loadDevice, requireUploader } from "./auth.js";
 import { sniff, MIME } from "../public/js/lib/formats.js";
+import { shortcutName } from "./webapp.js";
 
 export const CLAIM_HOURS = 24;
 export const MAX_FILES = 50;                       // the Upload page's limit for a phone at once
@@ -228,16 +229,16 @@ export async function cleanup(env, now = Date.now(), limit = 50) {
 // ---------- the iPhone Shortcut file ----------
 /** Where scripts/build-shortcut.mjs puts this site's signed Shortcut in the site's own bucket. */
 export const SHORTCUT_KEY = "app/share.shortcut";
-const safeFileName = (s) => String(s || "Photos").replace(/[^\p{L}\p{N} '._-]/gu, "").trim().slice(0, 60) || "Photos";
 
 /** GET /api/share/shortcut — this site's signed Shortcut, as a download. Public: it holds the site's address and name, no secret. */
 export async function shortcut(env, method = "GET") {
   const obj = method === "HEAD" ? await env.BUCKET.head(SHORTCUT_KEY) : await env.BUCKET.get(SHORTCUT_KEY);
   if (!obj) throw new HttpError(404, "The iPhone Shortcut for this site hasn't been made yet. Ask the admin to run npm run shortcut.");
-  const name = `Share to ${safeFileName(env.SITE_TITLE)}.shortcut`;
+  const name = `${shortcutName(env)}.shortcut`;
   return new Response(method === "HEAD" ? null : obj.body, { headers: {
     "content-type": "application/octet-stream",
-    "content-disposition": `attachment; filename="${name.replace(/"/g, "")}"; filename*=UTF-8''${encodeURIComponent(name)}`,
+    // filename= must be plain ASCII (a fallback); browsers take the real name from filename*.
+    "content-disposition": `attachment; filename="${name.replace(/[’]/g, "'").replace(/[^\x20-\x7e]|"/g, "_")}"; filename*=UTF-8''${encodeURIComponent(name)}`,
     "x-content-type-options": "nosniff", "cache-control": "no-cache",
   } });
 }

@@ -23,6 +23,16 @@ export function appShortName(env) {
   return set || shortName(String(env.SITE_TITLE || "Family Photos"));
 }
 
+/**
+ * The iPhone Shortcut's name, as it appears in the Share Sheet: SITE_SHORTCUT_NAME if set (each site its own, e.g.
+ * "Send to Grandma's Album"), otherwise "Share to <title>". Shortcuts names a Shortcut after its file, so this is also
+ * the file name the site serves it under (src/share.js) and the one scripts/build-shortcut.mjs writes.
+ */
+export function shortcutName(env) {
+  const clean = (s) => String(s || "").replace(/[^\p{L}\p{N} '’._&!-]/gu, "").replace(/\s+/g, " ").trim().slice(0, 40);
+  return clean(env.SITE_SHORTCUT_NAME) || clean(`Share to ${env.SITE_TITLE || "Family Photos"}`) || "Share to Photos";
+}
+
 export const ICON_SIZES = [180, 192, 512];
 
 export function manifest(env) {

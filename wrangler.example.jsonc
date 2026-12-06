@@ -25,6 +25,8 @@
   // "ignore" doesn't (scans of prints, where the camera date is the scan date). The Admin page can override it.
   // SITE_SHORT_NAME (set it): the phone app's name under its icon and in Android's Share Sheet, about 12 characters at
   // most (e.g. "Palmer Pics"). Without it, the first word of a long SITE_TITLE is used, which is often too generic.
+  // SITE_SHORTCUT_NAME (set it): the iPhone Shortcut's name in the Share Sheet, unique per site, about 25 characters
+  // (e.g. "Send to Grandma's Album"). npm run shortcut won't build a site's Shortcut without it.
   // SITE_COLOR (optional, "#rrggbb"): the colour of the site's phone app icon; without it, a colour is picked from SITE_TITLE.
   "vars": { "SITE_TITLE": "Family Photos", "ADMIN_NAME": "the admin", "UPLOAD_EXIF": "use" },
   "d1_databases": [

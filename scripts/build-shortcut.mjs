@@ -20,6 +20,7 @@ import { readFileSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join, dirname, resolve } from "node:path";
 import { shortcutPlist } from "./shortcut-plist.mjs";
+import { shortcutName } from "../src/webapp.js";
 
 const args = process.argv.slice(2);
 const flag = (name) => args.includes(`--${name}`);
@@ -55,11 +56,22 @@ url = url.replace(/\/+$/, "");
 if (!/^https:\/\//.test(url) && !flag("local")) die("The address must start with https://");
 const bucket = (site.r2_buckets || cfg.r2_buckets || []).find((b) => b.binding === "BUCKET")?.bucket_name;
 
-const name = `Share to ${title}`;
+// Its name in the Share Sheet: the site's SITE_SHORTCUT_NAME, required (except for the local dev site) so every site's
+// Shortcut is its own, and unique among the sites in this config. The site serves the file under the same name.
+const vars = site.vars || {};
+const sites = [["(default)", cfg.vars || {}], ...Object.entries(cfg.env || {}).map(([k, v]) => [`--env ${k}`, v.vars || {}])];
+if (!vars.SITE_SHORTCUT_NAME && !flag("local")) {
+  die(`Give this site's Shortcut a name of its own first: add "SITE_SHORTCUT_NAME" to ${envName ? `env.${envName}.vars` : "vars"} in wrangler.jsonc
+(about 25 characters, how it reads in the Share Sheet, e.g. "Send to ${title}" or "Add to Grandma's Album"),
+deploy the site (it serves the Shortcut under that name), then run this again.`);
+}
+const name = shortcutName({ SITE_SHORTCUT_NAME: vars.SITE_SHORTCUT_NAME, SITE_TITLE: title });
+const same = sites.filter(([, v]) => v !== vars && v.SITE_SHORTCUT_NAME && shortcutName(v).toLowerCase() === name.toLowerCase()).map(([k]) => k);
+if (same.length) die(`"${name}" is already the Shortcut name of ${same.join(", ")}. Each site's Shortcut needs its own name (SITE_SHORTCUT_NAME).`);
 // Built in ./shortcuts/ (git ignores it): the file is signed for your Apple Account, so it isn't for the public repo.
 // (`shortcuts sign` refuses files in the system's temporary folder, so the working files go beside the output.)
 // One folder per site: Shortcuts names the Shortcut after the file, so the file is just "Share to <title>.shortcut".
-const out = resolve(opt("out") || join("shortcuts", envName || "default", `${name.replace(/[^\p{L}\p{N} '._-]/gu, "")}.shortcut`));
+const out = resolve(opt("out") || join("shortcuts", envName || "default", `${name}.shortcut`));
 mkdirSync(dirname(out), { recursive: true });
 const json = `${out}.json`, unsigned = out.replace(/\.shortcut$|$/, ".unsigned.shortcut"); // it must end in .shortcut
 writeFileSync(json, JSON.stringify(shortcutPlist({ url, title })));
