@@ -162,8 +162,8 @@ export async function purgePhoto(request, env, device, id) {
   if (!p.deleted_at) throw new HttpError(400, "Move the photo to the trash first");
   const { results: rot } = await env.DB.prepare("SELECT old_value, new_value FROM edits WHERE entity = 'photo' AND entity_id = ? AND field IN ('rotation', 'rotation_old', 'file')").bind(id).all();
   const { results: faces } = await env.DB.prepare("SELECT crop_key FROM faces WHERE photo_id = ?").bind(id).all().catch(() => ({ results: [] }));
-  const keys = new Set([p.orig_key, p.display_key, p.mid_key, p.thumb_key].filter(Boolean));
-  for (const r of rot) for (const v of [r.old_value, r.new_value]) { try { const o = JSON.parse(v); if (o?.t) keys.add(o.t); if (o?.d) keys.add(o.d); if (o?.m) keys.add(o.m); if (o?.orig) keys.add(o.orig); } catch {} }
+  const keys = new Set([p.orig_key, p.source_key, p.display_key, p.mid_key, p.thumb_key].filter(Boolean)); // source_key: the HEIC a photo's JPEG was made from
+  for (const r of rot) for (const v of [r.old_value, r.new_value]) { try { const o = JSON.parse(v); if (o?.t) keys.add(o.t); if (o?.d) keys.add(o.d); if (o?.m) keys.add(o.m); if (o?.orig) keys.add(o.orig); if (o?.sk) keys.add(o.sk); } catch {} }
   for (const f of faces) if (f.crop_key) keys.add(f.crop_key);
   await env.BUCKET.delete([...keys]);
   await env.DB.batch([

@@ -189,6 +189,8 @@ Edits are stored as an append-only log, which is what makes per-edit and per-bro
 
 Saving a photo's details (`public/js/saving.js`): changes in the details panel wait 10 seconds after the last keystroke or chip, counting down next to the field (the countdown waits while a dialog is open, then starts again from 10), then go to the server as one `POST /api/photos/:id/edit` per photo (`public/js/lib/pending.js` merges them; adding and then removing someone cancels out). They're sent at once on Enter, tapping the countdown, Done, closing or leaving the photo, rotate/delete, sign-out, and when the page is hidden or closed (`keepalive`). Until the server confirms, they're also kept in `localStorage` and sent again on the next visit. The edit's answer carries the photo's fields, history, questions, list row and rev, so the panel, the grid tile and the "need info" counts update without reloading the photo. Naming a face in the details (✓, ✕ or the dialog) names the face at once but leaves the photo's people to wait with the rest (`defer` on `/api/faces/name` and `/api/faces/reject` returns the people changes instead of making them), so naming several faces is one change to Who. Bulk edits, group naming, points, stars, albums and questions still save at once.
 
+**Before deploying to a site with real users**, go through [docs/PRE-DEPLOY-CHECKLIST.md](docs/PRE-DEPLOY-CHECKLIST.md): data-loss and security checks, migration order and rollback.
+
 ## Licence
 
 MIT, see [LICENSE](LICENSE). Bundled third-party code keeps its own licence:

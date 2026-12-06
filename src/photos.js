@@ -31,6 +31,8 @@ function midSize(p) {
 const IMMUTABLE = "private, max-age=31536000, immutable";
 const KEY_RE = { o: /^o\/[0-9a-f]{64}\.(jpg|png|gif|webp|avif)$/, s: /^s\/[0-9a-f]{64}\.heic$/, d: /^d\/[0-9a-f]{20}\.jpg$/, m: /^m\/[0-9a-f]{20}\.jpg$/, t: /^t\/[0-9a-f]{20}\.jpg$/, f: /^f\/[0-9a-f]{20}\.jpg$/ };
 const MAX_UPLOAD = 90 * 1024 * 1024;
+// A HEIC is read into memory to be converted (a Worker has 128 MB, and the Images binding takes about 20 MB), so it has a smaller cap.
+const MAX_HEIC = 20 * 1024 * 1024;
 /** The key of a photo's own file: o/<sha>.jpg, or .png/.gif/.webp/.avif for those formats (browsers open them, so the file itself is the photo). */
 const origKey = (sha, ext) => `o/${sha}.${["png", "gif", "webp", "avif"].includes(ext) ? ext : "jpg"}`;
 /** The extension a key ends in ("jpg", "png", "heic"...). */
@@ -50,7 +52,7 @@ export async function serveImage(request, env, path) {
   if (request.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers: { etag, "cache-control": IMMUTABLE } });
   const obj = await env.BUCKET.get(key);
   if (!obj) return new Response("Not found", { status: 404 });
-  return new Response(obj.body, { headers: { "content-type": CONTENT_TYPE[keyExt(key)], "content-length": String(obj.size), "cache-control": IMMUTABLE, etag } });
+  return new Response(obj.body, { headers: { "content-type": CONTENT_TYPE[keyExt(key)], "content-length": String(obj.size), "cache-control": IMMUTABLE, etag, "x-content-type-options": "nosniff" } });
 }
 
 // ---------- listing and search ----------
@@ -398,7 +400,7 @@ export async function download(env, ctx, id, url) {
     const obj = await env.BUCKET.get(asStored);
     if (!obj) throw new HttpError(404, "File missing from storage");
     const ext = keyExt(asStored);
-    return new Response(obj.body, { headers: { "content-type": CONTENT_TYPE[ext], "content-length": String(obj.size), "content-disposition": disposition(photoFilename({ ...rec, ext })), "cache-control": "private, no-store" } });
+    return new Response(obj.body, { headers: { "content-type": CONTENT_TYPE[ext], "content-length": String(obj.size), "content-disposition": disposition(photoFilename({ ...rec, ext })), "cache-control": "private, no-store", "x-content-type-options": "nosniff" } });
   }
   // The smaller copies are already upright: orientation 1, and the (upright) face regions apply to them as they are.
   const header = buildHeader(copy ? { ...rec, orientation: 1, width: copy.width, height: copy.height, region_w: copy.width, region_h: copy.height } : rec);
@@ -431,7 +433,7 @@ export async function uploadCheck(request, env, device) {
   const list = hashes.filter((h) => /^[0-9a-f]{64}$/.test(h)).slice(0, 100);
   const existing = {};
   if (list.length) {
-    const { results } = await env.DB.prepare(`SELECT id, sha256, source_sha256, deleted_at FROM photos WHERE sha256 IN (${placeholders(list.length)}) OR source_sha256 IN (${placeholders(list.length)})`).bind(...list, ...list).all();
+    const { results } = await env.DB.prepare(`SELECT id, sha256, source_sha256, deleted_at FROM photos WHERE sha256 IN (SELECT value FROM json_each(?1)) OR source_sha256 IN (SELECT value FROM json_each(?1))`).bind(JSON.stringify(list)).all();
     // A HEIC photo is found by the HEIC's own hash as well as the hash of the JPEG made from it.
     for (const r of results) for (const h of [r.sha256, r.source_sha256]) if (h) existing[h] = { id: r.id, trashed: !!r.deleted_at };
   }
@@ -470,6 +472,7 @@ export async function uploadBlob(request, env, device, kind, sha) {
   if (!/^[0-9a-f]{64}$/.test(sha) || !KEY_RE[kind]) throw new HttpError(400, "Bad upload path");
   const len = Number(request.headers.get("content-length"));
   if (!len || len > MAX_UPLOAD) throw new HttpError(413, "File too large (max 90 MB)");
+  if (kind === "s" && len > MAX_HEIC) throw new HttpError(413, "This HEIC is too large to convert here (max 20 MB). Export it as JPEG.");
   const ext = kind === "s" ? "heic" : kind === "o" ? new URL(request.url).searchParams.get("ext") || "jpg" : "jpg";
   if (kind === "o" && ![ "jpg", ...NATIVE ].includes(ext)) throw new HttpError(400, "Bad file type");
   const key = kind === "o" ? origKey(sha, ext) : kind === "s" ? `s/${sha}.heic` : `${kind}/${sha.slice(0, 20)}.jpg`;
@@ -527,7 +530,10 @@ export async function convertSource(request, env, device) {
   if (!/^[0-9a-f]{64}$/.test(ssha)) throw new HttpError(400, "Bad hash");
   const src = await env.BUCKET.get(`s/${ssha}.heic`);
   if (!src) throw new HttpError(400, "Upload the file first");
-  const full = stripJpeg(await toJpeg(env, await src.arrayBuffer(), FULL_JPEG)); // Images drops metadata; this also drops the JFIF header
+  if (src.size > MAX_HEIC) throw new HttpError(413, "This HEIC is too large to convert here (max 20 MB). Export it as JPEG.");
+  let full;
+  try { full = stripJpeg(await toJpeg(env, await src.arrayBuffer(), FULL_JPEG)); } // Images drops metadata; this also drops the JFIF header
+  catch (e) { throw e instanceof HttpError ? e : new HttpError(422, "The converted picture couldn't be read"); }
   const sha = hex(await crypto.subtle.digest("SHA-256", full.bytes));
   const key = origKey(sha, "jpg");
   if (!(await env.BUCKET.head(key))) await env.BUCKET.put(key, full.bytes, { sha256: sha, httpMetadata: { contentType: "image/jpeg" } });
@@ -549,7 +555,9 @@ export async function discardSource(request, env, device) {
   if (/^[0-9a-f]{64}$/.test(ssha)) keys.push([`s/${ssha}.heic`, "source_key"]);
   if (/^[0-9a-f]{64}$/.test(osha)) keys.push([origKey(osha, "jpg"), "orig_key"]);
   for (const [key, col] of keys) {
-    if (!(await env.DB.prepare(`SELECT 1 FROM photos WHERE ${col} = ?`).bind(key).first())) await env.BUCKET.delete(key).catch(() => {});
+    // Not while a photo uses it, nor while the edit log does (a replaced picture's files stay so the admin can undo the replacement).
+    const used = await env.DB.prepare(`SELECT 1 FROM photos WHERE ${col} = ?1 UNION ALL SELECT 1 FROM edits WHERE field = 'file' AND (old_value LIKE '%' || ?1 || '%' OR new_value LIKE '%' || ?1 || '%') LIMIT 1`).bind(key).first();
+    if (!used) await env.BUCKET.delete(key).catch(() => {});
   }
   return json({ ok: true });
 }
