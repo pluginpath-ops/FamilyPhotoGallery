@@ -14,6 +14,7 @@ import { findFacesIn, freshLeft, onScanProgress } from "./faces.js";
 import { drawFaces } from "./people-page.js";
 import { detailsDialog, describeDetails, applyDetails } from "./editor.js";
 import { pickAlbumDialog } from "./collections.js";
+import { pickUpShared, shareCard } from "./share-sheet.js";
 
 const CONCURRENCY = 3;
 const queue = [];
@@ -344,7 +345,7 @@ async function pump() {
         item.retryable = !e.final;
         if (item.retryable) item.el.append(h("button.link.retry", { type: "button", onclick: () => retry([item]) }, "Retry"));
       })
-      .finally(() => { running--; renderSummary(); pump(); });
+      .finally(() => { running--; renderSummary(); pump(); if (!inFlight()) window.dispatchEvent(new CustomEvent("upload-idle")); });
   }
 }
 
@@ -663,9 +664,11 @@ function renderSummary() {
 
 export function renderUploadPage(root) {
   if (!state.me.can_upload && !state.me.is_admin) {
-    return clear(root, h("div.page", h("h1", "Upload"), h("p", `This browser isn't set up for uploading. Ask ${state.site.admin} to allow uploads for you on the admin page.`)));
+    return clear(root, h("div.page", h("h1", "Upload"), h("p", `This browser isn't set up for uploading. Ask ${state.site.admin} to allow uploads for you on the admin page.`),
+      /[?&](shared|claim)=/.test(location.hash) ? h("p.muted", "Photos you shared from your phone wait here for a day or two, until uploads are allowed.") : null));
   }
   const stopped = COPY_FIRST && !inFlight() ? stoppedNote() : null; // before renderSummary, which clears the note
+  const shareNote = h("section.card.share-note", { hidden: true, role: "status" });
   const acceptTypes = () => (jpegOnly() ? "image/jpeg,.jpg,.jpeg" : "image/jpeg,image/heic,image/heif,image/png,image/gif,image/webp,image/avif,.jpg,.jpeg,.heic,.heif,.png,.gif,.webp,.avif");
   const input = h("input", { type: "file", multiple: true, accept: acceptTypes(), hidden: true, onchange: () => { enqueue([...input.files]); input.value = ""; } });
   const drop = h("div.drop", { tabIndex: 0, role: "button", onclick: () => input.click(), onkeydown: (e) => (e.key === "Enter" || e.key === " ") && input.click() },
@@ -712,10 +715,14 @@ export function renderUploadPage(root) {
     h("p.muted", "JPEG (full size, 75–90% quality), or HEIC, PNG, GIF, WebP or AVIF, which are kept as they are and shown as JPEG. Duplicates and faces are detected on upload. ",
       h("a", { href: "#/admin/dupes" }, "Review possible duplicates")),
     stopped,
+    shareNote,
     askEl,
     h("section.card.batch-card", detailsEl, cameraCard), // both are for the current batch
-    drop, jpegOnlyRow, leftOutEl, summaryEl, listEl));
+    drop, jpegOnlyRow, leftOutEl, summaryEl, listEl,
+    shareCard()));
   renderAsk();
+  // Photos shared from the phone's Share Sheet (Android app, iPhone Shortcut) join this batch, at most PHONE_MAX at a time.
+  pickUpShared({ enqueue, noteEl: shareNote, room: () => PHONE_MAX - queue.filter((i) => ["wait", "busy"].includes(i.state)).length });
 }
 
 // Faces are looked for in each photo as soon as it's uploaded (faces.js, findFacesIn). Once the batch has finished
