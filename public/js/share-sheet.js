@@ -105,9 +105,13 @@ const HIDE_KEY = "share-card-hidden";
 const hidden = () => { try { return localStorage.getItem(HIDE_KEY) === "1"; } catch { return false; } };
 const setHidden = (v) => { try { localStorage.setItem(HIDE_KEY, v ? "1" : "0"); } catch {} };
 
-/** A screenshot for a step, from public/help/. Nothing is shown until the picture exists. */
-// Not loading="lazy": a lazy image that's hidden is never loaded, so it would never show. They're small (under 50 KB).
-const shot = (name, alt) => h("img.help-shot", { src: `/help/${name}`, alt, hidden: true, onload: (e) => { e.target.hidden = false; }, onerror: (e) => e.target.remove() });
+/**
+ * A screenshot for a step, from public/help/: loaded only when it's about to scroll into view (and never while the card is
+ * closed), so uploading doesn't pull them. Not `hidden` until loaded: a hidden lazy image is never loaded. Until it loads
+ * it takes no space; a missing one is removed.
+ */
+const shot = (name, alt) => h("img.help-shot", { loading: "lazy", decoding: "async", alt: "", "data-alt": alt, src: `/help/${name}`, // loading before src
+  onload: (e) => { e.target.alt = e.target.dataset.alt; }, onerror: (e) => e.target.remove() });
 const step = (text, picture) => h("li", h("div", text), picture);
 
 function androidSteps() {
