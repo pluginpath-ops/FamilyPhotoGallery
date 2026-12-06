@@ -58,7 +58,8 @@ const bucket = (site.r2_buckets || cfg.r2_buckets || []).find((b) => b.binding =
 const name = `Share to ${title}`;
 // Built in ./shortcuts/ (git ignores it): the file is signed for your Apple Account, so it isn't for the public repo.
 // (`shortcuts sign` refuses files in the system's temporary folder, so the working files go beside the output.)
-const out = resolve(opt("out") || join("shortcuts", `${envName || "default"} - ${name.replace(/[^\p{L}\p{N} '._-]/gu, "")}.shortcut`));
+// One folder per site: Shortcuts names the Shortcut after the file, so the file is just "Share to <title>.shortcut".
+const out = resolve(opt("out") || join("shortcuts", envName || "default", `${name.replace(/[^\p{L}\p{N} '._-]/gu, "")}.shortcut`));
 mkdirSync(dirname(out), { recursive: true });
 const json = `${out}.json`, unsigned = out.replace(/\.shortcut$|$/, ".unsigned.shortcut"); // it must end in .shortcut
 writeFileSync(json, JSON.stringify(shortcutPlist({ url, title })));
