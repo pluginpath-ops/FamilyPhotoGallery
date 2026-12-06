@@ -8,7 +8,9 @@ import { testDb } from "./d1.mjs";
 import { sign } from "../src/auth.js";
 import { HttpError } from "../src/util.js";
 import * as share from "../src/share.js";
-import { manifest, siteColor, drawIcon, encodePng, iconResponse } from "../src/webapp.js";
+import { manifest, siteColor, drawIcon, encodePng, iconResponse, iconKey } from "../src/webapp.js";
+import { render } from "../scripts/build-icons.mjs";
+import * as barn from "../scripts/icon-designs/barn.mjs";
 import { base } from "./helpers.mjs";
 
 const heic = () => new Uint8Array(readFileSync(new URL("./fixtures/camera.heic", import.meta.url)));
@@ -220,6 +222,45 @@ test("the icon is a real PNG in the site's colour, with the picture inside the m
   const res = await iconResponse({ SITE_TITLE: "x" }, 192, new Request("https://x/api/app/icon-192.png"));
   assert.equal(res.headers.get("content-type"), "image/png");
   assert.equal((await iconResponse({}, 99, new Request("https://x/"))).status, 404);
+});
+
+test("a site's own icons: served from its bucket once SITE_ICON is set, else the drawn one", async () => {
+  const req = (s) => new Request(`https://x/api/app/icon-${s}.png`);
+  const own = await encodePng(render(barn, 192, { letter: "P" }), 192, 192);
+  const drawn = new Uint8Array(await (await iconResponse({ SITE_TITLE: "x" }, 192, req(192))).arrayBuffer());
+  const env = { SITE_TITLE: "x", BUCKET: bucket() };
+  await env.BUCKET.put(iconKey(192), own);
+  await env.BUCKET.put(iconKey(512), own); // wrong size for 512
+  await env.BUCKET.put(iconKey(180), new TextEncoder().encode("<svg onload=alert(1)>")); // not a PNG
+  const body = async (r) => new Uint8Array(await r.arrayBuffer());
+  assert.deepEqual(await body(await iconResponse(env, 192, req(192))), drawn, "without SITE_ICON the bucket isn't used");
+  env.SITE_ICON = "1";
+  const res = await iconResponse(env, 192, req(192));
+  assert.equal(res.headers.get("content-type"), "image/png");
+  assert.equal(res.headers.get("x-content-type-options"), "nosniff");
+  assert.deepEqual(await body(res), own, "the uploaded icon, byte for byte");
+  for (const s of [512, 180, 32]) {
+    const b = await body(await iconResponse(env, s, req(s)));
+    assert.equal(new DataView(b.buffer).getUint32(16), s, `${s}: falls back to the drawn icon`);
+    assert.notDeepEqual([...b.subarray(0, 5)], [...new TextEncoder().encode("<svg ")]);
+  }
+  assert.match(manifest(env).icons[0].src, /\?v=[0-9a-f]{6}-1$/, "a new SITE_ICON is a new icon address");
+  assert.equal((await iconResponse(env, 16, req(16))).status, 200, "favicon sizes");
+});
+
+test("the barn design: the letter and fence stay inside the maskable safe circle; 16 px has no fence", () => {
+  for (const size of [180, 192, 512]) {
+    const [bg, pasture, ...front] = barn.shapes(size, { letter: "P" });
+    assert.deepEqual([bg.color, pasture.color], [barn.COLORS.bg, barn.COLORS.pasture], "only the background and pasture run to the edges");
+    for (const s of front) for (const p of s.polys) for (const [x, y] of p) assert.ok(Math.hypot(x - 0.5, y - 0.5) <= 0.4, `${size}: (${x}, ${y}) outside the safe zone`);
+  }
+  const px = render(barn, 64, { letter: "P" });
+  assert.deepEqual([...px.subarray(0, 3)], [0x8e, 0x2f, 0x25], "barn red");
+  assert.deepEqual([...px.subarray((63 * 64 + 32) * 4, (63 * 64 + 32) * 4 + 3)], [0x5e, 0x7a, 0x3a], "pasture at the bottom");
+  const small = render(barn, 16, { letter: "P" });
+  const fence = [...Array(256).keys()].some((i) => "#" + [0, 1, 2].map((k) => small[i * 4 + k].toString(16).padStart(2, "0")).join("").toUpperCase() === barn.COLORS.fence);
+  assert.ok(!fence);
+  assert.throws(() => render(barn, 64, { letter: "Q" }), /No outline/);
 });
 
 test("the iPhone Shortcut: in the Share Sheet, posts the input to this site with the code, asks for the code on import", async () => {

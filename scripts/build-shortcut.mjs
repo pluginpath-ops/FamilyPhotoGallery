@@ -21,26 +21,12 @@ import { execFileSync } from "node:child_process";
 import { join, dirname, resolve } from "node:path";
 import { shortcutPlist } from "./shortcut-plist.mjs";
 import { shortcutName } from "../src/webapp.js";
+import { readJsonc } from "./jsonc.mjs";
 
 const args = process.argv.slice(2);
 const flag = (name) => args.includes(`--${name}`);
 const opt = (name) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : undefined; };
 const die = (msg) => { console.error(msg); process.exit(1); };
-
-// wrangler.jsonc: comments and trailing commas removed (strings may contain "//", e.g. URLs, so strip outside strings only).
-function readJsonc(path) {
-  const src = readFileSync(path, "utf8");
-  let out = "", inStr = false;
-  for (let i = 0; i < src.length; i++) {
-    const c = src[i];
-    if (inStr) { out += c; if (c === "\\") out += src[++i]; else if (c === '"') inStr = false; continue; }
-    if (c === '"') { inStr = true; out += c; continue; }
-    if (c === "/" && src[i + 1] === "/") { while (i < src.length && src[i] !== "\n") i++; out += "\n"; continue; }
-    if (c === "/" && src[i + 1] === "*") { i = src.indexOf("*/", i + 2) + 1; continue; }
-    out += c;
-  }
-  return JSON.parse(out.replace(/,(\s*[}\]])/g, "$1"));
-}
 
 const envName = opt("env");
 let cfg;
