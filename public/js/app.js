@@ -521,8 +521,9 @@ function ownSave(id, r, changes, before) {
     if (route().path === "/" && chipsBar) renderChips(route().params);
   }
   if (r.row && grid?.byId?.has(id) && grid.patch([r.row])) { listRows = grid.rows; renderJump(route().params); }
-  if (r.others === false) state.rev = Math.max(state.rev, r.rev);
-  else poll();
+  // `others` only covers photos: people, albums and the like may have changed too, so the tab's rev isn't moved on to the
+  // answer's (that would hide those changes from the next check); the next check simply sees this save again.
+  if (r.others !== false) poll();
   if (changes.people) loadPeople().catch(() => {}); // new people, and everyone's photo counts
 }
 

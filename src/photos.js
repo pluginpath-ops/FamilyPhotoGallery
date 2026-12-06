@@ -675,7 +675,9 @@ export async function undoReplace(env, e) {
   const clash = await env.DB.prepare("SELECT id FROM photos WHERE sha256 = ? AND id != ?").bind(prev.sha, p.id).first();
   if (clash) throw new HttpError(409, `The old file is now photo #${clash.id}`);
   const db = env.DB;
-  const before = await db.prepare("SELECT COALESCE(MAX(id), 0) AS id FROM edits WHERE entity = 'photo' AND entity_id = ? AND field = 'file' AND id < ? AND status != 'reverted'").bind(p.id, e.id).first();
+  // The replacement before this one (if any): the picture coming back is its file, so it was replaced then, by them.
+  const earlier = await db.prepare("SELECT id, created_at, device_id FROM edits WHERE entity = 'photo' AND entity_id = ? AND field = 'file' AND id < ? AND status != 'reverted' ORDER BY id DESC LIMIT 1").bind(p.id, e.id).first();
+  const before = { id: earlier?.id ?? 0 };
   const faces = await dropFaces(env, p.id);
   await db.batch([
     bumpRev(db),
@@ -683,7 +685,7 @@ export async function undoReplace(env, e) {
     // Rotations of the new picture are set aside, and those of the old one come back.
     db.prepare("UPDATE edits SET field = 'rotation_old' WHERE entity = 'photo' AND entity_id = ? AND field = 'rotation' AND id > ?").bind(p.id, e.id),
     db.prepare("UPDATE edits SET field = 'rotation' WHERE entity = 'photo' AND entity_id = ? AND field = 'rotation_old' AND id > ? AND id < ?").bind(p.id, before.id, e.id),
-    setFile(db, p.id, { ...fileColumns(prev), replaced_at: null, replaced_by: null }),
+    setFile(db, p.id, { ...fileColumns(prev), replaced_at: earlier?.created_at ?? null, replaced_by: earlier?.device_id ?? null }),
     ...faces.stmts,
   ]);
   if (faces.crops.length) await env.BUCKET.delete(faces.crops).catch(() => {});

@@ -4,6 +4,7 @@
 import { api, state } from "./api.js";
 import { h, toast, dialog, timeAgo } from "./ui.js";
 import { Q_FIELDS, Q_LABELS } from "./lib/questions.js";
+import { flush } from "./saving.js";
 
 const WHAT = { date: "when it was taken", people: "who's in it", place: "where it was taken", caption: "what's happening", tags: "tags for it" };
 const shownAnswers = new Set(); // answers shown on this page visit: they stay until the page is reloaded
@@ -74,6 +75,8 @@ export async function askDialog(photo, fields = [], note = "") {
   const picked = boxes.map((b) => b.querySelector("input")).filter((i) => i.checked).map((i) => i.value);
   if (!picked.length) { toast("Tick what you'd like to ask about"); return false; }
   try {
+    // Details still counting down go first: saved after the question, a guess typed in before asking would answer it.
+    await flush(photo.id);
     await api(`/api/photos/${photo.id}/questions`, { method: "POST", body: { fields: picked, note: text.value } });
     toast("Asked. You'll be told when it's answered.");
     return true;

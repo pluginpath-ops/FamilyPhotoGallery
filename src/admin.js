@@ -21,15 +21,20 @@ export async function listDevices(env, device) {
   return json({ devices: results, me: device.id });
 }
 
-/** Revert (or accept) a device's edits in chunks. Returns how many affected entities remain. */
+/**
+ * Revert (or accept) a device's edits in chunks. Returns { remaining } (how many affected entities are left) and, for
+ * a revert, `stuck`: photos whose replaced picture couldn't be put back (replaced again since, or the old file is now
+ * another photo), so the admin can be told.
+ */
 async function processDeviceEdits(env, deviceId, action) {
   const db = env.DB;
   // Replaced files are undone one by one (newest first); one that can't be (replaced again since) is left as it is.
   const statusFilter = `${action === "revert" ? "status != 'reverted'" : "status = 'provisional'"} AND field NOT IN ('file', 'rotation_old')`;
   const newStatus = action === "revert" ? "reverted" : "accepted";
+  const stuck = [];
   if (action === "revert") {
     const { results: files } = await db.prepare("SELECT * FROM edits WHERE device_id = ? AND entity = 'photo' AND field = 'file' AND status != 'reverted' ORDER BY id DESC").bind(deviceId).all();
-    for (const e of files) await undoReplace(env, e).catch(() => {});
+    for (const e of files) await undoReplace(env, e).catch(() => stuck.push(e.entity_id));
   }
   const [{ results: photos }, { results: people }, { results: faces }, { results: points }] = await db.batch([
     db.prepare(`SELECT DISTINCT entity_id AS id FROM edits WHERE device_id = ? AND entity = 'photo' AND ${statusFilter} LIMIT ${CHUNK}`).bind(deviceId),
@@ -49,7 +54,7 @@ async function processDeviceEdits(env, deviceId, action) {
   if (action === "revert") await recomputeFaces(env, faceIds);
   if (action === "revert") await recomputePoints(env, pointIds);
   const left = await db.prepare(`SELECT COUNT(DISTINCT entity || entity_id) AS n FROM edits WHERE device_id = ? AND ${statusFilter}`).bind(deviceId).first();
-  return left.n;
+  return { remaining: left.n, ...(stuck.length ? { stuck: [...new Set(stuck)] } : {}) };
 }
 
 /** POST /api/admin/devices/:id { action } */
@@ -63,8 +68,8 @@ export async function deviceAction(request, env, device, id) {
   switch (action) {
     case "trust":
       await set("status = 'trusted'");
-      return json({ remaining: await processDeviceEdits(env, id, "accept") });
-    case "accept": return json({ remaining: await processDeviceEdits(env, id, "accept") });
+      return json(await processDeviceEdits(env, id, "accept"));
+    case "accept": return json(await processDeviceEdits(env, id, "accept"));
     case "untrust": await set("status = 'untrusted'"); break;
     case "block": await set("status = 'blocked'"); await revokeDeviceShares(env, id).run(); break;
     case "unblock": await set("status = 'untrusted'"); break;
@@ -72,7 +77,7 @@ export async function deviceAction(request, env, device, id) {
     case "deny_upload": await set("can_upload = 0"); break;
     case "make_admin": await set("is_admin = 1, can_upload = 1, status = 'trusted'"); break;
     case "remove_admin": await set("is_admin = 0"); break;
-    case "revert": return json({ remaining: await processDeviceEdits(env, id, "revert") });
+    case "revert": return json(await processDeviceEdits(env, id, "revert"));
     default: throw new HttpError(400, "Unknown action");
   }
   return json({ remaining: 0 });

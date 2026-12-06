@@ -71,9 +71,12 @@ async function devices(body) {
   const act = async (d, action, confirmText) => {
     if (confirmText && !(await confirmDialog("Are you sure?", confirmText, "Yes", true))) return;
     try {
-      if (action === "revert" || action === "trust") await untilDone(`/api/admin/devices/${d.id}`, { action }, (r) => r.remaining && toast(`Working… ${r.remaining} left`));
+      let r = null;
+      if (action === "revert" || action === "trust") r = await untilDone(`/api/admin/devices/${d.id}`, { action }, (r) => r.remaining && toast(`Working… ${r.remaining} left`));
       else await api(`/api/admin/devices/${d.id}`, { method: "POST", body: { action } });
-      toast("Done");
+      // Better copies this browser uploaded that couldn't be taken back (each was replaced again since): say which.
+      if (r?.stuck?.length) toast(`Done, except the better ${r.stuck.length === 1 ? "copy" : "copies"} on ${r.stuck.map((id) => `#${id}`).join(", ")} (replaced again since, so they stay as they are)`, { error: true, ms: 10000 });
+      else toast("Done");
       devices_();
     } catch (e) { toast(e.message, { error: true }); }
   };

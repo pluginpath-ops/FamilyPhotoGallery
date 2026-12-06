@@ -135,13 +135,20 @@ export async function leaderboard(env) {
   const value = await cachedJson(env, "leaderboard", 10 * 60_000, async () => {
     const who = "lower(trim(d.name))";
     const top = (sql) => env.DB.prepare(`SELECT MAX(d.name) AS name, COUNT(*) AS n ${sql} AND trim(COALESCE(d.name, '')) != '' GROUP BY ${who} ORDER BY n DESC LIMIT 10`);
+    // A people edit counts as the face's when it came within seconds of naming a face on that photo, or (naming a face in
+    // a photo's details leaves its people to be saved with the other waiting details, a countdown that waits while
+    // dialogs are open, so that save can come minutes later) when it adds the person a face there was named as.
     const [faces, meta, uploads] = await env.DB.batch([
       top(`FROM edits e JOIN devices d ON d.id = e.device_id WHERE e.entity = 'face' AND e.status != 'reverted' AND json_extract(e.new_value, '$.s') = 'named'`),
       top(`FROM edits e JOIN devices d ON d.id = e.device_id WHERE e.entity = 'photo' AND e.status != 'reverted'
         AND e.field IN ('caption', 'date_text', 'place', 'city', 'state', 'country', 'geo', 'people', 'tags')
         AND NOT EXISTS (SELECT 1 FROM photos p WHERE p.id = e.entity_id AND p.uploaded_by = e.device_id AND e.created_at <= datetime(p.uploaded_at, '+2 minutes'))
         AND NOT (e.field = 'people' AND EXISTS (SELECT 1 FROM faces f JOIN edits fe ON fe.entity = 'face' AND fe.entity_id = f.id
-          WHERE f.photo_id = e.entity_id AND fe.device_id = e.device_id AND fe.created_at BETWEEN datetime(e.created_at, '-5 seconds') AND datetime(e.created_at, '+5 seconds')))`),
+          WHERE f.photo_id = e.entity_id AND fe.device_id = e.device_id AND (
+            fe.created_at BETWEEN datetime(e.created_at, '-5 seconds') AND datetime(e.created_at, '+5 seconds')
+            OR (fe.created_at BETWEEN datetime(e.created_at, '-1 day') AND e.created_at
+              AND json_extract(fe.new_value, '$.p') IN (SELECT value FROM json_each(e.new_value))
+              AND json_extract(fe.new_value, '$.p') NOT IN (SELECT value FROM json_each(COALESCE(e.old_value, '[]')))))))`),
       top(`FROM photos p JOIN devices d ON d.id = p.uploaded_by WHERE p.deleted_at IS NULL`),
     ]);
     return JSON.stringify({ faces: faces.results, details: meta.results, uploads: uploads.results });

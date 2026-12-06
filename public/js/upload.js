@@ -212,6 +212,9 @@ async function pump() {
         if (item.phash) remember(r.id, item.phash);
         if (r.replace?.length) { setStatus(item, "Copying details from the old one"); await replaceOld(item, r.replace); }
         setStatus(item, doneText(item), "done");
+        // Let go of the phone's copy of the file (a big upload would otherwise hold every picture in memory), but keep
+        // its name: later files in this upload compare their names with it.
+        if (COPY_FIRST) item.file = { name: item.file.name };
         // The batch's album was chosen (or changed) while this one was on its way.
         if (b.album && r.album !== b.album.id) await api(`/api/albums/${b.album.id}/photos`, { method: "POST", body: { add: [r.id] } }).catch(() => {});
         listeners.forEach((fn) => fn(r.id));

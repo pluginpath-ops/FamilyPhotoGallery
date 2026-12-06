@@ -188,9 +188,10 @@ function writeJournal(x) {
   try {
     const j = readJournal();
     const c = combine(x.inflight?.changes, x.pending);
-    if (isEmpty(c)) delete j[x.id];
+    if (isEmpty(c)) { if (!j[x.id]?.by || j[x.id].by === state.me?.id) delete j[x.id]; }
     // Sent as the page went away: it probably arrived, but the answer never came back to clear it.
-    else j[x.id] = { c, at: Date.now(), sent: x.inflight?.keepalive && isEmpty(x.pending) ? Date.now() : null };
+    // `by`: the browser (device) that made them, so they're only ever sent as that browser's (see sendLeftovers).
+    else j[x.id] = { c, at: Date.now(), sent: x.inflight?.keepalive && isEmpty(x.pending) ? Date.now() : null, by: state.me?.id ?? null };
     if (Object.keys(j).length) localStorage.setItem(JOURNAL, JSON.stringify(j)); else localStorage.removeItem(JOURNAL);
   } catch {}
 }
@@ -207,6 +208,8 @@ export async function sendLeftovers() {
   for (const [key, e] of Object.entries(j)) {
     const id = Number(key);
     if (!Number.isInteger(id) || !e?.c || (e.sent && Date.now() - e.sent > DAY)) { delete j[key]; continue; }
+    // Someone else's, left when they were signed out on this computer: kept for when they sign in again, never sent as yours.
+    if (e.by && e.by !== state.me.id) continue;
     const x = q(id);
     x.pending = combine(e.c, x.pending);
   }
