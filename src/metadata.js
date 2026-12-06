@@ -176,7 +176,9 @@ export function buildXmp(p, exportedAt = new Date().toISOString()) {
     : "";
   const body = [
     alt("dc:description", p.caption),
-    bag("dc:subject", [...new Set([...tags, ...people])]),
+    // A "when" that isn't a date ("Thanksgiving", "Grandma's wedding") has no date tag to go in, and viewers don't show the
+    // custom gm:DateText, so it's also a keyword: Photos, Preview and Lightroom then show and search it.
+    bag("dc:subject", [...new Set([...tags, ...people, ...(p.date_text && !p.date_from ? [p.date_text] : [])])]),
     bag("lr:hierarchicalSubject", [...people.map((n) => `People|${n}`), ...tags.map((t) => `Tags|${t}`)]),
     simple("photoshop:DateCreated", p.date_iso),
     simple("photoshop:City", p.city),

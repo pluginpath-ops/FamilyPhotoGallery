@@ -88,3 +88,11 @@ test("exact dates get DateTimeOriginal", { skip: !exiftool && "exiftool not inst
   assert.equal(mwg.DateTimeOriginal, "1976:07:04 00:00:00");
   assert.deepEqual(mwg.Keywords, ["vacation", "boat", "Bob Smith", "Jane Ödegaard"]);
 });
+
+test("a 'when' that isn't a date is also a keyword; a real date isn't", () => {
+  const text = (rec) => Buffer.from(withHeader(rec)).toString("utf8");
+  const undated = { ...record, date_text: "Thanksgiving", date_from: null, date_to: null, date_precision: null, date_iso: null };
+  assert.match(text(undated), /<rdf:li>Thanksgiving<\/rdf:li>/);
+  assert.match(text(undated), /<gm:DateText>Thanksgiving<\/gm:DateText>/);
+  assert.doesNotMatch(text(record), /<rdf:li>summer 1978<\/rdf:li>/);
+});
