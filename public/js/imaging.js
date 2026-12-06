@@ -110,6 +110,34 @@ export async function renderDerivativesFrom(src, orientation) {
 }
 
 /**
+ * A decoded picture from a file the browser opens itself (HEIC in Safari, PNG, GIF, WebP, AVIF): an ImageBitmap, upright
+ * (the browser applies the file's own rotation), or null if this browser can't open it. Only the first frame of a GIF.
+ */
+export async function decodeNative(bytes, mime) {
+  if (!globalThis.createImageBitmap) return null;
+  try {
+    const bmp = await createImageBitmap(new Blob([bytes], { type: mime }));
+    if (bmp.width > 0 && bmp.height > 0) return bmp;
+    bmp.close?.();
+  } catch (e) { if (/memory|allocat/i.test(`${e?.name} ${e?.message}`)) throw e; }
+  return null;
+}
+
+/**
+ * The copies for a photo whose 2048 px JPEG was made elsewhere (the Worker, for a HEIC this browser can't open): that file
+ * is the display copy as it is (not recompressed), and the phone-size copy and thumbnail are made from it here.
+ */
+export async function renderFromDisplay(jpeg) {
+  const { bytes } = stripJpeg(jpeg);
+  const canvas = drawOriented(await decode(bytes), 1, DISPLAY_MAX, DISPLAY_MAX);
+  const thumb = drawOriented(stepDown(canvas, THUMB_H * 2), 1, THUMB_H * 4, THUMB_H);
+  return {
+    display: { bytes, sha: await sha256Hex(bytes), w: canvas.width, h: canvas.height },
+    mid: await renderMid(canvas), thumb: await encode(thumb, THUMB_QUALITY), grid: appearanceGrid(thumb),
+  };
+}
+
+/**
  * Turn the copies the site shows by `delta` quarter turns clockwise, starting from the current display copy (an
  * upright decoded image, about 350 KB to download) rather than the original (often 4-12 MB). The original is never
  * changed: its orientation is metadata, written into downloads.

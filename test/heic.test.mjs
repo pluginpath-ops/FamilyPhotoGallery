@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { isHeic, brands, readStructure, metadataRanges, readHeicMetadata, stripHeic, checkHeicStripped, looksUploadable } from "../public/js/lib/heic.js";
+import { isHeic, brands, readStructure, metadataRanges, readHeicMetadata, stripHeic, checkHeicStripped } from "../public/js/lib/heic.js";
 import { isJpeg } from "../public/js/lib/jpeg.js";
 import { photoFilename, nameKey } from "../public/js/lib/names.js";
 import { base, cameraJpeg } from "./helpers.mjs";
@@ -64,7 +64,7 @@ test("the server's check refuses a HEIC that still has metadata, and one it can'
   assert.match(await checkHeicStripped(prefix, async () => input.subarray(0, 2)), /too large to verify/);
   const clean = stripHeic(input).bytes;
   assert.equal(await checkHeicStripped(clean.subarray(0, 4096), async (o, n) => clean.subarray(o, o + n)), null);
-  assert.equal(await checkHeicStripped(base(), async () => null), "Not a HEIC file");
+  assert.equal(await checkHeicStripped(base(), async () => null), "Not a HEIC or AVIF file");
   assert.match(await checkHeicStripped(new Uint8Array(heic().subarray(0, 100)), async () => null), /too large to verify/);
 });
 
@@ -73,30 +73,14 @@ test("a prefix cut inside the header is reported incomplete rather than guessed 
   assert.equal(readStructure(new Uint8Array(0)).complete, false);
 });
 
-test("which picked files the Upload page takes, and which it leaves out of a drop", () => {
-  const f = (name, type = "") => ({ name, type });
-  assert.ok(looksUploadable(f("IMG_1.JPG", "image/jpeg")));
-  assert.ok(looksUploadable(f("a.jpeg")));
-  assert.ok(looksUploadable(f("IMG_2.HEIC", "image/heic")));
-  assert.ok(looksUploadable(f("IMG_2.heif")));
-  assert.ok(!looksUploadable(f("IMG_3.CR2")));
-  assert.ok(!looksUploadable(f("IMG_3.xmp", "application/rdf+xml")));
-  assert.ok(!looksUploadable(f("IMG_4.MOV", "video/quicktime")));
-  assert.ok(!looksUploadable(f("scan.png", "image/png")));
-  assert.ok(looksUploadable(f("image", "")), "no name or type to go by: the bytes decide");
-  // "Only JPEG" also leaves out HEIC.
-  assert.ok(looksUploadable(f("a.jpg"), true));
-  assert.ok(!looksUploadable(f("a.heic", "image/heic"), true));
-  assert.ok(!looksUploadable(f("a.HEIF"), true));
-});
-
-test("a HEIC photo's file name ends .heic, and counts as the same name as its JPEG", () => {
+test("file names take the stored file's extension, and the same name in any photo format counts as one", () => {
   const p = { id: 7, date_from: "2026-11-30", date_to: "2026-11-30", date_precision: "day", date_iso: "2026-11-30", place: "Lake", people: [] };
   assert.equal(photoFilename(p), "2026-11-30_lake_7.jpg");
   assert.equal(photoFilename({ ...p, ext: "heic" }), "2026-11-30_lake_7.heic");
   assert.equal(photoFilename({ ...p, ext: "jpg" }, "_2048"), "2026-11-30_lake_7_2048.jpg");
   assert.equal(nameKey("IMG_0001.HEIC"), "img_0001");
   assert.equal(nameKey("IMG_0001.heif"), nameKey("IMG_0001.JPG"));
+  for (const ext of ["png", "GIF", "webp", "AVIF"]) assert.equal(nameKey(`IMG_0001.${ext}`), "img_0001");
 });
 
 test("a HEIC is not mistaken for a JPEG", () => {

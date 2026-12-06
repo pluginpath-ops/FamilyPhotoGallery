@@ -1,15 +1,15 @@
-// Upload page: JPEG and HEIC photos (other files are left out of a drop, not rejected). Each file has its metadata
-// removed in the browser (a JPEG's losslessly; a HEIC's blanked in place), is de-duplicated by hash, given the 2048 px and
-// phone-size copies (JPEG, converted from the HEIC when that's what it is) and a thumbnail, then streamed to R2 through the Worker.
+// Upload page: JPEG, HEIC, PNG, GIF, WebP and AVIF photos (other files are left out of a drop, not rejected). Each file has
+// its metadata removed in the browser (a JPEG's losslessly; the others' blanked in place), is de-duplicated by hash, given
+// the 2048 px and phone-size copies (JPEG) and a thumbnail, then streamed to R2 through the Worker. Only a HEIC needs the
+// Worker to convert anything (Cloudflare Images), and not even that for the copies when the browser opens HEIC itself.
 import { api, state, loadCollections } from "./api.js";
 import { h, clear, toast, fmtBytes, dialog } from "./ui.js";
 import { stripJpeg, isJpeg } from "./lib/jpeg.js";
-import { isHeic, readHeicMetadata, stripHeic, looksUploadable as looksOk } from "./lib/heic.js";
-import { decodeHeic } from "./heicdecode.js";
+import { sniff, stripPhoto, looksUploadable as looksOk, EXT, MIME, LABEL } from "./lib/formats.js";
 import { nameKey } from "./lib/names.js";
 import { prepare, findMatches, words } from "./lib/phash.js";
 import { fingerprintList, remember, forget, conflictView } from "./dupes.js";
-import { renderDerivatives, renderDerivativesFrom, sha256Hex } from "./imaging.js";
+import { renderDerivatives, renderDerivativesFrom, renderFromDisplay, decodeNative, sha256Hex } from "./imaging.js";
 import { findFacesIn, freshLeft, onScanProgress } from "./faces.js";
 import { drawFaces } from "./people-page.js";
 import { detailsDialog, describeDetails, applyDetails } from "./editor.js";
@@ -38,43 +38,80 @@ export const onUploaded = (fn) => listeners.add(fn);
 /** A time as local wall-clock ISO (like camera dates), so a file changed late in the evening keeps its own day. */
 const localIso = (ms) => new Date(ms - new Date(ms).getTimezoneOffset() * 60000).toISOString().slice(0, 19);
 
-async function putBlob(kind, sha, bytes) {
-  const res = await api(`/api/upload/${kind}/${sha}`, { method: "PUT", body: bytes, headers: { "content-type": kind === "h" ? "image/heic" : "image/jpeg" } });
+// kind: o (the photo's own file; `ext` for PNG/GIF/WebP/AVIF), s (a HEIC for the Worker to convert), d, m, t (JPEG copies)
+async function putBlob(kind, sha, bytes, ext = "jpg") {
+  const res = await api(`/api/upload/${kind}/${sha}${kind === "o" && ext !== "jpg" ? `?ext=${ext}` : ""}`, { method: "PUT", body: bytes, headers: { "content-type": kind === "s" ? MIME.heic : MIME[ext === "jpg" ? "jpeg" : ext] } });
   return res.key;
 }
 
-// "Only JPEG": leave HEIC files out too (a folder from a phone has both; this is for picking just the JPEGs). Remembered per browser.
+// "Only JPEG": leave HEIC, PNG, GIF, WebP and AVIF out too (a folder can hold all of them; this is for picking just the JPEGs). Remembered per browser.
 const JPEG_ONLY_KEY = "upload-jpeg-only";
 export const jpegOnly = () => { try { return localStorage.getItem(JPEG_ONLY_KEY) === "1"; } catch { return false; } };
 const setJpegOnly = (on) => { try { localStorage.setItem(JPEG_ONLY_KEY, on ? "1" : "0"); } catch {} };
 export const looksUploadable = (file, onlyJpeg = jpegOnly()) => looksOk(file, onlyJpeg);
-const WRONG_FILE = "Not a JPEG or HEIC photo. Export JPEG from Lightroom (RAW and PNG aren't accepted).";
+const WRONG_FILE = "Not a JPEG, HEIC, PNG, GIF, WebP or AVIF photo. Export JPEG from Lightroom (RAW and other files aren't accepted).";
+const cantOpen = (format) => Object.assign(new Error(`This browser can't open ${LABEL[format]} photos. Try another browser, or export it as JPEG.`), { final: true });
 
 /**
- * Take a file apart for upload: what gets stored as the original (`bytes`, without the camera's metadata, `kind` "o" or
- * "h" for JPEG or HEIC), what the camera recorded, and `render()`, which makes the copies the site shows. For a HEIC, the
- * picture is only decoded in render() (after the duplicate check), and sets width and height then. A HEIC is always
- * upright once decoded, so its orientation is 1.
+ * Take a file apart for upload. `bytes` is what gets stored (the file with the camera's metadata removed or blanked);
+ * `type` its format; `camera`, `scannedAt`, `orientation`, `source` what the camera recorded. Then, in order:
+ *   render()   makes the copies the site shows (the 2048 px and phone-size JPEGs, the thumbnail) and sets width and height;
+ *   finish()   puts the photo's own file in storage (for a HEIC: uploads it and has the Worker make the full-size JPEG
+ *              from it) and gives { sha, width, height, source_sha256? } for registering it;
+ *   discard()  tidies storage if the photo isn't going to be added after all.
+ * A JPEG is as it always was. PNG, GIF, WebP and AVIF are opened by every browser, so the file itself is the photo's own
+ * file and everything is made here. A HEIC is opened here when the browser can (Safari); otherwise the Worker makes
+ * the 2048 px JPEG too and sends it back, so the phone or computer never needs a HEIC decoder.
  */
-function prepareFile(raw, onStatus, allowHeic = !jpegOnly()) {
-  if (isJpeg(raw)) {
+function prepareFile(raw, onStatus, allowOther = !jpegOnly()) {
+  const format = sniff(raw);
+  if (format === "jpeg") {
     onStatus("Stripping metadata");
     const s = stripJpeg(raw);
-    return { ...s, kind: "o", type: "jpeg", render: () => renderDerivatives(s.bytes, s.orientation) };
+    return { ...s, type: "jpeg", ext: "jpg",
+      render: () => renderDerivatives(s.bytes, s.orientation),
+      finish: async (sha) => { await putBlob("o", sha, s.bytes); return { sha, width: s.width, height: s.height }; } };
   }
-  if (isHeic(raw) && allowHeic) {
-    onStatus("Stripping metadata");
-    const meta = readHeicMetadata(raw);
-    const s = { ...meta, ...stripHeic(raw), kind: "h", type: "heic", orientation: 1, width: 0, height: 0 };
+  if (!format) throw Object.assign(new Error(WRONG_FILE), { final: true });
+  if (!allowOther) throw Object.assign(new Error(`${LABEL[format]} photos are switched off ("Only JPEG" is ticked on the Upload page).`), { final: true });
+  onStatus("Stripping metadata");
+  // A file in one of these formats is rotated by its own container, so what the browser decodes is already upright.
+  const s = { ...stripPhoto(raw, format), type: format, ext: EXT[format], orientation: 1, width: 0, height: 0 };
+  const open = async () => { const bmp = await decodeNative(s.bytes, MIME[format]); if (bmp) { s.width = bmp.width; s.height = bmp.height; } return bmp; };
+  if (format !== "heic") {
     s.render = async () => {
-      onStatus("Converting HEIC");
-      const dec = await decodeHeic(s.bytes);
-      s.width = dec.width; s.height = dec.height;
-      return renderDerivativesFrom(dec.source, 1);
+      const bmp = await open();
+      if (!bmp) throw cantOpen(format);
+      return renderDerivativesFrom(bmp, 1);
     };
+    s.finish = async (sha) => { await putBlob("o", sha, s.bytes, s.ext); return { sha, width: s.width, height: s.height }; };
     return s;
   }
-  throw Object.assign(new Error(isHeic(raw) ? "HEIC photos are switched off (\"Only JPEG\" is ticked on the Upload page)." : WRONG_FILE), { final: true });
+  // HEIC. `done` is what the Worker made (its full-size JPEG's hash and size) once it has run.
+  let done = null, sentSource = null;
+  const convert = async (sha, display) => {
+    sentSource = sha;
+    await putBlob("s", sha, s.bytes);
+    const res = await api("/api/upload/convert", { method: "POST", body: { source_sha256: sha, display }, raw: true });
+    if (!res.ok) throw Object.assign(new Error((await res.json().catch(() => ({}))).error || "Couldn't convert this HEIC photo"), { final: res.status === 422 || res.status === 501 });
+    if (!display) { done = await res.json(); return null; }
+    done = { orig_sha: res.headers.get("x-orig-sha"), width: +res.headers.get("x-width"), height: +res.headers.get("x-height") };
+    return new Uint8Array(await res.arrayBuffer());
+  };
+  s.render = async (sha) => {
+    const bmp = await open();
+    if (bmp) return renderDerivativesFrom(bmp, 1); // this browser opens HEIC: only the full-size JPEG is left to the Worker
+    onStatus("Converting HEIC");
+    return renderFromDisplay(await convert(sha, true));
+  };
+  s.finish = async (sha) => {
+    if (!done) await convert(sha, false);
+    return { sha: done.orig_sha, width: done.width, height: done.height, source_sha256: sha };
+  };
+  s.discard = async (sha) => {
+    if (sentSource) await api("/api/upload/discard", { method: "POST", body: { source_sha256: sentSource, orig_sha: done?.orig_sha } }).catch(() => {});
+  };
+  return s;
 }
 
 /**
@@ -89,13 +126,13 @@ export async function uploadFile(file, batch, onStatus = () => {}, edits = () =>
   const { existing } = await api("/api/upload/check", { method: "POST", body: { hashes: [sha] } });
   if (existing[sha]) return { id: existing[sha].id, existed: true, trashed: existing[sha].trashed };
   onStatus("Making preview");
-  const d = await s.render();
+  const d = await s.render(sha);
   const look = await lookalike(d);
-  if (look.ask) return { parked: true };
-  if (look.skip) return { skipped: true, like: look.like, why: look.why };
+  if (look.ask) { await s.discard?.(sha); return { parked: true }; } // (read again if the answer is "upload anyway")
+  if (look.skip) { await s.discard?.(sha); return { skipped: true, like: look.like, why: look.why }; }
   onStatus(`Uploading ${fmtBytes(s.bytes.length)}`);
-  const [, displayKey, midKey, thumbKey] = await Promise.all([
-    putBlob(s.kind, sha, s.bytes),
+  const [own, displayKey, midKey, thumbKey] = await Promise.all([
+    s.finish(sha),
     putBlob("d", d.display.sha, d.display.bytes),
     putBlob("m", d.mid.sha, d.mid.bytes),
     putBlob("t", d.thumb.sha, d.thumb.bytes),
@@ -104,8 +141,8 @@ export async function uploadFile(file, batch, onStatus = () => {}, edits = () =>
   const r = await api("/api/photos", {
     method: "POST",
     body: {
-      sha256: sha, orig_type: s.type, display_key: displayKey, mid_key: midKey, mid_edge: d.mid.edge, mid_quality: d.mid.quality, thumb_key: thumbKey,
-      width: s.width, height: s.height, thumb_w: d.thumb.w, thumb_h: d.thumb.h,
+      sha256: own.sha, orig_ext: s.ext, source_sha256: own.source_sha256, display_key: displayKey, mid_key: midKey, mid_edge: d.mid.edge, mid_quality: d.mid.quality, thumb_key: thumbKey,
+      width: own.width, height: own.height, thumb_w: d.thumb.w, thumb_h: d.thumb.h,
       orientation: s.orientation,
       original_filename: file.name,
       source: s.source, // the raw file it was developed from, if Lightroom recorded it (admin only; not in downloads)
@@ -132,11 +169,11 @@ export async function replaceWithFile(id, file, onStatus = () => {}) {
   const s = prepareFile(raw, onStatus);
   const sha = await sha256Hex(s.bytes);
   onStatus("Making preview");
-  const d = await s.render();
+  const d = await s.render(sha);
   const phash = prepare(d.grid).stored;
   onStatus(`Uploading ${fmtBytes(s.bytes.length)}`);
-  const [, displayKey, midKey, thumbKey] = await Promise.all([
-    putBlob(s.kind, sha, s.bytes),
+  const [own, displayKey, midKey, thumbKey] = await Promise.all([
+    s.finish(sha),
     putBlob("d", d.display.sha, d.display.bytes),
     putBlob("m", d.mid.sha, d.mid.bytes),
     putBlob("t", d.thumb.sha, d.thumb.bytes),
@@ -145,8 +182,8 @@ export async function replaceWithFile(id, file, onStatus = () => {}) {
   await api(`/api/photos/${id}/replace`, {
     method: "POST",
     body: {
-      sha256: sha, orig_type: s.type, display_key: displayKey, mid_key: midKey, mid_edge: d.mid.edge, mid_quality: d.mid.quality, thumb_key: thumbKey,
-      width: s.width, height: s.height, thumb_w: d.thumb.w, thumb_h: d.thumb.h, orientation: s.orientation,
+      sha256: own.sha, orig_ext: s.ext, source_sha256: own.source_sha256, display_key: displayKey, mid_key: midKey, mid_edge: d.mid.edge, mid_quality: d.mid.quality, thumb_key: thumbKey,
+      width: own.width, height: own.height, thumb_w: d.thumb.w, thumb_h: d.thumb.h, orientation: s.orientation,
       original_filename: file.name, source: s.source,
       scanned_at: s.scannedAt || localIso(file.lastModified),
       phash,
@@ -156,7 +193,7 @@ export async function replaceWithFile(id, file, onStatus = () => {}) {
   remember(id, phash);
   findFacesIn(id, d.display.bytes, s.orientation);
   listeners.forEach((fn) => fn(id));
-  return { width: s.width, height: s.height, bytes: s.bytes.length };
+  return { width: own.width, height: own.height, bytes: s.bytes.length };
 }
 
 // Phones (Android especially) let the page read a photo picked from a cloud gallery only for a short while: read
@@ -213,7 +250,7 @@ function renderLeftOut() {
   if (!leftOutEl) return;
   const kinds = [...leftOut.kinds].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${n} ${k === "no extension" ? k : "." + k}`).join(", ");
   leftOutEl.hidden = !leftOut.n;
-  clear(leftOutEl, leftOut.n ? [`Left out ${leftOut.n} file${leftOut.n === 1 ? "" : "s"} that ${jpegOnly() ? "aren't JPEG" : "aren't JPEG or HEIC"} (${kinds}). `,
+  clear(leftOutEl, leftOut.n ? [`Left out ${leftOut.n} file${leftOut.n === 1 ? "" : "s"} that ${jpegOnly() ? "aren't JPEG" : "aren't photos of a kind this takes (JPEG, HEIC, PNG, GIF, WebP, AVIF)"} (${kinds}). `,
     h("button.link", { type: "button", onclick: () => { leftOut = { n: 0, kinds: new Map() }; renderLeftOut(); } }, "Dismiss")] : []);
 }
 
@@ -629,14 +666,14 @@ export function renderUploadPage(root) {
     return clear(root, h("div.page", h("h1", "Upload"), h("p", `This browser isn't set up for uploading. Ask ${state.site.admin} to allow uploads for you on the admin page.`)));
   }
   const stopped = COPY_FIRST && !inFlight() ? stoppedNote() : null; // before renderSummary, which clears the note
-  const acceptTypes = () => (jpegOnly() ? "image/jpeg,.jpg,.jpeg" : "image/jpeg,image/heic,image/heif,.jpg,.jpeg,.heic,.heif");
+  const acceptTypes = () => (jpegOnly() ? "image/jpeg,.jpg,.jpeg" : "image/jpeg,image/heic,image/heif,image/png,image/gif,image/webp,image/avif,.jpg,.jpeg,.heic,.heif,.png,.gif,.webp,.avif");
   const input = h("input", { type: "file", multiple: true, accept: acceptTypes(), hidden: true, onchange: () => { enqueue([...input.files]); input.value = ""; } });
   const drop = h("div.drop", { tabIndex: 0, role: "button", onclick: () => input.click(), onkeydown: (e) => (e.key === "Enter" || e.key === " ") && input.click() },
     COPY_FIRST ? h("p.big", "Tap to choose photos") : h("p.big", "Drop photos here"),
     COPY_FIRST ? h("p", `Up to ${PHONE_MAX} at a time`) : h("p", "or click to choose files"),
     input);
   const onlyJpeg = h("input", { type: "checkbox", checked: jpegOnly(), onchange: () => { setJpegOnly(onlyJpeg.checked); input.accept = acceptTypes(); renderLeftOut(); } });
-  const jpegOnlyRow = h("label.jpeg-only", onlyJpeg, h("span", " Only JPEG: leave out HEIC and everything else when I choose or drop files"));
+  const jpegOnlyRow = h("label.jpeg-only", onlyJpeg, h("span", " Only JPEG: leave out HEIC, PNG and every other format when I choose or drop files"));
   leftOutEl = h("p.muted.up-left-out", { hidden: true, role: "status" });
   renderLeftOut();
   for (const ev of ["dragenter", "dragover"]) drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("over"); });
@@ -672,7 +709,7 @@ export function renderUploadPage(root) {
   renderDetails();
   clear(root, h("div.page",
     h("div.up-head", h("h1", "Upload"), clearBtn),
-    h("p.muted", "JPEG (full size, 75–90% quality) or HEIC from a phone; HEIC is kept as it is and shown as JPEG. Duplicates and faces are detected on upload. ",
+    h("p.muted", "JPEG (full size, 75–90% quality), or HEIC, PNG, GIF, WebP or AVIF, which are kept as they are and shown as JPEG. Duplicates and faces are detected on upload. ",
       h("a", { href: "#/admin/dupes" }, "Review possible duplicates")),
     stopped,
     askEl,

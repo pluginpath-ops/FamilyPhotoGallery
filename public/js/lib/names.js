@@ -57,12 +57,12 @@ export const EXPORT_COLUMNS = [
 ];
 
 /**
- * The key for spotting the same file uploaded twice by name: no folder, no .jpg/.jpeg/.heic/.heif, A–Z lowercased
+ * The key for spotting the same file uploaded twice by name: no folder, no .jpg/.jpeg/.heic/.heif/.png/.gif/.webp/.avif, A–Z lowercased
  * (ASCII only, to match SQLite's lower() used when the column was filled in). "IMG_1234.JPG" → "img_1234".
  */
 export function nameKey(name) {
   const base = String(name || "").split(/[\\/]/).pop().trim();
-  return base.replace(/\.(jpe?g|hei[cf])$/i, "").replace(/[A-Z]/g, (c) => c.toLowerCase()) || null;
+  return base.replace(/\.(jpe?g|hei[cf]|png|gif|webp|avif)$/i, "").replace(/[A-Z]/g, (c) => c.toLowerCase()) || null;
 }
 
 // ---------- people who might be the same person ----------

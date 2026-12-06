@@ -415,24 +415,30 @@ function aroundStrip(photo, rows, param, label, extra = null) {
 }
 
 /**
- * Download: [Original] [HD (2048 px)] [SD (1024 px)], each with its file size. Every one has the photo's metadata
- * written in. HD and SD only when they're smaller than the original; SD once the photo has a phone-size copy.
+ * Download: [Original] [HD (2048 px)] [SD (1024 px)], each with its file size. JPEGs have the photo's details written in.
+ * HD and SD only when they're smaller than the original; SD once the photo has a phone-size copy. Not every original can
+ * carry the details, so the buttons say which does:
+ *  - a JPEG's original, and a HEIC photo's full-size JPEG, have them;
+ *  - a HEIC's own file ("Original (HEIC)") and a PNG, GIF, WebP or AVIF original don't (only the JPEG copies do).
  */
 function downloadButtons(photo) {
   const s = photo.sizes || {};
-  const btn = (size, label, bytes, primary) => h(`button.dl-btn${primary ? ".primary" : ""}`, { type: "button", onclick: () => downloadOne(photo.id, size) },
+  const btn = (size, label, bytes, primary, title) => h(`button.dl-btn${primary ? ".primary" : ""}`, { type: "button", title, onclick: () => downloadOne(photo.id, size) },
     h("span", label), bytes ? h("small", fmtBytes(bytes)) : null);
-  // A smaller copy is only offered when it really is smaller than the original.
   const long = Math.max(photo.width, photo.height), midEdge = photo.mid_edge || 1024;
-  // A HEIC original is downloaded as it is (HEIC can't carry the details); its JPEG copies have them written in.
-  const heic = photo.format === "heic";
+  const kind = photo.original_ext !== "jpg" ? photo.original_ext.toUpperCase() : null; // the original is a PNG, GIF, WebP or AVIF
+  const noDetails = "This file can't hold the date, people and place. They're in the JPEG copies, and in metadata.json in a ZIP.";
   return h("div.dl",
     h("div.dl-head", h("strong", "Download"),
-      h("a.link", { href: `/api/photos/${photo.id}/download?${heic ? "size=display&" : ""}inline=1`, target: "_blank", rel: "noopener" }, heic ? "View in a new tab" : "View original in a new tab")),
+      h("a.link", { href: `/api/photos/${photo.id}/download?${kind ? "size=display&" : ""}inline=1`, target: "_blank", rel: "noopener" }, kind ? "View in a new tab" : "View original in a new tab")),
     h("div.dl-group",
-      btn("original", heic ? "Original (HEIC)" : "Original", s.original, true),
-      heic || long > 2048 ? btn("display", "HD (2048 px)", s.display) : null,
-      photo.mid_key && long > midEdge ? btn("mid", `SD (${midEdge} px)`, s.mid) : null));
+      btn("original", photo.source_ext ? "Full-size JPEG" : kind ? `Original (${kind})` : "Original", s.original, true, kind ? noDetails : undefined),
+      photo.source_ext ? btn("source", `Original (${photo.source_ext.toUpperCase()})`, photo.source_bytes, false, noDetails) : null,
+      kind || long > 2048 ? btn("display", "HD (2048 px)", s.display) : null,
+      photo.mid_key && long > midEdge ? btn("mid", `SD (${midEdge} px)`, s.mid) : null),
+    kind || photo.source_ext ? h("small.muted.dl-note", photo.source_ext
+      ? `The ${photo.source_ext.toUpperCase()} file is kept exactly as taken, but it can't carry the details (date, people, place). The JPEGs have them written in.`
+      : `${kind} can't carry the details (date, people, place), so the original is the file as uploaded. The HD and SD JPEGs have them written in, and so does metadata.json in a ZIP.`) : null);
 }
 
 /** What a view-only visitor sees: the information, as text, and the download buttons. */

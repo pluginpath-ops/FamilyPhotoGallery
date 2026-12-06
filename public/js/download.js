@@ -40,7 +40,7 @@ export async function selectionMetadata(ids) {
   const seen = new Set();
   for (const r of records) {
     let name = photoFilename(r);
-    if (seen.has(name)) name = name.replace(/\.(jpg|heic)$/, (e) => `_${r.sha256.slice(0, 6)}${e}`);
+    if (seen.has(name)) name = name.replace(/\.(jpg|png|gif|webp|avif)$/, (e) => `_${r.sha256.slice(0, 6)}${e}`);
     seen.add(name);
     r.filename = name;
   }

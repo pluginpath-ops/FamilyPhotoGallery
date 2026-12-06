@@ -1,10 +1,10 @@
 // Pure HEIC/HEIF helpers (ISO base media file format boxes), shared by the browser (upload) and the Worker
 // (verification). No DOM or Node APIs: input and output are Uint8Arrays. Nothing here decodes pixels; that's the
-// browser's own decoder or libheif (see ../heicdecode.js).
+// browser's own decoder, or Cloudflare Images in the Worker (see formats.js and src/photos.js).
 //
 // What an upload needs from the file: is it a HEIC, where the camera's metadata lives (the "Exif" item and any XMP
 // item), what it says (date taken, GPS, location names), and the same file with those items blanked, which is the
-// HEIC counterpart of stripJpeg: the pixels and the file's structure are untouched, only the metadata's bytes are
+// HEIC (and AVIF: same container) counterpart of stripJpeg: the pixels and the file's structure are untouched, only the metadata's bytes are
 // zeroed in place (so every offset in the file stays valid).
 import { readExif, readXmpLocation, readXmpSource, exifDateToIso } from "./jpeg.js";
 
@@ -23,6 +23,11 @@ export function brands(u8) {
   const out = [fourcc(u8, 8)];
   for (let o = 16; o + 4 <= size; o += 4) out.push(fourcc(u8, o));
   return out;
+}
+
+/** Whether these bytes are an AVIF still or sequence (same container as HEIC, different codec: every current browser opens it). */
+export function isAvif(u8) {
+  return brands(u8).some((x) => NOT_HEIC.has(x));
 }
 
 /** Whether these bytes are a HEIC/HEIF still image (by its ftyp box). */
@@ -166,7 +171,7 @@ export function stripHeic(u8) {
  * length)` gives (a promise of) any other range. Returns null if it is a HEIC with no metadata left, or a reason.
  */
 export async function checkHeicStripped(head, read) {
-  if (!isHeic(head)) return "Not a HEIC file";
+  if (!isHeic(head) && !isAvif(head)) return "Not a HEIC or AVIF file";
   const st = readStructure(head);
   if (!st.complete) return "Header too large to verify";
   for (const item of metadataItems(st)) {
@@ -178,17 +183,4 @@ export async function checkHeicStripped(head, read) {
     }
   }
   return null;
-}
-
-/**
- * Whether a picked file looks like something the Upload page takes, by its type or extension (the bytes are checked
- * later): JPEG always, HEIC unless `onlyJpeg`. A file with neither a type nor an extension (some phone pickers) is let
- * through for its own bytes to decide. Used to leave RAW, XMP and other files out of a drop instead of failing it.
- */
-export function looksUploadable(file, onlyJpeg = false) {
-  const ext = /\.([^.\\/]+)$/.exec(file.name || "")?.[1]?.toLowerCase() || "";
-  const type = (file.type || "").toLowerCase();
-  if (type === "image/jpeg" || ["jpg", "jpeg", "jpe"].includes(ext)) return true;
-  if (["image/heic", "image/heif"].includes(type) || ["heic", "heif"].includes(ext)) return !onlyJpeg;
-  return !type && !ext;
 }

@@ -35,6 +35,10 @@
   "r2_buckets": [
     { "binding": "BUCKET", "bucket_name": "family-photos" }
   ],
+  // Cloudflare Images, used only to convert HEIC photos (iPhone's default format) to JPEG on upload. Without it the site
+  // still works, and refuses HEIC with a message. (Check Cloudflare's Images pricing; a family archive converts few photos. Add it to each
+  // extra site's block under "env" too.)
+  "images": { "binding": "IMAGES" },
   // Your own (sub)domain on a zone in the same Cloudflare account. Remove "routes" to use the free *.workers.dev address instead.
   "routes": [{ "pattern": "REPLACE_ME.example.com", "custom_domain": true }],
   "observability": { "enabled": true }
@@ -46,6 +50,7 @@
   //     "vars": { "SITE_TITLE": "Grandparents' Photos", "ADMIN_NAME": "the admin", "UPLOAD_EXIF": "ignore" },
   //     "d1_databases": [{ "binding": "DB", "database_name": "grandparents-photos-db", "database_id": "REPLACE_ME", "migrations_dir": "migrations" }],
   //     "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "grandparents-photos" }],
+  //     "images": { "binding": "IMAGES" },
   //     "routes": [{ "pattern": "REPLACE_ME.example.com", "custom_domain": true }],
   //     "observability": { "enabled": true }
   //   }
