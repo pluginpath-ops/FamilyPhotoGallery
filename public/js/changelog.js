@@ -2,6 +2,13 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 25, date: "2026-12-06", title: "A picture of your own for the site",
+    items: [
+      "The site can now have its own icon: on the phone's home screen, in the browser tab, and at the top of every page.",
+      "Nothing changes until the admin adds one; the little sun and hills stay until then.",
+    ],
+  },
+  {
     id: 24, date: "2026-12-06", title: "Share photos straight from your phone",
     items: [
       "On Android, install this site as an app (the steps are on the Upload page). It then appears when you tap Share in Google Photos or Gallery.",
