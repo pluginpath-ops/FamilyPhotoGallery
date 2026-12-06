@@ -134,6 +134,7 @@ function iosSteps() {
   }).catch(() => {});
   return h("div",
     h("ol.share-steps",
+      step(h("span", "This uses Apple's free ", h("strong", "Shortcuts"), " app. If it isn't on your phone (it can be deleted), ", h("a", { href: "https://apps.apple.com/app/shortcuts/id915249334", target: "_blank", rel: "noopener" }, "get it from the App Store"), " first.")),
       step(h("span", "Make a Share code for this phone, and copy it: ", h("button", { type: "button", onclick: () => makeCode(codeEl) }, "Make a Share code")), [codeEl, shot("ios-1-code.png", "A Share code with Copy")]),
       step(h("span", h("a.button", { href: "/api/share/shortcut", download: "" }, "Download the Shortcut"), " and tap ", h("strong", "Add Shortcut"), ". When it asks for the Share code, paste it."), shot("ios-2-add.png", "Adding the Shortcut")),
       step(h("span", "In Photos, select photos, tap ", h("strong", "Share"), ", then ", h("strong", `Share to ${title}`), " (near the bottom). It sends them here and opens this page; the first time, tap ", h("strong", "Allow"), "."), shot("ios-3-share.png", "The Share Sheet with the Shortcut"))),
