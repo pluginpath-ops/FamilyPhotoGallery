@@ -23,6 +23,8 @@
   // SITE_TITLE: shown in the header and browser tab. ADMIN_NAME: who family members are told to ask ("Ask Sam to…").
   // UPLOAD_EXIF: "use" fills each new photo's date and location from the camera's EXIF (photos from cameras and phones);
   // "ignore" doesn't (scans of prints, where the camera date is the scan date). The Admin page can override it.
+  // SITE_SHORT_NAME (set it): the phone app's name under its icon and in Android's Share Sheet, about 12 characters at
+  // most (e.g. "Palmer Pics"). Without it, the first word of a long SITE_TITLE is used, which is often too generic.
   // SITE_COLOR (optional, "#rrggbb"): the colour of the site's phone app icon; without it, a colour is picked from SITE_TITLE.
   "vars": { "SITE_TITLE": "Family Photos", "ADMIN_NAME": "the admin", "UPLOAD_EXIF": "use" },
   "d1_databases": [

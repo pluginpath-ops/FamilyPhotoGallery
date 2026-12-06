@@ -141,7 +141,7 @@ Family members can send photos to the site from their phone's own Share Sheet (P
 
 **Android (Chrome):**
 
-- Each site is an installable app (a PWA) with its own name (`SITE_TITLE`) and icon colour (`SITE_COLOR` in `wrangler.jsonc`, `#rrggbb`; without it a colour is picked from the title, so two sites look different). The Worker makes the manifest and icons (`src/webapp.js`).
+- Each site is an installable app (a PWA) with its own name (`SITE_TITLE`; the short name under its icon and in the Share Sheet is `SITE_SHORT_NAME`, about 12 characters, so set it, or a long title is cut to its first word) and icon colour (`SITE_COLOR` in `wrangler.jsonc`, `#rrggbb`; without it a colour is picked from the title, so two sites look different). The Worker makes the manifest and icons (`src/webapp.js`).
 - Once it's installed (Chrome's ⋮ menu → **Add to Home screen** / **Install app**, or the **Install** button on the Upload page when Chrome offers one) and opened once, the site appears in the Share Sheet. Chrome only lists it there once installed: this is Android's Web Share Target, which Safari and Firefox don't have.
 - A shared photo goes to the site's Service Worker (`public/sw.js`), which keeps it **on the phone** (IndexedDB) and opens the Upload page. Nothing reaches the server until the normal upload. Photos that aren't taken within 2 days are dropped (the originals stay in the phone's gallery). Signing out empties them.
 - If the Service Worker isn't running yet (straight after installing), the share goes to the server instead and is handled like the iPhone's (below), using the browser's sign-in.

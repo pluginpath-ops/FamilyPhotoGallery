@@ -110,14 +110,14 @@ const shot = (name, alt) => h("img.help-shot", { src: `/help/${name}`, alt, load
 const step = (text, picture) => h("li", h("div", text), picture);
 
 function androidSteps() {
-  const title = state.site.title;
+  const title = state.site.title, appName = state.site.short_name || shortName(title); // as Android shows it
   const box = h("div");
   const draw = () => clear(box, h("ol.share-steps",
     installed() ? null : step(h("span", installPrompt
       ? h("span", "Install this site as an app: ", h("button.primary", { type: "button", onclick: async () => { installPrompt.prompt(); await installPrompt.userChoice.catch(() => {}); installPrompt = null; draw(); } }, "Install"))
       : h("span", "Install this site as an app: in Chrome, tap the ", h("strong", "⋮"), " menu, then ", h("strong", "Add to Home screen"), " (or ", h("strong", "Install app"), "), then ", h("strong", "Install"), ". Open it once from your home screen.")),
     shot("android-1-install.png", "Chrome's Install app box, with Install")),
-    step(h("span", "In Google Photos or Gallery, select photos, tap ", h("strong", "Share"), ", then ", h("strong", shortName(title)), ". The first time it may be under ", h("strong", "More"), "."), shot("android-2-share.png", `The Share Sheet with ${shortName(title)} in it`)),
+    step(h("span", "In Google Photos or Gallery, select photos, tap ", h("strong", "Share"), ", then ", h("strong", appName), ". The first time it may be under ", h("strong", "More"), "."), shot("android-2-share.png", `The Share Sheet with ${appName} in it`)),
     step(h("span", "This page opens with the photos listed. Choose an album if you like, and keep it open until they're done."), shot("android-3-upload.png", "The Upload page with shared photos"))),
     h("p.muted.small", "Works in Chrome. The photos are prepared on your phone like any other upload."));
   draw();

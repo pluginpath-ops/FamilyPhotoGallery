@@ -1,5 +1,5 @@
 // The installable app (PWA) for this site: its manifest and icons, made per site so every deployment installs as its own
-// app with its own name (SITE_TITLE) and colour (SITE_COLOR, or one worked out from the title). The manifest's
+// app with its own name (SITE_TITLE, and SITE_SHORT_NAME under the icon) and colour (SITE_COLOR, or one worked out from the title). The manifest's
 // share_target puts the app in Android's Share Sheet (see public/sw.js and src/share.js).
 // Public, like /api/site: browsers fetch the manifest and icons without the sign-in cookie.
 import { ACCEPT, shortName } from "../public/js/lib/sharing.js";
@@ -16,6 +16,13 @@ export function siteColor(env) {
   return PALETTE[h % PALETTE.length];
 }
 
+/** The app's name under its icon on the home screen and in Android's Share Sheet: SITE_SHORT_NAME if set (keep it to
+ * about 12 characters, or Android cuts it off), otherwise worked out from the title (its first word if it is long). */
+export function appShortName(env) {
+  const set = String(env.SITE_SHORT_NAME || "").trim().slice(0, 30);
+  return set || shortName(String(env.SITE_TITLE || "Family Photos"));
+}
+
 export const ICON_SIZES = [180, 192, 512];
 
 export function manifest(env) {
@@ -25,7 +32,7 @@ export function manifest(env) {
   return {
     id: "/",
     name: title,
-    short_name: shortName(title),
+    short_name: appShortName(env),
     description: `Share photos into ${title}`,
     start_url: "/",
     scope: "/",

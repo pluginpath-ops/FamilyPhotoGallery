@@ -185,6 +185,7 @@ test("each site's app has its own name and colour, and Android's share target po
   const a = manifest({ SITE_TITLE: "Smith Photos" }), b = manifest({ SITE_TITLE: "Grandparents' Photos" });
   assert.equal(a.name, "Smith Photos");
   assert.equal(b.short_name, "Grandparents", "the first word, 12 characters at most");
+  assert.equal(manifest({ SITE_TITLE: "Grandparents' Photos", SITE_SHORT_NAME: " Gran's Pics " }).short_name, "Gran's Pics", "SITE_SHORT_NAME wins");
   assert.notEqual(a.theme_color, b.theme_color, "a colour from the title");
   assert.equal(siteColor({ SITE_TITLE: "x", SITE_COLOR: "#123ABC" }), "#123abc");
   assert.equal(siteColor({ SITE_TITLE: "x", SITE_COLOR: "red" }), siteColor({ SITE_TITLE: "x" }), "only #rrggbb is taken");

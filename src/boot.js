@@ -3,6 +3,7 @@
 // one query); one that isn't there or has gone stale is recomputed. A browser that already holds a version of a list
 // says so (?people=<tag>&facets=<tag>&collections=<tag>, the ETag it was given), and that list then comes back as null
 // instead of being sent again.
+import { appShortName } from "./webapp.js";
 import { rawJson, cacheTag, storeCached, placeholders } from "./util.js";
 import { uploadExif, viewMode, midSpec } from "./auth.js";
 import { answeredStatement } from "./questions.js";
@@ -18,7 +19,7 @@ const LISTS = [
 
 /** GET /api/site: public (no sign-in needed), for the sign-in page and "How this site works". */
 export async function siteInfo(env) {
-  return { title: env.SITE_TITLE || "Family Photos", admin: env.ADMIN_NAME || "the admin", upload_exif: await uploadExif(env) };
+  return { title: env.SITE_TITLE || "Family Photos", short_name: appShortName(env), admin: env.ADMIN_NAME || "the admin", upload_exif: await uploadExif(env) };
 }
 
 /** GET /api/me: who this browser is. `trustMode` and `answered` are looked up by the caller (see bootAnswer). */
