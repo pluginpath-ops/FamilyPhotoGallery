@@ -2,6 +2,13 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 23, date: "2026-12-06", title: "Uploading from a phone, 50 at a time",
+    items: [
+      "On a phone, pick up to 50 photos at a time. Pick more and it offers to upload the first 50 and tells you where to carry on, because a phone can run out of memory and close the page partway through.",
+      "If that happens anyway, the Upload page says so next time, with how far it got. A photo the phone ran out of memory for says so too, with Retry.",
+    ],
+  },
+  {
     id: 22, date: "2026-12-05", title: "More time before saving",
     items: [
       "Details now wait 10 seconds after your last change before saving, and the countdown waits while a box like \"Who is this?\" is open.",

@@ -347,6 +347,8 @@ dialog.dlg h2 { margin: 0; font-size: 1.125rem; }
 .drop { border: 2px dashed var(--line); border-radius: 14px; padding: 3rem 1rem; text-align: center; cursor: pointer; transition: all .15s; }
 .drop.over, .drop:hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 6%, transparent); }
 .drop p { margin: 0.25rem 0; color: var(--fg-2); }
+.up-stopped { border-color: var(--danger, #c0392b); }
+.up-stopped p { margin: 0.375rem 0 0; }
 .drop .big { font-size: 1.25rem; color: var(--fg); font-weight: 600; }
 .up-summary { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; margin: 0.875rem 0; }
 .up-summary p { margin: 0; }

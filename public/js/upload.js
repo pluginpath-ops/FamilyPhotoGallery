@@ -1,7 +1,7 @@
 // Upload page: JPEGs only. Each file is stripped losslessly in the browser, de-duplicated by
 // hash, given a display copy and thumbnail, then streamed to R2 through the Worker.
 import { api, state, loadCollections } from "./api.js";
-import { h, clear, toast, fmtBytes } from "./ui.js";
+import { h, clear, toast, fmtBytes, dialog } from "./ui.js";
 import { stripJpeg, isJpeg } from "./lib/jpeg.js";
 import { nameKey } from "./lib/names.js";
 import { prepare, findMatches, words } from "./lib/phash.js";
@@ -132,6 +132,10 @@ export async function replaceWithFile(id, file, onStatus = () => {}) {
 // from the copies. On a computer files are read when their turn comes, as a big drop could be gigabytes.
 const COPY_FIRST = matchMedia("(pointer: coarse)").matches;
 const COPY_AT_ONCE = 4;
+// Holding every picked photo also means a phone can run out of memory on a big pick (the browser then closes the page
+// without warning), so phones are asked to pick at most this many at a time.
+export const PHONE_MAX = 50;
+const RUN_KEY = "upload-running"; // { n, done, at }: an upload under way on this phone (see trackRun)
 const copyQueue = [];
 let copying = 0;
 function copyIn(item) {
@@ -145,9 +149,14 @@ function pumpCopies() {
     copying++;
     if (item.state === "wait") setStatus(item, "Getting it from your phone");
     f.arrayBuffer()
-      .then((buf) => { item.file = new File([buf], f.name, { type: f.type, lastModified: f.lastModified }); res(null); }, (e) => res(e))
+      .then((buf) => { item.file = new File([buf], f.name, { type: f.type, lastModified: f.lastModified }); res(null); }, (e) => { item.readFailed = true; res(e); })
       .finally(() => { copying--; if (item.state === "wait") setStatus(item, "Waiting"); pumpCopies(); });
   }
+}
+/** Whether an error means the browser ran out of memory (reading a file, or decoding a picture). */
+const outOfMemory = (e) => e instanceof RangeError || /out of memory|memory|allocat/i.test(`${e?.name} ${e?.message}`);
+function noMemory() {
+  return new Error(`Your phone ran out of memory. Tap Retry once the others are done, and pick fewer photos at a time (up to ${PHONE_MAX}).`);
 }
 /** A file the phone wouldn't hand over: choosing it again is the only fix, so there's no Retry. */
 function unreadable() {
@@ -158,6 +167,18 @@ function unreadable() {
 
 export async function enqueue(files) {
   if (!files.length) return;
+  // Too many for a phone at once: offer to take the first ones, and say which to choose next.
+  const waiting = queue.filter((i) => ["wait", "busy"].includes(i.state)).length;
+  if (COPY_FIRST && waiting + files.length > PHONE_MAX) {
+    const room = Math.max(PHONE_MAX - waiting, 0);
+    const r = await dialog(`That's ${files.length} photos`, h("div",
+      h("p", `A phone can run out of memory uploading more than ${PHONE_MAX} photos at once, and then the page closes partway through.`),
+      room ? h("p", `Upload the first ${room} now, then choose the rest (from ${files[room].name}) once they're done.`)
+        : h("p", `Wait for the ${waiting} already on their way, then choose these.`)),
+      [{ label: "Cancel", value: false }, { label: `Try all ${files.length}`, value: "all" }, ...(room ? [{ label: `Upload ${room}`, value: "some", primary: true }] : [])]);
+    if (!r) return;
+    if (r === "some") files = files.slice(0, room);
+  }
   // Photos already here with the same file name (ignoring case and .jpg/.jpeg). One request per drop; each file
   // is asked about later, together with any look-alikes, once it has been read.
   const named = api("/api/upload/check-names", { method: "POST", body: { names: files.map((f) => f.name) } })
@@ -194,7 +215,7 @@ async function pump() {
     setStatus(item, "Reading", "busy");
     b.idP ||= api("/api/upload/batch").then((r) => (b.id = r.batch_id)).catch((e) => { b.idP = null; throw e; });
     b.idP.then(() => item.ready).then((readErr) => {
-      if (readErr) throw unreadable();
+      if (readErr) throw outOfMemory(readErr) ? noMemory() : unreadable();
       return uploadFile(item.file, b.id, (s) => setStatus(item, s), () => ({ changes: b.details?.changes, version: b.version, album: b.album?.id }), (d) => lookalike(item, d), item.keepCamera);
     })
       .then(async (r) => {
@@ -226,7 +247,7 @@ async function pump() {
         item.gotId(null);
         // fetch() failing outright ("Failed to fetch", "Load failed", "NetworkError…") means the connection dropped.
         setStatus(item, e instanceof TypeError && /fetch|load failed|network/i.test(e.message) ? "Failed: the connection dropped"
-          : e.name === "NotReadableError" ? unreadable().message : e.message, "error");
+          : e.name === "NotReadableError" ? unreadable().message : outOfMemory(e) ? noMemory().message : e.message, "error");
         if (e.name === "NotReadableError") e.final = true;
         // A dropped connection or a server hiccup is worth another go; a file that isn't a JPEG isn't.
         item.retryable = !e.final;
@@ -243,6 +264,8 @@ function retry(items) {
     item.el.querySelector(".retry")?.remove();
     item.idP = new Promise((res) => (item.gotId = res));
     setStatus(item, "Waiting to try again", "wait");
+    // The copy from the phone failed (out of memory, say): get it again.
+    if (item.readFailed) { item.readFailed = false; copyIn(item); }
   }
   renderSummary();
   pump();
@@ -487,10 +510,36 @@ function renderDetails() {
       h("button", { type: "button", onclick: () => chooseAlbum(b) }, b.album ? "Change…" : "Choose album…")));
 }
 
+/**
+ * On a phone, remember that an upload is under way. A phone that runs out of memory closes the page without any
+ * warning, so if the note is still there when the Upload page next opens, that's most likely what happened.
+ */
+function trackRun(total, done, left) {
+  if (!COPY_FIRST) return;
+  try {
+    if (left) localStorage.setItem(RUN_KEY, JSON.stringify({ n: total, done, at: Date.now() }));
+    else localStorage.removeItem(RUN_KEY);
+  } catch {}
+}
+// Leaving the page on purpose (closing it, going to another site) isn't a crash.
+window.addEventListener("pagehide", () => { try { localStorage.removeItem(RUN_KEY); } catch {} });
+
+/** A note about an upload that stopped partway last time (see trackRun), or null. Shown once. */
+function stoppedNote() {
+  let r = null;
+  try { r = JSON.parse(localStorage.getItem(RUN_KEY) || "null"); localStorage.removeItem(RUN_KEY); } catch {}
+  if (!r || Date.now() - r.at > 86400000) return null;
+  return h("section.card.up-stopped", { role: "alert" },
+    h("strong", "Your last upload stopped partway"),
+    h("p", `${r.done} of ${r.n} photos had finished when the page closed. That usually means the phone ran out of memory. `,
+      h("a", { href: "#/?sort=added" }, "See the newest photos"), ` to check which made it, then choose the rest, up to ${PHONE_MAX} at a time.`));
+}
+
 function renderSummary() {
-  if (!summaryEl) return;
   const n = (s) => queue.filter((i) => i.state === s).length;
   const done = n("done"), skip = n("skip"), err = n("error"), ask = n("ask"), left = n("wait") + n("busy") + ask;
+  trackRun(queue.length, done + skip + err, left);
+  if (!summaryEl) return;
   if (!left && cur.items.length) {
     last = cur;
     cur = newBatch(); // the next drop starts a new batch
@@ -525,10 +574,11 @@ export function renderUploadPage(root) {
   if (!state.me.can_upload && !state.me.is_admin) {
     return clear(root, h("div.page", h("h1", "Upload"), h("p", `This browser isn't set up for uploading. Ask ${state.site.admin} to allow uploads for you on the admin page.`)));
   }
+  const stopped = COPY_FIRST && !inFlight() ? stoppedNote() : null; // before renderSummary, which clears the note
   const input = h("input", { type: "file", multiple: true, accept: "image/jpeg,.jpg,.jpeg", hidden: true, onchange: () => { enqueue([...input.files]); input.value = ""; } });
   const drop = h("div.drop", { tabIndex: 0, role: "button", onclick: () => input.click(), onkeydown: (e) => (e.key === "Enter" || e.key === " ") && input.click() },
-    h("p.big", "Drop JPEGs here"),
-    h("p", "or click to choose files"),
+    COPY_FIRST ? h("p.big", "Tap to choose photos") : h("p.big", "Drop JPEGs here"),
+    COPY_FIRST ? h("p", `Up to ${PHONE_MAX} at a time`) : h("p", "or click to choose files"),
     input);
   for (const ev of ["dragenter", "dragover"]) drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("over"); });
   for (const ev of ["dragleave", "drop"]) drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove("over"); });
@@ -565,6 +615,7 @@ export function renderUploadPage(root) {
     h("div.up-head", h("h1", "Upload"), clearBtn),
     h("p.muted", "Recommend full size JPEG at 75–90% quality. Duplicates and faces are detected on upload. ",
       h("a", { href: "#/admin/dupes" }, "Review possible duplicates")),
+    stopped,
     askEl,
     h("section.card.batch-card", detailsEl, cameraCard), // both are for the current batch
     drop, summaryEl, listEl));
