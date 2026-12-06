@@ -37,7 +37,7 @@ export function manifest(env) {
     start_url: "/",
     scope: "/",
     display: "standalone",
-    background_color: "#ffffff",
+    background_color: color, // the splash screen while the app opens: the icon on its own colour, not a white flash
     theme_color: color,
     icons: [192, 512].flatMap((s) => ["any", "maskable"].map((purpose) => ({ src: `/api/app/icon-${s}.png?v=${v}`, sizes: `${s}x${s}`, type: "image/png", purpose }))),
     share_target: {
