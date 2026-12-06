@@ -208,3 +208,23 @@ test("the icon is a real PNG in the site's colour, with the picture inside the m
   assert.equal(res.headers.get("content-type"), "image/png");
   assert.equal((await iconResponse({}, 99, new Request("https://x/"))).status, 404);
 });
+
+test("the iPhone Shortcut: in the Share Sheet, posts the input to this site with the code, asks for the code on import", async () => {
+  const { shortcutPlist } = await import("../scripts/shortcut-plist.mjs");
+  const p = shortcutPlist({ url: "https://photos.example", title: "Smith Photos" });
+  assert.deepEqual(p.WFWorkflowTypes, ["ActionExtension"]);
+  const [code, post] = p.WFWorkflowActions;
+  assert.equal(code.WFWorkflowActionIdentifier, "is.workflow.actions.gettext");
+  assert.equal(code.WFWorkflowActionParameters.WFTextActionText, "", "no code in the file");
+  assert.deepEqual(p.WFWorkflowImportQuestions.map((q) => [q.ActionIndex, q.ParameterKey]), [[0, "WFTextActionText"]]);
+  const P = post.WFWorkflowActionParameters;
+  assert.equal(P.WFURL, "https://photos.example/api/share-upload");
+  assert.equal(P.WFHTTPMethod, "POST");
+  const [file] = P.WFFormValues.Value.WFDictionaryFieldValueItems;
+  assert.equal(file.WFValue.Value.Type, "ExtensionInput");
+  const [auth] = P.WFHTTPHeaders.Value.WFDictionaryFieldValueItems;
+  assert.equal(auth.WFKey.Value.string, "Authorization");
+  assert.equal(auth.WFValue.Value.string, "Bearer ￼");
+  assert.deepEqual(Object.values(auth.WFValue.Value.attachmentsByRange)[0].OutputUUID, code.WFWorkflowActionParameters.UUID);
+  assert.ok(!JSON.stringify(p).includes("fps_"), "no Share code anywhere");
+});

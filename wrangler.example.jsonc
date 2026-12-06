@@ -23,6 +23,7 @@
   // SITE_TITLE: shown in the header and browser tab. ADMIN_NAME: who family members are told to ask ("Ask Sam to…").
   // UPLOAD_EXIF: "use" fills each new photo's date and location from the camera's EXIF (photos from cameras and phones);
   // "ignore" doesn't (scans of prints, where the camera date is the scan date). The Admin page can override it.
+  // SITE_COLOR (optional, "#rrggbb"): the colour of the site's phone app icon; without it, a colour is picked from SITE_TITLE.
   "vars": { "SITE_TITLE": "Family Photos", "ADMIN_NAME": "the admin", "UPLOAD_EXIF": "use" },
   "d1_databases": [
     {
@@ -41,7 +42,10 @@
   "images": { "binding": "IMAGES" },
   // Your own (sub)domain on a zone in the same Cloudflare account. Remove "routes" to use the free *.workers.dev address instead.
   "routes": [{ "pattern": "REPLACE_ME.example.com", "custom_domain": true }],
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+  // Daily: delete photos shared from a phone that nobody took into the Upload page within a day (src/share.js).
+  // Without it they're deleted the next time anyone shares. Add it to each extra site's block under "env" too.
+  "triggers": { "crons": ["17 3 * * *"] }
 
   // A second, separate site. Uncomment, create its own database and bucket, and fill in its values.
   // ,"env": {
@@ -52,7 +56,8 @@
   //     "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "grandparents-photos" }],
   //     "images": { "binding": "IMAGES" },
   //     "routes": [{ "pattern": "REPLACE_ME.example.com", "custom_domain": true }],
-  //     "observability": { "enabled": true }
+  //     "observability": { "enabled": true },
+  //     "triggers": { "crons": ["17 3 * * *"] }
   //   }
   // }
 }
