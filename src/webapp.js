@@ -33,12 +33,22 @@ export function shortcutName(env) {
   return clean(env.SITE_SHORTCUT_NAME) || clean(`Share to ${env.SITE_TITLE || "Family Photos"}`) || "Share to Photos";
 }
 
-export const ICON_SIZES = [180, 192, 512];
+// 180: iPhone home screen; 192 and 512: Android (manifest); 16 and 32: the browser tab's favicon and the page header's logo.
+export const ICON_SIZES = [16, 32, 180, 192, 512];
+
+/**
+ * A site's own icon (optional): PNGs in its bucket at app/icon-<size>.png, made and uploaded by scripts/build-icons.mjs.
+ * They are used only when SITE_ICON is set (any short tag, e.g. "1"; change it after uploading a new set so phones
+ * fetch the new picture). Without it, or for a size that is missing or not a PNG of that size, the drawn icon is used.
+ */
+export const iconKey = (size) => `app/icon-${size}.png`;
+export const iconTag = (env) => String(env.SITE_ICON || "").trim().replace(/[^A-Za-z0-9._-]/g, "").slice(0, 20);
+const iconVersion = (env) => siteColor(env).slice(1) + (iconTag(env) ? `-${iconTag(env)}` : "");
 
 export function manifest(env) {
   const title = String(env.SITE_TITLE || "Family Photos");
   const color = siteColor(env);
-  const v = color.slice(1); // in the icon address, so a new colour is a new icon for the phone
+  const v = iconVersion(env); // in the icon address, so a new colour or icon set is a new icon for the phone
   return {
     id: "/",
     name: title,
@@ -119,15 +129,29 @@ export async function encodePng(px, w, h) {
   return concat([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), ...chunk("IHDR", ihdr), ...chunk("IDAT", z), ...chunk("IEND", new Uint8Array(0))]);
 }
 
+/** The site's uploaded icon for this size, if SITE_ICON is set and the object is a PNG of exactly that size (≤ 1 MB); else null. */
+async function uploadedIcon(env, size) {
+  if (!iconTag(env) || !env.BUCKET) return null;
+  const obj = await env.BUCKET.get(iconKey(size)).catch(() => null);
+  if (!obj) return null;
+  const b = new Uint8Array(await new Response(obj.body).arrayBuffer()).slice();
+  const sig = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  if (b.length < 24 || b.length > 1 << 20 || sig.some((x, i) => b[i] !== x)) return null; // a PNG, by its bytes
+  const dv = new DataView(b.buffer);
+  if (String.fromCharCode(...b.subarray(12, 16)) !== "IHDR" || dv.getUint32(16) !== size || dv.getUint32(20) !== size) return null;
+  return b;
+}
+
 /** GET /api/app/icon-<size>.png — kept in the edge cache, as drawing one takes a few milliseconds. */
 export async function iconResponse(env, size, request) {
   if (!ICON_SIZES.includes(size)) return new Response("Not found", { status: 404 });
   const color = siteColor(env);
   const cache = globalThis.caches?.default;
-  const key = new Request(`${new URL(request.url).origin}/api/app/icon-${size}.png?c=${color.slice(1)}`);
+  const key = new Request(`${new URL(request.url).origin}/api/app/icon-${size}.png?c=${iconVersion(env)}`);
   const hit = await cache?.match(key).catch(() => null);
   if (hit) return hit;
-  const res = new Response(await encodePng(drawIcon(size, color), size, size), {
+  const png = (await uploadedIcon(env, size)) || (await encodePng(drawIcon(size, color), size, size));
+  const res = new Response(png, {
     headers: { "content-type": "image/png", "cache-control": "public, max-age=604800", "x-content-type-options": "nosniff" },
   });
   await cache?.put(key, res.clone()).catch(() => {});

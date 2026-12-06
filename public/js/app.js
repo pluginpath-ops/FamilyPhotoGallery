@@ -4,7 +4,7 @@ import { noteNewest, newSince, caughtUp, hasNewChange, reshuffle } from "./news.
 import { api, state, loadPeople, loadFacets, loadCollections, refreshLists, showStored, bootRequest, forgetLists, remember, matchPeople, personName, albumName, groupName } from "./api.js";
 import { whoIs, shellOf } from "./lib/listcache.js";
 import { setStars, setVote, addToAlbumDialog, moveToAlbumDialog, renderAlbumsPage, editAlbumDialog } from "./collections.js";
-import { h, clear, $, icon, iconButton, toast, dialog, confirmDialog, chipInput } from "./ui.js";
+import { h, clear, $, icon, siteLogo, setFavicons, iconButton, toast, dialog, confirmDialog, chipInput } from "./ui.js";
 import { Grid, R } from "./grid.js";
 import { parseWhen } from "./lib/dates.js";
 import { Lightbox } from "./lightbox.js";
@@ -53,7 +53,7 @@ function renderLogin(message, { back = false } = {}) {
         boot();
       } catch (ex) { err.textContent = ex.message; pw.select(); }
     },
-  }, h("div.login-logo", icon("photos")), h("h1", state.site.title),
+  }, h("div.login-logo", siteLogo(state.site)), h("h1", state.site.title),
     route().path === "/upload" && (route().params.get("shared") || route().params.get("claim"))
       ? h("p.notice", "Sign in to upload the photos you shared. They'll be waiting on the Upload page.") : null,
     h("p.muted", back ? "Enter the family password to help label the photos." : "Enter the family password to see and help label the photos."), pw, h("button.primary", "Sign in"), err,
@@ -150,7 +150,7 @@ function renderShell() {
     ? h("button.signin", { type: "button", onclick: () => renderLogin("", { back: true }), title: "Sign in with the family password to add names, dates and places" }, "Sign in")
     : h("button.me", { type: "button", onclick: meMenu, title: "You" }, (state.me.name || "?")[0].toUpperCase());
   const header = h("header.top",
-    h("a.brand", { href: "#/" }, icon("photos"), h("span", state.site.title)),
+    h("a.brand", { href: "#/" }, siteLogo(state.site), h("span", state.site.title)),
     h("form.search", { role: "search", onsubmit: (e) => e.preventDefault() }, icon("search"), searchInput, suggest),
     navLinks("side"),
     h("button.icon-btn.about-btn", { type: "button", onclick: aboutDialog, title: "How this site works, and your privacy", "aria-label": "How this site works, and your privacy" }, icon("about")),
@@ -637,7 +637,7 @@ async function boot() {
     const denied = e.status === 401 || e.status === 403;
     if (denied) { forgetLists(); state.me = null; }
     if (stored && !denied) return; // can't reach the server: what's drawn stays
-    try { state.site = await api("/api/site"); document.title = state.site.title; } catch {}
+    try { state.site = await api("/api/site"); document.title = state.site.title; setFavicons(state.site); } catch {}
     if (e.status === 401) return renderLogin();
     if (e.status === 403) return clear(app, h("div.login", h("div.login-card", h("h1", "Blocked"), h("p", e.message))));
     return clear(app, h("div.login", h("div.login-card", h("h1", "Can't connect"), h("p.error", e.message))));

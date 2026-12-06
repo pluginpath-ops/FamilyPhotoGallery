@@ -28,6 +28,23 @@ function append(el, children) {
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const clear = (el, ...children) => { el.replaceChildren(); append(el, children); return el; };
 
+/** The site's logo: its own icon when SITE_ICON is set (see src/webapp.js), else the drawn "photos" glyph; also if the picture fails to load. */
+export function siteLogo(site) {
+  const fallback = () => icon("photos");
+  if (!site?.icon) return fallback();
+  const img = document.createElement("img");
+  img.className = "site-logo"; img.alt = ""; img.decoding = "async";
+  img.src = `/api/app/icon-192.png?v=${encodeURIComponent(site.icon)}`;
+  img.addEventListener("error", () => img.replaceWith(fallback()), { once: true });
+  return img;
+}
+
+/** The tab's favicon addresses carry the site's icon tag, so a new icon set is fetched at once and not after a week in the cache. */
+export function setFavicons(site) {
+  if (!site?.icon) return;
+  for (const link of document.querySelectorAll('link[rel="icon"][href^="/api/app/icon-"]')) link.href = `${link.getAttribute("href").split("?")[0]}?v=${encodeURIComponent(site.icon)}`;
+}
+
 export function icon(name) {
   const paths = {
     close: "M6 6l12 12M18 6L6 18",

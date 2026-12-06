@@ -8,7 +8,7 @@ import { testDb } from "./d1.mjs";
 import { sign } from "../src/auth.js";
 import { HttpError } from "../src/util.js";
 import * as share from "../src/share.js";
-import { manifest, siteColor, drawIcon, encodePng, iconResponse } from "../src/webapp.js";
+import { manifest, siteColor, drawIcon, encodePng, iconResponse, iconKey } from "../src/webapp.js";
 import { base } from "./helpers.mjs";
 
 const heic = () => new Uint8Array(readFileSync(new URL("./fixtures/camera.heic", import.meta.url)));
@@ -220,6 +220,40 @@ test("the icon is a real PNG in the site's colour, with the picture inside the m
   const res = await iconResponse({ SITE_TITLE: "x" }, 192, new Request("https://x/api/app/icon-192.png"));
   assert.equal(res.headers.get("content-type"), "image/png");
   assert.equal((await iconResponse({}, 99, new Request("https://x/"))).status, 404);
+});
+
+test("a site's own icons: served from its bucket once SITE_ICON is set, else the drawn one, never a broken image", async () => {
+  const req = (s) => new Request(`https://x/api/app/icon-${s}.png`);
+  const body = async (r) => new Uint8Array(await r.arrayBuffer());
+  const own = await encodePng(new Uint8Array(192 * 192 * 4).fill(7), 192, 192);
+  const drawn = await body(await iconResponse({ SITE_TITLE: "x" }, 192, req(192)));
+  const env = { SITE_TITLE: "x", BUCKET: bucket() };
+  await env.BUCKET.put(iconKey(192), own);
+  await env.BUCKET.put(iconKey(512), own); // wrong size for 512
+  await env.BUCKET.put(iconKey(180), new TextEncoder().encode("<svg onload=alert(1)>")); // not a PNG
+  assert.deepEqual(await body(await iconResponse(env, 192, req(192))), drawn, "without SITE_ICON the bucket isn't read");
+  assert.equal(manifest(env).icons[0].src.split("?v=")[1].length, 6, "no tag, no change to the icon address");
+  env.SITE_ICON = " 1 ";
+  const res = await iconResponse(env, 192, req(192));
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("content-type"), "image/png");
+  assert.equal(res.headers.get("x-content-type-options"), "nosniff");
+  assert.match(res.headers.get("cache-control"), /public, max-age=\d+/);
+  assert.deepEqual(await body(res), own, "the uploaded icon, byte for byte");
+  for (const s of [512, 180, 32, 16]) { // wrong size, not a PNG, not uploaded: the drawn icon, a PNG of the right size
+    const r = await iconResponse(env, s, req(s));
+    const b = await body(r);
+    assert.equal(r.status, 200);
+    assert.equal(new DataView(b.buffer).getUint32(16), s, `${s}: falls back to the drawn icon`);
+  }
+  assert.match(manifest(env).icons[0].src, /\?v=[0-9a-f]{6}-1$/, "a new SITE_ICON is a new icon address");
+  assert.equal((await iconResponse(env, 33, req(33))).status, 404, "only the fixed sizes");
+  const broken = { ...env, BUCKET: { get: async () => { throw new Error("R2 down"); } } };
+  assert.equal((await iconResponse(broken, 192, req(192))).status, 200, "a bucket error falls back too");
+  assert.equal((await iconResponse({ SITE_ICON: "1" }, 192, req(192))).status, 200, "no bucket at all");
+  const { siteInfo } = await import("../src/boot.js");
+  assert.equal((await siteInfo({ SITE_ICON: "a/b c", DB: testDb() })).icon, "abc", "the tag is sanitised");
+  assert.equal((await siteInfo({ DB: testDb() })).icon, "");
 });
 
 test("the iPhone Shortcut: in the Share Sheet, posts the input to this site with the code, asks for the code on import", async () => {
