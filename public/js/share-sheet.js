@@ -106,7 +106,8 @@ const hidden = () => { try { return localStorage.getItem(HIDE_KEY) === "1"; } ca
 const setHidden = (v) => { try { localStorage.setItem(HIDE_KEY, v ? "1" : "0"); } catch {} };
 
 /** A screenshot for a step, from public/help/. Nothing is shown until the picture exists. */
-const shot = (name, alt) => h("img.help-shot", { src: `/help/${name}`, alt, loading: "lazy", hidden: true, onload: (e) => { e.target.hidden = false; }, onerror: (e) => e.target.remove() });
+// Not loading="lazy": a lazy image that's hidden is never loaded, so it would never show. They're small (under 50 KB).
+const shot = (name, alt) => h("img.help-shot", { src: `/help/${name}`, alt, hidden: true, onload: (e) => { e.target.hidden = false; }, onerror: (e) => e.target.remove() });
 const step = (text, picture) => h("li", h("div", text), picture);
 
 function androidSteps() {
