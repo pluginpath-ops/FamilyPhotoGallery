@@ -17,6 +17,7 @@ import { renderUploadPage, onUploaded } from "./upload.js";
 import { renderPeoplePage, leaderboardDialog, editPerson } from "./people-page.js";
 import { renderAdminPage } from "./admin-page.js";
 import { shareDialog } from "./share.js";
+import { clearShared } from "./lib/sharing.js";
 
 const app = $("#app");
 const LIST_PARAMS = ["q", "newer", "near", "dnear", "when", "person", "pmode", "group", "album", "starred", "down", "requests", "asked", "with", "added", "tag", "place", "decade", "needs", "batch", "sort", "trash"];
@@ -53,6 +54,8 @@ function renderLogin(message, { back = false } = {}) {
       } catch (ex) { err.textContent = ex.message; pw.select(); }
     },
   }, h("div.login-logo", icon("photos")), h("h1", state.site.title),
+    route().path === "/upload" && (route().params.get("shared") || route().params.get("claim"))
+      ? h("p.notice", "Sign in to upload the photos you shared. They'll be waiting on the Upload page.") : null,
     h("p.muted", back ? "Enter the family password to help label the photos." : "Enter the family password to see and help label the photos."), pw, h("button.primary", "Sign in"), err,
     back ? h("button.link", { type: "button", onclick: () => { grid?.destroy(); grid = null; renderShell(); lastPath = null; onRoute(); } }, "← Back to the photos") : null,
     h("button.link.about-link", { type: "button", onclick: aboutDialog }, "How this site works, and your privacy"));
@@ -167,6 +170,7 @@ async function meMenu() {
     if (!(await confirmDialog("Sign out?", "You'll need the family password to sign back in. Your edits stay.", "Sign out"))) return;
     await flushAll(); // changes still counting down
     await api("/api/logout", { method: "POST" });
+    await clearShared().catch(() => {}); // photos shared into the app and not uploaded yet
     forgetLists(); // the saved people, counts and albums go with the sign-in
     location.hash = "#/";
     location.reload();
@@ -609,9 +613,19 @@ function startApp() {
   onRoute();
 }
 
+// The Service Worker only receives photos shared from Android's Share Sheet into the installed app (public/sw.js).
+// It's a module worker (Chrome 91+); a browser that can't run one just doesn't get the share target.
+let swAsked = false;
+function registerServiceWorker() {
+  if (swAsked || !("serviceWorker" in navigator)) return;
+  swAsked = true;
+  navigator.serviceWorker.register("/sw.js", { type: "module", scope: "/" }).catch(() => {});
+}
+
 // One request starts the page (/api/boot: site, who, people, counts, albums). If this browser kept the lists from its
 // last visit, the page is drawn from them straight away and the answer then updates it.
 async function boot() {
+  registerServiceWorker();
   const stored = showStored();
   const shown = stored ? state.me : null;
   if (stored) { document.title = state.site.title; startApp(); }

@@ -1,0 +1,120 @@
+// The installable app (PWA) for this site: its manifest and icons, made per site so every deployment installs as its own
+// app with its own name (SITE_TITLE) and colour (SITE_COLOR, or one worked out from the title). The manifest's
+// share_target puts the app in Android's Share Sheet (see public/sw.js and src/share.js).
+// Public, like /api/site: browsers fetch the manifest and icons without the sign-in cookie.
+import { ACCEPT } from "../public/js/lib/sharing.js";
+
+/** "#rrggbb" for this site: SITE_COLOR if it is one, otherwise a hue picked from the title (so sites differ by default). */
+export function siteColor(env) {
+  const c = String(env.SITE_COLOR || "").trim().toLowerCase();
+  if (/^#[0-9a-f]{6}$/.test(c)) return c;
+  let h = 0;
+  for (const ch of String(env.SITE_TITLE || "Family Photos")) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+  return hsl((h % 360), 0.62, 0.48);
+}
+function hsl(h, s, l) {
+  const a = s * Math.min(l, 1 - l);
+  const f = (n) => { const k = (n + h / 30) % 12; return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); };
+  return `#${[f(0), f(8), f(4)].map((x) => x.toString(16).padStart(2, "0")).join("")}`;
+}
+
+export const ICON_SIZES = [180, 192, 512];
+
+export function manifest(env) {
+  const title = String(env.SITE_TITLE || "Family Photos");
+  const color = siteColor(env);
+  const v = color.slice(1); // in the icon address, so a new colour is a new icon for the phone
+  return {
+    id: "/",
+    name: title,
+    short_name: title.length > 12 ? title.split(/\s+/)[0].slice(0, 12) : title,
+    description: `Share photos into ${title}`,
+    start_url: "/",
+    scope: "/",
+    display: "standalone",
+    background_color: "#ffffff",
+    theme_color: color,
+    icons: [192, 512].flatMap((s) => ["any", "maskable"].map((purpose) => ({ src: `/api/app/icon-${s}.png?v=${v}`, sizes: `${s}x${s}`, type: "image/png", purpose }))),
+    share_target: {
+      action: "/api/share-upload",
+      method: "POST",
+      enctype: "multipart/form-data",
+      params: { files: [{ name: "photos", accept: ACCEPT }] },
+    },
+  };
+}
+
+/** GET /api/app/manifest.webmanifest */
+export const manifestResponse = (env) => new Response(JSON.stringify(manifest(env), null, 1), {
+  headers: { "content-type": "application/manifest+json; charset=utf-8", "cache-control": "public, max-age=3600" },
+});
+
+/**
+ * The icon: the site's colour edge to edge (so Android can cut it to any shape), with a white sun and hills inside the
+ * middle 60%, the same picture as the favicon. Everything stays inside the "maskable" safe circle (80% of the width).
+ * Returns RGBA pixels. Edges are smoothed with 2×2 samples; cheap enough for a Worker (≈1 M point tests at 512 px).
+ */
+export function drawIcon(size, color) {
+  const bg = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
+  const px = new Uint8Array(size * size * 4);
+  const sun = { x: 0.40, y: 0.40, r: 0.075 };
+  const hills = [[0.20, 0.72], [0.40, 0.50], [0.53, 0.63], [0.63, 0.54], [0.80, 0.72]];
+  const ridge = (x) => { // the hills' top edge at x (0..1), or null outside them
+    for (let i = 0; i < hills.length - 1; i++) {
+      const [x0, y0] = hills[i], [x1, y1] = hills[i + 1];
+      if (x >= x0 && x <= x1) return y0 + ((y1 - y0) * (x - x0)) / (x1 - x0);
+    }
+    return null;
+  };
+  const white = (x, y) => (x - sun.x) ** 2 + (y - sun.y) ** 2 <= sun.r * sun.r || (y <= 0.72 && (ridge(x) ?? 2) <= y);
+  for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) {
+    let cover = 0;
+    for (const [dx, dy] of [[0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]]) if (white((i + dx) / size, (j + dy) / size)) cover++;
+    const o = (j * size + i) * 4, t = cover / 4;
+    for (let k = 0; k < 3; k++) px[o + k] = Math.round(bg[k] * (1 - t) + 255 * t);
+    px[o + 3] = 255;
+  }
+  return px;
+}
+
+let crcTable;
+function crc32(parts) {
+  if (!crcTable) {
+    crcTable = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; crcTable[n] = c >>> 0; }
+  }
+  let c = 0xffffffff;
+  for (const u8 of parts) for (let i = 0; i < u8.length; i++) c = crcTable[(c ^ u8[i]) & 255] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+const be32 = (n) => new Uint8Array([n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255]);
+const ascii = (s) => new TextEncoder().encode(s);
+function chunk(type, data) {
+  const t = ascii(type);
+  return [be32(data.length), t, data, be32(crc32([t, data]))];
+}
+const concat = (parts) => { const out = new Uint8Array(parts.reduce((s, p) => s + p.length, 0)); let o = 0; for (const p of parts) { out.set(p, o); o += p.length; } return out; };
+
+/** RGBA pixels as a PNG (8-bit RGBA, no filtering, zlib from CompressionStream). */
+export async function encodePng(px, w, h) {
+  const raw = new Uint8Array(h * (w * 4 + 1));
+  for (let y = 0; y < h; y++) raw.set(px.subarray(y * w * 4, (y + 1) * w * 4), y * (w * 4 + 1) + 1); // filter byte 0
+  const z = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream("deflate"))).arrayBuffer());
+  const ihdr = concat([be32(w), be32(h), new Uint8Array([8, 6, 0, 0, 0])]);
+  return concat([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), ...chunk("IHDR", ihdr), ...chunk("IDAT", z), ...chunk("IEND", new Uint8Array(0))]);
+}
+
+/** GET /api/app/icon-<size>.png — kept in the edge cache, as drawing one takes a few milliseconds. */
+export async function iconResponse(env, size, request) {
+  if (!ICON_SIZES.includes(size)) return new Response("Not found", { status: 404 });
+  const color = siteColor(env);
+  const cache = globalThis.caches?.default;
+  const key = new Request(`${new URL(request.url).origin}/api/app/icon-${size}.png?c=${color.slice(1)}`);
+  const hit = await cache?.match(key).catch(() => null);
+  if (hit) return hit;
+  const res = new Response(await encodePng(drawIcon(size, color), size, size), {
+    headers: { "content-type": "image/png", "cache-control": "public, max-age=604800", "x-content-type-options": "nosniff" },
+  });
+  await cache?.put(key, res.clone()).catch(() => {});
+  return res;
+}
