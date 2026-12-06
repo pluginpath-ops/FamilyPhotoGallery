@@ -718,7 +718,7 @@ dialog.dlg:has(.replace-compare) { width: min(47.5rem, calc(100% - 1.5rem)); }
 
 /* Sharing from the phone's Share Sheet (share-sheet.js) */
 .notice { background: var(--bg-3); border-radius: var(--radius); padding: 0.5rem 0.75rem; margin: 0; }
-.share-note:empty { display: none; }
+.share-note[hidden], .share-note:not(:has(> :not([hidden]))), .share-inbox[hidden], .help-shot[hidden] { display: none; }
 .share-inbox { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
 .share-inbox p { margin: 0; }
 .share-card summary { cursor: pointer; }

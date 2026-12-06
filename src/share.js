@@ -59,7 +59,7 @@ export async function revokeCode(env, device, id) {
 async function deviceForCode(env, code) {
   if (!code.startsWith(CODE_PREFIX)) throw new HttpError(401, "That Share code isn't right. Make a new one on the site's Upload page.");
   const row = await env.DB.prepare("SELECT id, device_id, last_used FROM share_codes WHERE hash = ? AND revoked_at IS NULL").bind(await sha256Hex(code)).first();
-  if (!row) throw new HttpError(401, "That Share code has been turned off. Make a new one on the site's Upload page.");
+  if (!row) throw new HttpError(401, "That Share code isn't right, or has been turned off. Make a new one on the site's Upload page.");
   const device = await loadDevice(env, row.device_id);
   if (!row.last_used || Date.now() - Date.parse(row.last_used.replace(" ", "T") + "Z") > 10 * 60 * 1000) {
     await env.DB.prepare("UPDATE share_codes SET last_used = datetime('now') WHERE id = ?").bind(row.id).run();

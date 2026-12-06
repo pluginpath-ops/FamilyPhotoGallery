@@ -51,7 +51,7 @@ export async function pickUpShared({ enqueue, room, noteEl }) {
   if ("indexedDB" in window) {
     const takeInbox = async () => {
       const files = await takeShared(Math.max(room(), 0)).catch(() => []);
-      if (files.length) { await enqueue(files); toast(`Added ${files.length} shared photo${files.length === 1 ? "" : "s"}`); }
+      if (files.length) { await enqueue(files); toast("Added the photos you shared"); }
       show();
     };
     const show = async () => {
@@ -72,7 +72,7 @@ export async function pickUpShared({ enqueue, room, noteEl }) {
     redraw.inbox = show;
   }
   clear(noteEl, notes.filter(Boolean));
-  noteEl.hidden = !noteEl.childElementCount;
+  noteEl.hidden = false; // shown only while something in it is (see .share-note in app.css)
 }
 
 /** Fetch the photos the Shortcut sent (claim `id`) into the upload, then remove them from the server. */
@@ -92,7 +92,7 @@ async function takeClaim(id, enqueue) {
       await api(`/api/share/claims/${id}/done`, { method: "POST", quiet: true }).catch(() => {});
       note.remove();
       await enqueue(got);
-      toast(`Added ${got.length} shared photo${got.length === 1 ? "" : "s"}`);
+      toast("Added the photos you shared");
     } catch (e) {
       clear(note, h("span.error", e.message, " "), h("button.link", { type: "button", onclick: () => note.replaceWith(takeClaim(id, enqueue)) }, "Try again"));
     }

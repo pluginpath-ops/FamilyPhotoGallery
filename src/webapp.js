@@ -4,18 +4,16 @@
 // Public, like /api/site: browsers fetch the manifest and icons without the sign-in cookie.
 import { ACCEPT } from "../public/js/lib/sharing.js";
 
-/** "#rrggbb" for this site: SITE_COLOR if it is one, otherwise a hue picked from the title (so sites differ by default). */
+// Colours the white picture stands out on, different enough to tell apart on a home screen.
+const PALETTE = ["#2f5fd0", "#0f766e", "#2e7d32", "#6d3fc0", "#a21caf", "#c0392b", "#b45309", "#3730a3", "#475569", "#be123c"];
+
+/** "#rrggbb" for this site: SITE_COLOR if it is one, otherwise one of PALETTE picked by the title (so sites differ by default). */
 export function siteColor(env) {
   const c = String(env.SITE_COLOR || "").trim().toLowerCase();
   if (/^#[0-9a-f]{6}$/.test(c)) return c;
-  let h = 0;
-  for (const ch of String(env.SITE_TITLE || "Family Photos")) h = (h * 31 + ch.codePointAt(0)) >>> 0;
-  return hsl((h % 360), 0.62, 0.48);
-}
-function hsl(h, s, l) {
-  const a = s * Math.min(l, 1 - l);
-  const f = (n) => { const k = (n + h / 30) % 12; return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); };
-  return `#${[f(0), f(8), f(4)].map((x) => x.toString(16).padStart(2, "0")).join("")}`;
+  let h = 0x811c9dc5; // FNV-1a
+  for (const ch of String(env.SITE_TITLE || "Family Photos")) h = Math.imul(h ^ ch.codePointAt(0), 0x01000193) >>> 0;
+  return PALETTE[h % PALETTE.length];
 }
 
 export const ICON_SIZES = [180, 192, 512];
