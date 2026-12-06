@@ -188,7 +188,16 @@ export async function requireDevice(request, env) {
     if ((await viewMode(env)) === "public") return viewer(null);
     throw new HttpError(401, session?.v ? "This share link has been turned off. Ask whoever sent it for a new one." : "Sign in required");
   }
-  const device = await env.DB.prepare("SELECT * FROM devices WHERE id = ?").bind(session.d).first();
+  return loadDevice(env, session.d);
+}
+
+/**
+ * A signed-in browser's device row with its powers worked out (blocked refused, upload mode and warm-up applied). Also
+ * used for a Share code (src/share.js), which acts for the browser that made it, so blocking it or taking away its
+ * uploads stops its codes too.
+ */
+export async function loadDevice(env, id) {
+  const device = await env.DB.prepare("SELECT * FROM devices WHERE id = ?").bind(id).first();
   if (!device) throw new HttpError(401, "Sign in required");
   if (device.status === "blocked") throw new HttpError(403, "This browser has been blocked by the admin.");
   // Update last_seen at most every 10 minutes, to save database writes.

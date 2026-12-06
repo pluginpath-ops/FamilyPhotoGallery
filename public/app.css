@@ -715,3 +715,21 @@ dialog.dlg:has(.replace-compare) { width: min(47.5rem, calc(100% - 1.5rem)); }
 /* Upload: "Only JPEG" and the note about files that were left out of a drop */
 .jpeg-only { display: flex; gap: 0.5rem; align-items: center; margin: 0.5rem 0; font-size: 0.9rem; }
 .up-left-out { margin: 0.25rem 0; font-size: 0.9rem; }
+
+/* Sharing from the phone's Share Sheet (share-sheet.js) */
+.notice { background: var(--bg-3); border-radius: var(--radius); padding: 0.5rem 0.75rem; margin: 0; }
+.share-note[hidden], .share-note:not(:has(> :not([hidden]))), .share-inbox[hidden], .help-shot[hidden] { display: none; }
+.share-inbox { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+.share-inbox p { margin: 0; }
+.share-card summary { cursor: pointer; }
+.share-card-body { display: grid; gap: 1rem; margin-top: 0.625rem; }
+.share-card-body h3 { margin: 0 0 0.25rem; font-size: 0.95rem; }
+.share-steps { margin: 0; padding-left: 1.25rem; display: grid; gap: 0.75rem; }
+.share-steps li > div { line-height: 1.5; }
+.help-shot { display: block; max-width: min(18rem, 100%); height: auto; margin-top: 0.375rem; border: 1px solid var(--line); border-radius: 0.5rem; }
+.share-code-box { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-top: 0.375rem; }
+.share-code-box:empty { display: none; }
+.share-code { font-family: ui-monospace, monospace; flex: 1 1 14rem; min-width: 0; }
+.share-codes ul { margin: 0.25rem 0 0; padding-left: 1.25rem; }
+.small { font-size: 0.85rem; }
+a.button { display: inline-block; text-decoration: none; color: inherit; }

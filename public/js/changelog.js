@@ -2,6 +2,14 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 24, date: "2026-12-06", title: "Share photos straight from your phone",
+    items: [
+      "On Android, install this site as an app (the steps are on the Upload page). It then appears when you tap Share in Google Photos or Gallery.",
+      "On iPhone and iPad, add this site's Shortcut from the Upload page. Then it's \"Share to …\" when you tap Share in Photos.",
+      "The photos open on the Upload page and are uploaded like any others: choose an album there if you like.",
+    ],
+  },
+  {
     id: 23, date: "2026-12-06", title: "Uploading from a phone, 50 at a time",
     items: [
       "On a phone, pick up to 50 photos at a time. Pick more and it offers to upload the first 50 and tells you where to carry on, because a phone can run out of memory and close the page partway through.",

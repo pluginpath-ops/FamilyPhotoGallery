@@ -23,6 +23,7 @@ It runs entirely on Cloudflare: one Worker, a D1 database for the metadata and a
 - **Order:** Shuffle by default (a new shuffle each visit, the same while you browse; 🔀 to reshuffle), Date (oldest or newest first, with decade jumps), Upload (oldest or newest first), Location (A → Z or Z → A, in sections by place, photos without one last) or People (most named first). Lists about uploads (new since your last visit, an upload batch, uploaded around a photo) start in upload order, and "taken around then" in date order. The server sends date or upload order and the browser sorts the rest; the list rows carry each photo's place and number of people for that.
 - **When filter** (`when=`): type it in search (pick the "When" suggestion, or press Enter) or in Filters → When taken. "August 1993", "summer 1978", "1975–1978" and anything else the date field understands match photos dated inside that span; months, seasons and holidays without a year ("June", "summer", "Christmas", "June or July") match that time of any year, and can be narrowed ("Christmas in the 80s"). Only photos dated to within about three months count for those. Plain years and decades on Enter stay a word search, which also finds them in captions and tags.
 - **Taken / uploaded around then:** a photo's details show the photos dated just before and after it, and the ones uploaded just before and after it; tapping one opens that stretch (`dnear=<id>` in date order or `near=<id>` in upload order, 150 either side).
+- **Share from a phone's photos:** on Android the site installs as an app that appears in the Share Sheet; on iPhone and iPad a Shortcut made for the site does the same. Shared photos open on the Upload page and go through the normal upload. See [Sharing from a phone](#sharing-from-a-phone).
 - **Albums from uploads:** on the Upload page, optionally pick or make an album for the batch; photos already up are added, the rest as they arrive. In an album, **Move** sends selected photos to another album.
 - **What's new:** a red dot on **Photos** when photos have been added since your last visit (a visit ends after 30 minutes away), with a "✨ N new since your last visit" shortcut. A red dot on the ⓘ button when the site has changed: the ⓘ dialog has a short changelog, kept in `public/js/changelog.js` (add an entry with the next `id` at the top). Both are remembered per browser, with no extra database reads.
 - Download one photo (**Original**, **HD** 2048 px or **SD** 1024 px, each with its file size), or a selection as a ZIP or as separate files. Every download carries the current metadata as EXIF and XMP, which Lightroom, Apple Photos, digiKam and exiftool can read, plus `metadata.json` and `metadata.csv` for selections.
@@ -77,10 +78,11 @@ You'll need a Cloudflare account (free) and Node.js 20 or newer.
    ```
    Until all three are set, the site shows a "not set up yet" page. Changing `SESSION_SECRET` later signs everyone out.
 7. **Open the site** and sign in with the family password. Go to **Admin**, type the admin password to make this browser the admin, and look through **Admin → Settings**. Then share the family password with the family.
+8. **Optional, for iPhones: make the site's Shortcut** (needs a Mac): `npm run shortcut -- --upload`. See [Sharing from a phone](#sharing-from-a-phone).
 
 **More than one site:** one checkout can run several separate archives, for example one per side of the family. Each has its own photos, people, passwords and admin. Add an `env` block per site (there's a commented example in `wrangler.example.jsonc`), create its own database and bucket, and add `--env <name>` to the migrate, deploy and `secret put` commands.
 
-**Updating:** `git pull`, then `npm run db:migrate:remote` (it only applies new migrations), then `npm run deploy`.
+**Updating:** `git pull`, then `npm run db:migrate:remote` (it only applies new migrations), then `npm run deploy`. Remake the iPhone Shortcut (`npm run shortcut -- --upload`) only when a change says so.
 
 ## Day to day
 
@@ -133,6 +135,29 @@ The same picture often arrives twice: re-exported at another size or quality, cr
 - **View-only links:** anyone signed in can make a link from their menu (top right) or from a photo's share button. The link doesn't contain the password. Whoever opens it can browse, search and download, but not change anything. Links can be turned off by their maker or the admin (**Admin → Sharing**), and blocking a browser turns off its links.
 - **Who can view** (Admin → Sharing): *password or share link* (the default), or *anyone with the address*, which makes the site public and view only. Editing always needs the family password.
 
+### Sharing from a phone
+
+Family members can send photos to the site from their phone's own Share Sheet (Photos, Google Photos, Gallery → Share), without a native app. The **Upload page** has a "Share from your phone's photos" card with the steps. It's open on phones and folded away on a computer. However they arrive, shared photos join the current batch on the Upload page and go through the normal upload. That means the same metadata stripping, copies, duplicate checks, "Only JPEG", Retry, the album choice, and at most 50 at a time on a phone (the rest wait with **Add the next N**). The site's Worker never processes a shared photo: it has too little CPU for that.
+
+**Android (Chrome):**
+
+- Each site is an installable app (a PWA) with its own name (`SITE_TITLE`; the short name under its icon and in the Share Sheet is `SITE_SHORT_NAME`, about 12 characters, so set it, or a long title is cut to its first word) and icon colour (`SITE_COLOR` in `wrangler.jsonc`, `#rrggbb`; without it a colour is picked from the title, so two sites look different). The Worker makes the manifest and icons (`src/webapp.js`).
+- Once it's installed (Chrome's ⋮ menu → **Add to Home screen** / **Install app**, or the **Install** button on the Upload page when Chrome offers one) and opened once, the site appears in the Share Sheet. Chrome only lists it there once installed: this is Android's Web Share Target, which Safari and Firefox don't have.
+- A shared photo goes to the site's Service Worker (`public/sw.js`), which keeps it **on the phone** (IndexedDB) and opens the Upload page. Nothing reaches the server until the normal upload. Photos that aren't taken within 2 days are dropped (the originals stay in the phone's gallery). Signing out empties them.
+- If the Service Worker isn't running yet (straight after installing), the share goes to the server instead and is handled like the iPhone's (below), using the browser's sign-in.
+
+**iPhone and iPad (Shortcuts):** Safari can't receive shares, so each site has its own Shortcut, **"Share to <site title>"**, in the Share Sheet.
+
+- **Its name:** each site's Shortcut has its own name, `SITE_SHORTCUT_NAME` in that site's `vars` (about 25 characters, as it reads in the Share Sheet, e.g. "Send to Grandma's Album"). Shortcuts names a Shortcut after its file, so the site serves the file under that name; deploy after setting it. `npm run shortcut` refuses a site without one, or with a name another site in `wrangler.jsonc` already has.
+- **Making it (admin, once per site, on a Mac):** `npm run shortcut -- --upload` (add `--env <name>` for another site, and `--url https://…` if the site has no route in `wrangler.jsonc`). It builds the Shortcut with the site's address, signs it with `shortcuts sign --mode anyone`, and puts it in the site's own R2 bucket (`app/share.shortcut`). The Upload page's **Download the Shortcut** serves it from there. Signing asks Apple's servers, in the name of the Apple Account signed in on the Mac (the file holds an Apple certificate with an opaque account id, no name or email). So the signed file is kept in the site's bucket and in `shortcuts/` (git ignores both), never in the repo. Apple's certificate in it is valid for about a year: run it again before then, or whenever the Shortcut changes. Without `--upload` it only builds, and prints the upload command.
+- **On the phone** (the steps are on the Upload page): **Make a Share code** and copy it, **Download the Shortcut**, **Add Shortcut** and paste the code when asked. Then Photos → select → **Share** → **Share to <site>**. The first time, iOS asks to allow the Shortcut to send to the site.
+- **Share codes** let the Shortcut send without the browser's sign-in. A code acts for the browser that made it: blocking that browser, or taking away its uploads, stops its codes too. Only a hash is kept. A code can do one thing, put photos in the waiting area. It can't read anything, and it can't add a photo without someone signed in on the Upload page. Turn one off under "Share codes made in this browser" on the Upload page (the admin can turn off any code).
+- **What happens:** the Shortcut posts the photos to `POST /api/share-upload` with the code. The Worker checks they're photos (by their bytes) and keeps them, untouched, in R2 under `share/<claim>/` for up to **24 hours**. It answers with a claim link, which the Shortcut opens in Safari. The Upload page fetches them into the upload, then deletes the waiting copies. Expired ones are deleted the next time anyone shares, and daily if the site has the cron trigger from `wrangler.example.jsonc` (`"triggers": { "crons": [...] }`).
+- **Limits:** 50 photos per share. The iPhone Shortcut sends them one at a time (Shortcuts puts only the first of several files in a form), so the 40 MB cap on a request (a Worker reads the whole request into its 128 MB of memory) is per photo. A browser can have at most 20 shares (300 MB) waiting.
+- **Open:** the Shortcut's file format isn't documented by Apple. It has been built and signed, and the site's side tested with the same request, but the Shortcut itself hasn't yet been run in the Shortcuts app or on a phone. Test it on an iPhone (and Android on a phone) before telling the family.
+
+**Screenshots for the steps:** put them in `public/help/` and each step shows its picture; a missing one just isn't shown. The names are `android-1-install.png`, `android-2-share.png`, `android-3-upload.png`, `ios-1-code.png`, `ios-2-add.png`, `ios-3-share.png`, `ios-4-allow.png`. Everything in `public/` can be seen without signing in, so **no family photos or faces in them** (share a test picture, or crop). About 360 px wide (`sips -Z 720` for sharp 2× images) and under 100 KB each.
+
 ### Backups
 
 - **Everything, to your disk:** `npm run archive -- ~/Pictures/family-archive --url https://photos.example.com` asks for the admin password. It mirrors every photo, with its metadata written in, into `<decade>s/` folders, plus `metadata.json` and `metadata.csv`. Re-running it only downloads what's new or changed.
@@ -182,6 +207,7 @@ How it's built:
 - `src/` is the Worker: routing, auth, edits, uploads, downloads, faces and sharing.
 - `public/` is the app: plain ES modules, no framework and no build step.
 - `public/js/lib/` holds pure helpers (photo format stripping, date parsing, file names, appearance fingerprints) shared by the browser, the Worker and the archive script.
+- `public/sw.js` is the Service Worker. It does nothing but receive Android shares; it caches nothing, so the site behaves as before.
 - `migrations/` holds the D1 schema.
 - `public/app.css` sizes everything in `rem`, so the root font size scales the whole interface: 16px on computers, and on touch screens up to about 1.2× by screen width (a phone with Display Zoom, already bigger, gets less). Use `rem` for new sizes (hairline borders and shadows can stay in px), and check changes at phone width (393 and 320 CSS px) as well as on a computer.
 

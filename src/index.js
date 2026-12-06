@@ -12,6 +12,8 @@ import * as faces from "./faces.js";
 import * as points from "./points.js";
 import * as dupes from "./dupes.js";
 import * as coll from "./collections.js";
+import * as share from "./share.js";
+import { manifestResponse, iconResponse } from "./webapp.js";
 import { boot, siteInfo, meInfo } from "./boot.js";
 
 /**
@@ -105,6 +107,13 @@ const routes = [
   ["POST", /^\/api\/people\/(\d+)\/delete$/, ({ env, device }, id) => people.deletePerson(env, device, Number(id))],
   ["POST", /^\/api\/admin\/people\/merge$/, ({ request, env, device }) => people.mergePeople(request, env, device)],
 
+  ["POST", /^\/api\/share\/codes$/, ({ request, env, device }) => share.createCode(request, env, device)],
+  ["GET", /^\/api\/share\/codes$/, ({ env, device }) => share.listCodes(env, device)],
+  ["POST", /^\/api\/share\/codes\/(\d+)\/revoke$/, ({ env, device }, id) => share.revokeCode(env, device, Number(id))],
+  ["GET", /^\/api\/share\/claims\/([0-9a-f]{32})$/, ({ env, device }, id) => share.getClaim(env, device, id)],
+  ["GET", /^\/api\/share\/claims\/([0-9a-f]{32})\/(\d{1,3})$/, ({ env, device }, id, n) => share.claimFile(env, device, id, Number(n))],
+  ["POST", /^\/api\/share\/claims\/([0-9a-f]{32})\/done$/, ({ env, device }, id) => share.finishClaim(env, device, id)],
+
   ["POST", /^\/api\/shares$/, ({ request, env, device }) => shares.createShare(request, env, device)],
   ["GET", /^\/api\/shares$/, ({ env, device }) => shares.myShares(env, device)],
   ["POST", /^\/api\/shares\/(\d+)\/revoke$/, ({ env, device }, id) => shares.revokeShare(env, device, Number(id))],
@@ -123,6 +132,9 @@ const routes = [
 
 async function handleApi(request, env, ctx, url) {
   const method = request.method;
+  // Photos shared from a phone (Android's Share Sheet, or the iPhone Shortcut): a plain form post that can't carry the
+  // header below, so it makes its own checks (see sharer in src/share.js).
+  if (url.pathname === "/api/share-upload" && method === "POST") return share.shareUpload(request, env, ctx);
   // Simple CSRF guard on top of SameSite=Lax: state-changing requests must come from our own scripts.
   if (method !== "GET" && method !== "HEAD" && request.headers.get("x-requested-with") !== "photos") {
     throw new HttpError(403, "Missing X-Requested-With header");
@@ -132,6 +144,11 @@ async function handleApi(request, env, ctx, url) {
   if (url.pathname === "/api/site" && method === "GET") return json(await siteInfo(env));
   if (url.pathname === "/api/login" && method === "POST") return login(request, env);
   if (url.pathname === "/api/logout" && method === "POST") return logout(request);
+  // Public: the installable app's manifest and icons (browsers fetch them without the cookie), and the iPhone Shortcut.
+  if (url.pathname === "/api/app/manifest.webmanifest" && method === "GET") return manifestResponse(env);
+  const icon = /^\/api\/app\/icon-(\d+)\.png$/.exec(url.pathname);
+  if (icon && method === "GET") return iconResponse(env, Number(icon[1]), request);
+  if (url.pathname === "/api/share/shortcut" && (method === "GET" || method === "HEAD")) return share.shortcut(env, method);
   for (const [m, re, handler, viewOk] of routes) {
     if (m !== method) continue;
     const match = re.exec(url.pathname);
@@ -164,14 +181,19 @@ export default {
     try {
       if (url.pathname.startsWith("/img/")) return secure(await photos.serveImage(request, env, url.pathname));
       if (url.pathname.startsWith("/api/")) return secure(await handleApi(request, env, ctx, url));
-      const share = /^\/s\/([^/]+)\/?$/.exec(url.pathname);
-      if (share && request.method === "GET") return secure(await shares.visitShare(request, env, share[1]));
+      const link = /^\/s\/([^/]+)\/?$/.exec(url.pathname);
+      if (link && request.method === "GET") return secure(await shares.visitShare(request, env, link[1]));
       return secure(await env.ASSETS.fetch(request));
     } catch (e) {
       if (e instanceof HttpError) return json({ error: e.message }, { status: e.status });
       console.error(e);
       return json({ error: "Something went wrong" }, { status: 500 });
     }
+  },
+  // Daily, if the site has a cron trigger (see wrangler.example.jsonc): delete shared photos nobody took in time.
+  // Without one, the same cleanup runs whenever someone shares.
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(share.cleanup(env, Date.now(), 500));
   },
 };
 
