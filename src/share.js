@@ -91,8 +91,9 @@ const wantsJson = (request, viaCode) => viaCode || (request.headers.get("accept"
 const toUpload = (url, params) => new Response(null, { status: 303, headers: { location: `${url.origin}/#/upload?${new URLSearchParams(params)}`, "cache-control": "no-store" } });
 
 /**
- * POST /api/share-upload (multipart/form-data; every file field is taken, whatever its name) — keep the photos for the
- * Upload page. Answers JSON { claim, claim_url, files, left_out, expires_at } for the Shortcut, or sends a browser on
+ * POST /api/share-upload[?claim=<id>] (multipart/form-data; every file field is taken, whatever its name) — keep the
+ * photos for the Upload page. With ?claim= they join that claim (the same browser's, still waiting): the Shortcut sends
+ * one photo per request, because Shortcuts puts only the first of several files in a form field. Answers JSON { claim, claim_url, files, left_out, expires_at } for the Shortcut, or sends a browser on
  * to #/upload?claim=<id>. Problems are JSON { error } with a status, or #/upload?share_error=<message> for a browser.
  */
 export async function shareUpload(request, env, ctx) {
@@ -103,7 +104,7 @@ export async function shareUpload(request, env, ctx) {
     viaCode = v;
     requireUploader(device);
     ctx?.waitUntil?.(cleanup(env).catch(() => {}));
-    const out = await stage(request, env, device);
+    const out = await stage(request, env, device, url.searchParams.get("claim") || "");
     if (wantsJson(request, viaCode)) return json({ ...out, claim_url: `${url.origin}/#/upload?claim=${out.claim}` });
     return toUpload(url, { claim: out.claim });
   } catch (e) {
@@ -112,7 +113,7 @@ export async function shareUpload(request, env, ctx) {
   }
 }
 
-async function stage(request, env, device) {
+async function stage(request, env, device, addTo = "") {
   // formData() reads the whole request into memory, so its size must be known (and capped) before that.
   const len = Number(request.headers.get("content-length"));
   if (!len) throw new HttpError(411, "Send the photos with a Content-Length.");
@@ -136,21 +137,39 @@ async function stage(request, env, device) {
   if (total > MAX_REQUEST) throw new HttpError(413, `That's too much at once (more than ${MAX_REQUEST >> 20} MB). Share fewer photos at a time.`);
   if (!keep.length) throw new HttpError(415, LEFT_OUT);
   const now = Date.now();
+  // Adding to a claim: only this browser's own, still waiting (the id alone isn't enough to add to someone else's).
+  let row = null;
+  if (addTo) {
+    row = CLAIM_RE.test(addTo) && await env.DB.prepare("SELECT * FROM share_claims WHERE id = ? AND device_id = ? AND expires_at > ?").bind(addTo, device.id, now).first();
+    if (!row) throw new HttpError(404, "The photos shared before these aren't waiting any more. Share them all again.");
+  }
+  const before = row ? JSON.parse(row.files) : [];
+  if (before.length + keep.length > MAX_FILES) throw new HttpError(413, `That's more than ${MAX_FILES} photos. Share up to ${MAX_FILES} at a time.`);
   const pending = await env.DB.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(bytes), 0) AS b FROM share_claims WHERE device_id = ? AND expires_at > ?").bind(device.id, now).first();
-  if (pending.n >= MAX_CLAIMS || pending.b + total > MAX_PENDING) {
+  if ((!row && pending.n >= MAX_CLAIMS) || pending.b + total > MAX_PENDING) {
     throw new HttpError(429, "There are already lots of shared photos waiting. Open the site's Upload page to add them first.");
   }
-  const claim = randomId(16);
-  const list = keep.map((f, n) => ({ n, name: f.name, type: f.type, size: f.bytes.length }));
+  const claim = row ? row.id : randomId(16);
+  const start = before.reduce((m, f) => Math.max(m, f.n + 1), 0);
+  const added = keep.map((f, i) => ({ n: start + i, name: f.name, type: f.type, size: f.bytes.length }));
+  const keys = added.map((f) => `share/${claim}/${f.n}`);
   try {
-    await Promise.all(keep.map((f, n) => env.BUCKET.put(`share/${claim}/${n}`, f.bytes, { httpMetadata: { contentType: MIME[f.type] } })));
+    await Promise.all(keep.map((f, i) => env.BUCKET.put(keys[i], f.bytes, { httpMetadata: { contentType: MIME[f.type] } })));
   } catch (e) {
-    await env.BUCKET.delete(keep.map((_, n) => `share/${claim}/${n}`)).catch(() => {});
+    await env.BUCKET.delete(keys).catch(() => {});
     throw new HttpError(500, "Couldn't keep the shared photos. Try again.");
   }
-  const expires = now + CLAIM_HOURS * 3600 * 1000;
-  await env.DB.prepare("INSERT INTO share_claims (id, device_id, created_at, expires_at, bytes, files) VALUES (?, ?, ?, ?, ?, ?)")
-    .bind(claim, device.id, now, expires, total, JSON.stringify(list)).run();
+  const list = before.concat(added);
+  let expires;
+  if (row) {
+    // The files list is rewritten whole: the Shortcut sends one request after another, never two at once.
+    expires = row.expires_at;
+    await env.DB.prepare("UPDATE share_claims SET bytes = bytes + ?, files = ? WHERE id = ? AND device_id = ?").bind(total, JSON.stringify(list), claim, device.id).run();
+  } else {
+    expires = now + CLAIM_HOURS * 3600 * 1000;
+    await env.DB.prepare("INSERT INTO share_claims (id, device_id, created_at, expires_at, bytes, files) VALUES (?, ?, ?, ?, ?, ?)")
+      .bind(claim, device.id, now, expires, total, JSON.stringify(list)).run();
+  }
   return { claim, files: list.length, left_out: left, expires_at: new Date(expires).toISOString() };
 }
 

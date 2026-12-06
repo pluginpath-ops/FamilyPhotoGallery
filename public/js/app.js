@@ -558,6 +558,8 @@ function onRoute() {
     }
   } else {
     lightbox?.hide();
+    // A share link (#/upload?claim=…, ?shared=…) opened in a tab that's already on Upload: same page, so tell it.
+    if (path === "/upload" && lastPath === "/upload" && /[?&](shared|claim|share_error)=/.test(location.hash)) window.dispatchEvent(new CustomEvent("share-arrived"));
     grid?.destroy();
     grid = null;
     renderSelBar(new Set());

@@ -16,6 +16,10 @@ import { detailsDialog, describeDetails, applyDetails } from "./editor.js";
 import { pickAlbumDialog } from "./collections.js";
 import { pickUpShared, shareCard } from "./share-sheet.js";
 
+// The open Upload page's way to take photos shared while it's open (app.js sends "share-arrived").
+let pickUp = null;
+window.addEventListener("share-arrived", () => pickUp?.());
+
 const CONCURRENCY = 3;
 const queue = [];
 let running = 0;
@@ -722,7 +726,8 @@ export function renderUploadPage(root) {
     shareCard()));
   renderAsk();
   // Photos shared from the phone's Share Sheet (Android app, iPhone Shortcut) join this batch, at most PHONE_MAX at a time.
-  pickUpShared({ enqueue, noteEl: shareNote, room: () => PHONE_MAX - queue.filter((i) => ["wait", "busy"].includes(i.state)).length });
+  pickUp = () => pickUpShared({ enqueue, noteEl: shareNote, room: () => PHONE_MAX - queue.filter((i) => ["wait", "busy"].includes(i.state)).length });
+  pickUp();
 }
 
 // Faces are looked for in each photo as soon as it's uploaded (faces.js, findFacesIn). Once the batch has finished

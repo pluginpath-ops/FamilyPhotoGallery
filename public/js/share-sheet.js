@@ -139,7 +139,7 @@ function iosSteps() {
       step(h("span", h("a.button", { href: "/api/share/shortcut", download: "" }, "Download the Shortcut"), " and tap ", h("strong", "Add Shortcut"), ". When it asks for the Share code, paste it."), shot("ios-2-add.png", "Adding the Shortcut")),
       step(h("span", "In Photos, select photos, tap ", h("strong", "Share"), ", then ", h("strong", `Share to ${title}`), " (near the bottom). It sends them here and opens this page; the first time, tap ", h("strong", "Allow"), "."), shot("ios-3-share.png", "The Share Sheet with the Shortcut"))),
     available,
-    h("p.muted.small", "The photos wait on the site for up to a day, until this page takes them into the upload. Up to 50 photos, or 40 MB, at a time."),
+    h("p.muted.small", "The photos wait on the site for up to a day, until this page takes them into the upload. Up to 50 photos at a time."),
     codesList());
 }
 

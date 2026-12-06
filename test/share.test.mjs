@@ -39,15 +39,15 @@ async function makeCode(env, device, label = "Mum's iPhone") {
   return (await (await share.createCode(jsonBody({ label }), env, device)).json());
 }
 /** A multipart request with its Content-Length, as a phone sends it. */
-async function post(fd, headers = {}) {
+async function post(fd, headers = {}, query = "") {
   const r = new Response(fd);
   const bytes = new Uint8Array(await r.arrayBuffer());
-  return new Request("https://photos.example/api/share-upload", { method: "POST", body: bytes, headers: { "content-type": r.headers.get("content-type"), "content-length": String(bytes.length), ...headers } });
+  return new Request(`https://photos.example/api/share-upload${query}`, { method: "POST", body: bytes, headers: { "content-type": r.headers.get("content-type"), "content-length": String(bytes.length), ...headers } });
 }
-function form(files, headers = {}) {
+function form(files, headers = {}, query = "") {
   const fd = new FormData();
   for (const [name, bytes, type = ""] of files) fd.append("photos", new File([bytes], name, { type }));
-  return post(fd, headers);
+  return post(fd, headers, query);
 }
 const bearer = (code) => ({ authorization: `Bearer ${code}` });
 const cookie = async (env, d) => ({ cookie: `ph=${await sign(env, { d, t: 1 })}` });
@@ -222,20 +222,44 @@ test("the iPhone Shortcut: in the Share Sheet, posts the input to this site with
   const { shortcutPlist } = await import("../scripts/shortcut-plist.mjs");
   const p = shortcutPlist({ url: "https://photos.example", title: "Smith Photos" });
   assert.deepEqual(p.WFWorkflowTypes, ["ActionExtension"]);
-  const [code, post] = p.WFWorkflowActions;
+  const ids = p.WFWorkflowActions.map((a) => a.WFWorkflowActionIdentifier.replace("is.workflow.actions.", ""));
+  assert.deepEqual(ids, ["gettext", "repeat.each", "downloadurl", "getvalueforkey", "conditional", "setvariable", "conditional", "getvalueforkey", "alert", "exit", "conditional", "repeat.each", "url", "openurl"], "one photo per request, then open the claim");
+  const [code, , post] = p.WFWorkflowActions;
   assert.equal(code.WFWorkflowActionIdentifier, "is.workflow.actions.gettext");
   assert.equal(code.WFWorkflowActionParameters.WFTextActionText, "", "no code in the file");
   assert.deepEqual(p.WFWorkflowImportQuestions.map((q) => [q.ActionIndex, q.ParameterKey]), [[0, "WFTextActionText"]]);
   const P = post.WFWorkflowActionParameters;
-  assert.equal(P.WFURL, "https://photos.example/api/share-upload");
+  assert.equal(P.WFURL.Value.string, "https://photos.example/api/share-upload?claim=￼");
+  assert.equal(Object.values(P.WFURL.Value.attachmentsByRange)[0].VariableName, "Claim", "the next photos join the first one's claim");
   assert.equal(P.WFHTTPMethod, "POST");
   const [file] = P.WFFormValues.Value.WFDictionaryFieldValueItems;
   assert.equal(file.WFItemType, 5, "a file field");
   assert.equal(file.WFValue.WFSerializationType, "WFTokenAttachmentParameterState", "iOS aborts on a bare attachment here");
-  assert.equal(file.WFValue.Value.Value.Type, "ExtensionInput");
+  assert.equal(file.WFValue.Value.Value.VariableName, "Repeat Item", "one photo per request");
   const [auth] = P.WFHTTPHeaders.Value.WFDictionaryFieldValueItems;
   assert.equal(auth.WFKey.Value.string, "Authorization");
   assert.equal(auth.WFValue.Value.string, "Bearer ￼");
   assert.deepEqual(Object.values(auth.WFValue.Value.attachmentsByRange)[0].OutputUUID, code.WFWorkflowActionParameters.UUID);
   assert.ok(!JSON.stringify(p).includes("fps_"), "no Share code anywhere");
+});
+
+test("the Shortcut sends one photo per request: ?claim= adds to its own waiting claim only", async () => {
+  const { env, dev } = await setup();
+  const { code } = await makeCode(env, dev("up"));
+  const send = async (name, bytes, query = "", c = code) => (await share.shareUpload(await form([[name, bytes]], bearer(c), query), env)).json();
+  const first = await send("IMG_1.JPG", base(), "?claim=");
+  assert.equal(first.files, 1, "an empty claim starts one");
+  const second = await send("IMG_2.HEIC", heic(), `?claim=${first.claim}`);
+  assert.equal(second.claim, first.claim);
+  assert.equal(second.files, 2);
+  const claim = await (await share.getClaim(env, dev("up"), first.claim)).json();
+  assert.deepEqual(claim.files.map((f) => [f.n, f.name, f.type]), [[0, "IMG_1.JPG", "jpeg"], [1, "IMG_2.HEIC", "heic"]]);
+  assert.ok(env.BUCKET.store.has(`share/${first.claim}/1`));
+  const row = env.DB.raw.prepare("SELECT bytes FROM share_claims WHERE id = ?").get(first.claim);
+  assert.equal(row.bytes, base().length + heic().length);
+  const other = (await makeCode(env, dev("other"))).code;
+  assert.equal(await status(share.shareUpload(await form([["x.jpg", base()]], bearer(other), `?claim=${first.claim}`), env)), 404, "not another browser's claim");
+  assert.equal(await status(share.shareUpload(await form([["x.jpg", base()]], bearer(code), "?claim=nope"), env)), 404);
+  env.DB.raw.prepare("UPDATE share_claims SET files = ? WHERE id = ?").run(JSON.stringify(Array.from({ length: share.MAX_FILES }, (_, n) => ({ n, name: `${n}.jpg`, type: "jpeg", size: 1 }))), first.claim);
+  assert.equal(await status(share.shareUpload(await form([["x.jpg", base()]], bearer(code), `?claim=${first.claim}`), env)), 413, `at most ${share.MAX_FILES} in a claim`);
 });
