@@ -155,7 +155,7 @@ Family members can send photos to the site from their phone's own Share Sheet (P
 - **Limits:** 50 photos per share. The iPhone Shortcut sends them one at a time (Shortcuts puts only the first of several files in a form), so the 40 MB cap on a request (a Worker reads the whole request into its 128 MB of memory) is per photo. A browser can have at most 20 shares (300 MB) waiting.
 - **Open:** the Shortcut's file format isn't documented by Apple. It has been built and signed, and the site's side tested with the same request, but the Shortcut itself hasn't yet been run in the Shortcuts app or on a phone. Test it on an iPhone (and Android on a phone) before telling the family.
 
-**Screenshots for the steps:** put them in `public/help/` and each step shows its picture; a missing one just isn't shown. The names are `android-1-install.png`, `android-2-share.png`, `android-3-upload.png`, `ios-1-code.png`, `ios-2-add.png`, `ios-3-share.png`. Everything in `public/` can be seen without signing in, so **no family photos or faces in them** (share a test picture, or crop). About 360 px wide (`sips -Z 720` for sharp 2× images) and under 100 KB each.
+**Screenshots for the steps:** put them in `public/help/` and each step shows its picture; a missing one just isn't shown. The names are `android-1-install.png`, `android-2-share.png`, `android-3-upload.png`, `ios-1-code.png`, `ios-2-add.png`, `ios-3-share.png`, `ios-4-allow.png`. Everything in `public/` can be seen without signing in, so **no family photos or faces in them** (share a test picture, or crop). About 360 px wide (`sips -Z 720` for sharp 2× images) and under 100 KB each.
 
 ### Backups
 
