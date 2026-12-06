@@ -140,7 +140,7 @@ function iosSteps() {
   return h("div",
     h("ol.share-steps",
       step(h("span", "This uses Apple's free ", h("strong", "Shortcuts"), " app. If it isn't on your phone (it can be deleted), ", h("a", { href: "https://apps.apple.com/app/shortcuts/id915249334", target: "_blank", rel: "noopener" }, "get it from the App Store"), " first.")),
-      step(h("span", "Make a Share code for this phone, and copy it: ", h("button", { type: "button", onclick: () => makeCode(codeEl) }, "Make a Share code")), [codeEl, shot("ios-1-code.png", "A Share code with Copy")]),
+      step(h("span", "Make a Share code for this phone, and copy it: ", h("button", { type: "button", onclick: () => makeCode(codeEl) }, "Make a Share code")), codeEl),
       step(h("span", h("a.button", { href: "/api/share/shortcut", download: "" }, "Download the Shortcut"), ", then open it from the ", h("strong", "Files"), " app (Downloads). Tap ", h("strong", "Set Up Shortcut"), ", paste the Share code, and tap ", h("strong", "Add Shortcut"), ". If it then shows the Shortcut's steps, tap ", h("strong", "‹"), " to leave them."), [shot("ios-2-setup.png", "Set Up Shortcut"), shot("ios-2-add.png", "Pasting the Share code, then Add Shortcut")]),
       step(h("span", "In Photos, select photos, tap ", h("strong", "Share"), ", then ", h("strong", state.site.shortcut_name || `Share to ${title}`), " (scroll down: it's near the bottom). The first time, tap ", h("strong", "Always Allow"), ". It sends them here one by one, then opens this page with them."), [shot("ios-3-scroll.png", "Scroll down the Share Sheet"), shot("ios-3-share.png", "The Share Sheet with the Shortcut"), shot("ios-4-allow.png", "Always Allow")])),
     available,
