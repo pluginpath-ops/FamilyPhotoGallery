@@ -28,7 +28,10 @@ export function partnersInOrder(ix, id, year = () => null) {
   const list = (ix.partners.get(id) || []).map(({ id: other, link }) => ({ id: other, link, word: partnerWord(link.subtype), y: startYear(link) ?? firstKid(other) }));
   const known = new Set(list.map((p) => p.id));
   for (const c of kids) for (const p of parentsOf(ix, c)) if (p !== id && !known.has(p)) { known.add(p); list.push({ id: p, link: null, word: "co-parent", y: firstKid(p) }); }
-  return list.sort((a, b) => (a.link ? 0 : 1) - (b.link ? 0 : 1) || a.y - b.y || a.id - b.id).map(({ y, ...p }) => p);
+  // With no dates to go on, a couple that ended (divorced or separated) comes before one that didn't: it most likely
+  // came first, and in the Family view a lower partner's line runs past the ones above, so the dotted line stays short.
+  const ended = (p) => (p.link?.subtype === "former" ? 0 : 1);
+  return list.sort((a, b) => (a.link ? 0 : 1) - (b.link ? 0 : 1) || a.y - b.y || ended(a) - ended(b) || a.id - b.id).map(({ y, ...p }) => p);
 }
 
 const MAX_DEPTH = 12;
