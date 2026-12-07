@@ -180,3 +180,26 @@ test("an export reads back as the same people and links", () => {
   const norm = (row) => { const [k, a, b, ...rest] = row.split("|"); const [x, y] = k === "parent" ? [a, b] : [a, b].sort(); return [k, x, y, ...rest].join("|"); };
   assert.deepEqual(back.map(norm).sort(), want.map(norm).sort());
 });
+
+test("a family with only a mother keeps her adopted tie (_MREL), and an @ on a continuation line reads once", () => {
+  const g = parseGedcom([
+    "0 HEAD", "1 GEDC", "2 VERS 5.5.1",
+    "0 @I1@ INDI", "1 NAME Ann /Lee/", "1 NOTE first part", "2 CONC a@@b",
+    "0 @I2@ INDI", "1 NAME Cat /Lee/",
+    "0 @F1@ FAM", "1 WIFE @I1@", "1 CHIL @I2@", "2 _MREL Adopted",
+    "0 TRLR"].join("\n"));
+  assert.deepEqual(g.links.map((l) => [l.kind, l.a, l.b, l.subtype]), [["parent", "I1", "I2", "adopted"]]);
+  const { roots } = parseLines("0 @I1@ INDI\n1 NOTE x\n2 CONC a@@b\n2 CONT c@@d");
+  assert.equal(roots[0].children[0].value, "xa@b\nc@d");
+});
+
+test("the end of every couple goes out and comes back: a divorce, a widowing, partners who parted", () => {
+  const people = [1, 2, 3, 4, 5, 6].map((id) => ({ id, name: `P${id} Test`, aliases: [] }));
+  const text = toGedcom({ people, links: [
+    [1, "partner", 1, 2, "former", null, "1950", "1960"],
+    [2, "partner", 3, 4, "widowed", null, "1952", "about 2016"],
+    [3, "partner", 5, 6, "partner", null, "1990", "1995"],
+  ] });
+  const back = parseGedcom(text).links.filter((l) => l.kind === "partner").map((l) => [l.subtype, l.start, l.end]);
+  assert.deepEqual(back, [["former", "1950", "1960"], ["widowed", "1952", "about 2016"], ["partner", "1990", "1995"]]);
+});

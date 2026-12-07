@@ -30,7 +30,7 @@ export function parseLines(text) {
     let value = m[4] ?? "";
     if (tag === "CONT" || tag === "CONC") {
       const parent = stack[level - 1];
-      if (parent) parent.value = (parent.value || "") + (tag === "CONT" ? "\n" : "") + value;
+      if (parent) parent.value = (parent.value || "") + (tag === "CONT" ? "\n" : "") + value.replace(/@@/g, "@");
       continue;
     }
     // "@@" in a value is an escaped "@".
@@ -164,7 +164,8 @@ export function parseGedcom(text) {
   const addLink = (l) => { const k = `${l.kind}:${l.a}:${l.b}`; if (l.a !== l.b && !linkKey.has(k)) { linkKey.add(k); links.push(l); } };
   for (const r of roots) {
     if (r.tag !== "FAM" || !r.xref) continue;
-    const parents = [ptr(val(r, "HUSB")), ptr(val(r, "WIFE"))].map((x) => x && byXref.get(x)).filter(Boolean);
+    const husb = byXref.get(ptr(val(r, "HUSB"))), wife = byXref.get(ptr(val(r, "WIFE")));
+    const parents = [husb, wife].filter(Boolean);
     // 7.0 can list more than one HUSB/WIFE as alternatives; only the first of each counts.
     const marr = kid(r, "MARR"), div = kid(r, "DIV") || kid(r, "ANUL");
     const status = String(val(r, "_STAT") || val(r, "_MSTAT") || val(r, "_STATUS") || "").toLowerCase();
@@ -174,7 +175,9 @@ export function parseGedcom(text) {
     else if (marr && /partner|civil|common/.test(String(val(marr, "TYPE") || "").toLowerCase())) subtype = "partner";
     else if (/widow/.test(status)) subtype = "widowed";
     const couple = !/not a couple|no relationship/.test(status); // two parents who never were (written by toGedcom)
-    const fam = { xref: r.xref, parents: parents.map((p) => p.ref), children: [], subtype, start: marr ? gedcomDate(val(marr, "DATE")) : null, end: div ? gedcomDate(val(div, "DATE")) : null };
+    const ended = kids(r, "EVEN").find((e) => /^end/i.test(val(e, "TYPE") || "")); // toGedcom's end of a couple that wasn't a divorce
+    const endDate = div ? gedcomDate(val(div, "DATE")) : ended ? gedcomDate(val(ended, "DATE")) : null;
+    const fam = { xref: r.xref, parents: parents.map((p) => p.ref), children: [], subtype, start: marr ? gedcomDate(val(marr, "DATE")) : null, end: endDate };
     if (parents.length === 2 && couple) addLink({ kind: "partner", a: parents[0].ref, b: parents[1].ref, subtype, start: fam.start, end: fam.end });
     for (const c of kids(r, "CHIL")) {
       const child = byXref.get(ptr(c.value));
@@ -182,8 +185,9 @@ export function parseGedcom(text) {
       fam.children.push(child.ref);
       // How the child belongs to each parent: Ancestry's _FREL/_MREL on CHIL, else the child's own FAMC PEDI.
       const own = child.famc.find((f) => f.fam === r.xref)?.pedi;
-      const rel = { [parents[0]?.ref]: pedi(val(c, "_FREL")), [parents[1]?.ref]: pedi(val(c, "_MREL")) };
-      for (const p of parents) addLink({ kind: "parent", a: p.ref, b: child.ref, subtype: rel[p.ref] || own || "birth" });
+      // By who is HUSB and who is WIFE, not by position: a family with only a mother has her as the only parent.
+      const rel = new Map([[husb?.ref, pedi(val(c, "_FREL"))], [wife?.ref, pedi(val(c, "_MREL"))]]);
+      for (const p of parents) addLink({ kind: "parent", a: p.ref, b: child.ref, subtype: rel.get(p.ref) || own || "birth" });
     }
     families.push(fam);
   }
@@ -426,6 +430,8 @@ export function toGedcom({ people, links, source = "Family Photo Gallery", title
       if (c.subtype === "partner") { line(2, "TYPE", "Partners"); line(1, "_STAT", "Partners"); }
       if (c.subtype === "former") { line(1, "DIV", c.end ? undefined : "Y"); if (c.end) line(2, "DATE", toGedcomDate(c.end)); }
       if (c.subtype === "widowed") line(1, "_STAT", "Widowed");
+      // Any other couple that ended (widowed, partners who parted): GEDCOM has no tag, so a family event "Ended".
+      if (c.subtype !== "former" && c.end && toGedcomDate(c.end)) { line(1, "EVEN"); line(2, "TYPE", "Ended"); line(2, "DATE", toGedcomDate(c.end)); }
     }
     for (const k of f.kids) {
       line(1, "CHIL", I(k.id));
