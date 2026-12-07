@@ -194,6 +194,14 @@ export function treeDots(ix, group, { year = () => null, photos = () => 0, dx = 
   const inGroup = new Set(group);
   const root = treeRoot(ix, group, { year, photos });
   const { gen } = generations(ix, root);
+  // The walk can put a child level with or above a parent (say, a partner of someone a generation off). Push each
+  // such child below its lowest parent, so no parent line runs sideways or up. Bounded, in case the links loop.
+  for (let pass = 0, moved = true; moved && pass < group.length; pass++) {
+    moved = false;
+    for (const c of group) for (const p of parentsOf(ix, c)) {
+      if (inGroup.has(p) && gen.has(p) && (gen.get(c) ?? -Infinity) <= gen.get(p)) { gen.set(c, gen.get(p) + 1); moved = true; }
+    }
+  }
   // Order: a walk from the root, partners straight after their person, children in birth order.
   const seq = new Map();
   const visit = (x) => {

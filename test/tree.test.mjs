@@ -102,3 +102,10 @@ test("overview: trees biggest first, a smaller tree tied by friendship, everyone
   assert.deepEqual(o.pool, [13, 17], "16 isn't in the family tree");
   assert.equal(treeName([1, 2], (x) => ["", "Ann", "Bob"][x], 1), "Ann's family");
 });
+
+test("tree dots: a child always sits below every parent, even when the walk reaches them level or above", () => {
+  // 70 is parent of 71; 71's partner 72 is 70's parent. The walk from either end puts someone level with a parent.
+  const odd = indexLinks([[1, "parent", 70, 71, "birth"], [2, "partner", 71, 72, "married"], [3, "parent", 72, 70, "birth"]]);
+  const { dots } = treeDots(odd, [70, 71, 72], { year: () => null, dx: 60 });
+  for (const [p, c] of [[70, 71], [72, 70]]) assert.ok(dots.get(c).y > dots.get(p).y, `${c} below ${p}`);
+});
