@@ -31,6 +31,18 @@ export function partnersInOrder(ix, id, year = () => null) {
   return list.sort((a, b) => (a.link ? 0 : 1) - (b.link ? 0 : 1) || a.y - b.y || a.id - b.id).map(({ y, ...p }) => p);
 }
 
+const MAX_DEPTH = 12;
+/** child, grandchild, great-grandchild, great-great-grandchild, 3× great-grandchild… */
+export function descendantWord(depth) {
+  if (depth <= 1) return "child";
+  if (depth === 2) return "grandchild";
+  return depth <= 4 ? `${"great-".repeat(depth - 2)}grandchild` : `${depth - 2}× great-grandchild`;
+}
+function descendantHeading(depth) {
+  const w = descendantWord(depth).replace(/child$/, "children");
+  return w[0].toUpperCase() + w.slice(1);
+}
+
 const byYear = (year) => (a, b) => (year(a) ?? 9999) - (year(b) ?? 9999) || a - b;
 
 /**
@@ -93,24 +105,40 @@ export function focusLayout(ix, id, { year = () => null } = {}) {
   groups.unshift({ k: 0, src: [colX(0) + CW, 0], kids: kids.filter((c) => !parentsOf(ix, c).some((q) => q !== id)) });
   for (const g of groups) g.kids.sort(byYear(year));
   const used = groups.filter((g) => g.kids.length);
-  const hOf = (c) => Math.max(1, childrenOf(ix, c).length) * (CH + 12);
-  const total = used.reduce((n, g) => n + g.kids.reduce((m, c) => m + hOf(c), 0), 0) + Math.max(0, used.length - 1) * 22;
+  // Descendants to full depth: each person gets the height of everyone below them, and sits in the middle of it.
+  // (seen guards against a loop in bad data; MAX_DEPTH keeps a runaway tree on the page.)
+  const seen = new Set([id]);
+  const below = (c, depth) => (depth < MAX_DEPTH ? childrenOf(ix, c).filter((k) => !seen.has(k)).sort(byYear(year)) : []);
+  const heights = new Map(), under = new Map(); // under: the children counted in each person's height
+  const hOf = (c, depth) => {
+    if (heights.has(c)) return heights.get(c);
+    seen.add(c);
+    const ks = below(c, depth);
+    under.set(c, ks);
+    const h = ks.length ? ks.reduce((n, k) => n + hOf(k, depth + 1), 0) : CH + 12;
+    heights.set(c, h);
+    return h;
+  };
+  for (const g of used) g.kids = g.kids.filter((c) => !seen.has(c) && (hOf(c, 1), true));
+  used.splice(0, used.length, ...used.filter((g) => g.kids.length));
+  const total = used.reduce((n, g) => n + g.kids.reduce((m, c) => m + heights.get(c), 0), 0) + Math.max(0, used.length - 1) * 22;
   const mid = used.length ? used.reduce((n, g) => n + g.src[1], 0) / used.length : 0;
   let y0 = mid - total / 2;
+  const lay = (c, depth, top, k, from) => {
+    const h = heights.get(c), cy = top + h / 2 - CH / 2, x = colX(depth) + k;
+    line(from(x, cy + CH / 2));
+    card(c, x, cy, descendantWord(depth), { depth });
+    let t = top;
+    for (const kid of under.get(c)) {
+      lay(kid, depth + 1, t, k, (kx, ky) => `M${x + CW},${cy + CH / 2}H${kx - 28}V${ky}H${kx}`);
+      t += heights.get(kid);
+    }
+  };
   used.forEach((g, gi) => {
+    const xm = colX(1) - 20 - gi * 12;
     for (const c of g.kids) {
-      const gk = childrenOf(ix, c).sort(byYear(year));
-      const h = hOf(c), cy = y0 + h / 2 - CH / 2;
-      const c1 = colX(1) + g.k, c2 = colX(2) + g.k;
-      const xm = colX(1) - 20 - gi * 12;
-      line(`M${g.src[0]},${g.src[1]}H${xm}V${cy + CH / 2}H${c1}`);
-      card(c, c1, cy, "child");
-      gk.forEach((k, j) => {
-        const ky = y0 + j * (CH + 12);
-        line(`M${c1 + CW},${cy + CH / 2}H${c2 - 28}V${ky + CH / 2}H${c2}`);
-        card(k, c2, ky, "grandchild");
-      });
-      y0 += h;
+      lay(c, 1, y0, g.k, (x, y) => `M${g.src[0]},${g.src[1]}H${xm}V${y}H${x}`);
+      y0 += heights.get(c);
     }
     y0 += 22;
   });
@@ -126,8 +154,9 @@ export function focusLayout(ix, id, { year = () => null } = {}) {
   });
 
   const top = Math.min(...cards.map((c) => c.y), ...actions.map((a) => a.y)) - 30;
-  for (const [t, k, role] of [["Grandparents", -2, "grandparent"], ["Parents", -1, "parent"], ["Children", 1, "child"], ["Grandchildren", 2, "grandchild"]])
+  for (const [t, k, role] of [["Grandparents", -2, "grandparent"], ["Parents", -1, "parent"]])
     if (cards.some((c) => c.role === role)) label(colX(k) + CW / 2, top, t);
+  for (let d = 1; cards.some((c) => c.depth === d); d++) label(colX(d) + CW / 2, top, descendantHeading(d));
   return { cards, lines, labels, actions, box: bounds(cards, actions, labels) };
 }
 

@@ -66,6 +66,17 @@ test("tree dots: a row per generation, children under their parents, partners si
   assert.ok(Math.abs(dots.get(3).x - mid) < 120, "Clara is under her parents");
 });
 
+test("focus view goes down every generation, each column headed", () => {
+  const deep = indexLinks([...rows, [40, "parent", 10, 40, "birth"], [41, "parent", 40, 41, "birth"]]);
+  const f = focusLayout(deep, 1, { year });
+  const at = (id) => f.cards.find((c) => c.id === id);
+  assert.deepEqual([3, 5, 10, 40, 41].map((x) => at(x).role), ["child", "grandchild", "great-grandchild", "great-great-grandchild", "3× great-grandchild"]);
+  assert.ok(at(3).x < at(5).x && at(5).x < at(10).x && at(10).x < at(40).x && at(40).x < at(41).x);
+  const heads = f.labels.map((l) => l.text);
+  for (const t of ["Children", "Grandchildren", "Great-grandchildren", "Great-great-grandchildren", "3× great-grandchildren"]) assert.ok(heads.includes(t), t);
+  for (const a of f.cards) for (const b of f.cards) if (a !== b) assert.ok(Math.abs(a.x - b.x) >= CW || Math.abs(a.y - b.y) >= 56, `${a.id} and ${b.id} overlap`);
+});
+
 test("tree dots: an in-law's parents sit over their child, not off at the edge; one family per set of parents", () => {
   // 20 + 21 are Frank's parents (no partner link between them): Frank married in, so they have nothing above them.
   const more = indexLinks([...rows, [30, "parent", 20, 6, "birth"], [31, "parent", 21, 6, "birth"]]);
