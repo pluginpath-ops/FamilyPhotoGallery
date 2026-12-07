@@ -342,6 +342,7 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
   const canRotate = me.can_upload || me.is_admin;
   const actions = h("div.info-actions",
     downloadButtons(photo),
+    otherSizes(photo),
     h("div.tool-group",
       // Changes still waiting are saved first.
       canRotate ? iconButton("rotl", "Rotate left", async () => { await flush(id); if (await rotate(photo, -1)) { onChange(); afterRotate(photo, onChange); } }) : null,
@@ -439,6 +440,23 @@ function downloadButtons(photo) {
     kind || photo.source_ext ? h("small.muted.dl-note", photo.source_ext
       ? `The ${photo.source_ext.toUpperCase()} file is kept exactly as taken, but it can't carry the details (date, people, place). The JPEGs have them written in.`
       : `${kind} can't carry the details (date, people, place), so the original is the file as uploaded. The HD and SD JPEGs have them written in, and so does metadata.json in a ZIP.`) : null);
+}
+
+/**
+ * Phones: "Other sizes" with three actions, each with the real file size: Download (the original), and View
+ * Original / View HD, which open the JPEG in a new tab. (The fuller set of buttons above is for wide screens.)
+ * A PNG, GIF, WebP or AVIF original can't be shown by a browser, so only HD can be viewed.
+ */
+function otherSizes(photo) {
+  const s = photo.sizes || {};
+  const kind = photo.original_ext !== "jpg" ? photo.original_ext : null;
+  const view = (size, label, bytes) => h("a.button.dl-view", { href: `/api/photos/${photo.id}/download?size=${size}&inline=1`, target: "_blank", rel: "noopener" },
+    h("span", label), bytes ? h("small", fmtBytes(bytes)) : null);
+  return h("div.field.dl-more", h("span.lbl", "Other sizes"),
+    h("div.dl-group",
+      h("button.dl-btn.primary", { type: "button", onclick: () => downloadOne(photo.id, "original") }, h("span", "Download"), s.original ? h("small", fmtBytes(s.original)) : null),
+      kind ? null : view("original", "View Original", s.original),
+      s.display ? view("display", "View HD", s.display) : null));
 }
 
 /** What a view-only visitor sees: the information, as text, and the download buttons. */
