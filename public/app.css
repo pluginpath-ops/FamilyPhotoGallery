@@ -331,7 +331,7 @@ dialog.dlg { border: 1px solid var(--line); border-radius: 14px; padding: 0; wid
 dialog.dlg::backdrop { background: rgba(0,0,0,.45); }
 dialog.dlg form { padding: 1.125rem; display: grid; gap: 0.75rem; }
 dialog.dlg h2 { margin: 0; font-size: 1.125rem; }
-.dlg-body { display: grid; gap: 0.625rem; max-height: 65vh; overflow: auto; }
+.dlg-body { display: grid; gap: 0.625rem; max-height: 65vh; overflow: auto; outline: none; } /* scrollable, so the browser can focus it: no ring around the whole body */
 .dlg-body p { margin: 0; }
 .dlg-body progress { width: 100%; }
 .dlg-actions { display: flex; gap: 0.5rem; justify-content: flex-end; flex-wrap: wrap; }
@@ -835,11 +835,16 @@ a.button { display: inline-block; text-decoration: none; color: inherit; }
 .family-svg .bubble rect { fill: color-mix(in srgb, var(--ok) 9%, var(--bg)); stroke: color-mix(in srgb, var(--ok) 60%, var(--line)); }
 .family-svg .bubble { cursor: pointer; }
 /* Edit family… */
-.family-edit section { margin-bottom: 1rem; }
-.family-edit h3 { margin: 0 0 0.375rem; font-size: 0.9375rem; }
+/* A firm line above each section, faint ones between people. */
+.family-edit section { padding: 0.75rem 0 0.875rem; border-top: 1px solid var(--line); }
+.family-edit section:first-child { border-top: 0; padding-top: 0; }
+.fe-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.25rem 0.75rem; min-height: 2.25rem; margin-bottom: 0.125rem; }
+.family-edit h3 { margin: 0; font-size: 0.9375rem; }
+.fe-with select { width: 11rem; padding-top: 0.3rem; padding-bottom: 0.3rem; }
 dialog.dlg:has(.family-edit) { width: min(42rem, calc(100% - 1.5rem)); }
 /* Every row: name | how | ×, so the dropdowns and × line up down the whole dialog; a couple's dates go underneath. */
-.fe-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(9rem, 12.5rem) 1.875rem; align-items: center; gap: 0.375rem 0.625rem; padding: 0.375rem 0; border-bottom: 1px solid var(--line); }
+.fe-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(9rem, 12.5rem) 1.875rem; align-items: center; gap: 0.375rem 0.625rem; padding: 0.375rem 0; }
+.fe-row + .fe-row { border-top: 1px solid color-mix(in srgb, var(--line) 45%, transparent); }
 .fe-row > a { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fe-row select { width: 100%; padding-top: 0.375rem; padding-bottom: 0.375rem; }
 .fe-row > label.inline { justify-self: stretch; }

@@ -11,12 +11,16 @@ const WORDS = {
   partner: { married: "married", partner: "partners (not married)", former: "divorced or separated", widowed: "widowed" },
 };
 
-/** Resolves true if anything changed. */
+/** Resolves true if anything changed. Clicking a name in it moves the dialog on to that person's family. */
 export async function editFamilyDialog(id) {
   await Promise.all([loadPeople(), loadFamily()]);
   let changed = false;
   const body = h("div.family-edit");
-  const draw = () => clear(body, sections());
+  const draw = () => {
+    clear(body, sections());
+    const t = body.closest("dialog")?.querySelector("h2");
+    if (t) t.textContent = `${personName(id)}'s family`;
+  };
 
   async function save(link, message) {
     try {
@@ -35,7 +39,8 @@ export async function editFamilyDialog(id) {
       SUBTYPES[kind].map((s) => h("option", { value: s, selected: s === (link.subtype || SUBTYPES[kind][0]) }, WORDS[kind][s])));
     const remove = (link, who, what) => h("button.x-btn", { type: "button", title: `Remove ${who} as ${what}`, "aria-label": `Remove ${who} as ${what}`,
       onclick: () => save({ kind: link.kind, a: link.a, b: link.b, remove: true }, `${who} is no longer ${what}`) }, "×");
-    const name = (x) => h("a", { href: `#/people/family?focus=${x}`, onclick: () => document.querySelector("dialog.dlg[open]")?.close() }, personName(x));
+    const name = (x) => h("a", { href: `#/people/family?focus=${x}`, title: `Edit ${personName(x)}'s family`, onclick: (e) => { e.preventDefault(); id = x; draw(); body.closest(".dlg-body")?.scrollTo(0, 0); } }, personName(x));
+    const head = (title, extra) => h("div.fe-head", h("h3", title), extra);
     const field = (label, value, onsave, placeholder) => {
       const input = h("input", { type: "text", value: value || "", placeholder, "aria-label": label, size: 12 });
       input.addEventListener("change", () => onsave(input.value.trim()));
@@ -52,22 +57,21 @@ export async function editFamilyDialog(id) {
     const me = personName(id);
 
     return [
-      h("section", h("h3", "Parents"),
+      h("section", head("Parents", parents.length >= 2 ? h("span.muted.small", "Two parents · remove one to add another") : null),
         parents.map(({ id: p, link }) => h("div.fe-row", name(p), sub("parent", link, (v) => save(full(link, { subtype: v }))), remove(link, personName(p), `${me}'s parent`))),
         parents.length < 2 ? picker("Add a parent", taken, (p) => {
           const problem = parentLinkProblem(ix, p, id);
           if (problem) { toast(problem, { error: true }); return; }
           save({ kind: "parent", a: p, b: id, subtype: "birth" }, `${personName(p)} added as ${me}'s parent`);
-        }) : h("p.muted.small", "Two parents. Remove one to add another.")),
-      h("section", h("h3", "Partners and spouses"),
+        }) : null),
+      h("section", head("Partners and spouses"),
         partners.map(({ id: p, link }) => h("div.fe-row", name(p), sub("partner", link, (v) => save(full(link, { subtype: v }))),
           remove(link, personName(p), `${me}'s partner`),
           h("div.fe-dates", field("From", link.start, (v) => save(full(link, { start: v }))),
             link.subtype === "former" || link.subtype === "widowed" || link.end ? field("Until", link.end, (v) => save(full(link, { end: v }))) : null))),
         picker("Add a partner or spouse", taken, (p) => save({ kind: "partner", a: id, b: p, subtype: "married" }, `${personName(p)} added as ${me}'s partner`))),
-      h("section", h("h3", "Children"),
+      h("section", head("Children", withWhom(ix)),
         children.map(({ id: c, link }) => h("div.fe-row", name(c), sub("parent", link, (v) => save(full(link, { subtype: v }))), remove(link, personName(c), `${me}'s child`))),
-        withWhom(ix),
         picker("Add a child", taken, async (c) => {
           const other = Number(state.familyChildWith?.[id]) || null;
           for (const p of other ? [id, other] : [id]) {
@@ -77,7 +81,7 @@ export async function editFamilyDialog(id) {
           if (other) await api("/api/family/links", { method: "POST", body: { kind: "parent", a: other, b: c, subtype: "birth" } }).catch((e) => toast(e.message, { error: true }));
           save({ kind: "parent", a: id, b: c, subtype: "birth" }, `${personName(c)} added as the child of ${me}${other ? ` and ${personName(other)}` : ""}`);
         })),
-      h("section", h("h3", "Friends"),
+      h("section", head("Friends"),
         friends.map(({ id: f, link }) => h("div.fe-row", name(f), field("As", link.label, (v) => save(full(link, { label: v })), "friend"), remove(link, personName(f), `${me}'s friend`))),
         picker("Add a friend", taken, (f) => save({ kind: "friend", a: id, b: f }, `${personName(f)} added as ${me}'s friend`))),
       h("p.muted.small", "Every change can be undone from the edit log."),
@@ -90,7 +94,7 @@ export async function editFamilyDialog(id) {
     if (!options.length) return null;
     state.familyChildWith ||= {};
     if (!(id in state.familyChildWith)) state.familyChildWith[id] = String(options.find((p) => p.link.subtype === "married")?.id ?? options[options.length - 1].id);
-    return h("label.inline", h("span", "New children are with"), h("select", { onchange: (e) => { state.familyChildWith[id] = e.target.value; } },
+    return h("label.inline.fe-with", h("span", "New children are with"), h("select", { onchange: (e) => { state.familyChildWith[id] = e.target.value; } },
       options.map((p) => h("option", { value: String(p.id), selected: String(p.id) === state.familyChildWith[id] }, personName(p.id))),
       h("option", { value: "", selected: state.familyChildWith[id] === "" }, "nobody else here")));
   }
