@@ -756,6 +756,7 @@ a.button { display: inline-block; text-decoration: none; color: inherit; }
 .warn { color: var(--prov); margin: 0; }
 .import-table td { min-width: 14rem; }
 .import-table select { max-width: 100%; }
+.import-table tr.group th { text-align: left; padding-top: 0.875rem; font-size: 0.8125rem; font-weight: 600; color: var(--fg-2); border-bottom: 1px solid var(--line); }
 .import-table tr.skip td:first-child { opacity: .6; }
 .import-table tr.match td:first-child strong { color: var(--accent); }
 .import-table tr.guess td:first-child strong { color: var(--prov); }

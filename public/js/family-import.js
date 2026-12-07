@@ -97,6 +97,19 @@ export async function renderFamilyAdmin(body) {
       if (ignoreScope) return { mode: "new" };
       return scope === "all" || inScope.has(ref) ? { mode: "new" } : { mode: "skip" };
     }
+    // Least sure first, so what needs a look comes before what can just be accepted. Worked out once, from the
+    // suggestions, so rows don't jump while choices are made.
+    const GROUPS = ["Two people in the file linked to the same person here: pick one", "Has possible matches here: choose one, or add as new",
+      "Guessed from a first name: check", "Nobody like them here: added as new", "Matched by name", "Imported before"];
+    const picks = new Map();
+    for (const s of sugg.values()) if (s.pick) picks.set(s.pick, (picks.get(s.pick) || 0) + 1);
+    const rankOf = new Map(g.people.map((p) => {
+      const s = sugg.get(p.ref);
+      const why = s.pick && s.candidates.find((c) => c.id === s.pick)?.why;
+      return [p.ref, s.pick && picks.get(s.pick) > 1 ? 0 : !s.pick ? (s.candidates.length ? 1 : 3) : s.guess ? 2 : why === "imported before" ? 5 : 4];
+    }));
+    const fileOrder = new Map(g.people.map((p, i) => [p.ref, i]));
+    const sorted = g.people.slice().sort((a, b) => rankOf.get(a.ref) - rankOf.get(b.ref) || fileOrder.get(a.ref) - fileOrder.get(b.ref));
     const recompute = () => { inScope = scope === "near" ? nearby(g.links, matchedRefs(), 2) : scope === "matched" ? new Set(matchedRefs()) : new Set(g.people.map((p) => p.ref)); };
 
     const filter = h("input", { type: "search", placeholder: "Find someone in the file", oninput: () => { page = 0; draw(); } });
@@ -146,7 +159,7 @@ export async function renderFamilyAdmin(body) {
     }
     function draw() {
       const q = filter.value.trim().toLowerCase();
-      const list = g.people.filter((p) => {
+      const list = sorted.filter((p) => {
         if (q && !`${p.name} ${p.aliases.join(" ")}`.toLowerCase().includes(q)) return false;
         const d = decide(p.ref);
         if (show.value === "offer") return d.mode !== "match" && sugg.get(p.ref).candidates.length;
@@ -155,7 +168,12 @@ export async function renderFamilyAdmin(body) {
       });
       const pages = Math.max(1, Math.ceil(list.length / PAGE));
       page = Math.min(page, pages - 1);
-      clear(rows, list.slice(page * PAGE, page * PAGE + PAGE).map((p) => h(`tr.${decide(p.ref).mode}${decide(p.ref).guess ? ".guess" : ""}`, h("td", label(p)), h("td", choice(p)))));
+      let last = null;
+      clear(rows, list.slice(page * PAGE, page * PAGE + PAGE).flatMap((p) => {
+        const r = rankOf.get(p.ref), head = r !== last ? h("tr.group", h("th", { colspan: 2 }, GROUPS[r])) : null;
+        last = r;
+        return [head, h(`tr.${decide(p.ref).mode}${decide(p.ref).guess ? ".guess" : ""}`, h("td", label(p)), h("td", choice(p)))];
+      }).filter(Boolean));
       clear(pager, pages > 1 ? [h("button", { type: "button", disabled: page === 0, onclick: () => { page--; draw(); } }, "Previous"),
         h("span.muted", `${page + 1} of ${pages} (${list.length} people)`),
         h("button", { type: "button", disabled: page >= pages - 1, onclick: () => { page++; draw(); } }, "Next")] : h("span.muted", `${list.length} people`));
