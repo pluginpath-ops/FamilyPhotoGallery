@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const css = readFileSync(new URL("../public/app.css", import.meta.url), "utf8");
-const phone = css.slice(css.indexOf("@media (max-width: 860px) {\n  .lb { flex-direction"));
+const phone = css.slice(css.indexOf("@media (max-width: 860px) and (orientation: portrait) {\n  .lb { flex-direction"));
 const block = (sel) => [...phone.slice(0, phone.indexOf("\n}\n")).matchAll(new RegExp(`^\\s*${sel} \\{([^}]*)\\}`, "gm"))].map((m) => m[1]).join(" ");
 
 test("phone viewer: the photo column can shrink below the photo's height", () => {
@@ -60,13 +60,13 @@ test("the pane builds the Other sizes block and the lightbox the hide button", (
   assert.match(editor, /Math\.max\(photo\.width, photo\.height\) > 2048\) \? view\("display", "View HD"/); // only when there is a real HD copy
 });
 
-test("phone edit pane with the keyboard up or on its side: the panel takes nearly the whole short screen, and focused fields scroll clear of the header", () => {
-  assert.match(css, /@media \(max-width: 860px\) and \(max-height: 520px\) \{\s*\.lb-info \{ max-height: calc\(100vh - 3\.5rem\); max-height: calc\(100dvh - 3\.5rem\)/);
+test("phone edit pane with the keyboard up (portrait): the panel takes nearly the whole short screen, and focused fields scroll clear of the header", () => {
+  assert.match(css, /@media \(max-width: 860px\) and \(orientation: portrait\) and \(max-height: 520px\) \{\s*\.lb-info \{ max-height: calc\(100vh - 3\.5rem\); max-height: calc\(100dvh - 3\.5rem\)/);
   assert.match(block("\\.lb-info"), /scroll-padding-top/);
 });
 
-test("phone on its side (any width, touch): the edit panel is full screen, with its header, and the header scrolls away when the keyboard leaves almost no room", () => {
-  assert.match(css, /@media \(orientation: landscape\) and \(max-height: 520px\) and \(pointer: coarse\), \(max-width: 860px\) and \(orientation: landscape\) and \(max-height: 520px\) \{\s*\.lb\.info-open \.lb-info \{ position: fixed; inset: 0;/);
-  assert.match(css, /max-height: 300px\) and \(pointer: coarse\)[^{]*\{\s*\.lb-sheet-head \{ position: static;/);
-  assert.match(readFileSync(new URL("../public/js/lightbox.js", import.meta.url), "utf8"), /\(orientation: landscape\) and \(max-height: 520px\) and \(pointer: coarse\)/);
+test("phone on its side keeps the side panel: the phone layout is portrait only", () => {
+  assert.match(css, /@media \(max-width: 860px\) and \(orientation: portrait\) \{\n  \.lb \{ flex-direction: column; \}/);
+  assert.match(readFileSync(new URL("../public/js/lightbox.js", import.meta.url), "utf8"), /matchMedia\("\(max-width: 860px\) and \(orientation: portrait\)"\)/);
+  assert.doesNotMatch(css, /orientation: landscape/);
 });

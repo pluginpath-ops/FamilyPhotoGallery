@@ -118,8 +118,8 @@ export class Lightbox {
     this.el.classList.toggle("info-open", open);
   }
 
-  // A phone: narrow, or on its side (short; wide phones are over 860px that way) with touch.
-  phone() { return matchMedia("(max-width: 860px), (orientation: landscape) and (max-height: 520px) and (pointer: coarse)").matches; }
+  // A phone held upright (on its side it gets the desktop layout, with the side panel).
+  phone() { return matchMedia("(max-width: 860px) and (orientation: portrait)").matches; }
 
   /** Open the panel at one field ("date_text", "people", "place"), ready to type. */
   editField(key) {
