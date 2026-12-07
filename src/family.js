@@ -248,8 +248,13 @@ export async function importPeople(request, env, device) {
     if (!row) {
       const name = text(p.name, 100);
       if (!name) throw new HttpError(400, "Name required");
-      row = await db.prepare("INSERT INTO people (name, aliases, created_by, ext_ref) VALUES (?, ?, ?, ?) RETURNING *").bind(name, text(p.aliases, 500) || "", device.id, ref).first();
-      stmts.push(editStmt(db, device, "person", row.id, "create", null, name, batch));
+      // The person and their "create" edit go in together, so undoing the import always finds everyone it added.
+      const [made] = await db.batch([
+        db.prepare("INSERT INTO people (name, aliases, created_by, ext_ref) VALUES (?, ?, ?, ?) RETURNING *").bind(name, text(p.aliases, 500) || "", device.id, ref),
+        db.prepare("INSERT INTO edits (entity, entity_id, field, old_value, new_value, device_id, author_name, status, batch) VALUES ('person', last_insert_rowid(), 'create', ?, ?, ?, ?, ?, ?)")
+          .bind(JSON.stringify(null), JSON.stringify(name), device.id, device.name, editStatus(device), batch),
+      ]);
+      row = made.results[0];
       created++;
     } else if (!row.ext_ref) {
       // An edit like any other, so undoing the import forgets the match too (and a re-import asks afresh).

@@ -22,14 +22,17 @@ export async function editFamilyDialog(id) {
     if (t) t.textContent = `${personName(id)}'s family`;
   };
 
+  /** Resolves true if saved. */
   async function save(link, message) {
+    let ok = false;
     try {
       await api("/api/family/links", { method: "POST", body: link });
-      changed = true;
-      await loadFamily();
+      changed = ok = true;
       if (message) toast(message);
     } catch (e) { toast(e.message, { error: true }); }
+    try { await loadFamily(); } catch {}
     draw();
+    return ok;
   }
 
   function sections() {
@@ -78,8 +81,15 @@ export async function editFamilyDialog(id) {
             const problem = parentLinkProblem(ix, p, c);
             if (problem) { toast(`${personName(p)}: ${problem}`, { error: true }); return; }
           }
-          if (other) await api("/api/family/links", { method: "POST", body: { kind: "parent", a: other, b: c, subtype: "birth" } }).catch((e) => toast(e.message, { error: true }));
-          save({ kind: "parent", a: id, b: c, subtype: "birth" }, `${personName(c)} added as the child of ${me}${other ? ` and ${personName(other)}` : ""}`);
+          // The other parent first; if that's refused, nothing is added (not a child with only one of the two).
+          const had = other && parentsOf(ix, c).includes(other);
+          if (other) {
+            try { await api("/api/family/links", { method: "POST", body: { kind: "parent", a: other, b: c, subtype: "birth" } }); changed = true; }
+            catch (e) { toast(`${personName(other)}: ${e.message}`, { error: true }); return; }
+          }
+          const ok = await save({ kind: "parent", a: id, b: c, subtype: "birth" }, `${personName(c)} added as the child of ${me}${other ? ` and ${personName(other)}` : ""}`);
+          // This one refused after the other parent was added: take that back too, so it's both or neither.
+          if (!ok && other && !had) { await api("/api/family/links", { method: "POST", body: { kind: "parent", a: other, b: c, remove: true } }).catch(() => {}); await loadFamily().catch(() => {}); draw(); }
         })),
       h("section", head("Friends"),
         friends.map(({ id: f, link }) => h("div.fe-row", name(f), field("As", link.label, (v) => save(full(link, { label: v })), "friend"), remove(link, personName(f), `${me}'s friend`))),
