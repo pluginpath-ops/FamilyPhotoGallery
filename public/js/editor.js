@@ -456,7 +456,7 @@ function otherSizes(photo) {
     h("div.dl-group",
       h("button.dl-btn.primary", { type: "button", onclick: () => downloadOne(photo.id, "original") }, h("span", "Download"), s.original ? h("small", fmtBytes(s.original)) : null),
       kind ? null : view("original", "View Original", s.original),
-      s.display ? view("display", "View HD", s.display) : null));
+      s.display && (kind || Math.max(photo.width, photo.height) > 2048) ? view("display", "View HD", s.display) : null));
 }
 
 /** What a view-only visitor sees: the information, as text, and the download buttons. */

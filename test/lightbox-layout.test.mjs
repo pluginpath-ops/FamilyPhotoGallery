@@ -56,4 +56,6 @@ test("the pane builds the Other sizes block and the lightbox the hide button", (
   assert.match(editor, /"View HD"/);
   assert.match(editor, /target: "_blank"/);
   assert.match(lb, /toggleBare/);
+  assert.match(lb, /dragScrollFacts/); // a mouse drags the prompts row sideways
+  assert.match(editor, /Math\.max\(photo\.width, photo\.height\) > 2048\) \? view\("display", "View HD"/); // only when there is a real HD copy
 });

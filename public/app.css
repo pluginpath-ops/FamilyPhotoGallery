@@ -287,7 +287,7 @@ body.has-selbar { --bottom-h: 0px; }
   /* Edit moves down beside the prompts; they scroll sideways rather than wrapping to a second line. */
   .lb-top .lb-edit, .lb-top .lb-dl { display: none; }
   .lb-edit-cap { display: inline-flex; pointer-events: auto; margin-left: 0; }
-  .lb-facts { flex: 0 1 auto; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; pointer-events: auto; }
+  .lb-facts { flex: 0 1 auto; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; pointer-events: auto; touch-action: pan-x; }
   .lb-facts::-webkit-scrollbar { display: none; }
   .lb-fact { flex: none; max-width: none; background: rgba(0,0,0,.5); }
   /* A button in the top right that hides everything but itself and ✕. */

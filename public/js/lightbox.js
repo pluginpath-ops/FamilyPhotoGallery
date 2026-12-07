@@ -486,7 +486,26 @@ export class Lightbox {
     this.applyZoom();
   }
 
+  /** A mouse can't swipe the row of prompts the way a finger does: let it drag the row sideways. */
+  dragScrollFacts() {
+    let drag = null, moved = false;
+    this.caption.addEventListener("pointerdown", (e) => {
+      const f = e.target.closest(".lb-facts");
+      if (!f || e.pointerType !== "mouse" || e.button !== 0) return;
+      drag = { f, x: e.clientX, left: f.scrollLeft }; moved = false;
+    });
+    window.addEventListener("pointermove", (e) => {
+      if (!drag) return;
+      const dx = e.clientX - drag.x;
+      if (Math.abs(dx) > 4) moved = true;
+      drag.f.scrollLeft = drag.left - dx;
+    });
+    window.addEventListener("pointerup", () => { drag = null; });
+    this.caption.addEventListener("click", (e) => { if (moved) { e.stopPropagation(); e.preventDefault(); moved = false; } }, true);
+  }
+
   setupGestures() {
+    this.dragScrollFacts();
     const pts = new Map();
     let start = null, lastTap = 0, pinch = null;
     const st = this.stage;
