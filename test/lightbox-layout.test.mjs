@@ -65,6 +65,8 @@ test("phone edit pane with the keyboard up or on its side: the panel takes nearl
   assert.match(block("\\.lb-info"), /scroll-padding-top/);
 });
 
-test("phone on its side: the edit panel is full screen", () => {
-  assert.match(css, /@media \(max-width: 860px\) and \(max-height: 520px\) and \(orientation: landscape\) \{\s*\.lb\.info-open \.lb-info \{ position: fixed; inset: 0;/);
+test("phone on its side (any width, touch): the edit panel is full screen, with its header, and the header scrolls away when the keyboard leaves almost no room", () => {
+  assert.match(css, /@media \(orientation: landscape\) and \(max-height: 520px\) and \(pointer: coarse\), \(max-width: 860px\) and \(orientation: landscape\) and \(max-height: 520px\) \{\s*\.lb\.info-open \.lb-info \{ position: fixed; inset: 0;/);
+  assert.match(css, /max-height: 300px\) and \(pointer: coarse\)[^{]*\{\s*\.lb-sheet-head \{ position: static;/);
+  assert.match(readFileSync(new URL("../public/js/lightbox.js", import.meta.url), "utf8"), /\(orientation: landscape\) and \(max-height: 520px\) and \(pointer: coarse\)/);
 });
