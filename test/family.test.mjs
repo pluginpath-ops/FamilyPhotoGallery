@@ -53,6 +53,34 @@ test("a child has at most two parents, and nobody becomes their own ancestor", a
   await link({ kind: "parent", a: id.Dan, b: id.Cat });
 });
 
+test("the family editor's set is saved all or none, as one batch, and undone together", async () => {
+  const { db, env, id, family, link } = site();
+  await link({ kind: "parent", a: id.Ann, b: id.Cat });
+  await link({ kind: "parent", a: id.Bob, b: id.Cat });
+  // Swap one parent for another in the same set: the removal counts first.
+  const r = await link({ links: [
+    { kind: "parent", a: id.Dan, b: id.Cat, subtype: "adopted" },
+    { kind: "parent", a: id.Bob, b: id.Cat, remove: true },
+    { kind: "partner", a: id.Ann, b: id.Dan, subtype: "married" },
+    { kind: "partner", a: id.Dan, b: id.Ann, subtype: "partner" }, // the last word on a pair wins
+  ] });
+  assert.equal(r.changed, 3);
+  assert.match(r.batch, /^fam-/);
+  assert.deepEqual(links(await family()).sort(), [["parent", id.Ann, id.Cat, "birth", null], ["parent", id.Dan, id.Cat, "adopted", null], ["partner", id.Ann, id.Dan, "partner", null]].sort());
+  assert.equal(db.raw.prepare("SELECT COUNT(*) AS n FROM edits WHERE batch = ?").get(r.batch).n, 3);
+  // One bad link (a third parent) and nothing in the set is saved, with who it was about.
+  const before = db.raw.prepare("SELECT COUNT(*) AS n FROM edits").get().n;
+  await assert.rejects(link({ links: [{ kind: "friend", a: id.Eve, b: id.Fay }, { kind: "parent", a: id.Eve, b: id.Cat }] }), /Eve and Cat: .*two parents/);
+  assert.equal(db.raw.prepare("SELECT COUNT(*) AS n FROM edits").get().n, before);
+  assert.equal((await family()).links.length, 3);
+  await assert.rejects(link({ links: Array.from({ length: 51 }, () => ({ kind: "friend", a: id.Eve, b: id.Fay })) }), /At most 50/);
+  // The admin undoes the whole save at once; it isn't listed as an import.
+  const undone = await (await undoImport(req({ batch: r.batch }), env, admin)).json();
+  assert.equal(undone.remaining, 0);
+  assert.deepEqual(links(await family()).sort(), [["parent", id.Ann, id.Cat, "birth", null], ["parent", id.Bob, id.Cat, "birth", null]].sort());
+  assert.equal((await (await listImports(env, admin)).json()).length, 0);
+});
+
 test("link edits are in the log and revert like any other edit, one at a time or a whole browser", async () => {
   const { db, env, id, family, link } = site();
   await link({ kind: "partner", a: id.Ann, b: id.Bob });

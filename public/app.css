@@ -417,6 +417,8 @@ div.actions button { padding: 0.25rem 0.625rem; min-height: 1.875rem; font-size:
 .edit-log li.reverted .new { text-decoration: line-through; }
 .edit-log .old { color: var(--fg-2); }
 .edit-log li small { color: var(--fg-2); }
+.edit-log li.save-head { background: none; border-top: 1px solid var(--line); border-radius: 0; padding: 0.625rem 0.5rem 0; }
+.edit-log li.in-save { margin-left: 1rem; }
 .trash { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: 0.75rem; }
 .trash-item { display: grid; gap: 0.375rem; }
 .trash-item img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; }

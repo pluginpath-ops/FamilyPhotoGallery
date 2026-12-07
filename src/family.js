@@ -61,10 +61,12 @@ export function cleanLink(l) {
 
 /**
  * Make each link (cleanLink's shape) what it says, as edits. A parent link that breaks the rules (a third parent, a
- * loop) fails the call when it's the only one, and is skipped with a reason in an import.
+ * loop) fails the call when it's the only one, and is skipped with a reason in an import. With `atomic` (a set saved
+ * from the family editor) any problem fails the whole call and the edits are written in one transaction: all or none.
+ * Removals count first, so a set can swap one parent for another.
  * Returns { changed, skipped: [{ kind, a, b, why }], ids: [relation ids, in order] }.
  */
-export async function applyLinks(env, device, list, { batch = null, rateLimit = true, skipBad = false } = {}) {
+export async function applyLinks(env, device, list, { batch = null, rateLimit = true, skipBad = false, atomic = false } = {}) {
   const db = env.DB;
   if (!list.length) return { changed: 0, skipped: [], ids: [] };
   const pids = [...new Set(list.flatMap((l) => [l.a, l.b]))];
@@ -78,12 +80,16 @@ export async function applyLinks(env, device, list, { batch = null, rateLimit = 
   const ix = indexLinks(parents.map((r) => [r.id, "parent", r.a, r.b]));
   const key = (l) => `${l.kind}:${l.a}:${l.b}`;
   const rows = new Map(existing.map((r) => [key(r), r]));
+  for (const l of list) {
+    if (l.kind !== "parent" || l.value || !rows.get(key(l))?.live) continue;
+    for (const [map, k, v] of [[ix.parents, l.b, l.a], [ix.children, l.a, l.b]]) if (map.has(k)) map.set(k, map.get(k).filter((x) => x.id !== v));
+  }
   const skipped = [], todo = [];
   for (const l of list) {
     const why = !ok.has(l.a) || !ok.has(l.b) ? "No such person"
       : l.value && l.kind === "parent" && !(rows.get(key(l))?.live) ? parentLinkProblem(ix, l.a, l.b) : null;
     if (why) {
-      if (list.length === 1 && !skipBad) throw new HttpError(why === "No such person" ? 404 : 409, why);
+      if ((list.length === 1 || atomic) && !skipBad) throw new HttpError(why === "No such person" ? 404 : 409, atomic ? `${await names(db, [l.a, l.b])}: ${why}` : why);
       skipped.push({ kind: l.kind, a: l.a, b: l.b, why });
       continue;
     }
@@ -111,7 +117,8 @@ export async function applyLinks(env, device, list, { batch = null, rateLimit = 
       db.prepare("UPDATE relations SET live = ?, subtype = ?, label = ?, start_text = ?, end_text = ? WHERE id = ?")
         .bind(l.value ? 1 : 0, l.value?.s ?? row.subtype ?? null, l.value?.l ?? null, l.value?.st ?? null, l.value?.en ?? null, row.id),
     ]);
-    await runBatches(db, [...stmts, bumpRev(db), forgetCachedJson(db, "family")], 50);
+    const all = [...stmts, bumpRev(db), forgetCachedJson(db, "family")];
+    if (atomic) await db.batch(all); else await runBatches(db, all, 50);
   }
   return { changed: changes.length, skipped, ids: todo.map((t) => t.row?.id ?? rows.get(key(t.l))?.id ?? null) };
 }
@@ -140,11 +147,27 @@ export async function moveLinks(env, device, from, into) {
   return r.skipped;
 }
 
-/** POST /api/family/links { kind, a, b, subtype?, label?, start?, end?, remove? } — add, change or remove one link. */
+const names = async (db, ids) => {
+  const { results } = await db.prepare(`SELECT id, name FROM people WHERE id IN (${placeholders(ids.length)})`).bind(...ids).all();
+  return ids.map((id) => results.find((r) => r.id === id)?.name || `#${id}`).join(" and ");
+};
+export const MAX_LINK_SET = 50;
+
+/**
+ * POST /api/family/links { kind, a, b, subtype?, label?, start?, end?, remove? } — add, change or remove one link; or
+ * { links: [those] } — the family editor's whole set, saved together (all or none) as one batch in the edit log.
+ */
 export async function setLink(request, env, device) {
-  const l = cleanLink(await body(request));
-  const r = await applyLinks(env, device, [l]);
-  return json({ ok: true, changed: r.changed > 0, id: r.ids[0] });
+  const b = await body(request);
+  if (!Array.isArray(b.links)) {
+    const r = await applyLinks(env, device, [cleanLink(b)]);
+    return json({ ok: true, changed: r.changed > 0, id: r.ids[0] });
+  }
+  if (b.links.length > MAX_LINK_SET) throw new HttpError(400, `At most ${MAX_LINK_SET} changes at once`);
+  const list = [...new Map(b.links.map(cleanLink).map((l) => [`${l.kind}:${l.a}:${l.b}`, l])).values()]; // the last word on each pair
+  const batch = `fam-${crypto.randomUUID()}`;
+  const r = await applyLinks(env, device, list, { batch, atomic: true });
+  return json({ ok: true, changed: r.changed, batch: r.changed ? batch : null });
 }
 
 /** Recompute links from their edit history (after a revert): the latest edit not reverted, else the first one's old value. */
@@ -215,7 +238,7 @@ export async function editPersonFamily(env, device, id, b) {
 }
 
 // ---------- GEDCOM import (the file is read in the browser: public/js/lib/gedcom.js) ----------
-const cleanBatch = (b) => { const s = String(b ?? ""); if (!/^ged-[0-9a-z-]{6,60}$/.test(s)) throw new HttpError(400, "Bad import id"); return s; };
+const cleanBatch = (b) => { const s = String(b ?? ""); if (!/^(ged|fam)-[0-9a-z-]{6,60}$/.test(s)) throw new HttpError(400, "Bad import id"); return s; };
 const cleanTag = (t) => String(t ?? "").replace(/[^\w.-]/g, "").slice(0, 40) || "ged";
 
 /**
@@ -293,11 +316,11 @@ export async function listImports(env, device) {
   requireAdmin(device);
   const { results } = await env.DB.prepare(`SELECT batch, MIN(created_at) AS at, MIN(author_name) AS who,
       SUM(entity = 'person' AND field = 'create') AS people, SUM(entity = 'relation') AS links,
-      SUM(status != 'reverted') AS live FROM edits WHERE batch IS NOT NULL GROUP BY batch ORDER BY at DESC LIMIT 50`).all();
+      SUM(status != 'reverted') AS live FROM edits WHERE batch LIKE 'ged-%' GROUP BY batch ORDER BY at DESC LIMIT 50`).all();
   return json(results);
 }
 
-/** POST /api/admin/family/import/undo { batch } — revert a whole import, in chunks: call again while `remaining` > 0. */
+/** POST /api/admin/family/import/undo { batch } — revert a whole import (or one save of the family editor), in chunks: call again while `remaining` > 0. */
 export async function undoImport(request, env, device) {
   requireAdmin(device);
   const batch = cleanBatch((await body(request)).batch);

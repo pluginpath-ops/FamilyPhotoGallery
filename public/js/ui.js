@@ -122,7 +122,11 @@ function moreBubble(box) {
 }
 
 /** Modal dialog. content: Node or array; buttons: [{ label, value, primary, danger }]. Resolves with the button value or null. */
-export function dialog(title, content, buttons = [{ label: "OK", value: true, primary: true }], { onOpen } = {}) {
+/**
+ * A modal dialog; resolves with the value of the button that closed it (null for Escape). `beforeClose(value)`, if
+ * given, runs first for every way of closing it (a button, Escape) and keeps it open by resolving false.
+ */
+export function dialog(title, content, buttons = [{ label: "OK", value: true, primary: true }], { onOpen, beforeClose } = {}) {
   return new Promise((resolve) => {
     const dlg = h("dialog.dlg");
     const body = h("div.dlg-body", content);
@@ -140,7 +144,22 @@ export function dialog(title, content, buttons = [{ label: "OK", value: true, pr
       const btn = buttons.find((b) => String(b.value) === v);
       resolve(btn ? btn.value : null);
     });
-    dlg.addEventListener("cancel", () => (dlg.returnValue = ""));
+    dlg.addEventListener("cancel", (e) => {
+      dlg.returnValue = "";
+      if (beforeClose) { e.preventDefault(); attempt(""); }
+    });
+    let busy = false;
+    const attempt = async (v) => {
+      if (busy) return;
+      busy = true;
+      form.querySelectorAll(".dlg-actions button").forEach((x) => { x.disabled = true; });
+      let ok = false;
+      try { ok = await beforeClose(buttons.find((x) => String(x.value) === v)?.value ?? null); } catch {}
+      busy = false;
+      form.querySelectorAll(".dlg-actions button").forEach((x) => { x.disabled = false; });
+      if (ok !== false) dlg.close(v);
+    };
+    if (beforeClose) form.addEventListener("submit", (e) => { e.preventDefault(); attempt(e.submitter?.value ?? ""); });
     dlg.showModal();
     window.dispatchEvent(new Event("dialog-opened"));
     onOpen?.(dlg);

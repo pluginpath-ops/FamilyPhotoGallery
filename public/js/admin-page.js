@@ -137,9 +137,19 @@ async function edits(body) {
     if (!on(e.new_value)) return [` unlinked ${who} (was `, h("span.old", val(e.old_value, e.field)), ")"];
     return [` changed ${who}: `, h("span.old", val(e.old_value, e.field)), " → ", h("span.new", val(e.new_value, e.field))];
   };
+  // One save of the family editor ("fam-…" batch) is a group: a heading over its edits, undone together.
+  const savedTogether = (e) => /^fam-/.test(e.batch || "");
+  const saveHead = (e, i) => {
+    if (!savedTogether(e) || list[i - 1]?.batch === e.batch) return null;
+    const all = list.filter((x) => x.batch === e.batch), live = all.filter((x) => x.status !== "reverted").length;
+    return h("li.save-head", h("div", h("strong", e.author_name || e.device_name || "Someone"), ` saved ${all.length} family change${all.length === 1 ? "" : "s"} together`),
+      live ? h("button", { onclick: async () => {
+        try { await untilDone("/api/admin/family/import/undo", { batch: e.batch }); toast("Undone"); edits(body); } catch (err) { toast(err.message, { error: true }); }
+      } }, live === all.length ? "Undo this save" : `Undo the other ${live}`) : null);
+  };
   clear(body,
     qs ? h("p", "Showing one browser's edits. ", h("a", { href: "#/admin/edits" }, "Show everyone")) : null,
-    list.length ? h("ul.edit-log", list.map((e) => h(`li.${e.status}`,
+    list.length ? h("ul.edit-log", list.flatMap((e, i) => [saveHead(e, i), h(`li.${e.status}${savedTogether(e) ? ".in-save" : ""}`,
       e.thumb_key ? h("a", { href: `#/?photo=${e.photo_id}` }, h("img", { src: `/img/${e.thumb_key}`, alt: "", loading: "lazy" })) : h("span.ph", "👤"),
       h("div",
         h("strong", e.author_name || e.device_name || "Someone"), ...(e.entity === "relation" ? relationText(e) : e.entity === "person" && e.field === "create" ? [` added “${val(e.new_value, e.field)}” as a person`] : [e.entity === "point" ? ` changed where ${e.person_name || "someone"} is: ` : ` changed ${e.entity === "person" ? `person “${e.person_name}” ` : e.entity === "face" ? "a face" : ""}${e.entity === "face" ? "" : e.field}: `,
@@ -147,7 +157,7 @@ async function edits(body) {
         h("br"), h("small", `${timeAgo(e.created_at)} · ${e.status}`)),
       e.status !== "reverted" ? h("button", {
         onclick: async () => { try { await api(`/api/admin/edits/${e.id}/revert`, { method: "POST" }); toast("Reverted"); edits(body); } catch (err) { toast(err.message, { error: true }); } },
-      }, "Revert") : null))) : h("p.muted", "No edits yet."));
+      }, "Revert") : null)])) : h("p.muted", "No edits yet."));
 }
 
 async function sharing(body) {
