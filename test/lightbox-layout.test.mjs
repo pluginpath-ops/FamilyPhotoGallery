@@ -74,3 +74,9 @@ test("phone on its side keeps the side panel: the phone layout is portrait only"
 test("desktop and landscape: the When/Who/Where prompts stack on the right, right-aligned", () => {
   assert.match(css, /@media \(min-width: 861px\), \(orientation: landscape\) \{\s*\.lb-caption \{ left: auto;[^}]*background: none;[^}]*\}\s*\.lb-facts \{[^}]*flex-direction: column; align-items: flex-end;/);
 });
+
+test("desktop and landscape: with the panel open, the photo's buttons move to the top of the panel", () => {
+  const lb = readFileSync(new URL("../public/js/lightbox.js", import.meta.url), "utf8");
+  assert.match(lb, /placeActions\(\) \{\s*if \(this\.infoOpen && !this\.phone\(\)\)/);
+  assert.match(css, /\.lb-info > \.lb-actions \{ position: sticky; top: 0;/);
+});

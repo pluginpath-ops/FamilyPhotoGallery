@@ -63,15 +63,19 @@ export class Lightbox {
     let drag = null;
     sheetHead.addEventListener("pointerdown", (e) => { if (!e.target.closest("button")) drag = e.clientY; });
     sheetHead.addEventListener("pointerup", (e) => { if (drag !== null && e.clientY - drag > 50) this.setInfo(false); drag = null; });
-    const top = h("div.lb-top",
-      iconButton("close", "Close (Esc)", () => this.o.onClose()),
-      h("span.spacer"),
+    // The buttons for this photo: over the photo's top right, or, with the panel open on a wide or landscape screen,
+    // along the top of the panel (placeActions), next to the thing they go with.
+    this.actions = h("div.lb-actions",
       this.starBtn = state.me?.viewer ? null : h("button.lb-star", { type: "button", title: "Star this photo (s)", onclick: () => this.toggleVote("star") }, icon("star"), h("span")),
       this.downBtn = state.me?.viewer ? null : h("button.lb-star.lb-down", { type: "button", title: "Thumbs down: nobody needs this one", onclick: () => this.toggleVote("down") }, icon("down"), h("span")),
       this.shareBtn = iconButton("share", "Share a view-only link to this photo", () => this.id && shareDialog(this.id)),
       iconButton("download", "Download", () => this.id && downloadOne(this.id), ".lb-dl"), // phones: Download is in the edit pane instead
       this.hdBtn = h("button.lb-hd", { type: "button", onclick: () => this.toggleHd() }, "HD"),
-      this.infoBtn = h("button.lb-edit", { type: "button", title: "Info and edit (i)", onclick: () => this.toggleInfo() }, icon("edit"), h("span", "Edit")),
+      this.infoBtn = h("button.lb-edit", { type: "button", title: "Info and edit (i)", onclick: () => this.toggleInfo() }, icon("edit"), h("span", "Edit")));
+    const top = this.top = h("div.lb-top",
+      iconButton("close", "Close (Esc)", () => this.o.onClose()),
+      h("span.spacer"),
+      this.actions,
       // Phones: hides everything but this button and the close button, and brings it all back.
       this.bareBtn = iconButton("eye", "Hide the buttons", () => this.toggleBare(), ".lb-bare-btn"));
     this.prevBtn = iconButton("left", "Previous", () => this.step(-1), ".lb-nav.prev");
@@ -81,6 +85,8 @@ export class Lightbox {
     this.el.append(h("div.lb-main", this.stage, top, this.markBar, this.prevBtn, this.nextBtn, this.caption), this.info);
     document.body.append(this.el);
     this.el.classList.toggle("info-open", this.infoOpen);
+    this.placeActions();
+    matchMedia("(max-width: 860px) and (orientation: portrait)").addEventListener("change", () => this.placeActions());
     try { this.hd = localStorage.getItem("lb-hd") === "1"; } catch { this.hd = false; }
     this.showHd();
     this.infoBtn.classList.toggle("on", this.infoOpen);
@@ -116,6 +122,13 @@ export class Lightbox {
     // Remembered on wide screens only: on a phone the sheet covers the photo, so each visit starts with it closed.
     if (!this.phone()) try { localStorage.setItem("lb-info", open ? "1" : "0"); } catch {}
     this.el.classList.toggle("info-open", open);
+    this.placeActions();
+  }
+
+  /** Star, thumbs down, share, download, HD and Edit: in the top bar, or along the top of the panel while it's open (not on an upright phone). */
+  placeActions() {
+    if (this.infoOpen && !this.phone()) { if (this.actions.parentNode !== this.info) this.info.prepend(this.actions); }
+    else if (this.actions.parentNode !== this.top) this.top.insertBefore(this.actions, this.bareBtn);
   }
 
   // A phone held upright (on its side it gets the desktop layout, with the side panel).

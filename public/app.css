@@ -225,6 +225,7 @@ body.has-selbar { --bottom-h: 0px; }
 .lb-thumb { filter: blur(2px); }
 .lb-stage:has(.lb-img.ready) .lb-thumb { visibility: hidden; }
 .lb-top { position: absolute; top: 0; left: 0; right: 0; display: flex; padding: 0.5rem; padding-top: max(0.5rem, env(safe-area-inset-top)); background: linear-gradient(rgba(0,0,0,.55), transparent); }
+.lb-actions { display: flex; align-items: center; }
 .lb-top .icon-btn { color: #fff; }
 .lb-top .icon-btn:hover { background: rgba(255,255,255,.15); }
 .lb-nav { position: absolute; top: 50%; transform: translateY(-50%); color: #fff; background: rgba(0,0,0,.35) !important; }
@@ -272,6 +273,17 @@ body.has-selbar { --bottom-h: 0px; }
   .lb-caption { left: auto; max-width: min(24rem, 45%); padding: 0 0.875rem 1rem; background: none; justify-content: flex-end; }
   .lb-facts { flex: 0 1 auto; flex-direction: column; align-items: flex-end; flex-wrap: nowrap; }
   .lb-fact { max-width: 100%; background: rgba(0,0,0,.5); }
+  /* With the panel open, the photo's buttons run along its top. */
+  .lb-info > .lb-actions { position: sticky; top: 0; z-index: 3; justify-content: flex-end; gap: 0.125rem; padding: 0.375rem 0.625rem; background: var(--bg); border-bottom: 1px solid var(--line); }
+  .lb-info > .lb-actions .icon-btn, .lb-info > .lb-actions .lb-star, .lb-info > .lb-actions .lb-hd { color: var(--fg); }
+  .lb-info > .lb-actions .icon-btn:hover, .lb-info > .lb-actions .lb-star:hover:not(:disabled) { background: var(--bg-3); }
+  .lb-info > .lb-actions .lb-star.on { color: #ffd34d; }
+  .lb-info > .lb-actions .lb-down.on { color: var(--danger); }
+  .lb-info > .lb-actions .lb-hd { border-color: color-mix(in srgb, var(--fg) 60%, transparent); }
+  .lb-info > .lb-actions .lb-hd:hover { background: var(--bg-3); }
+  .lb-info > .lb-actions .lb-hd.on { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+  .lb-info > .lb-actions .lb-edit.on { background: var(--bg-3); color: var(--fg); }
+  .lb-info { scroll-padding-top: 3.5rem; }
 }
 /* Phones held upright. On its side (landscape) the viewer keeps the side panel, as on a desktop. */
 @media (max-width: 860px) and (orientation: portrait) {
