@@ -64,7 +64,7 @@ export function cleanLink(l) {
  * loop) fails the call when it's the only one, and is skipped with a reason in an import.
  * Returns { changed, skipped: [{ kind, a, b, why }], ids: [relation ids, in order] }.
  */
-export async function applyLinks(env, device, list, { batch = null, rateLimit = true } = {}) {
+export async function applyLinks(env, device, list, { batch = null, rateLimit = true, skipBad = false } = {}) {
   const db = env.DB;
   if (!list.length) return { changed: 0, skipped: [], ids: [] };
   const pids = [...new Set(list.flatMap((l) => [l.a, l.b]))];
@@ -83,7 +83,7 @@ export async function applyLinks(env, device, list, { batch = null, rateLimit = 
     const why = !ok.has(l.a) || !ok.has(l.b) ? "No such person"
       : l.value && l.kind === "parent" && !(rows.get(key(l))?.live) ? parentLinkProblem(ix, l.a, l.b) : null;
     if (why) {
-      if (list.length === 1) throw new HttpError(why === "No such person" ? 404 : 409, why);
+      if (list.length === 1 && !skipBad) throw new HttpError(why === "No such person" ? 404 : 409, why);
       skipped.push({ kind: l.kind, a: l.a, b: l.b, why });
       continue;
     }
@@ -114,6 +114,30 @@ export async function applyLinks(env, device, list, { batch = null, rateLimit = 
     await runBatches(db, [...stmts, bumpRev(db), forgetCachedJson(db, "family")], 50);
   }
   return { changed: changes.length, skipped, ids: todo.map((t) => t.row?.id ?? rows.get(key(t.l))?.id ?? null) };
+}
+
+/**
+ * After merging `from` into `into`: each of from's live links becomes the same link on `into`, as an edit (a removed
+ * link of into's is brought back, not blocked by). A link into already has keeps into's details; one between the two
+ * of them is dropped; a parent link that would break the rules (a third parent, a loop) is skipped. Returns the
+ * skipped ones: [{ kind, a, b, why }].
+ */
+export async function moveLinks(env, device, from, into) {
+  const db = env.DB;
+  const { results } = await db.prepare("SELECT * FROM relations WHERE live = 1 AND (a = ? OR b = ?)").bind(from, from).all();
+  const { results: mine } = await db.prepare("SELECT kind, a, b FROM relations WHERE live = 1 AND (a = ? OR b = ?)").bind(into, into).all();
+  const has = new Set(mine.map((r) => `${r.kind}:${r.a}:${r.b}`));
+  const list = [];
+  for (const r of results) {
+    const other = r.a === from ? r.b : r.a;
+    if (other === into) continue;
+    const [a, b] = orderPair(r.kind, r.a === from ? into : other, r.b === from ? into : other);
+    if (has.has(`${r.kind}:${a}:${b}`)) continue;
+    list.push({ kind: r.kind, a, b, value: valueOf(r) });
+  }
+  if (!list.length) return [];
+  const r = await applyLinks(env, device, list, { rateLimit: false, skipBad: true });
+  return r.skipped;
 }
 
 /** POST /api/family/links { kind, a, b, subtype?, label?, start?, end?, remove? } — add, change or remove one link. */

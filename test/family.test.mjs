@@ -141,6 +141,33 @@ test("merging two people moves their links; deleting someone takes theirs out of
   assert.ok(!f.links.some((l) => l[3] === id.Cat));
 });
 
+test("merging: a removed link of the kept person doesn't block the move, and a child never gets a third parent", async () => {
+  const { env, id, family, link } = site();
+  // Bob once had Eve as partner (removed, so a dead row); Fay, merged into Bob, has Eve as a live partner.
+  await link({ kind: "partner", a: id.Bob, b: id.Eve });
+  await link({ kind: "partner", a: id.Bob, b: id.Eve, remove: true });
+  await link({ kind: "partner", a: id.Fay, b: id.Eve, subtype: "widowed", start: "1950" });
+  await link({ kind: "parent", a: id.Ann, b: id.Cat });
+  await link({ kind: "parent", a: id.Bob, b: id.Cat });
+  await link({ kind: "parent", a: id.Fay, b: id.Dan }); // moves to Bob
+  await mergePeople(req({ from: id.Fay, into: id.Bob }), env, admin);
+  let f = await family();
+  assert.deepEqual(links(f).filter((l) => l[0] === "partner"), [["partner", id.Bob, id.Eve, "widowed", null]], "the dead row came back with Fay's details");
+  assert.equal(f.links.find((l) => l[1] === "partner")[6], "1950");
+  assert.deepEqual(links(f).filter((l) => l[0] === "parent" && l[2] === id.Dan), [["parent", id.Bob, id.Dan, "birth", null]]);
+
+  // A third parent: Cat has Ann and Bob, and (bad data, as an old merge could leave) Gil too. Merging Gil into Eve
+  // doesn't make Eve a third parent: that link is skipped and reported.
+  const s2 = site(["Ann", "Bob", "Cat", "Eve", "Gil"]);
+  await s2.link({ kind: "parent", a: s2.id.Ann, b: s2.id.Cat });
+  await s2.link({ kind: "parent", a: s2.id.Bob, b: s2.id.Cat });
+  s2.db.raw.prepare("INSERT INTO relations (kind, a, b, subtype) VALUES ('parent', ?, ?, 'birth')").run(s2.id.Gil, s2.id.Cat);
+  const r = await (await mergePeople(req({ from: s2.id.Gil, into: s2.id.Eve }), s2.env, admin)).json();
+  f = await s2.family();
+  assert.deepEqual(f.links.filter((l) => l[1] === "parent" && l[3] === s2.id.Cat).map((l) => l[2]).sort(), [s2.id.Ann, s2.id.Bob].sort());
+  assert.equal(r.skipped?.length, 1, "Eve as Cat's third parent is skipped and reported");
+});
+
 test("tree helpers: generations from a root, half-siblings, separate trees, cousins who marry", () => {
   // Ann+Bob -> Cat, Dan; Ann+Eve -> Fay (half-sibling); Cat -> Gil; Dan -> Hal; Gil marries Hal (cousins). Ivy, Jo apart.
   let n = 0;

@@ -1,7 +1,7 @@
 import { HttpError, json, rawJson, body, parseJson, cachedJson, cachedResponse, forgetCachedJson } from "./util.js";
 import { createPerson, applyPersonEdit, applyPhotoEdits, bumpRev, editStatus } from "./edits.js";
 import { requireAdmin } from "./auth.js";
-import { editPersonFamily } from "./family.js";
+import { editPersonFamily, moveLinks } from "./family.js";
 
 /** GET /api/people — everyone with photo counts and a cover thumbnail. */
 /**
@@ -91,11 +91,6 @@ export async function mergePeople(request, env, device) {
     env.DB.prepare("UPDATE face_clusters SET person_id = ? WHERE person_id = ?").bind(into, from),
     env.DB.prepare("INSERT OR IGNORE INTO person_group_members (group_id, person_id) SELECT group_id, ? FROM person_group_members WHERE person_id = ?").bind(into, from),
     env.DB.prepare("DELETE FROM person_group_members WHERE person_id = ?").bind(from),
-    // Their family links move too; a link the kept person already has, or one between the two of them, is dropped.
-    env.DB.prepare("UPDATE OR IGNORE relations SET a = ? WHERE a = ? AND b != ?").bind(into, from, into),
-    env.DB.prepare("UPDATE OR IGNORE relations SET b = ? WHERE b = ? AND a != ?").bind(into, from, into),
-    env.DB.prepare("UPDATE OR IGNORE relations SET a = b, b = a WHERE kind != 'parent' AND a > b AND (a = ? OR b = ?)").bind(into, into),
-    env.DB.prepare("UPDATE relations SET live = 0 WHERE a = ? OR b = ? OR (kind != 'parent' AND a > b)").bind(from, from),
     env.DB.prepare(`UPDATE people SET born_text = COALESCE(born_text, (SELECT born_text FROM people WHERE id = ?)), born_from = COALESCE(born_from, (SELECT born_from FROM people WHERE id = ?)),
       born_to = COALESCE(born_to, (SELECT born_to FROM people WHERE id = ?)), died_text = COALESCE(died_text, (SELECT died_text FROM people WHERE id = ?)),
       died_from = COALESCE(died_from, (SELECT died_from FROM people WHERE id = ?)), died_to = COALESCE(died_to, (SELECT died_to FROM people WHERE id = ?)),
@@ -105,7 +100,9 @@ export async function mergePeople(request, env, device) {
     forgetCachedJson(env.DB, "people"),
     forgetCachedJson(env.DB, "collections"),
   ]);
-  return json({ remaining: 0 });
+  // Their family links move to the kept person as edits, after they're hidden (so their own links no longer count).
+  const skipped = await moveLinks(env, device, from, into);
+  return json({ remaining: 0, ...(skipped.length ? { skipped } : {}) });
 }
 
 /**
