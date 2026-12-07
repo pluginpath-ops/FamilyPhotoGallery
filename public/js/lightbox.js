@@ -63,15 +63,21 @@ export class Lightbox {
     let drag = null;
     sheetHead.addEventListener("pointerdown", (e) => { if (!e.target.closest("button")) drag = e.clientY; });
     sheetHead.addEventListener("pointerup", (e) => { if (drag !== null && e.clientY - drag > 50) this.setInfo(false); drag = null; });
-    const top = h("div.lb-top",
-      iconButton("close", "Close (Esc)", () => this.o.onClose()),
-      h("span.spacer"),
+    // The buttons for this photo: over the photo's top right, or, with the panel open on a wide or landscape screen,
+    // along the top of the panel (placeActions), next to the thing they go with.
+    this.actions = h("div.lb-actions",
       this.starBtn = state.me?.viewer ? null : h("button.lb-star", { type: "button", title: "Star this photo (s)", onclick: () => this.toggleVote("star") }, icon("star"), h("span")),
       this.downBtn = state.me?.viewer ? null : h("button.lb-star.lb-down", { type: "button", title: "Thumbs down: nobody needs this one", onclick: () => this.toggleVote("down") }, icon("down"), h("span")),
       this.shareBtn = iconButton("share", "Share a view-only link to this photo", () => this.id && shareDialog(this.id)),
-      iconButton("download", "Download", () => this.id && downloadOne(this.id)),
+      iconButton("download", "Download", () => this.id && downloadOne(this.id), ".lb-dl"), // phones: Download is in the edit pane instead
       this.hdBtn = h("button.lb-hd", { type: "button", onclick: () => this.toggleHd() }, "HD"),
       this.infoBtn = h("button.lb-edit", { type: "button", title: "Info and edit (i)", onclick: () => this.toggleInfo() }, icon("edit"), h("span", "Edit")));
+    const top = this.top = h("div.lb-top",
+      iconButton("close", "Close (Esc)", () => this.o.onClose()),
+      h("span.spacer"),
+      this.actions,
+      // Phones: hides everything but this button and the close button, and brings it all back.
+      this.bareBtn = iconButton("eye", "Hide the buttons", () => this.toggleBare(), ".lb-bare-btn"));
     this.prevBtn = iconButton("left", "Previous", () => this.step(-1), ".lb-nav.prev");
     this.nextBtn = iconButton("right", "Next", () => this.step(1), ".lb-nav.next");
     // While marking where someone is: what to do, with Take away / Cancel.
@@ -79,6 +85,8 @@ export class Lightbox {
     this.el.append(h("div.lb-main", this.stage, top, this.markBar, this.prevBtn, this.nextBtn, this.caption), this.info);
     document.body.append(this.el);
     this.el.classList.toggle("info-open", this.infoOpen);
+    this.placeActions();
+    matchMedia("(max-width: 860px) and (orientation: portrait)").addEventListener("change", () => this.placeActions());
     try { this.hd = localStorage.getItem("lb-hd") === "1"; } catch { this.hd = false; }
     this.showHd();
     this.infoBtn.classList.toggle("on", this.infoOpen);
@@ -98,18 +106,33 @@ export class Lightbox {
 
   get isOpen() { return !this.el.hidden; }
 
+  /** Phones: show the photo with nothing over it (only ✕ and this button stay), or bring the buttons back. */
+  toggleBare(on = !this.el.classList.contains("lb-bare")) {
+    this.el.classList.toggle("lb-bare", on);
+    this.bareBtn.title = this.bareBtn.ariaLabel = on ? "Show the buttons" : "Hide the buttons";
+    this.bareBtn.classList.toggle("on", on);
+  }
+
   toggleInfo() { this.setInfo(!this.infoOpen); }
 
   setInfo(open) {
     if (!open) this.flushEdits("Saved your changes");
     this.infoOpen = open;
-    this.infoBtn.classList.toggle("on", open);
+    for (const b of this.el.querySelectorAll(".lb-edit")) b.classList.toggle("on", open);
     // Remembered on wide screens only: on a phone the sheet covers the photo, so each visit starts with it closed.
     if (!this.phone()) try { localStorage.setItem("lb-info", open ? "1" : "0"); } catch {}
     this.el.classList.toggle("info-open", open);
+    this.placeActions();
   }
 
-  phone() { return matchMedia("(max-width: 860px)").matches; }
+  /** Star, thumbs down, share, download, HD and Edit: in the top bar, or along the top of the panel while it's open (not on an upright phone). */
+  placeActions() {
+    if (this.infoOpen && !this.phone()) { if (this.actions.parentNode !== this.info) this.info.prepend(this.actions); }
+    else if (this.actions.parentNode !== this.top) this.top.insertBefore(this.actions, this.bareBtn);
+  }
+
+  // A phone held upright (on its side it gets the desktop layout, with the side panel).
+  phone() { return matchMedia("(max-width: 860px) and (orientation: portrait)").matches; }
 
   /** Open the panel at one field ("date_text", "people", "place"), ready to type. */
   editField(key) {
@@ -252,6 +275,7 @@ export class Lightbox {
     this.infoBtn.title = state.me?.viewer ? "Info (i)" : "Info and edit (i)";
     clear(this.infoBtn, icon(state.me?.viewer ? "info" : "edit"), h("span", state.me?.viewer ? "Info" : "Edit"));
     const wasHidden = this.el.hidden;
+    if (wasHidden) this.toggleBare(false);
     this.el.hidden = false;
     document.documentElement.classList.add("lb-lock");
     if (this.id === id && !wasHidden) return;
@@ -347,11 +371,15 @@ export class Lightbox {
     const fact = (key, value, prompt) => value
       ? h(`button.lb-fact${key === "date_text" ? ".when" : ""}${asked.has(Q[key]) ? ".asked" : ""}`, { type: "button", onclick: () => this.editField(key) }, asked.has(Q[key]) ? "❓ " : null, value)
       : editable ? h(`button.lb-fact.empty${asked.has(Q[key]) ? ".asked" : ""}`, { type: "button", onclick: () => this.editField(key) }, asked.has(Q[key]) ? `❓ ${prompt}` : `+ ${prompt}`) : null;
+    // On phones the Edit button sits right after the prompts (the one in the top bar is hidden there). If the
+    // prompts don't fit on one line they scroll sideways, so the bar never grows taller.
     clear(this.caption,
       h("div.lb-facts",
         fact("date_text", when, "When?"),
         fact("people", p.people.map((x) => x.name).join(", "), "Who?"),
-        fact("place", p.place || [p.city, p.state, p.country].filter(Boolean).join(", "), "Where?")));
+        fact("place", p.place || [p.city, p.state, p.country].filter(Boolean).join(", "), "Where?")),
+      h(`button.lb-edit.lb-edit-cap${this.infoOpen ? ".on" : ""}`, { type: "button", title: this.infoBtn.title, onclick: () => this.toggleInfo() },
+        icon(state.me?.viewer ? "info" : "edit"), h("span", state.me?.viewer ? "Info" : "Edit")));
   }
 
   /** Reload the shown photo if it changed elsewhere (unless someone is typing in the panel). */
@@ -472,7 +500,26 @@ export class Lightbox {
     this.applyZoom();
   }
 
+  /** A mouse can't swipe the row of prompts the way a finger does: let it drag the row sideways. */
+  dragScrollFacts() {
+    let drag = null, moved = false;
+    this.caption.addEventListener("pointerdown", (e) => {
+      const f = e.target.closest(".lb-facts");
+      if (!f || e.pointerType !== "mouse" || e.button !== 0) return;
+      drag = { f, x: e.clientX, left: f.scrollLeft }; moved = false;
+    });
+    window.addEventListener("pointermove", (e) => {
+      if (!drag) return;
+      const dx = e.clientX - drag.x;
+      if (Math.abs(dx) > 4) moved = true;
+      drag.f.scrollLeft = drag.left - dx;
+    });
+    window.addEventListener("pointerup", () => { drag = null; });
+    this.caption.addEventListener("click", (e) => { if (moved) { e.stopPropagation(); e.preventDefault(); moved = false; } }, true);
+  }
+
   setupGestures() {
+    this.dragScrollFacts();
     const pts = new Map();
     let start = null, lastTap = 0, pinch = null;
     const st = this.stage;
