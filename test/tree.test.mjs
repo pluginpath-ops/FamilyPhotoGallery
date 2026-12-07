@@ -66,6 +66,18 @@ test("tree dots: a row per generation, children under their parents, partners si
   assert.ok(Math.abs(dots.get(3).x - mid) < 120, "Clara is under her parents");
 });
 
+test("tree dots: an in-law's parents sit over their child, not off at the edge; one family per set of parents", () => {
+  // 20 + 21 are Frank's parents (no partner link between them): Frank married in, so they have nothing above them.
+  const more = indexLinks([...rows, [30, "parent", 20, 6, "birth"], [31, "parent", 21, 6, "birth"]]);
+  const group = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 20, 21];
+  const { dots, families } = treeDots(more, group, { year, dx: 60 });
+  for (const [x, d] of dots) assert.ok(Math.abs(d.x) < 2000, `${x} is at ${d.x}`);
+  assert.equal(dots.get(20).gen, dots.get(6).gen - 1, "Frank's parents are a row above him");
+  assert.ok(Math.abs((dots.get(20).x + dots.get(21).x) / 2 - dots.get(6).x) < 120, "over Frank");
+  const clara = families.filter((f) => f.parents.includes(3)).map((f) => [f.parents, f.children.sort()]);
+  assert.deepEqual(clara.sort(), [[[3, 4], [5]], [[3, 6], [7, 8]]]);
+});
+
 test("overview: trees biggest first, a smaller tree tied by friendship, everyone unlinked in the pool by photos", () => {
   const people = Array.from({ length: 15 }, (_, i) => ({ id: i + 1, photos: i, inTree: i + 1 !== 15 || true }));
   people.push({ id: 16, photos: 50, inTree: false }, { id: 17, photos: 2 });

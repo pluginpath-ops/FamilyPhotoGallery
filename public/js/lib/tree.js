@@ -219,8 +219,9 @@ export function treeDots(ix, group, { year = () => null, photos = () => 0, dx = 
     const want = new Map();
     for (const x of row) if (own(x).length) want.set(x, mean(own(x).map((p) => X.get(p))));
     const anchored = (x) => own(x).length > 0;
-    for (const x of row) if (!want.has(x)) { const p = partnersOf(ix, x).find((q) => want.has(q)); want.set(x, p !== undefined ? want.get(p) + 0.5 : 1e6 + (seq.get(x) ?? 0)); }
-    place(row, (x) => want.get(x), anchored);
+    for (const x of row) if (!want.has(x)) { const p = partnersOf(ix, x).find((q) => want.has(q)); if (p !== undefined) want.set(x, want.get(p) + 0.5); }
+    // Nobody to line up under yet (an in-law's parents): left for later, over their children.
+    if (want.size) place(row.filter((x) => want.has(x)), (x) => want.get(x), anchored);
   }
   // Upwards: over the children already placed.
   for (const g of order.filter((g) => g < rootRow).reverse()) {
@@ -228,16 +229,45 @@ export function treeDots(ix, group, { year = () => null, photos = () => 0, dx = 
     const want = new Map();
     for (const x of row) { const cs = childrenOf(ix, x).filter((c) => X.has(c)); if (cs.length) want.set(x, mean(cs.map((c) => X.get(c)))); }
     const anchored = (x) => childrenOf(ix, x).some((c) => X.has(c)) && !partnersOf(ix, x).some((p) => row.includes(p) && p < x && childrenOf(ix, p).some((c) => X.has(c)));
-    for (const x of row) if (!want.has(x)) { const p = partnersOf(ix, x).find((q) => want.has(q)); want.set(x, p !== undefined ? want.get(p) + 0.5 : 1e6 + (seq.get(x) ?? 0)); }
-    place(row, (x) => want.get(x), anchored);
+    for (const x of row) if (!want.has(x)) { const p = partnersOf(ix, x).find((q) => want.has(q)); if (p !== undefined) want.set(x, want.get(p) + 0.5); }
+    if (want.size) place(row.filter((x) => want.has(x)), (x) => want.get(x), anchored);
+  }
+  // Whoever is left, bottom row up: over their children, else beside their partner or under their parents, else at
+  // the row's end. Everyone already in the row keeps their place (it only moves to make room).
+  for (let pass = 0; pass < 3 && group.some((x) => !X.has(x)); pass++) {
+    for (const g of order.slice().reverse()) {
+      const row = rows.get(g);
+      if (row.every((x) => X.has(x))) continue;
+      const want = new Map(row.filter((x) => X.has(x)).map((x) => [x, X.get(x)]));
+      const end = () => Math.max(...[...want.values()], -dx) + dx;
+      for (const x of row.filter((x) => !X.has(x))) {
+        const cs = childrenOf(ix, x).filter((c) => X.has(c));
+        const ps = parentsOf(ix, x).filter((p) => X.has(p));
+        const pt = partnersOf(ix, x).find((q) => want.has(q));
+        if (cs.length) want.set(x, mean(cs.map((c) => X.get(c))));
+        else if (pt !== undefined) want.set(x, want.get(pt) + 0.5);
+        else if (ps.length) want.set(x, mean(ps.map((p) => X.get(p))));
+        else if (pass === 2) want.set(x, end());
+      }
+      // A partner placed after their person (both new) sits beside them.
+      for (const x of row) if (!want.has(x)) { const pt = partnersOf(ix, x).find((q) => want.has(q)); if (pt !== undefined) want.set(x, want.get(pt) + 0.5); }
+      const placed = row.filter((x) => want.has(x));
+      place(placed, (x) => want.get(x), (x) => X.has(x) || childrenOf(ix, x).some((c) => X.has(c)));
+    }
   }
   const dots = new Map(group.map((x) => [x, { x: X.get(x) ?? 0, y: ((gen.get(x) ?? 0) - min) * dy, gen: (gen.get(x) ?? 0) - min }]));
   const lines = [];
-  for (const x of group) {
-    for (const c of childrenOf(ix, x)) if (inGroup.has(c)) lines.push({ a: x, b: c, kind: "blood" });
-    for (const p of partnersOf(ix, x)) if (inGroup.has(p) && x < p) lines.push({ a: x, b: p, kind: "partner" });
+  for (const x of group) for (const p of partnersOf(ix, x)) if (inGroup.has(p) && x < p) lines.push({ a: x, b: p, kind: "partner" });
+  // One family per set of parents: drawn as a single drop to a bar over their children.
+  const fams = new Map();
+  for (const c of group) {
+    const ps = parentsOf(ix, c).filter((p) => inGroup.has(p)).sort((a, b) => a - b);
+    if (!ps.length) continue;
+    const k = ps.join(",");
+    if (!fams.has(k)) fams.set(k, { parents: ps, children: [] });
+    fams.get(k).children.push(c);
   }
-  return { dots, lines, root };
+  return { dots, lines, families: [...fams.values()], root };
 }
 
 /**

@@ -34,16 +34,18 @@ export async function renderFamilyPage(view) {
   const side = h("aside.family-side");
   const find = h("input", { type: "search", placeholder: "Find someone", "aria-label": "Find someone in the family", autocomplete: "off" });
   const findList = h("div.fe-results.family-find-results");
-  const mapBtn = h("button", { type: "button", onclick: () => go(null) }, "Map");
+  const mapBtn = h("button", { type: "button", title: "Everyone, as one map", onclick: () => go(null) }, "Map");
+  // The close-up of one person's family: whoever is selected, else the last one shown, else the top of the tree.
+  const closeBtn = h("button", { type: "button", title: "One person's family around them", onclick: () => go(sel ?? lastFocus ?? mainRoot) }, "Family view");
   const title = h("h1", "Family");
   const page = h("div.page.family-page",
-    h("div.family-bar", title, h("div.seg", mapBtn), h("div.family-find", find, findList),
+    h("div.family-bar", title, h("div.seg", mapBtn, closeBtn), h("div.family-find", find, findList),
       h("div.family-zoom", h("button", { type: "button", title: "Fit the whole drawing on screen", onclick: () => fit() }, "Fit"), h("button", { type: "button", title: "Zoom out", "aria-label": "Zoom out", onclick: () => zoomBy(1 / 1.3) }, "−"), h("button", { type: "button", title: "Zoom in", "aria-label": "Zoom in", onclick: () => zoomBy(1.3) }, "+"))),
     h("div.family-stage", svg, side));
   clear(view, page);
 
   // ---- data ----
-  let ix, info, sel = null, focus = null, box = null, open = new Set();
+  let ix, info, sel = null, focus = null, box = null, open = new Set(), lastFocus = null, mainRoot = null;
   const byId = () => new Map(state.people.map((p) => [p.id, p]));
   let people = byId();
   function load() {
@@ -165,11 +167,35 @@ export async function renderFamilyPage(view) {
       const xs = [...d.dots.values()].map((p) => p.x), minX = Math.min(...xs);
       const cut = [...t.ids].map(photos).sort((a, b) => b - a)[Math.min(t.ids.length - 1, 24)] || 1;
       const g = [];
+      const step = labelAll ? 104 : 70;
+      const X = (p) => ox + p.x - minX;
       for (const l of d.lines) {
         const a = d.dots.get(l.a), b = d.dots.get(l.b);
         // A partner who isn't next to their person (a second spouse) gets an arc over the first, not a line through them.
-        const far = Math.abs(a.x - b.x) > (labelAll ? 104 : 70) * 1.2;
-        g.push(s("path", { class: `ln ${l.kind}`, d: l.kind === "partner" ? (far ? `M${ox + a.x - minX},${oy + a.y}Q${ox + (a.x + b.x) / 2 - minX},${oy + a.y - 46} ${ox + b.x - minX},${oy + b.y}` : `M${ox + a.x - minX},${oy + a.y}H${ox + b.x - minX}`) : `M${ox + a.x - minX},${oy + a.y}V${oy + (a.y + b.y) / 2}H${ox + b.x - minX}V${oy + b.y}` }));
+        const far = Math.abs(a.x - b.x) > step * 1.2;
+        g.push(s("path", { class: `ln ${l.kind}`, d: far ? `M${X(a)},${oy + a.y}Q${(X(a) + X(b)) / 2},${oy + a.y - 46} ${X(b)},${oy + b.y}` : `M${X(a)},${oy + a.y}H${X(b)}` }));
+      }
+      // Each family: one drop from the couple (the middle of their line when side by side, else the parent nearest
+      // the children) to a bar over the children. Bars that would overlap in the same gap go at different heights.
+      const fams = d.families.map((f) => {
+        const ps = f.parents.map((p) => d.dots.get(p)), cs = f.children.map((c) => d.dots.get(c));
+        const cx = cs.reduce((n, c) => n + c.x, 0) / cs.length;
+        const side = ps.length === 2 && ps[0].y === ps[1].y && Math.abs(ps[0].x - ps[1].x) <= step * 1.2;
+        // Parents with a child but no couple link (co-parents) are joined by a faint line, so the drop has somewhere to start.
+        if (side && !partnersOf(ix, f.parents[0]).includes(f.parents[1])) g.push(s("path", { class: "ln coparent", d: `M${X(ps[0])},${oy + ps[0].y}H${X(ps[1])}` }));
+        const ax = side ? (ps[0].x + ps[1].x) / 2 : ps.slice().sort((a, b) => Math.abs(a.x - cx) - Math.abs(b.x - cx))[0].x;
+        const ay = Math.max(...ps.map((p) => p.y)), cy = Math.min(...cs.map((c) => c.y));
+        return { ax, ay, cy, cs, lo: Math.min(ax, ...cs.map((c) => c.x)), hi: Math.max(ax, ...cs.map((c) => c.x)) };
+      }).sort((a, b) => a.ay - b.ay || a.lo - b.lo);
+      const ends = new Map(); // gap (parents' y) -> the right end of the last bar at each height
+      for (const f of fams) {
+        const used = ends.get(f.ay) || [];
+        let lv = used.findIndex((r) => r < f.lo - 6);
+        if (lv < 0) lv = used.length;
+        used[lv] = f.hi;
+        ends.set(f.ay, used);
+        const by = oy + f.ay + Math.min(48 + lv * 8, f.cy - f.ay - 26);
+        g.push(s("path", { class: "ln blood", d: `M${ox + f.ax - minX},${oy + f.ay}V${by}` + (f.lo < f.hi ? `M${ox + f.lo - minX},${by}H${ox + f.hi - minX}` : "") + f.cs.map((c) => `M${X(c)},${by}V${oy + c.y}`).join("") }));
       }
       for (const [id, p] of d.dots) {
         const x = ox + p.x - minX, y = oy + p.y, r = radius(id);
@@ -191,6 +217,7 @@ export async function renderFamilyPage(view) {
     if (o.trees.length) {
       // The biggest tree as dots; every other tree a bubble beside it, tied by its friend link if it has one.
       const main = o.trees[0];
+      mainRoot = main.root;
       out.push(s("text", { x: 0, y: -40, class: "lb head" }, `${main.name} · ${main.ids.length} people`));
       const m = dotsOf(main, 0, 0);
       out.push(m.g);
@@ -273,6 +300,8 @@ export async function renderFamilyPage(view) {
   function draw(refit = true) {
     focus ? drawFocus(focus) : drawMap();
     mapBtn.classList.toggle("on", !focus);
+    closeBtn.classList.toggle("on", !!focus);
+    if (focus) lastFocus = focus;
     if (refit) refitView();
   }
   function refitView() {

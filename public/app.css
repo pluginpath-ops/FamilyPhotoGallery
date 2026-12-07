@@ -806,6 +806,7 @@ a.button { display: inline-block; text-decoration: none; color: inherit; }
 .family-svg .card.blank .av-t { fill: var(--prov); }
 .family-svg .ln { fill: none; stroke: var(--fg-2); stroke-opacity: .55; stroke-width: 1.6; }
 .family-svg .ln.partner { stroke: var(--accent); stroke-opacity: .8; }
+.family-svg .ln.coparent { stroke: var(--accent); stroke-opacity: .45; stroke-dasharray: 3 4; }
 .family-svg .ln.friend { stroke: var(--ok); stroke-opacity: .8; stroke-dasharray: 5 4; }
 .family-svg .lb { font-size: 13px; fill: var(--fg-2); }
 .family-svg .lb.head { font-size: 15px; font-weight: 650; fill: var(--fg); }
