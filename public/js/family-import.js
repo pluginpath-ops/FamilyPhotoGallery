@@ -36,7 +36,9 @@ export async function renderFamilyAdmin(body) {
     // A person's id in the tree they came from, so that program can match them again (its _UID: long, not an @id@).
     const uid = new Map(refs.map(([id, ref]) => [id, String(ref).split(":").slice(1).join(":")]).filter(([, r]) => /^[0-9a-f-]{16,}$/i.test(r)));
     const people = state.people
-      .filter((p) => extra.get(p.id)?.inTree !== 0 && (exportWho.value === "all" || linked.has(p.id)))
+      // Anyone with a family link always goes (leaving them out would drop their links too); "not in the family tree"
+      // only keeps out the unlinked, like pets or places tagged as people.
+      .filter((p) => linked.has(p.id) || (exportWho.value === "all" && extra.get(p.id)?.inTree !== 0))
       .map((p) => ({ id: p.id, name: p.name, aliases: String(p.aliases || "").split(",").map((a) => a.trim()).filter(Boolean),
         born: extra.get(p.id)?.born, died: extra.get(p.id)?.died, sex: extra.get(p.id)?.sex, uid: uid.get(p.id) }));
     if (!people.length) { toast(exportWho.value === "linked" ? "Nobody has family links yet." : "Nobody to export."); return; }
