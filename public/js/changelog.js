@@ -2,6 +2,12 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 27, date: "2026-12-07", title: "Editing on a phone",
+    items: [
+      "A tall photo no longer pushes the edit panel off the bottom of the screen: you can scroll to the last field and button.",
+    ],
+  },
+  {
     id: 26, date: "2026-12-07", title: "The family tree",
     items: [
       "People has two new views beside Pictures. Map shows everyone's family at once: each family as a tree of dots (bigger dots, more photos), friends' families hanging off their friend, and everyone not placed yet, most photos first.",
