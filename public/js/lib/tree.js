@@ -28,7 +28,9 @@ export function partnersInOrder(ix, id, year = () => null) {
   const list = (ix.partners.get(id) || []).map(({ id: other, link }) => ({ id: other, link, word: partnerWord(link.subtype), y: startYear(link) ?? firstKid(other) }));
   const known = new Set(list.map((p) => p.id));
   for (const c of kids) for (const p of parentsOf(ix, c)) if (p !== id && !known.has(p)) { known.add(p); list.push({ id: p, link: null, word: "co-parent", y: firstKid(p) }); }
-  return list.sort((a, b) => (a.link ? 0 : 1) - (b.link ? 0 : 1) || a.y - b.y || a.id - b.id).map(({ y, ...p }) => p);
+  // With no dates to go on, a couple that ended (divorced or separated) comes before one that didn't.
+  const ended = (p) => (p.link?.subtype === "former" ? 0 : 1);
+  return list.sort((a, b) => (a.link ? 0 : 1) - (b.link ? 0 : 1) || a.y - b.y || ended(a) - ended(b) || a.id - b.id).map(({ y, ...p }) => p);
 }
 
 const MAX_DEPTH = 12;
@@ -91,7 +93,8 @@ export function focusLayout(ix, id, { year = () => null } = {}) {
   const py = (i) => CH / 2 + PV + i * (CH + PV);
   prt.forEach((p, i) => {
     const y = py(i);
-    line(`M${colX(0) + 10},${CH / 2}V${y + CH / 2}H${px(i)}`, p.link?.subtype === "former" ? "partner former" : "partner");
+    // Each line takes over from the one before where it turns off, so one partner's style never covers another's.
+    line(`M${colX(0) + 10},${i ? py(i - 1) + CH / 2 : CH / 2}V${y + CH / 2}H${px(i)}`, p.link?.subtype === "former" ? "partner former" : "partner");
     label(px(i) + 8, y - 8, p.word, "partner", "start");
     card(p.id, px(i), y, "partner");
     if (parentsOf(ix, p.id).length || siblingsOf(ix, p.id).full.length)
