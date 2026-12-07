@@ -288,9 +288,12 @@ export async function renderFamilyPage(view) {
     if (o.pool.length) {
       const py = bottom + 120, cols = Math.max(10, Math.ceil(Math.sqrt(o.pool.length * 3))), gap = 26;
       out.push(s("text", { x: extent.x1, y: py - 34, class: "lb head" }, `Not in a tree yet · ${o.pool.length} ${o.pool.length === 1 ? "person" : "people"}, most photos first`));
+      // Sized by photos against this group only, so the family's counts don't squash it: the top few percent here are
+      // the biggest (one person with far more doesn't shrink everyone else).
+      const most = Math.max(1, photos(o.pool[Math.floor(o.pool.length * 0.03)]));
       o.pool.slice(0, 600).forEach((id, i) => {
         const x = extent.x1 + (i % cols) * gap + 10, y = py + Math.floor(i / cols) * gap;
-        out.push(dot(id, x, y, Math.max(4, Math.min(11, 3 + Math.sqrt(photos(id)))), false));
+        out.push(dot(id, x, y, photos(id) ? 4 + 7 * Math.sqrt(Math.min(1, photos(id) / most)) : 4, false));
       });
       const rowsN = Math.ceil(Math.min(600, o.pool.length) / cols);
       const top = o.pool.slice(0, 6).map((id) => `${personName(id)} ${photos(id)}`).join(", ");
