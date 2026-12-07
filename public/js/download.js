@@ -12,7 +12,7 @@ function canShareFiles() {
   try { return !!navigator.canShare?.({ files: [new File([new Uint8Array(1)], "x.jpg", { type: "image/jpeg" })] }); } catch { return false; }
 }
 
-function anchorDownload(url, name = "") {
+export function anchorDownload(url, name = "") {
   const a = h("a", { href: url, download: name, style: { display: "none" } });
   document.body.append(a);
   a.click();

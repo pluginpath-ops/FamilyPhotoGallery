@@ -172,8 +172,10 @@ export function parseGedcom(text) {
     if (div || /divorc|separat|annul|former|ended/.test(status)) subtype = "former";
     else if (!marr && /partner|unmarried|never|friend|engag|cohabit/.test(status)) subtype = "partner";
     else if (marr && /partner|civil|common/.test(String(val(marr, "TYPE") || "").toLowerCase())) subtype = "partner";
+    else if (/widow/.test(status)) subtype = "widowed";
+    const couple = !/not a couple|no relationship/.test(status); // two parents who never were (written by toGedcom)
     const fam = { xref: r.xref, parents: parents.map((p) => p.ref), children: [], subtype, start: marr ? gedcomDate(val(marr, "DATE")) : null, end: div ? gedcomDate(val(div, "DATE")) : null };
-    if (parents.length === 2) addLink({ kind: "partner", a: parents[0].ref, b: parents[1].ref, subtype, start: fam.start, end: fam.end });
+    if (parents.length === 2 && couple) addLink({ kind: "partner", a: parents[0].ref, b: parents[1].ref, subtype, start: fam.start, end: fam.end });
     for (const c of kids(r, "CHIL")) {
       const child = byXref.get(ptr(c.value));
       if (!child) continue;
@@ -273,4 +275,167 @@ export function nearby(links, start, steps = 2) {
     for (const y of adj.get(x) || []) if (!dist.has(y)) { dist.set(y, d + 1); queue.push(y); }
   }
   return new Set(dist.keys());
+}
+
+// ---------- writing ----------
+
+const MONTH_NAMES = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+/** One plain date the site keeps ("12 Mar 1931", "March 1931", "1931") as GEDCOM ("12 MAR 1931"), or null. */
+function toPlainGedcom(s) {
+  const m = /^(?:(\d{1,2})\s+)?(?:([a-z]+)\.?\s+)?(\d{3,4})$/i.exec(s.trim());
+  if (!m) return null;
+  let mon = "";
+  if (m[2]) {
+    const i = MONTH_NAMES.findIndex((n) => n.startsWith(m[2].toLowerCase()) && m[2].length >= 3);
+    if (i < 0) return null;
+    mon = MONTH_NAMES[i].slice(0, 3).toUpperCase();
+  } else if (m[1]) return null;
+  return [m[1] && Number(m[1]), mon, m[3]].filter(Boolean).join(" ");
+}
+
+/**
+ * A date as the site keeps it, as a GEDCOM DATE value: the inverse of gedcomDate. "about 1890" -> "ABT 1890",
+ * "before 1950" -> "BEF 1950", "1892–1894" -> "BET 1892 AND 1894", "12 Mar 1931" -> "12 MAR 1931"; anything else
+ * ("summer 1978", "during the war") as a date phrase, "(summer 1978)". null for no date or "date unknown".
+ */
+export function toGedcomDate(text) {
+  const s = String(text ?? "").trim().replace(/\s+/g, " ");
+  if (!s || /^date unknown$/i.test(s)) return null;
+  let m, d;
+  if ((m = /^(?:about|abt\.?|c\.|ca\.?|circa|around)\s*(.+)$/i.exec(s)) && (d = toPlainGedcom(m[1]))) return `ABT ${d}`;
+  if ((m = /^before\s+(.+)$/i.exec(s)) && (d = toPlainGedcom(m[1]))) return `BEF ${d}`;
+  if ((m = /^after\s+(.+)$/i.exec(s)) && (d = toPlainGedcom(m[1]))) return `AFT ${d}`;
+  if ((m = /^(.+?)\s*(?:–|—|-|to)\s*(.+)$/i.exec(s))) { const a = toPlainGedcom(m[1]), b = toPlainGedcom(m[2]); if (a && b) return `BET ${a} AND ${b}`; }
+  if ((d = toPlainGedcom(s))) return d;
+  return `(${s.replace(/[()]/g, "")})`;
+}
+
+const SUFFIX = /^(jr|sr|ii|iii|iv|v)\.?$/i;
+/** A site name as a GEDCOM NAME: the last word is taken as the surname ("Ann Lee Example" -> "Ann Lee /Example/"). */
+function gedcomName(name) {
+  const w = String(name || "").replace(/\//g, " ").trim().split(/\s+/).filter(Boolean);
+  if (!w.length) return "";
+  const suffix = w.length > 2 && SUFFIX.test(w[w.length - 1]) ? w.pop() : "";
+  if (w.length === 1) return [w[0], suffix].filter(Boolean).join(" ");
+  const surname = w.pop();
+  return [w.join(" "), `/${surname}/`, suffix].filter(Boolean).join(" ");
+}
+
+/**
+ * The site's family as a GEDCOM 5.5.1 file (UTF-8): people with their names, other names, sex, birth and death, and
+ * how they're linked. Each couple and each pair of parents is a FAM, with the children they share; a child's
+ * adopted, step or foster tie is on CHIL as Ancestry's _FREL/_MREL and, where both parents agree and GEDCOM has a
+ * word for it, on the child's FAMC as PEDI. Partners who aren't married have a MARR of TYPE "Partners" (and _STAT "Partners"); a former couple has a
+ * DIV; two parents who were never a couple have _STAT "Not a couple" (parseGedcom then makes no partner link). Friends
+ * are ASSO with RELA. Photos, places, captions and notes aren't part of it.
+ *
+ * people: [{ id, name, aliases: [..], born, died, sex, uid? }] (uid: a person's id from the tree they were imported
+ * from, written as _UID so that tree's program can match them again). links: as GET /api/family's rows,
+ * [id, kind, a, b, subtype, label, start, end]. Links to people not in `people` are left out.
+ */
+export function toGedcom({ people, links, source = "Family Photo Gallery", title = "", date = new Date() }) {
+  const out = [];
+  const line = (level, tag, value, xref) => {
+    // Values longer than GEDCOM's line limit go on as CONC; "@" in a value is doubled.
+    let v = value == null ? "" : String(value).replace(/[\r\n]+/g, " ").replace(/@/g, (m, i, all) => (/^@[^@\s]+@$/.test(all) ? m : "@@"));
+    const first = v.slice(0, 200);
+    out.push([level, xref, tag, first].filter((x) => x !== undefined && x !== "").join(" "));
+    for (v = v.slice(200); v; v = v.slice(200)) out.push(`${level + 1} CONC ${v.slice(0, 200)}`);
+  };
+  const ids = new Set(people.map((p) => p.id));
+  const I = (id) => `@I${id}@`;
+  const byId = new Map(people.map((p) => [p.id, p]));
+  const born = (id) => byId.get(id)?.born || "";
+  const year = (t) => Number(/\d{4}/.exec(t || "")?.[0]) || 9999;
+
+  // Families: every partner pair, then every child's pair (or single) of parents.
+  const fams = new Map(); // key "a:b" (or "a") -> { parents: [a, b?], couple: link | null, kids: [{ id, rel: {parentId: subtype} }] }
+  const famOf = (pa) => {
+    const key = [...pa].sort((x, y) => x - y).join(":");
+    if (!fams.has(key)) fams.set(key, { parents: pa, couple: null, kids: [] });
+    return fams.get(key);
+  };
+  const parentsOf = new Map(), friends = new Map();
+  for (const [, kind, a, b, subtype, label, start, end] of links) {
+    if (!ids.has(a) || !ids.has(b)) continue;
+    if (kind === "partner") famOf([a, b]).couple = { subtype, start, end };
+    else if (kind === "parent") { if (!parentsOf.has(b)) parentsOf.set(b, []); parentsOf.get(b).push({ id: a, subtype: subtype || "birth" }); }
+    else if (kind === "friend") { if (!friends.has(a)) friends.set(a, []); friends.get(a).push({ id: b, label }); }
+  }
+  for (const [child, ps] of parentsOf) {
+    const two = ps.slice(0, 2);
+    famOf(two.map((p) => p.id)).kids.push({ id: child, rel: Object.fromEntries(two.map((p) => [p.id, p.subtype])) });
+  }
+  // HUSB/WIFE by sex where known (GEDCOM 5.5.1 has only those two words), else in order.
+  const list = [...fams.values()].map((f) => {
+    let [h, w] = f.parents;
+    if (w !== undefined && (byId.get(h)?.sex === "F" || byId.get(w)?.sex === "M") && byId.get(h)?.sex !== byId.get(w)?.sex) [h, w] = [w, h];
+    f.kids.sort((x, y) => year(born(x.id)) - year(born(y.id)) || x.id - y.id);
+    return { ...f, husb: h, wife: w };
+  });
+  list.sort((x, y) => Math.min(...x.parents) - Math.min(...y.parents) || Math.max(...x.parents) - Math.max(...y.parents));
+  list.forEach((f, i) => { f.xref = `@F${i + 1}@`; });
+  const famsOf = new Map(), famcOf = new Map();
+  for (const f of list) {
+    for (const p of f.parents) { if (!famsOf.has(p)) famsOf.set(p, []); famsOf.get(p).push(f); }
+    for (const k of f.kids) famcOf.set(k.id, { f, rel: k.rel });
+  }
+
+  const d = date;
+  line(0, "HEAD");
+  line(1, "SOUR", "FAMILY_PHOTO_GALLERY");
+  line(2, "NAME", source);
+  line(1, "DATE", `${d.getDate()} ${MONTH_NAMES[d.getMonth()].slice(0, 3).toUpperCase()} ${d.getFullYear()}`);
+  line(1, "GEDC");
+  line(2, "VERS", "5.5.1");
+  line(2, "FORM", "LINEAGE-LINKED");
+  line(1, "CHAR", "UTF-8");
+  if (title) line(1, "NOTE", `Exported from ${title}. Photos aren't included.`);
+
+  const PEDI_OUT = { adopted: "adopted", foster: "foster", birth: "birth" };
+  for (const p of people) {
+    line(0, "INDI", undefined, I(p.id));
+    line(1, "NAME", gedcomName(p.name) || "(no name)");
+    for (const a of p.aliases || []) if (a && a !== p.name) { line(1, "NAME", gedcomName(a)); line(2, "TYPE", "aka"); }
+    if (p.sex === "M" || p.sex === "F") line(1, "SEX", p.sex);
+    for (const [tag, text] of [["BIRT", p.born], ["DEAT", p.died]]) {
+      if (!text) continue;
+      const v = toGedcomDate(text);
+      if (v) { line(1, tag); line(2, "DATE", v); } else line(1, tag, "Y");
+    }
+    if (p.uid) line(1, "_UID", p.uid);
+    const c = famcOf.get(p.id);
+    if (c) {
+      line(1, "FAMC", c.f.xref);
+      const rels = [...new Set(Object.values(c.rel))];
+      if (rels.length === 1 && rels[0] !== "birth" && PEDI_OUT[rels[0]]) line(2, "PEDI", PEDI_OUT[rels[0]]);
+    }
+    for (const f of famsOf.get(p.id) || []) line(1, "FAMS", f.xref);
+    for (const fr of friends.get(p.id) || []) { line(1, "ASSO", I(fr.id)); line(2, "RELA", fr.label || "Friend"); }
+  }
+  const REL = { birth: "Natural", adopted: "Adopted", step: "Step", foster: "Foster" };
+  for (const f of list) {
+    line(0, "FAM", undefined, f.xref);
+    if (f.husb !== undefined) line(1, "HUSB", I(f.husb));
+    if (f.wife !== undefined) line(1, "WIFE", I(f.wife));
+    const c = f.couple;
+    if (!c && f.parents.length === 2) line(1, "_STAT", "Not a couple");
+    else if (c) {
+      line(1, "MARR", c.start ? undefined : "Y");
+      if (c.start) line(2, "DATE", toGedcomDate(c.start));
+      if (c.subtype === "partner") { line(2, "TYPE", "Partners"); line(1, "_STAT", "Partners"); }
+      if (c.subtype === "former") { line(1, "DIV", c.end ? undefined : "Y"); if (c.end) line(2, "DATE", toGedcomDate(c.end)); }
+      if (c.subtype === "widowed") line(1, "_STAT", "Widowed");
+    }
+    for (const k of f.kids) {
+      line(1, "CHIL", I(k.id));
+      const fr = k.rel[f.husb], mr = k.rel[f.wife];
+      if ((fr && fr !== "birth") || (mr && mr !== "birth")) {
+        if (fr) line(2, "_FREL", REL[fr] || "Natural");
+        if (mr) line(2, "_MREL", REL[mr] || "Natural");
+      }
+    }
+  }
+  line(0, "TRLR");
+  return out.join("\r\n") + "\r\n";
 }

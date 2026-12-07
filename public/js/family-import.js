@@ -1,8 +1,10 @@
-// Admin → Family tree: import a GEDCOM file (MyHeritage, Ancestry, …), match its people to the site's, and undo an import.
+// Admin → Family tree: import a GEDCOM file (MyHeritage, Ancestry, …), match its people to the site's, undo an import,
+// and export the site's family as GEDCOM.
 // The file is read here in the browser (lib/gedcom.js); only the chosen people and links go to the server, in chunks.
 import { api, state, loadPeople, matchPeople, untilDone } from "./api.js";
 import { h, clear, toast, confirmDialog, dialog, timeAgo } from "./ui.js";
-import { decodeGedcom, parseGedcom, nearby, suggestMatches, sourceTag } from "./lib/gedcom.js";
+import { decodeGedcom, parseGedcom, nearby, suggestMatches, sourceTag, toGedcom } from "./lib/gedcom.js";
+import { anchorDownload } from "./download.js";
 
 const CHUNK = 25, PAGE = 100;
 
@@ -11,13 +13,40 @@ export async function renderFamilyAdmin(body) {
   const picker = h("input", { type: "file", accept: ".ged,.gedcom,text/plain", onchange: () => picker.files[0] && read(picker.files[0]) });
   const work = h("div");
   const past = h("section.card");
+  const exportWho = h("select",
+    h("option", { value: "linked" }, "People with at least one family link"),
+    h("option", { value: "all" }, "Everyone in the family tree"));
   clear(body,
     h("section.card", h("h2", "Import a family tree"),
       h("p.muted", "Export your tree as a GEDCOM file (.ged) and choose it here. On MyHeritage: Family tree → Manage trees → Export to GEDCOM. On Ancestry: Trees → Tree settings → Export tree. Photos aren't imported, only people, dates and how they're related."),
       h("p.muted", "Nothing is saved until you press Import, and a whole import can be undone below."),
       picker),
-    work, past);
+    work, past,
+    h("section.card", h("h2", "Export the family tree"),
+      h("p.muted", "A GEDCOM file (.ged) that MyHeritage, Ancestry, FamilySearch, Gramps and other genealogy programs can import: names, other names, sex, birth and death dates, partners, parents and children, and friends. Photos, places and captions aren't part of it. Pets and places tagged like people (not in the family tree) are left out."),
+      h("label.field", h("span.lbl", "Who"), exportWho),
+      h("div.row-buttons", h("button", { type: "button", onclick: () => exportTree().catch((e) => toast(e.message, { error: true })) }, "Download .ged"))));
   drawPast();
+
+  async function exportTree() {
+    await loadPeople({ fresh: true });
+    const [fam, refs] = await Promise.all([api("/api/family"), api("/api/admin/family/refs")]);
+    const extra = new Map(fam.people.map(([id, born, died, sex, inTree]) => [id, { born, died, sex, inTree }]));
+    const linked = new Set(fam.links.flatMap((l) => [l[2], l[3]]));
+    // A person's id in the tree they came from, so that program can match them again (its _UID: long, not an @id@).
+    const uid = new Map(refs.map(([id, ref]) => [id, String(ref).split(":").slice(1).join(":")]).filter(([, r]) => /^[0-9a-f-]{16,}$/i.test(r)));
+    const people = state.people
+      .filter((p) => extra.get(p.id)?.inTree !== 0 && (exportWho.value === "all" || linked.has(p.id)))
+      .map((p) => ({ id: p.id, name: p.name, aliases: String(p.aliases || "").split(",").map((a) => a.trim()).filter(Boolean),
+        born: extra.get(p.id)?.born, died: extra.get(p.id)?.died, sex: extra.get(p.id)?.sex, uid: uid.get(p.id) }));
+    if (!people.length) { toast(exportWho.value === "linked" ? "Nobody has family links yet." : "Nobody to export."); return; }
+    const title = state.site?.title || "Family Photos";
+    const text = toGedcom({ people, links: fam.links, source: "Family Photo Gallery", title });
+    const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+    anchorDownload(url, `${title.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").toLowerCase() || "family"}-tree_${new Date().toISOString().slice(0, 10)}.ged`);
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    toast(`Exported ${people.length} ${people.length === 1 ? "person" : "people"}`);
+  }
 
   async function drawPast() {
     let list;

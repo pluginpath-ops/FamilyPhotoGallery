@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { decodeGedcom, parseLines, parseGedcom, gedcomDate, nearby, suggestMatches, sourceTag } from "../public/js/lib/gedcom.js";
+import { decodeGedcom, parseLines, parseGedcom, gedcomDate, toGedcomDate, toGedcom, nearby, suggestMatches, sourceTag } from "../public/js/lib/gedcom.js";
 import { lifeDate } from "../public/js/lib/family.js";
 
 const file = () => parseGedcom(readFileSync(new URL("./fixtures/family.ged", import.meta.url), "utf8"));
@@ -113,4 +113,70 @@ test("files in other encodings still read", () => {
   assert.equal(parseGedcom(d.text).people[0].name, "René Example");
   const bom = new Uint8Array([0xef, 0xbb, 0xbf, ...new TextEncoder().encode("0 @I1@ INDI\n1 NAME Zoë /Example/\n")]);
   assert.equal(parseGedcom(decodeGedcom(bom).text).people[0].name, "Zoë Example");
+});
+
+test("site dates go back to GEDCOM dates, and come back unchanged", () => {
+  const cases = [["about 1890", "ABT 1890"], ["c. 1965", "ABT 1965"], ["before 1950", "BEF 1950"], ["after Jun 1900", "AFT JUN 1900"],
+    ["1892–1894", "BET 1892 AND 1894"], ["12 Mar 1931", "12 MAR 1931"], ["March 1931", "MAR 1931"], ["1931", "1931"],
+    ["summer 1978", "(summer 1978)"], ["date unknown", null], ["", null]];
+  for (const [site, ged] of cases) assert.equal(toGedcomDate(site), ged, site);
+  for (const t of ["about 1890", "before 1950", "1892–1894", "12 Mar 1931", "Mar 1931", "summer 1978"]) assert.equal(gedcomDate(toGedcomDate(t)), t);
+});
+
+test("an export reads back as the same people and links", () => {
+  const people = [
+    { id: 1, name: "Arthur Example", aliases: ["Art"], born: "about 1890", died: "12 Mar 1961", sex: "M", uid: "1A2B3C4D5E6F7A8B" },
+    { id: 2, name: "Beatrice Sample Example", aliases: [], born: "1892–1894", died: "date unknown", sex: "F" },
+    { id: 3, name: "Clara", aliases: [], born: "summer 1920", sex: "F" },
+    { id: 4, name: "Dennis Former Jr.", aliases: [], sex: "M" },
+    { id: 5, name: "Eli Former", aliases: [] },
+    { id: 6, name: "Frank Second", aliases: [], sex: "M" },
+    { id: 7, name: "Grace Second", aliases: [] },
+    { id: 8, name: "Hal Second", aliases: [] },
+    { id: 9, name: "Ivy @ Home", aliases: [] },
+    { id: 10, name: "Jo Single", aliases: [] },
+    { id: 11, name: "Kim Partner", aliases: [] },
+    { id: 12, name: "Lou Never", aliases: [] },
+    { id: 13, name: "Max Child", aliases: [] },
+  ];
+  const links = [
+    [1, "partner", 1, 2, "married", null, "Jun 1915", null],
+    [2, "parent", 1, 3, "birth"], [3, "parent", 2, 3, "birth"],
+    [4, "partner", 3, 4, "former", null, "1940", "about 1946"],
+    [5, "parent", 4, 5, "birth"], [6, "parent", 3, 5, "birth"],
+    [7, "partner", 3, 6, "widowed", null, "1948", null],
+    [8, "parent", 6, 7, "adopted"], [9, "parent", 3, 7, "adopted"],
+    [10, "parent", 6, 8, "step"], [11, "parent", 3, 8, "birth"],
+    [12, "friend", 1, 6, null, "Neighbor"], [13, "friend", 2, 9, null, null],
+    [14, "partner", 10, 11, "partner", null, "2001", null],
+    [15, "parent", 10, 13, "birth"], [16, "parent", 12, 13, "birth"],
+    [17, "parent", 12, 9, "foster"],
+    [18, "parent", 99, 9, "birth"], // someone not exported
+  ];
+  const text = toGedcom({ people, links, title: "Example family", date: new Date(2026, 11, 7) });
+  assert.match(text, /^0 HEAD\r\n1 SOUR FAMILY_PHOTO_GALLERY\r\n/);
+  assert.match(text, /1 DATE 7 DEC 2026/);
+  assert.match(text, /1 NAME Dennis \/Former\/ Jr\./);
+  assert.match(text, /1 NAME Ivy @@ \/Home\//, "@ doubled");
+  assert.match(text, /1 _UID 1A2B3C4D5E6F7A8B/);
+  assert.ok(!/@I99@/.test(text), "nobody outside the export");
+  const g = parseGedcom(text);
+  assert.deepEqual(g.warnings, []);
+  const id = (ref) => (/^I\d+$/.test(ref) ? Number(ref.slice(1)) : ref === "1A2B3C4D5E6F7A8B" ? 1 : ref);
+  const p = (n) => g.people.find((x) => id(x.ref) === n);
+  assert.equal(p(1).name, "Arthur Example");
+  assert.deepEqual(p(1).aliases, ["Art"]);
+  assert.deepEqual([p(1).born, p(1).died, p(1).sex], ["about 1890", "12 Mar 1961", "M"]);
+  assert.deepEqual([p(2).name, p(2).born, p(2).died], ["Beatrice Sample Example", "1892–1894", "date unknown"]);
+  assert.deepEqual([p(3).name, p(3).born, p(5).sex], ["Clara", "summer 1920", null]);
+  assert.equal(p(9).name, "Ivy @ Home");
+  const back = g.links.map((l) => [l.kind, id(l.a), id(l.b), l.subtype ?? null, l.label ?? null, l.start ?? null, l.end ?? null].join("|")).sort();
+  const pair = (k, a, b) => (k === "parent" || a < b ? [a, b] : [b, a]);
+  const want = links.filter((l) => l[2] !== 99).map(([, k, a, b, st, label, start, end]) => {
+    const [x, y] = pair(k, a, b);
+    return [k, x, y, k === "friend" ? null : st, label ?? null, start ?? null, end ?? null].join("|");
+  });
+  // Pairs come back in file order (HUSB first, the ASSO's owner first): compare as unordered pairs.
+  const norm = (row) => { const [k, a, b, ...rest] = row.split("|"); const [x, y] = k === "parent" ? [a, b] : [a, b].sort(); return [k, x, y, ...rest].join("|"); };
+  assert.deepEqual(back.map(norm).sort(), want.map(norm).sort());
 });
