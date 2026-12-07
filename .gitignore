@@ -8,3 +8,6 @@ icons/
 wrangler.test.jsonc
 *.ged
 !test/fixtures/*.ged
+
+# npm lockfiles (the repo does not track one)
+package-lock.json

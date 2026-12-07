@@ -126,12 +126,13 @@ test("tree dots: each couple's children are centred under them, and families pac
   for (const xs of rows.values()) for (let i = 1; i < xs.length; i++) assert.ok(xs[i] - xs[i - 1] >= 100, `row ${xs}`);
 });
 
-test("partners with no dates: a former spouse before the current one; each partner's line starts where the last turned off", () => {
+test("each partner has a line of their own from the person, nested so they never cross; a former spouse's is dotted", () => {
   const t = indexLinks([[1, "partner", 90, 91, "married"], [2, "partner", 90, 92, "former"]]);
-  assert.deepEqual(partnersInOrder(t, 90).map((p) => p.id), [92, 91]);
+  assert.deepEqual(partnersInOrder(t, 90).map((p) => p.id), [91, 92]);
   const f = focusLayout(t, 90);
   const ps = f.lines.filter((l) => /partner/.test(l.kind));
-  assert.deepEqual(ps.map((l) => l.kind), ["partner former", "partner"]);
-  const start = (d) => Number(/^M[-\d.]+,([-\d.]+)/.exec(d)[1]), turn = (d) => Number(/V([-\d.]+)/.exec(d)[1]);
-  assert.equal(start(ps[1].d), turn(ps[0].d), "the second starts at the first's turn");
+  assert.deepEqual(ps.map((l) => l.kind), ["partner", "partner former"]);
+  const at = (d) => /^M([-\d.]+),([-\d.]+)/.exec(d).slice(1).map(Number);
+  assert.equal(at(ps[0].d)[1], at(ps[1].d)[1], "both start at the person");
+  assert.ok(at(ps[1].d)[0] < at(ps[0].d)[0], "the later partner's line runs outside the earlier one's");
 });
