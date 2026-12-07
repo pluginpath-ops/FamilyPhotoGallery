@@ -267,6 +267,12 @@ body.has-selbar { --bottom-h: 0px; }
 .lb-sheet-head { display: none; }
 .lb-edit-cap, .lb-bare-btn, .info .dl-more { display: none; } /* phones only (below) */
 @media (hover: none) { .lb-nav { display: none; } }
+/* Desktop and landscape: the prompts stack down the right-hand side, right-aligned (Edit is up there too), and leave the bottom of the picture clear. */
+@media (min-width: 861px), (orientation: landscape) {
+  .lb-caption { left: auto; max-width: min(24rem, 45%); padding: 0 0.875rem 1rem; background: none; justify-content: flex-end; }
+  .lb-facts { flex: 0 1 auto; flex-direction: column; align-items: flex-end; flex-wrap: nowrap; }
+  .lb-fact { max-width: 100%; background: rgba(0,0,0,.5); }
+}
 /* Phones held upright. On its side (landscape) the viewer keeps the side panel, as on a desktop. */
 @media (max-width: 860px) and (orientation: portrait) {
   .lb { flex-direction: column; }

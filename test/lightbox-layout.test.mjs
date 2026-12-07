@@ -68,5 +68,9 @@ test("phone edit pane with the keyboard up (portrait): the panel takes nearly th
 test("phone on its side keeps the side panel: the phone layout is portrait only", () => {
   assert.match(css, /@media \(max-width: 860px\) and \(orientation: portrait\) \{\n  \.lb \{ flex-direction: column; \}/);
   assert.match(readFileSync(new URL("../public/js/lightbox.js", import.meta.url), "utf8"), /matchMedia\("\(max-width: 860px\) and \(orientation: portrait\)"\)/);
-  assert.doesNotMatch(css, /orientation: landscape/);
+  assert.doesNotMatch(css, /orientation: landscape\) and \(max-height/); // no separate full-screen panel for landscape
+});
+
+test("desktop and landscape: the When/Who/Where prompts stack on the right, right-aligned", () => {
+  assert.match(css, /@media \(min-width: 861px\), \(orientation: landscape\) \{\s*\.lb-caption \{ left: auto;[^}]*background: none;[^}]*\}\s*\.lb-facts \{[^}]*flex-direction: column; align-items: flex-end;/);
 });
