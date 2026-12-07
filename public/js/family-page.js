@@ -6,6 +6,7 @@ import { h, clear } from "./ui.js";
 import { indexLinks, parentsOf, childrenOf, partnersOf, siblingsOf, lifeDate, lifeYear } from "./lib/family.js";
 import { focusLayout, overview, treeDots, partnersInOrder, CW, CH } from "./lib/tree.js";
 import { editFamilyDialog } from "./family-edit.js";
+import { editPerson } from "./people-page.js";
 
 const NS = "http://www.w3.org/2000/svg";
 /** An SVG element: s("g", { transform: … }, ...children). */
@@ -309,6 +310,16 @@ export async function renderFamilyPage(view) {
     if (state.me.viewer) return;
     if (await editFamilyDialog(id)) { await loadFamily(); load(); draw(false); drawSide(); }
   }
+  /** Name, dates, picture…: the People page's Edit dialog. Redraws with whatever changed (or the person gone, if merged). */
+  async function details(id) {
+    if (state.me.viewer || !people.has(id)) return;
+    if (!(await editPerson(people.get(id)))) return;
+    try { await Promise.all([loadPeople({ fresh: true }), loadFamily()]); } catch {}
+    load();
+    if (focus && !people.has(focus)) { go(null); return; }
+    draw(false);
+    drawSide();
+  }
   function draw(refit = true) {
     focus ? drawFocus(focus) : drawMap();
     views.set(focus ? "family" : "map");
@@ -354,7 +365,8 @@ export async function renderFamilyPage(view) {
         list("Friends", (ix.friends.get(sel) || []).map((x) => x.id))),
       h("div.row-buttons",
         sel !== focus ? h("button.primary", { type: "button", onclick: () => go(sel) }, "Show their family") : null,
-        state.me.viewer ? null : h("button", { type: "button", onclick: () => edit(sel) }, "Edit family…")));
+        state.me.viewer ? null : h("button", { type: "button", title: "Name, other names, born, died, picture", onclick: () => details(sel) }, "Edit details…"),
+        state.me.viewer ? null : h("button", { type: "button", title: "Parents, partners, children and friends", onclick: () => edit(sel) }, "Edit family…")));
   }
 
   // ---- search ----
