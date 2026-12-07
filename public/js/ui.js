@@ -107,13 +107,28 @@ export function toast(msg, { error = false, ms = 3500 } = {}) {
   toastTimer = setTimeout(() => (el.className = ""), ms);
 }
 
+/** A small "More ↓" bubble over the bottom of a scrolling box while there's more below; tapping it scrolls down. */
+function moreBubble(box) {
+  const btn = h("button.more-bubble", { type: "button", tabindex: -1, "aria-hidden": "true", hidden: true,
+    onclick: () => box.scrollBy({ top: box.clientHeight * 0.8, behavior: "smooth" }) }, "More ↓");
+  let queued = false;
+  const check = () => { queued = false; btn.hidden = box.scrollHeight - box.scrollTop - box.clientHeight < 8; };
+  const soon = () => { if (!queued) { queued = true; requestAnimationFrame(check); } };
+  box.addEventListener("scroll", soon, { passive: true });
+  new ResizeObserver(soon).observe(box);
+  new MutationObserver(soon).observe(box, { childList: true, subtree: true });
+  soon();
+  return btn;
+}
+
 /** Modal dialog. content: Node or array; buttons: [{ label, value, primary, danger }]. Resolves with the button value or null. */
 export function dialog(title, content, buttons = [{ label: "OK", value: true, primary: true }], { onOpen } = {}) {
   return new Promise((resolve) => {
     const dlg = h("dialog.dlg");
+    const body = h("div.dlg-body", content);
     const form = h("form", { method: "dialog" },
       h("h2", title),
-      h("div.dlg-body", content),
+      h("div.dlg-scroll", body, moreBubble(body)),
       h("div.dlg-actions", buttons.map((b) => h(`button${b.primary ? ".primary" : ""}${b.danger ? ".danger" : ""}`, { value: String(b.value), type: b.submit === false ? "button" : "submit" }, b.label))),
     );
     dlg.append(form);
