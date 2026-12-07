@@ -331,7 +331,19 @@ dialog.dlg { border: 1px solid var(--line); border-radius: 14px; padding: 0; wid
 dialog.dlg::backdrop { background: rgba(0,0,0,.45); }
 dialog.dlg form { padding: 1.125rem; display: grid; gap: 0.75rem; }
 dialog.dlg h2 { margin: 0; font-size: 1.125rem; }
-.dlg-body { display: grid; gap: 0.625rem; max-height: 65vh; overflow: auto; outline: none; } /* scrollable, so the browser can focus it: no ring around the whole body */
+.dlg-body { display: grid; gap: 0.625rem; max-height: 65vh; overflow: auto; outline: none; /* scrollable, so the browser can focus it: no ring around the whole body */
+  /* A visible scrollbar with its own room (it never sits over the content), and a soft shade at the top or bottom
+     edge whenever there's more to scroll to. The shades stay put; the covers move with the content and hide them at
+     either end. */
+  scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--fg) 35%, transparent) transparent; scrollbar-gutter: stable;
+  margin-right: -0.875rem; padding-right: 0.875rem; /* Mac overlay scrollbars take no room: this strip keeps them off the content */
+  background:
+    linear-gradient(var(--bg) 40%, transparent) top / 100% 2.25rem no-repeat local,
+    linear-gradient(transparent, var(--bg) 60%) bottom / 100% 2.25rem no-repeat local,
+    linear-gradient(color-mix(in srgb, var(--fg) 16%, transparent), transparent) top / 100% 0.875rem no-repeat scroll,
+    linear-gradient(transparent, color-mix(in srgb, var(--fg) 16%, transparent)) bottom / 100% 0.875rem no-repeat scroll;
+}
+dialog.dlg:has(.family-edit) .dlg-body { max-height: min(75vh, 46rem); }
 .dlg-body p { margin: 0; }
 .dlg-body progress { width: 100%; }
 .dlg-actions { display: flex; gap: 0.5rem; justify-content: flex-end; flex-wrap: wrap; }
