@@ -840,6 +840,7 @@ a.button { display: inline-block; text-decoration: none; color: inherit; }
 .family-svg .dot circle { fill: color-mix(in srgb, var(--accent) 30%, var(--bg)); stroke: var(--accent); stroke-width: 1.2; }
 .family-svg .dot.blank circle { fill: var(--bg); stroke: var(--prov); stroke-dasharray: 3 3; }
 .family-svg .dot.sel circle { stroke-width: 3; }
+.family-svg .dot circle.ring { fill: none; }
 .family-svg .dot { cursor: pointer; }
 .family-svg .dot:hover circle { stroke-width: 2.5; }
 .family-svg .dot .q { font-size: 11px; fill: var(--prov); }

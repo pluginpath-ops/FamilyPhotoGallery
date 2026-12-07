@@ -223,7 +223,7 @@ export function treeDots(ix, group, { year = () => null, photos = () => 0, dx = 
   const X = new Map();
   // A row is laid out in blocks: someone with family above, then their partners who have none here (in time order).
   // Blocks are ordered by where they'd like to be (under their parents), then pushed apart to at least dx.
-  const place = (row, target, anchored) => {
+  const place = (row, target, anchored, recentre = true) => {
     const inRow = new Set(row), taken = new Set(), blocks = [];
     const order = row.slice().sort((a, b) => (anchored(a) ? 0 : 1) - (anchored(b) ? 0 : 1) || target(a) - target(b) || (seq.get(a) ?? 1e9) - (seq.get(b) ?? 1e9));
     for (const x of order) {
@@ -243,23 +243,56 @@ export function treeDots(ix, group, { year = () => null, photos = () => 0, dx = 
     // Centre the row on where it wanted to be.
     const want = blocks.reduce((n, b) => n + b.t, 0) / blocks.length;
     const got = blocks.reduce((n, b) => n + pos.find(([m]) => m === b.members[0])[1], 0) / blocks.length;
-    for (const [m, x] of pos) X.set(m, x + (want - got));
+    for (const [m, x] of pos) X.set(m, x + (recentre ? want - got : 0));
   };
   const rootRow = gen.get(root) ?? 0;
-  const even = (row) => { const s = row.slice().sort((a, b) => seq.get(a) - seq.get(b)); s.forEach((x, i) => X.set(x, (i - (s.length - 1) / 2) * dx)); };
-  even(rows.get(rootRow));
   const mean = (xs) => xs.reduce((n, v) => n + v, 0) / xs.length;
-  // Downwards: under the parents already placed; a partner with no parents here sits beside their person.
-  for (const g of order.filter((g) => g > rootRow)) {
-    const row = rows.get(g);
-    const own = (x) => parentsOf(ix, x).filter((p) => X.has(p));
-    const want = new Map();
-    for (const x of row) if (own(x).length) want.set(x, mean(own(x).map((p) => X.get(p))));
-    const anchored = (x) => own(x).length > 0;
-    for (const x of row) if (!want.has(x)) { const p = partnersOf(ix, x).find((q) => want.has(q)); if (p !== undefined) want.set(x, want.get(p) + 0.5); }
-    // Nobody to line up under yet (an in-law's parents): left for later, over their children.
-    if (want.size) place(row.filter((x) => want.has(x)), (x) => want.get(x), anchored);
-  }
+  // Downwards from the root, a tidy tree: each person with their partners beside them (in time order) is a unit; the
+  // units below are packed side by side as tightly as every row allows, and each family's children are centred under
+  // where their line drops from (between the couple, or the one parent). Anyone it doesn't reach is placed later.
+  const claimed = new Set();
+  const lay = (x) => {
+    const prt = partnersInOrder(ix, x, year).map((p) => p.id).filter((p) => inGroup.has(p) && !claimed.has(p) && p !== x);
+    const members = [x, ...prt];
+    members.forEach((m) => claimed.add(m));
+    const pos = new Map(members.map((m, i) => [m, i * dx]));
+    const left = new Map(), right = new Map();
+    const ext = (g, lo, hi) => { left.set(g, Math.min(left.get(g) ?? Infinity, lo)); right.set(g, Math.max(right.get(g) ?? -Infinity, hi)); };
+    members.forEach((m) => ext(gen.get(m) ?? 0, pos.get(m), pos.get(m)));
+    // Families in order: x's children with nobody else here, then each partner's with x, then that partner's own.
+    const fams = [{ drop: 0, kids: childrenOf(ix, x).filter((c) => !parentsOf(ix, c).some((p) => p !== x && members.includes(p))) }];
+    for (const p of prt) {
+      // Side by side, the line drops between the two; a later partner's (drawn with an arc) from the partner.
+      fams.push({ drop: p === prt[0] ? pos.get(p) / 2 : pos.get(p), kids: childrenOf(ix, x).filter((c) => parentsOf(ix, c).includes(p)) });
+      fams.push({ drop: pos.get(p), kids: childrenOf(ix, p).filter((c) => !parentsOf(ix, c).includes(x)) });
+    }
+    const subs = [], drops = [];
+    for (const f of fams) {
+      const kids = f.kids.filter((c) => inGroup.has(c) && !claimed.has(c)).sort(byYear(year));
+      if (kids.length) drops.push(f.drop);
+      for (const c of kids) if (!claimed.has(c)) subs.push(lay(c));
+    }
+    if (!subs.length) return { pos, left, right };
+    // Pack: each subtree as far left as every row it shares with those before it allows.
+    const R = new Map(), shifts = [];
+    for (const t of subs) {
+      let sh = shifts.length ? -Infinity : 0;
+      for (const [g, lo] of t.left) if (R.has(g)) sh = Math.max(sh, R.get(g) + dx - lo);
+      if (sh === -Infinity) sh = 0;
+      shifts.push(sh);
+      for (const [g, hi] of t.right) R.set(g, Math.max(R.get(g) ?? -Infinity, hi + sh));
+    }
+    // Centre the children (their own dots, not their descendants) under the drops.
+    const tops = subs.map((t, i) => [...t.pos.values()][0] + shifts[i]);
+    const by = mean(drops) - (Math.min(...tops) + Math.max(...tops)) / 2;
+    subs.forEach((t, i) => {
+      const sh = shifts[i] + by;
+      for (const [m, v] of t.pos) pos.set(m, v + sh);
+      for (const [g, lo] of t.left) ext(g, lo + sh, t.right.get(g) + sh);
+    });
+    return { pos, left, right };
+  };
+  for (const [m, v] of lay(root).pos) X.set(m, v);
   // Upwards: over the children already placed.
   for (const g of order.filter((g) => g < rootRow).reverse()) {
     const row = rows.get(g);
@@ -289,7 +322,7 @@ export function treeDots(ix, group, { year = () => null, photos = () => 0, dx = 
       // A partner placed after their person (both new) sits beside them.
       for (const x of row) if (!want.has(x)) { const pt = partnersOf(ix, x).find((q) => want.has(q)); if (pt !== undefined) want.set(x, want.get(pt) + 0.5); }
       const placed = row.filter((x) => want.has(x));
-      place(placed, (x) => want.get(x), (x) => X.has(x) || childrenOf(ix, x).some((c) => X.has(c)));
+      place(placed, (x) => want.get(x), (x) => X.has(x) || childrenOf(ix, x).some((c) => X.has(c)), false);
     }
   }
   const dots = new Map(group.map((x) => [x, { x: X.get(x) ?? 0, y: ((gen.get(x) ?? 0) - min) * dy, gen: (gen.get(x) ?? 0) - min }]));

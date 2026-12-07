@@ -196,7 +196,11 @@ export async function renderFamilyPage(view) {
         const cx = cs.reduce((n, c) => n + c.x, 0) / cs.length;
         const side = ps.length === 2 && ps[0].y === ps[1].y && Math.abs(ps[0].x - ps[1].x) <= step * 1.2;
         // Parents with a child but no couple link (co-parents) are joined by a faint line, so the drop has somewhere to start.
-        if (side && !partnersOf(ix, f.parents[0]).includes(f.parents[1])) g.push(s("path", { class: "ln coparent", d: `M${X(ps[0])},${oy + ps[0].y}H${X(ps[1])}` }));
+        // Further apart (a co-parent after a partner), an arc over whoever is between, like a second partner's.
+        if (ps.length === 2 && !partnersOf(ix, f.parents[0]).includes(f.parents[1]) && ps[0].y === ps[1].y) {
+          const [l, r] = ps[0].x < ps[1].x ? ps : [ps[1], ps[0]];
+          g.push(s("path", { class: "ln coparent", d: side ? `M${X(l)},${oy + l.y}H${X(r)}` : `M${X(l)},${oy + l.y}Q${(X(l) + X(r)) / 2},${oy + l.y - 46} ${X(r)},${oy + r.y}` }));
+        }
         const ax = side ? (ps[0].x + ps[1].x) / 2 : ps.slice().sort((a, b) => Math.abs(a.x - cx) - Math.abs(b.x - cx))[0].x;
         const ay = Math.max(...ps.map((p) => p.y)), cy = Math.min(...cs.map((c) => c.y));
         return { ax, ay, cy, cs, lo: Math.min(ax, ...cs.map((c) => c.x)), hi: Math.max(ax, ...cs.map((c) => c.x)) };
@@ -224,7 +228,17 @@ export async function renderFamilyPage(view) {
       s("title", `${personName(id)}\n${subline(id)}`),
       s("circle", { cx: x, cy: y, r }),
       photos(id) ? null : s("text", { x, y: y + 4, class: "q", "text-anchor": "middle" }, "?"),
+      ...face(id, x, y, r),
       named ? s("text", { x, y: y + r + 14, class: "dn", "text-anchor": "middle" }, short(personName(id))) : null);
+    // Their picture in the dot, under a ring (the outline stays on top); if it can't load, the plain dot shows.
+    const face = (id, x, y, r) => {
+      const cover = people.get(id)?.cover;
+      if (!cover) return [];
+      const clip = `dc-${id}-${Math.round(x)}-${Math.round(y)}`;
+      return [s("clipPath", { id: clip }, s("circle", { cx: x, cy: y, r: r - 0.6 })),
+        s("image", { href: imgUrl(cover), x: x - r, y: y - r, width: 2 * r, height: 2 * r, preserveAspectRatio: "xMidYMid slice", "clip-path": `url(#${clip})`, loading: "lazy", onerror: (e) => e.target.remove() }),
+        s("circle", { class: "ring", cx: x, cy: y, r })];
+    };
     const short = (n) => (n.length > 15 ? `${n.slice(0, 14)}…` : n);
 
     let bottom = 0;

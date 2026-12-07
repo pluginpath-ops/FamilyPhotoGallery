@@ -109,3 +109,19 @@ test("tree dots: a child always sits below every parent, even when the walk reac
   const { dots } = treeDots(odd, [70, 71, 72], { year: () => null, dx: 60 });
   for (const [p, c] of [[70, 71], [72, 70]]) assert.ok(dots.get(c).y > dots.get(p).y, `${c} below ${p}`);
 });
+
+test("tree dots: each couple's children are centred under them, and families pack without overlapping", () => {
+  // 80+81 have 82, 83, 84; 82+85 have 86, 87, 88; 84 alone has 89.
+  const t = indexLinks([[1, "partner", 80, 81, "married"], [2, "partner", 82, 85, "married"],
+    ...[82, 83, 84].flatMap((c, i) => [[10 + i, "parent", 80, c, "birth"], [20 + i, "parent", 81, c, "birth"]]),
+    ...[86, 87, 88].flatMap((c, i) => [[30 + i, "parent", 82, c, "birth"], [40 + i, "parent", 85, c, "birth"]]), [50, "parent", 84, 89, "birth"]]);
+  const ids = [80, 81, 82, 83, 84, 85, 86, 87, 88, 89];
+  const { dots } = treeDots(t, ids, { year: (x) => x, dx: 100 });
+  const x = (id) => dots.get(id).x, mid = (...xs) => (Math.min(...xs) + Math.max(...xs)) / 2;
+  assert.equal(mid(x(82), x(83), x(84)), (x(80) + x(81)) / 2, "the root couple over their children");
+  assert.equal(mid(x(86), x(87), x(88)), (x(82) + x(85)) / 2, "a couple over theirs");
+  assert.equal(x(89), x(84), "one parent's only child right under them");
+  const rows = new Map();
+  for (const id of ids) { const g = dots.get(id).gen; rows.set(g, [...(rows.get(g) || []), x(id)].sort((a, b) => a - b)); }
+  for (const xs of rows.values()) for (let i = 1; i < xs.length; i++) assert.ok(xs[i] - xs[i - 1] >= 100, `row ${xs}`);
+});
