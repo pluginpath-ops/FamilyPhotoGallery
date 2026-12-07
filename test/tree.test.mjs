@@ -1,0 +1,81 @@
+// Family page layouts: the focus view's anchoring and indents, the tree's dots, the overview's trees and pool.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { indexLinks } from "../public/js/lib/family.js";
+import { focusLayout, partnersInOrder, treeDots, overview, treeName, CW } from "../public/js/lib/tree.js";
+
+// 1 Arthur + 2 Beatrice -> 3 Clara. Clara: former spouse 4 Dennis (1940) -> 5 Eli; spouse 6 Frank (1948) -> 7 Grace, 8 Hal.
+// 9 Ivy is Clara's sister. 10 Jo is Eli's child with 11 Kim (never a couple). 12 Lou is Arthur's friend. 13 Max: no links.
+// 14 Ned + 15 Ora: their own tree, tied to Arthur by Ned's friendship.
+const rows = [
+  [1, "partner", 1, 2, "married", null, "1915", null],
+  [2, "parent", 1, 3, "birth"], [3, "parent", 2, 3, "birth"], [4, "parent", 1, 9, "birth"], [5, "parent", 2, 9, "birth"],
+  [6, "partner", 3, 6, "married", null, "1948", null], [7, "partner", 3, 4, "former", null, "1940", "1946"],
+  [8, "parent", 4, 5, "birth"], [9, "parent", 3, 5, "birth"],
+  [10, "parent", 6, 7, "birth"], [11, "parent", 3, 7, "birth"], [12, "parent", 6, 8, "birth"], [13, "parent", 3, 8, "birth"],
+  [14, "parent", 5, 10, "birth"], [15, "parent", 11, 10, "birth"],
+  [16, "friend", 1, 12, null, "neighbor"],
+  [17, "partner", 14, 15, "married"], [18, "friend", 1, 14, null, null],
+];
+const ix = indexLinks(rows);
+const years = { 1: 1890, 2: 1893, 3: 1920, 4: 1918, 5: 1942, 6: 1915, 7: 1950, 8: 1952, 9: 1922, 10: 1970, 11: 1945 };
+const year = (id) => years[id] ?? null;
+
+test("partners in time order, and someone with a child but no couple link is a co-parent", () => {
+  assert.deepEqual(partnersInOrder(ix, 3, year).map((p) => [p.id, p.word]), [[4, "former spouse"], [6, "spouse"]]);
+  assert.deepEqual(partnersInOrder(ix, 5, year).map((p) => [p.id, p.word]), [[11, "co-parent"]]);
+});
+
+test("focus view: each later partner and their children step further in, children come from that partner's card", () => {
+  const f = focusLayout(ix, 3, { year });
+  const at = (id) => f.cards.find((c) => c.id === id);
+  assert.equal(at(3).role, "focus");
+  assert.deepEqual([at(1).role, at(2).role, at(9).role], ["parent", "parent", "sibling"]);
+  assert.ok(at(4).x < at(6).x && at(4).y < at(6).y, "the first partner is above and less indented");
+  assert.ok(at(5).x < at(7).x && at(7).x === at(8).x, "the first family's child is less indented than the second's");
+  assert.ok(at(7).y < at(8).y, "children in birth order");
+  assert.equal(at(10).role, "grandchild");
+  // Eli's line starts at Dennis's card, Grace's at Frank's.
+  const from = (id) => f.lines.find((l) => l.kind === "blood" && l.d.endsWith(`H${at(id).x}`) && l.d.includes(`V${at(id).y + 28}`)).d;
+  assert.ok(from(5).startsWith(`M${at(4).x + CW},`));
+  assert.ok(from(7).startsWith(`M${at(6).x + CW},`));
+  assert.deepEqual(f.labels.filter((l) => l.kind === "partner").map((l) => l.text), ["former spouse", "spouse"]);
+  // Partners with family of their own get "+ their family"; nobody's card overlaps another.
+  assert.ok(!f.actions.some((a) => a.act.type === "focus"), "neither partner has parents here");
+  for (const a of f.cards) for (const b of f.cards) if (a !== b) assert.ok(Math.abs(a.x - b.x) >= CW || Math.abs(a.y - b.y) >= 56, `${a.id} and ${b.id} overlap`);
+});
+
+test("focus view offers a parent when one is missing, and shows a partner's way into their own family", () => {
+  const f = focusLayout(ix, 6, { year });
+  assert.ok(f.actions.some((a) => a.act.type === "add" && a.act.kind === "parent"));
+  const g = focusLayout(ix, 4, { year });
+  assert.ok(g.actions.some((a) => a.act.type === "focus" && a.act.id === 3), "Clara has parents: + their family");
+  assert.equal(focusLayout(ix, 1, { year }).cards.find((c) => c.id === 12).role, "friend");
+});
+
+test("tree dots: a row per generation, children under their parents, partners side by side, nobody overlapping", () => {
+  const group = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+  const { dots, root } = treeDots(ix, group, { year, dx: 60 });
+  assert.equal(root, 1);
+  assert.deepEqual([1, 3, 5, 10].map((x) => dots.get(x).gen), [0, 1, 2, 3]);
+  assert.equal(dots.get(2).gen, 0);
+  const rowsOf = new Map();
+  for (const [x, d] of dots) { if (!rowsOf.has(d.y)) rowsOf.set(d.y, []); rowsOf.get(d.y).push(d.x); }
+  for (const xs of rowsOf.values()) { xs.sort((a, b) => a - b); for (let i = 1; i < xs.length; i++) assert.ok(xs[i] - xs[i - 1] >= 59.9); }
+  const mid = (dots.get(1).x + dots.get(2).x) / 2;
+  assert.ok(Math.abs(dots.get(3).x - mid) < 120, "Clara is under her parents");
+});
+
+test("overview: trees biggest first, a smaller tree tied by friendship, everyone unlinked in the pool by photos", () => {
+  const people = Array.from({ length: 15 }, (_, i) => ({ id: i + 1, photos: i, inTree: i + 1 !== 15 || true }));
+  people.push({ id: 16, photos: 50, inTree: false }, { id: 17, photos: 2 });
+  const o = overview(ix, people, { year, name: (id) => ({ 14: "Ned Other", 15: "Ora Other" })[id] || `P${id}` });
+  assert.equal(o.trees[0].ids.length, 11);
+  const ned = o.trees.find((t) => t.ids.includes(14));
+  assert.equal(ned.name, "Other family");
+  assert.deepEqual([ned.tie.from, ned.tie.to, ned.tie.label], [1, 14, "friend"]);
+  const lou = o.trees.find((t) => t.ids.includes(12));
+  assert.deepEqual([lou.ids, lou.tie.label], [[12], "neighbor"]);
+  assert.deepEqual(o.pool, [13, 17], "16 isn't in the family tree");
+  assert.equal(treeName([1, 2], (x) => ["", "Ann", "Bob"][x], 1), "Ann's family");
+});

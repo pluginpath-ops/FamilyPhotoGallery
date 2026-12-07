@@ -76,6 +76,7 @@ export function icon(name) {
     shuffle: "M4 7h3c4 0 6 10 10 10h3m0 0l-3-3m3 3l-3 3M4 17h3c1.5 0 2.7-1.4 3.7-3.2M20 7h-3c-1.5 0-2.7 1.4-3.7 3.2M20 7l-3-3m3 3l-3 3",
     move: "M4 6h16v13H4zM12 9v7m0 0l-3-3m3 3l3-3",
     pin: "M12 21s-6-5.5-6-11a6 6 0 1 1 12 0c0 5.5-6 11-6 11zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z",
+    tree: "M10 5a2 2 0 1 0 4 0a2 2 0 1 0-4 0M4 19a2 2 0 1 0 4 0a2 2 0 1 0-4 0M16 19a2 2 0 1 0 4 0a2 2 0 1 0-4 0M12 7v5M6 17v-5h12v5",
   };
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("viewBox", "0 0 24 24");

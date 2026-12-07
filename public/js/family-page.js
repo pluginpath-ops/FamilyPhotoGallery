@@ -1,0 +1,337 @@
+// Family page (#/family): the overview map of every tree, friends' families and everyone not placed yet, and the focus
+// view around one person (#/family?focus=<id>). Layouts come from lib/tree.js; this file draws them as SVG, pans and
+// zooms, and shows the selected person beside the drawing.
+import { state, loadPeople, loadFamily, imgUrl, personName } from "./api.js";
+import { h, clear } from "./ui.js";
+import { indexLinks, parentsOf, childrenOf, partnersOf, siblingsOf, lifeDate, lifeYear } from "./lib/family.js";
+import { focusLayout, overview, treeDots, partnersInOrder, CW, CH } from "./lib/tree.js";
+import { editFamilyDialog } from "./family-edit.js";
+
+const NS = "http://www.w3.org/2000/svg";
+/** An SVG element: s("g", { transform: … }, ...children). */
+function s(tag, attrs = {}, ...children) {
+  const el = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v);
+  }
+  for (const c of children.flat(Infinity)) if (c !== null && c !== undefined && c !== false) el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  return el;
+}
+
+const params = () => new URLSearchParams(location.hash.split("?")[1] || "");
+let unmount = null;
+
+export async function renderFamilyPage(view) {
+  unmount?.();
+  clear(view, h("div.page", h("p.muted", "Loading the family…")));
+  try { await Promise.all([loadPeople(), loadFamily()]); } catch (e) { clear(view, h("div.page", h("p.error", e.message))); return; }
+
+  const svg = s("svg", { class: "family-svg", role: "img", "aria-label": "Family tree" });
+  const world = s("g");
+  svg.append(world);
+  const side = h("aside.family-side");
+  const find = h("input", { type: "search", placeholder: "Find someone", "aria-label": "Find someone in the family", autocomplete: "off" });
+  const findList = h("div.fe-results.family-find-results");
+  const mapBtn = h("button", { type: "button", onclick: () => go(null) }, "Map");
+  const title = h("h1", "Family");
+  const page = h("div.page.family-page",
+    h("div.family-bar", title, h("div.seg", mapBtn), h("div.family-find", find, findList),
+      h("div.family-zoom", h("button", { type: "button", title: "Fit the whole drawing on screen", onclick: () => fit() }, "Fit"), h("button", { type: "button", title: "Zoom out", "aria-label": "Zoom out", onclick: () => zoomBy(1 / 1.3) }, "−"), h("button", { type: "button", title: "Zoom in", "aria-label": "Zoom in", onclick: () => zoomBy(1.3) }, "+"))),
+    h("div.family-stage", svg, side));
+  clear(view, page);
+
+  // ---- data ----
+  let ix, info, sel = null, focus = null, box = null, open = new Set();
+  const byId = () => new Map(state.people.map((p) => [p.id, p]));
+  let people = byId();
+  function load() {
+    people = byId();
+    ix = indexLinks(state.family.links.filter((l) => people.has(l[2]) && people.has(l[3])));
+    info = new Map(state.family.people.map(([id, born, died, sex, inTree]) => [id, { born, died, sex, inTree: inTree !== 0 }]));
+  }
+  load();
+  const year = (id) => lifeYear(lifeDate(info.get(id)?.born));
+  const photos = (id) => people.get(id)?.n || 0;
+  const span = (id) => {
+    const i = info.get(id);
+    if (!i?.born && !i?.died) return "";
+    const b = lifeYear(lifeDate(i.born)), d = lifeYear(lifeDate(i.died));
+    return i.died ? `${b ?? "?"}–${d ?? "?"}` : `b. ${b ?? i.born}`;
+  };
+  const subline = (id) => [span(id), photos(id) ? `${photos(id)} photo${photos(id) === 1 ? "" : "s"}` : "no photo yet"].filter(Boolean).join(" · ");
+
+  // ---- pan and zoom ----
+  let k = 1, tx = 0, ty = 0;
+  const apply = () => world.setAttribute("transform", `translate(${tx},${ty}) scale(${k})`);
+  function fit(b = box) {
+    if (!b) return;
+    const r = svg.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    k = Math.min(1.4, Math.max(0.15, Math.min((r.width - 40) / Math.max(b.w, 1), (r.height - 40) / Math.max(b.h, 1))));
+    tx = r.width / 2 - (b.x + b.w / 2) * k;
+    ty = r.height / 2 - (b.y + b.h / 2) * k;
+    apply();
+  }
+  function zoomBy(f, cx, cy) {
+    const r = svg.getBoundingClientRect();
+    cx ??= r.width / 2; cy ??= r.height / 2;
+    const nk = Math.min(3, Math.max(0.08, k * f));
+    tx = cx - ((cx - tx) * nk) / k; ty = cy - ((cy - ty) * nk) / k; k = nk;
+    apply();
+  }
+  const pointers = new Map();
+  let drag = null, moved = false, pinch = null;
+  svg.addEventListener("pointerdown", (e) => {
+    pointers.set(e.pointerId, [e.clientX, e.clientY]);
+    if (pointers.size === 1) { drag = { x: e.clientX, y: e.clientY, tx, ty }; moved = false; }
+    else if (pointers.size === 2) { const [a, b] = [...pointers.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), k }; }
+  });
+  svg.addEventListener("pointermove", (e) => {
+    if (!pointers.has(e.pointerId)) return;
+    pointers.set(e.pointerId, [e.clientX, e.clientY]);
+    if (pinch && pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      const r = svg.getBoundingClientRect();
+      zoomBy((pinch.k * Math.hypot(a[0] - b[0], a[1] - b[1])) / pinch.d / k, (a[0] + b[0]) / 2 - r.left, (a[1] + b[1]) / 2 - r.top);
+      moved = true;
+    } else if (drag) {
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (Math.abs(dx) + Math.abs(dy) > 4) { moved = true; svg.setPointerCapture?.(e.pointerId); }
+      if (moved) { tx = drag.tx + dx; ty = drag.ty + dy; apply(); }
+    }
+  });
+  const up = (e) => { pointers.delete(e.pointerId); if (pointers.size < 2) pinch = null; if (!pointers.size) drag = null; };
+  svg.addEventListener("pointerup", up);
+  svg.addEventListener("pointercancel", up);
+  svg.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const r = svg.getBoundingClientRect();
+    zoomBy(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)), e.clientX - r.left, e.clientY - r.top);
+  }, { passive: false });
+  // A click that was really a drag isn't a click.
+  const clickable = (fn) => (e) => { if (moved) { moved = false; return; } e.stopPropagation(); fn(e); };
+
+  // ---- drawing ----
+  function avatar(id, x, y, size, round) {
+    const p = people.get(id);
+    const clip = `clip-${id}-${Math.round(x)}-${Math.round(y)}`;
+    const shape = round ? s("circle", { cx: x + size / 2, cy: y + size / 2, r: size / 2 }) : s("rect", { x, y, width: size, height: size, rx: 8 });
+    const initials = String(p?.name || "?").replace(/\(.*?\)/g, "").split(/\s+/).filter(Boolean).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
+    const plain = [round ? s("circle", { cx: x + size / 2, cy: y + size / 2, r: size / 2, class: photos(id) ? "av" : "av blank" }) : s("rect", { x, y, width: size, height: size, rx: 8, class: photos(id) ? "av" : "av blank" }),
+      s("text", { x: x + size / 2, y: y + size / 2 + 5, class: "av-t", "text-anchor": "middle" }, photos(id) ? initials : "?")];
+    if (!p?.cover) return plain;
+    // The picture over the initials; if it can't load, it goes and the initials show.
+    return [plain, s("clipPath", { id: clip }, shape), s("image", { href: imgUrl(p.cover), x, y, width: size, height: size, preserveAspectRatio: "xMidYMid slice", "clip-path": `url(#${clip})`, onerror: (e) => e.target.remove() })];
+  }
+  function card(c) {
+    const name = personName(c.id);
+    return s("g", { class: `card ${c.role}${c.dim ? " dim" : ""}${c.id === sel ? " sel" : ""}${photos(c.id) ? "" : " blank"}`, transform: `translate(${c.x},${c.y})`, tabindex: 0, role: "button", "aria-label": `${name}, ${c.role}`,
+      onclick: clickable(() => onCard(c)), onkeydown: (e) => { if (e.key === "Enter") onCard(c); } },
+      s("title", `${name}${c.sub ? ` (${c.sub})` : ""}\n${subline(c.id)}`),
+      s("rect", { class: "bg", width: CW, height: CH, rx: 10 }),
+      avatar(c.id, 9, 9, 38, false),
+      s("text", { x: 56, y: 24, class: "nm" }, name.length > 18 ? `${name.slice(0, 17)}…` : name),
+      s("text", { x: 56, y: 42, class: "sub" }, c.sub || subline(c.id)));
+  }
+
+  function drawFocus(id) {
+    const f = focusLayout(ix, id, { year });
+    box = f.box;
+    title.textContent = `${personName(id)}'s family`;
+    clear(world,
+      f.lines.map((l) => s("path", { d: l.d, class: `ln ${l.kind}` })),
+      f.labels.map((l) => s("text", { x: l.x, y: l.y, class: `lb ${l.kind}`, "text-anchor": l.anchor }, l.text)),
+      f.cards.map(card),
+      f.actions.map((a) => a.link
+        ? s("text", { x: a.x + a.w / 2, y: a.y + 14, class: "act-link", "text-anchor": "middle", onclick: clickable(() => onAction(a.act)) }, a.text)
+        : s("g", { class: "act", transform: `translate(${a.x},${a.y})`, onclick: clickable(() => onAction(a.act)) },
+          s("rect", { width: a.w, height: a.h, rx: 10 }), s("text", { x: a.w / 2, y: a.h / 2 + 5, "text-anchor": "middle" }, a.text))));
+  }
+
+  function drawMap() {
+    title.textContent = "Family";
+    const pp = state.people.map((p) => ({ id: p.id, photos: p.n, inTree: info.get(p.id)?.inTree !== false }));
+    const o = overview(ix, pp, { year, name: personName });
+    const out = [];
+    const extent = { x1: 0, y1: 0, x2: 0, y2: 0 };
+    const grow = (x1, y1, x2, y2) => { extent.x1 = Math.min(extent.x1, x1); extent.y1 = Math.min(extent.y1, y1); extent.x2 = Math.max(extent.x2, x2); extent.y2 = Math.max(extent.y2, y2); };
+    const radius = (id) => (photos(id) ? Math.max(7, Math.min(20, 4 + Math.sqrt(photos(id)) * 1.4)) : 7);
+    const where = new Map(); // id -> [x, y] of everyone drawn as a dot
+    const dotsOf = (t, ox, oy) => {
+      const labelAll = t.ids.length <= 45;
+      const d = treeDots(ix, t.ids, { year, photos, dx: labelAll ? 104 : 70, dy: 96 });
+      const xs = [...d.dots.values()].map((p) => p.x), minX = Math.min(...xs);
+      const cut = [...t.ids].map(photos).sort((a, b) => b - a)[Math.min(t.ids.length - 1, 24)] || 1;
+      const g = [];
+      for (const l of d.lines) {
+        const a = d.dots.get(l.a), b = d.dots.get(l.b);
+        // A partner who isn't next to their person (a second spouse) gets an arc over the first, not a line through them.
+        const far = Math.abs(a.x - b.x) > (labelAll ? 104 : 70) * 1.2;
+        g.push(s("path", { class: `ln ${l.kind}`, d: l.kind === "partner" ? (far ? `M${ox + a.x - minX},${oy + a.y}Q${ox + (a.x + b.x) / 2 - minX},${oy + a.y - 46} ${ox + b.x - minX},${oy + b.y}` : `M${ox + a.x - minX},${oy + a.y}H${ox + b.x - minX}`) : `M${ox + a.x - minX},${oy + a.y}V${oy + (a.y + b.y) / 2}H${ox + b.x - minX}V${oy + b.y}` }));
+      }
+      for (const [id, p] of d.dots) {
+        const x = ox + p.x - minX, y = oy + p.y, r = radius(id);
+        where.set(id, [x, y]);
+        g.push(dot(id, x, y, r, labelAll || photos(id) >= cut));
+        grow(x - 60, y - r - 10, x + 60, y + r + 22);
+      }
+      return { g, w: Math.max(...xs) - minX, h: Math.max(...[...d.dots.values()].map((p) => p.y)) };
+    };
+    const dot = (id, x, y, r, named) => s("g", { class: `dot${photos(id) ? "" : " blank"}${id === sel ? " sel" : ""}`, tabindex: 0, role: "button", "aria-label": personName(id),
+      onclick: clickable(() => select(id)), ondblclick: () => go(id), onkeydown: (e) => { if (e.key === "Enter") go(id); } },
+      s("title", `${personName(id)}\n${subline(id)}`),
+      s("circle", { cx: x, cy: y, r }),
+      photos(id) ? null : s("text", { x, y: y + 4, class: "q", "text-anchor": "middle" }, "?"),
+      named ? s("text", { x, y: y + r + 14, class: "dn", "text-anchor": "middle" }, short(personName(id))) : null);
+    const short = (n) => (n.length > 15 ? `${n.slice(0, 14)}…` : n);
+
+    let bottom = 0;
+    if (o.trees.length) {
+      // The biggest tree as dots; every other tree a bubble beside it, tied by its friend link if it has one.
+      const main = o.trees[0];
+      out.push(s("text", { x: 0, y: -40, class: "lb head" }, `${main.name} · ${main.ids.length} people`));
+      const m = dotsOf(main, 0, 0);
+      out.push(m.g);
+      bottom = m.h;
+      let by = 0;
+      const bx = Math.max(m.w, 200) + 160;
+      o.trees.slice(1).forEach((t, i) => {
+        const isOpen = open.has(t.root);
+        const ids = t.ids;
+        const n = ids.reduce((a, x) => a + photos(x), 0);
+        const head = t.ids.length === 1 ? personName(ids[0]) : t.name;
+        const bub = s("g", { class: "bubble", transform: `translate(${bx},${by})`, tabindex: 0, role: "button",
+          onclick: clickable(() => { if (ids.length === 1) return select(ids[0]); isOpen ? open.delete(t.root) : open.add(t.root); draw(); }),
+          ondblclick: () => ids.length === 1 && go(ids[0]) },
+          s("rect", { width: 260, height: 0, rx: 14 }),
+          s("text", { x: 14, y: 24, class: "nm" }, head),
+          s("text", { x: 14, y: 44, class: "sub" }, ids.length === 1 ? subline(ids[0]) : `${ids.length} people · ${n} photos · ${isOpen ? "close" : "open"}`));
+        let h2 = 58;
+        if (isOpen) {
+          const inner = dotsOf(t, bx + 40 - 0, by + 90);
+          out.push(inner.g);
+          h2 = inner.h + 140;
+          bub.querySelector("rect").setAttribute("width", Math.max(260, inner.w + 80));
+        }
+        bub.querySelector("rect").setAttribute("height", h2);
+        out.unshift(bub);
+        if (t.tie && where.has(t.tie.from)) {
+          const [ax, ay] = where.get(t.tie.from);
+          out.unshift(s("path", { class: "ln friend", d: `M${ax},${ay}C${(ax + bx) / 2},${ay} ${(ax + bx) / 2},${by + 24} ${bx},${by + 24}` }));
+          out.push(s("text", { x: bx - 8, y: by + 18, class: "lb friend", "text-anchor": "end" }, `${t.tie.label} of ${personName(t.tie.from)}`));
+        }
+        grow(bx, by, bx + 280, by + h2);
+        by += h2 + 24;
+      });
+    } else {
+      out.push(s("text", { x: 0, y: -10, class: "lb head" }, "No family links yet."),
+        s("text", { x: 0, y: 14, class: "lb" }, "Import a tree (Admin → Family tree), or pick anyone below and add their parents, partners and children."));
+      grow(0, -30, 600, 20);
+    }
+    // Everyone tagged but in no tree yet, most photos first.
+    if (o.pool.length) {
+      const py = bottom + 120, cols = Math.max(10, Math.ceil(Math.sqrt(o.pool.length * 3))), gap = 26;
+      out.push(s("text", { x: extent.x1, y: py - 34, class: "lb head" }, `Not in a tree yet · ${o.pool.length} ${o.pool.length === 1 ? "person" : "people"}, most photos first`));
+      o.pool.slice(0, 600).forEach((id, i) => {
+        const x = extent.x1 + (i % cols) * gap + 10, y = py + Math.floor(i / cols) * gap;
+        out.push(dot(id, x, y, Math.max(4, Math.min(11, 3 + Math.sqrt(photos(id)))), false));
+      });
+      const rowsN = Math.ceil(Math.min(600, o.pool.length) / cols);
+      const top = o.pool.slice(0, 6).map((id) => `${personName(id)} ${photos(id)}`).join(", ");
+      out.push(s("text", { x: extent.x1, y: py + rowsN * gap + 10, class: "lb" }, `Most photos: ${top}. Click one to place them.`));
+      grow(extent.x1, py - 50, extent.x1 + cols * gap, py + rowsN * gap + 20);
+    }
+    box = { x: extent.x1, y: extent.y1 - 50, w: extent.x2 - extent.x1, h: extent.y2 - extent.y1 + 60 };
+    clear(world, out);
+  }
+
+  // ---- interaction ----
+  function onCard(c) {
+    // Partners are selected where they are, so the view stays anchored; everyone else becomes the focus.
+    if (c.role === "partner" || c.role === "focus") select(c.id);
+    else go(c.id);
+  }
+  async function onAction(a) {
+    if (a.type === "focus") go(a.id);
+    else if (a.type === "add") edit(a.id);
+  }
+  function select(id) {
+    sel = id;
+    draw(false);
+    drawSide();
+  }
+  function go(id) {
+    const hash = id ? `#/family?focus=${id}` : "#/family";
+    if (location.hash !== hash) location.hash = hash; else show();
+  }
+  async function edit(id) {
+    if (state.me.viewer) return;
+    if (await editFamilyDialog(id)) { await loadFamily(); load(); draw(false); drawSide(); }
+  }
+  function draw(refit = true) {
+    focus ? drawFocus(focus) : drawMap();
+    mapBtn.classList.toggle("on", !focus);
+    if (refit) refitView();
+  }
+  function refitView() {
+    fit();
+    // The focus view stays readable: no smaller than this, centred on the person (pan to see the rest).
+    if (focus && k < 0.62) {
+      const r = svg.getBoundingClientRect();
+      k = 0.62; tx = r.width / 2 - (CW / 2) * k; ty = r.height / 2;
+      apply();
+    }
+  }
+  function show() {
+    const f = Number(params().get("focus")) || null;
+    focus = f && people.has(f) ? f : null;
+    sel = focus ?? sel;
+    draw();
+    drawSide();
+  }
+
+  function drawSide() {
+    if (!sel || !people.has(sel)) { clear(side, h("div.side-empty", h("p.muted", focus ? "" : "Click anyone to see who they are to the family; double-click to see their family around them."))); return; }
+    const p = people.get(sel), i = info.get(sel) || {};
+    const list = (label, ids) => ids.length ? h("li", h("b", label), ids.map((x) => h("a", { href: `#/family?focus=${x}` }, personName(x))).flatMap((a, n) => (n ? [", ", a] : [a]))) : null;
+    const prt = partnersInOrder(ix, sel, year);
+    const { full, half } = siblingsOf(ix, sel);
+    clear(side,
+      h("div.side-head", h("span.avatar", p.cover ? h("img", { src: imgUrl(p.cover), alt: "", onerror: (e) => e.target.replaceWith(h("span", p.name[0])) }) : h("span", p.name[0])),
+        h("div", h("h2", p.name), h("p.muted", [i.born || i.died ? `${i.born || "?"} – ${i.died || ""}` : null, i.inTree === false ? "not in the family tree" : null].filter(Boolean).join(" · ") || "No dates yet"))),
+      h("p", photos(sel) ? h("a", { href: `#/?person=${sel}` }, `See ${photos(sel)} photo${photos(sel) === 1 ? "" : "s"}`) : h("span.muted", "No photos yet: ready to tag when one turns up.")),
+      h("ul.family-list",
+        list("Parents", parentsOf(ix, sel)),
+        prt.length ? h("li", h("b", "Partners"), prt.map((x) => [h("a", { href: `#/family?focus=${x.id}` }, personName(x.id)), x.word !== "spouse" ? ` (${x.word})` : ""]).flatMap((a, n) => (n ? [", ", ...a] : a))) : null,
+        list("Children", childrenOf(ix, sel)), list("Brothers and sisters", full), list("Half-siblings", half),
+        list("Friends", (ix.friends.get(sel) || []).map((x) => x.id))),
+      h("div.row-buttons",
+        sel !== focus ? h("button.primary", { type: "button", onclick: () => go(sel) }, "Show their family") : null,
+        state.me.viewer ? null : h("button", { type: "button", onclick: () => edit(sel) }, "Edit family…")));
+  }
+
+  // ---- search ----
+  find.addEventListener("input", () => {
+    const q = find.value.trim().toLowerCase();
+    if (!q) { clear(findList); return; }
+    const hits = state.people.filter((p) => `${p.name} ${p.aliases || ""}`.toLowerCase().includes(q)).sort((a, b) => b.n - a.n).slice(0, 8);
+    clear(findList, hits.length ? hits.map((p) => h("button", { type: "button", onclick: () => { find.value = ""; clear(findList); go(p.id); } }, p.name, h("small.muted", ` ${subline(p.id)}`))) : h("p.muted.small", "Nobody by that name."));
+  });
+  find.addEventListener("keydown", (e) => { if (e.key === "Enter") findList.querySelector("button")?.click(); if (e.key === "Escape") { find.value = ""; clear(findList); } });
+
+  // Moving between views picks up changes made since (here or by others): the server answers 304 when nothing changed.
+  const onHash = async () => {
+    if (!location.hash.startsWith("#/family")) return;
+    show();
+    const before = state.family;
+    try { await loadFamily(); } catch { return; }
+    if (state.family !== before && JSON.stringify(state.family) !== JSON.stringify(before)) { load(); draw(false); drawSide(); }
+  };
+  const onResize = () => refitView();
+  window.addEventListener("hashchange", onHash);
+  window.addEventListener("resize", onResize);
+  unmount = () => { window.removeEventListener("hashchange", onHash); window.removeEventListener("resize", onResize); unmount = null; };
+  show();
+}

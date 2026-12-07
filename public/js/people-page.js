@@ -1,5 +1,6 @@
 // People page: everyone with a cover photo and count; rename, aliases, merge (admin, or anyone in warm-up mode).
 import { api, state, loadPeople, loadFamily, imgUrl, untilDone, matchPeople, personName } from "./api.js";
+import { editFamilyDialog } from "./family-edit.js";
 import { indexLinks, parentsOf, childrenOf, siblingsOf } from "./lib/family.js";
 import { h, clear, dialog, toast, confirmDialog, chipInput } from "./ui.js";
 import { nameLikeness, possibleDuplicates } from "./lib/names.js";
@@ -152,9 +153,10 @@ export async function editPerson(p) {
     h("div.family-grid", h("label.field", h("span.lbl", "Born"), born), h("label.field", h("span.lbl", "Died"), died)),
     h("label.field", h("span.lbl", "Sex"), sex),
     h("label.tree-check", inTree, " Part of the family tree ", h("small.muted", "(untick for pets, animals or places tagged like people)")),
-    familyList(p.id)), [...buttons, { label: "Picture", value: "picture", hidden: true }],
-    { onOpen: (d) => { dlg = d; d.querySelector('.dlg-actions button[value="picture"]').hidden = true; } });
+    familyList(p.id, state.me.viewer ? null : () => dlg?.close("family"))), [...buttons, { label: "Picture", value: "picture", hidden: true }, { label: "Family", value: "family", hidden: true }],
+    { onOpen: (d) => { dlg = d; for (const v of ["picture", "family"]) d.querySelector(`.dlg-actions button[value="${v}"]`).hidden = true; } });
   if (r === "picture") return choosePicture(p);
+  if (r === "family") return editFamilyDialog(p.id);
   if (r === "merge") return mergePerson(p);
   if (r === "delete") return deletePerson(p);
   if (!r) return false;
@@ -169,8 +171,8 @@ export async function editPerson(p) {
     return true;
   } catch (e) { toast(e.message, { error: true }); return false; }
 }
-/** Who someone is related to, from the family tree (links are made by a GEDCOM import for now). */
-function familyList(id) {
+/** Who someone is related to, from the family tree, with "Edit family…" (onEdit) and a way to the Family page. */
+function familyList(id, onEdit) {
   const ix = indexLinks(state.family?.links || []);
   const named = (ids) => ids.map((x) => h("a", { href: `#/?person=${x}` }, personName(x))).flatMap((a, i) => (i ? [", ", a] : [a]));
   const partners = (ix.partners.get(id) || []).map(({ id: x, link }) => [h("a", { href: `#/?person=${x}` }, personName(x)), link.subtype && link.subtype !== "married" ? ` (${link.subtype === "former" ? "former" : link.subtype})` : ""]);
@@ -178,7 +180,10 @@ function familyList(id) {
   const { full, half } = siblingsOf(ix, id);
   const rows = [["Parents", named(parentsOf(ix, id))], ["Partners", partners.flatMap((x, i) => (i ? [", ", ...x] : x))], ["Children", named(childrenOf(ix, id))],
     ["Siblings", named(full)], ["Half-siblings", named(half)], ["Friends", friends.flatMap((x, i) => (i ? [", ", ...x] : x))]].filter(([, v]) => v.length);
-  return h("div.field", h("span.lbl", "Family"), rows.length ? h("ul.family-list", rows.map(([k, v]) => h("li", h("b", k), v))) : h("small.muted", "No family links yet."));
+  const actions = h("div.row-buttons",
+    onEdit ? h("button", { type: "button", onclick: onEdit }, "Edit family…") : null,
+    h("a", { href: `#/family?focus=${id}`, onclick: () => document.querySelector("dialog.dlg[open]")?.close() }, "See on the family tree"));
+  return h("div.field", h("span.lbl", "Family"), rows.length ? h("ul.family-list", rows.map(([k, v]) => h("li", h("b", k), v))) : h("small.muted", "No family links yet."), actions);
 }
 
 /** For "only differs by case or spacing": lower case, no spaces. */

@@ -15,6 +15,7 @@ import { rowFacts, photoFacts, countsDelta } from "./lib/pending.js";
 import { downloadZip, downloadFiles } from "./download.js";
 import { renderUploadPage, onUploaded } from "./upload.js";
 import { renderPeoplePage, leaderboardDialog, editPerson } from "./people-page.js";
+import { renderFamilyPage } from "./family-page.js";
 import { renderAdminPage } from "./admin-page.js";
 import { shareDialog } from "./share.js";
 import { clearShared } from "./lib/sharing.js";
@@ -92,10 +93,12 @@ function navLinks(cls) {
   if (me.viewer) return h(`nav.${cls}`,
     h("a", { href: "#/", "data-nav": "photos" }, icon("photos"), h("span", "Photos")),
     h("a", { href: "#/people", "data-nav": "people" }, icon("people"), h("span", "People")),
+    h("a", { href: "#/family", "data-nav": "family" }, icon("tree"), h("span", "Family")),
     h("a", { href: "#/albums", "data-nav": "albums" }, icon("album"), h("span", "Albums")));
   return h(`nav.${cls}`,
     h("a", { href: "#/", "data-nav": "photos" }, icon("photos"), h("span", "Photos")),
     h("a", { href: "#/people", "data-nav": "people" }, icon("people"), h("span", "People")),
+    h("a", { href: "#/family", "data-nav": "family" }, icon("tree"), h("span", "Family")),
     h("a", { href: "#/albums", "data-nav": "albums" }, icon("album"), h("span", "Albums")),
     h("a", { href: "#/?needs=1", "data-nav": "needs" }, icon("help"), h("span", "Needs info")),
     me.can_upload || me.is_admin ? h("a", { href: "#/upload", "data-nav": "upload" }, icon("upload"), h("span", "Upload")) : null,
@@ -564,8 +567,9 @@ function onRoute() {
     grid = null;
     renderSelBar(new Set());
     if (path !== lastPath || path.startsWith("/admin")) {
-      if (state.me.viewer && path !== "/people" && path !== "/albums") { location.replace("#/"); return; }
+      if (state.me.viewer && path !== "/people" && path !== "/albums" && path !== "/family") { location.replace("#/"); return; }
       if (path === "/people") renderPeoplePage(view);
+      else if (path === "/family") renderFamilyPage(view);
       else if (path === "/albums") renderAlbumsPage(view);
       else if (path === "/upload") renderUploadPage(view);
       else if (path.startsWith("/admin")) renderAdminPage(view, path.split("/")[2] || "devices");

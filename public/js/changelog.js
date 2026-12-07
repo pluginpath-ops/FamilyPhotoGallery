@@ -2,6 +2,14 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 26, date: "2026-12-07", title: "The family tree",
+    items: [
+      "A new Family page shows everyone's family at once: each family as a tree of dots (bigger dots, more photos), friends' families hanging off their friend, and everyone not placed yet, most photos first.",
+      "Double-click anyone (or use Find someone) to see their family around them: parents and grandparents, brothers and sisters, partners and the children from each, and grandchildren.",
+      "Edit family… (on the Family page, or Edit on the People page) adds parents, partners, children and friends, including people with no photo yet. Every change can be undone.",
+    ],
+  },
+  {
     id: 25, date: "2026-12-06", title: "A picture of your own for the site",
     items: [
       "The site can now have its own icon: on the phone's home screen, in the browser tab, and at the top of every page.",

@@ -1,0 +1,269 @@
+// Layouts for the Family page, as plain shapes (cards, dots, lines, labels) in page units; family-page.js draws them.
+// Pure, so they're tested without a browser. The rules come from the design review for issue #20:
+// - Parent lines reach the blood relative only; partners hang off them with a labelled link.
+// - Partners go in time order, each later one indented a step further, and that couple's children branch from the
+//   partner's card with the same indent, so first and second families read apart.
+// - The view stays anchored on the person in focus: a partner is selected in place, and "+ their family" is the
+//   explicit way into a partner's own family.
+import { parentsOf, childrenOf, partnersOf, siblingsOf, generations, descendantsOf, trees } from "./family.js";
+
+export const CW = 184, CH = 56; // card size
+const GAP = 92; // between columns
+const IN = 18; // indent per later partner
+const PV = 46; // vertical gap above each partner card
+
+/** How a partner link reads on the partner's card. */
+export function partnerWord(subtype) {
+  return { married: "spouse", former: "former spouse", widowed: "spouse, widowed", partner: "partner" }[subtype] || "partner";
+}
+
+/**
+ * Partners of id in time order, then anyone id has a child with who isn't a partner ("co-parent"):
+ * [{ id, link | null, word }]. `year(id)` gives a birth year or null; a couple's year is its start, else its first child's.
+ */
+export function partnersInOrder(ix, id, year = () => null) {
+  const kids = childrenOf(ix, id);
+  const firstKid = (other) => Math.min(...kids.filter((c) => parentsOf(ix, c).includes(other)).map((c) => year(c) ?? 9999), 9999);
+  const startYear = (l) => Number(/\d{4}/.exec(l?.start || "")?.[0]) || null;
+  const list = (ix.partners.get(id) || []).map(({ id: other, link }) => ({ id: other, link, word: partnerWord(link.subtype), y: startYear(link) ?? firstKid(other) }));
+  const known = new Set(list.map((p) => p.id));
+  for (const c of kids) for (const p of parentsOf(ix, c)) if (p !== id && !known.has(p)) { known.add(p); list.push({ id: p, link: null, word: "co-parent", y: firstKid(p) }); }
+  return list.sort((a, b) => (a.link ? 0 : 1) - (b.link ? 0 : 1) || a.y - b.y || a.id - b.id).map(({ y, ...p }) => p);
+}
+
+const byYear = (year) => (a, b) => (year(a) ?? 9999) - (year(b) ?? 9999) || a - b;
+
+/**
+ * The focus view around one person: grandparents and parents to the left, the person in the middle with their
+ * siblings above and their partners stacked below (each later one indented), children to the right grouped by the
+ * partner they're with, grandchildren beyond, friends below the partners.
+ * Returns { cards: [{ id, x, y, role, dim?, sub? }], lines: [{ d, kind: 'blood'|'partner'|'friend' }],
+ *   labels: [{ x, y, text, kind, anchor }], actions: [{ x, y, w, h, text, act: { type, id, kind? } }], box }.
+ * x, y are a card's top-left corner. `year(id)` is a birth year or null, for ordering.
+ */
+export function focusLayout(ix, id, { year = () => null } = {}) {
+  const cards = [], lines = [], labels = [], actions = [];
+  const colX = (k) => k * (CW + GAP);
+  const card = (cid, x, y, role, extra = {}) => cards.push({ id: cid, x, y, role, ...extra });
+  const line = (d, kind = "blood") => lines.push({ d, kind });
+  const label = (x, y, text, kind = "muted", anchor = "middle") => labels.push({ x, y, text, kind, anchor });
+
+  // Parents and grandparents, to the left.
+  const ps = parentsOf(ix, id).sort(byYear(year));
+  const yP = ps.length === 1 ? [0] : [-112, 112];
+  ps.forEach((p, i) => {
+    const gps = parentsOf(ix, p).sort(byYear(year));
+    gps.forEach((q, j) => {
+      const y = gps.length === 1 ? yP[i] - CH / 2 : j ? yP[i] + 4 : yP[i] - CH - 4;
+      line(`M${colX(-2) + CW},${y + CH / 2}H${colX(-1) - 30}V${yP[i]}H${colX(-1)}`);
+      card(q, colX(-2), y, "grandparent");
+    });
+    line(`M${colX(-1) + CW},${yP[i]}H${colX(0) - 32}V0H${colX(0)}`);
+    card(p, colX(-1), yP[i] - CH / 2, "parent");
+  });
+  if (ps.length < 2) {
+    const y = ps.length ? yP[0] + CH / 2 + 24 : -CH / 2;
+    actions.push({ x: colX(-1), y, w: CW, h: ps.length ? 34 : CH, text: "+ Add a parent", act: { type: "add", id, kind: "parent" } });
+  }
+
+  // The person, siblings above.
+  card(id, colX(0), -CH / 2, "focus");
+  const { full, half } = siblingsOf(ix, id);
+  const sibs = [...full.map((s) => [s, null]), ...half.map((s) => [s, "half-sibling"])].sort((a, b) => byYear(year)(a[0], b[0]));
+  sibs.forEach(([s, sub], i) => card(s, colX(0), -CH / 2 - 30 - (sibs.length - i) * (CH + 10), "sibling", { dim: true, sub }));
+  if (sibs.length) label(colX(0) + CW / 2, -CH / 2 - 30 - sibs.length * (CH + 10) - 10, "Brothers and sisters");
+
+  // Partners below, in time order, each indented a step further.
+  const prt = partnersInOrder(ix, id, year);
+  const px = (i) => colX(0) + IN * (i + 1);
+  const py = (i) => CH / 2 + PV + i * (CH + PV);
+  prt.forEach((p, i) => {
+    const y = py(i);
+    line(`M${colX(0) + 10},${CH / 2}V${y + CH / 2}H${px(i)}`, "partner");
+    label(px(i) + 8, y - 8, p.word, "partner", "start");
+    card(p.id, px(i), y, "partner");
+    if (parentsOf(ix, p.id).length || siblingsOf(ix, p.id).full.length)
+      actions.push({ x: px(i), y: y + CH + 4, w: CW, h: 20, text: "+ their family", act: { type: "focus", id: p.id }, link: true });
+  });
+  const belowPartners = prt.length ? py(prt.length - 1) + CH + (prt.some((p, i) => actions.some((a) => a.act.id === p.id && a.y === py(i) + CH + 4)) ? 26 : 0) : CH / 2;
+
+  // Children, grouped by the partner they're with (from that partner's card), then those with no other parent here.
+  const kids = childrenOf(ix, id);
+  const groups = prt.map((p, i) => ({ k: IN * (i + 1), src: [px(i) + CW, py(i) + CH / 2], kids: kids.filter((c) => parentsOf(ix, c).includes(p.id)) }));
+  groups.unshift({ k: 0, src: [colX(0) + CW, 0], kids: kids.filter((c) => !parentsOf(ix, c).some((q) => q !== id)) });
+  for (const g of groups) g.kids.sort(byYear(year));
+  const used = groups.filter((g) => g.kids.length);
+  const hOf = (c) => Math.max(1, childrenOf(ix, c).length) * (CH + 12);
+  const total = used.reduce((n, g) => n + g.kids.reduce((m, c) => m + hOf(c), 0), 0) + Math.max(0, used.length - 1) * 22;
+  const mid = used.length ? used.reduce((n, g) => n + g.src[1], 0) / used.length : 0;
+  let y0 = mid - total / 2;
+  used.forEach((g, gi) => {
+    for (const c of g.kids) {
+      const gk = childrenOf(ix, c).sort(byYear(year));
+      const h = hOf(c), cy = y0 + h / 2 - CH / 2;
+      const c1 = colX(1) + g.k, c2 = colX(2) + g.k;
+      const xm = colX(1) - 20 - gi * 12;
+      line(`M${g.src[0]},${g.src[1]}H${xm}V${cy + CH / 2}H${c1}`);
+      card(c, c1, cy, "child");
+      gk.forEach((k, j) => {
+        const ky = y0 + j * (CH + 12);
+        line(`M${c1 + CW},${cy + CH / 2}H${c2 - 28}V${ky + CH / 2}H${c2}`);
+        card(k, c2, ky, "grandchild");
+      });
+      y0 += h;
+    }
+    y0 += 22;
+  });
+
+  // Friends, below the partners, in their own colour.
+  const fr = ix.friends.get(id) || [];
+  const fy0 = belowPartners + 46;
+  fr.forEach(({ id: f, link }, i) => {
+    const y = fy0 + i * (CH + 32);
+    line(`M${colX(0)},${16}H${colX(0) - 14}V${y + CH / 2}H${colX(0)}`, "friend");
+    label(colX(0) + 8, y - 8, link.label || "friend", "friend", "start");
+    card(f, colX(0), y, "friend");
+  });
+
+  const top = Math.min(...cards.map((c) => c.y), ...actions.map((a) => a.y)) - 30;
+  for (const [t, k, role] of [["Grandparents", -2, "grandparent"], ["Parents", -1, "parent"], ["Children", 1, "child"], ["Grandchildren", 2, "grandchild"]])
+    if (cards.some((c) => c.role === role)) label(colX(k) + CW / 2, top, t);
+  return { cards, lines, labels, actions, box: bounds(cards, actions, labels) };
+}
+
+function bounds(cards, actions = [], labels = []) {
+  const xs = [...cards.flatMap((c) => [c.x, c.x + CW]), ...actions.flatMap((a) => [a.x, a.x + a.w]), ...labels.map((l) => l.x)];
+  const ys = [...cards.flatMap((c) => [c.y, c.y + CH]), ...actions.flatMap((a) => [a.y, a.y + a.h]), ...labels.map((l) => l.y - 14)];
+  if (!xs.length) return { x: -100, y: -100, w: 200, h: 200 };
+  const x = Math.min(...xs), y = Math.min(...ys);
+  return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
+}
+
+/** The person a tree starts from: no parents in it, the most descendants, then the earliest born, then the most photos. */
+export function treeRoot(ix, group, { year = () => null, photos = () => 0 } = {}) {
+  const tops = group.filter((x) => !parentsOf(ix, x).length);
+  const score = (x) => descendantsOf(ix, x).size;
+  return (tops.length ? tops : group).slice().sort((a, b) => score(b) - score(a) || (year(a) ?? 9999) - (year(b) ?? 9999) || photos(b) - photos(a) || a - b)[0];
+}
+
+/** A tree's name: the surname most of its people share ("Example family"), else its root's name. */
+export function treeName(group, name, root) {
+  const counts = new Map();
+  for (const x of group) {
+    const w = String(name(x) || "").trim().split(/\s+/);
+    if (w.length > 1) counts.set(w[w.length - 1], (counts.get(w[w.length - 1]) || 0) + 1);
+  }
+  const best = [...counts].sort((a, b) => b[1] - a[1])[0];
+  return best && best[1] >= 2 ? `${best[0]} family` : `${name(root)}'s family`;
+}
+
+/**
+ * Dots for one tree, a row per generation: each person under their parents, partners side by side.
+ * Returns { dots: Map id -> { x, y, gen }, lines: [{ a, b, kind: 'blood'|'partner' }], root }.
+ */
+export function treeDots(ix, group, { year = () => null, photos = () => 0, dx = 64, dy = 84 } = {}) {
+  const inGroup = new Set(group);
+  const root = treeRoot(ix, group, { year, photos });
+  const { gen } = generations(ix, root);
+  // Order: a walk from the root, partners straight after their person, children in birth order.
+  const seq = new Map();
+  const visit = (x) => {
+    if (seq.has(x) || !inGroup.has(x)) return;
+    seq.set(x, seq.size);
+    const prt = partnersInOrder(ix, x, year).map((p) => p.id).filter((p) => inGroup.has(p));
+    for (const p of prt) if (!seq.has(p)) seq.set(p, seq.size);
+    for (const c of childrenOf(ix, x).sort(byYear(year))) visit(c);
+    for (const p of prt) for (const c of childrenOf(ix, p).sort(byYear(year))) visit(c);
+  };
+  visit(root);
+  // Anyone the walk didn't reach (an in-law's parents), from the top generation down.
+  for (const x of group.slice().sort((a, b) => (gen.get(a) ?? 0) - (gen.get(b) ?? 0) || a - b)) visit(x);
+
+  const rows = new Map();
+  for (const x of group) { const g = gen.get(x) ?? 0; if (!rows.has(g)) rows.set(g, []); rows.get(g).push(x); }
+  const order = [...rows.keys()].sort((a, b) => a - b);
+  const min = order[0] ?? 0;
+  const X = new Map();
+  // A row is laid out in blocks: someone with family above, then their partners who have none here (in time order).
+  // Blocks are ordered by where they'd like to be (under their parents), then pushed apart to at least dx.
+  const place = (row, target, anchored) => {
+    const inRow = new Set(row), taken = new Set(), blocks = [];
+    const order = row.slice().sort((a, b) => (anchored(a) ? 0 : 1) - (anchored(b) ? 0 : 1) || target(a) - target(b) || (seq.get(a) ?? 1e9) - (seq.get(b) ?? 1e9));
+    for (const x of order) {
+      if (taken.has(x)) continue;
+      const members = [x, ...partnersInOrder(ix, x, year).map((p) => p.id).filter((p) => inRow.has(p) && !taken.has(p) && !anchored(p))];
+      members.forEach((m) => taken.add(m));
+      blocks.push({ members, t: target(x), s: seq.get(x) ?? 1e9 });
+    }
+    blocks.sort((a, b) => a.t - b.t || a.s - b.s);
+    let next = -Infinity;
+    const pos = [];
+    for (const b of blocks) {
+      const start = Math.max(b.t - ((b.members.length - 1) * dx) / 2, next);
+      b.members.forEach((m, i) => pos.push([m, start + i * dx]));
+      next = start + b.members.length * dx;
+    }
+    // Centre the row on where it wanted to be.
+    const want = blocks.reduce((n, b) => n + b.t, 0) / blocks.length;
+    const got = blocks.reduce((n, b) => n + pos.find(([m]) => m === b.members[0])[1], 0) / blocks.length;
+    for (const [m, x] of pos) X.set(m, x + (want - got));
+  };
+  const rootRow = gen.get(root) ?? 0;
+  const even = (row) => { const s = row.slice().sort((a, b) => seq.get(a) - seq.get(b)); s.forEach((x, i) => X.set(x, (i - (s.length - 1) / 2) * dx)); };
+  even(rows.get(rootRow));
+  const mean = (xs) => xs.reduce((n, v) => n + v, 0) / xs.length;
+  // Downwards: under the parents already placed; a partner with no parents here sits beside their person.
+  for (const g of order.filter((g) => g > rootRow)) {
+    const row = rows.get(g);
+    const own = (x) => parentsOf(ix, x).filter((p) => X.has(p));
+    const want = new Map();
+    for (const x of row) if (own(x).length) want.set(x, mean(own(x).map((p) => X.get(p))));
+    const anchored = (x) => own(x).length > 0;
+    for (const x of row) if (!want.has(x)) { const p = partnersOf(ix, x).find((q) => want.has(q)); want.set(x, p !== undefined ? want.get(p) + 0.5 : 1e6 + (seq.get(x) ?? 0)); }
+    place(row, (x) => want.get(x), anchored);
+  }
+  // Upwards: over the children already placed.
+  for (const g of order.filter((g) => g < rootRow).reverse()) {
+    const row = rows.get(g);
+    const want = new Map();
+    for (const x of row) { const cs = childrenOf(ix, x).filter((c) => X.has(c)); if (cs.length) want.set(x, mean(cs.map((c) => X.get(c)))); }
+    const anchored = (x) => childrenOf(ix, x).some((c) => X.has(c)) && !partnersOf(ix, x).some((p) => row.includes(p) && p < x && childrenOf(ix, p).some((c) => X.has(c)));
+    for (const x of row) if (!want.has(x)) { const p = partnersOf(ix, x).find((q) => want.has(q)); want.set(x, p !== undefined ? want.get(p) + 0.5 : 1e6 + (seq.get(x) ?? 0)); }
+    place(row, (x) => want.get(x), anchored);
+  }
+  const dots = new Map(group.map((x) => [x, { x: X.get(x) ?? 0, y: ((gen.get(x) ?? 0) - min) * dy, gen: (gen.get(x) ?? 0) - min }]));
+  const lines = [];
+  for (const x of group) {
+    for (const c of childrenOf(ix, x)) if (inGroup.has(c)) lines.push({ a: x, b: c, kind: "blood" });
+    for (const p of partnersOf(ix, x)) if (inGroup.has(p) && x < p) lines.push({ a: x, b: p, kind: "partner" });
+  }
+  return { dots, lines, root };
+}
+
+/**
+ * The overview map's pieces: every tree (people joined by parent or partner links, two or more), biggest first; for
+ * each smaller tree, the friend link that ties it to a bigger one (to hang it from); and the unplaced pool: people in
+ * the tree with no links at all, most photos first.
+ * people: [{ id, photos, inTree }]. Returns { trees: [{ ids, root, name, tie: { from, to, label } | null }], pool: [ids] }.
+ */
+export function overview(ix, people, { year = () => null, name = (id) => String(id) } = {}) {
+  const photos = new Map(people.map((p) => [p.id, p.photos || 0]));
+  const ids = people.filter((p) => p.inTree !== false).map((p) => p.id);
+  const linked = (x) => parentsOf(ix, x).length || childrenOf(ix, x).length || partnersOf(ix, x).length || (ix.friends.get(x) || []).length;
+  const groups = trees(ix, ids.filter(linked));
+  const list = groups.map((g) => {
+    const root = treeRoot(ix, g, { year, photos: (x) => photos.get(x) || 0 });
+    return { ids: g, root, name: g.length === 1 ? name(g[0]) : treeName(g, name, root), tie: null };
+  });
+  // Tie each smaller tree to an earlier (bigger) one through a friend link, if it has one.
+  const where = new Map();
+  list.forEach((t, i) => t.ids.forEach((x) => where.set(x, i)));
+  list.forEach((t, i) => {
+    for (const x of t.ids) for (const { id: f, link } of ix.friends.get(x) || []) {
+      const j = where.get(f);
+      if (j !== undefined && j < i && !t.tie) t.tie = { from: f, to: x, label: link.label || "friend", tree: j };
+    }
+  });
+  const pool = ids.filter((x) => !linked(x)).sort((a, b) => (photos.get(b) || 0) - (photos.get(a) || 0) || a - b);
+  return { trees: list, pool };
+}
