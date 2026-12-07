@@ -595,12 +595,12 @@ function renderDetails() {
   const pending = b.items.filter((i) => i.state === "done" && b.details && i.version < b.version).length;
   clear(detailsEl,
     h("div.batch-details-text",
-      h("strong", "Details for current upload batch", n ? h("span.muted", ` (${n} photo${n === 1 ? "" : "s"})`) : null),
-      h("small.muted", b.details ? describeDetails(b.details.values) + (pending ? ` · applying to ${pending}…` : "") : "Date, place, people, or any other comments. Set for all photos in this batch.")),
+      h("strong", "Batch details", n ? h("span.muted", ` (${n} photo${n === 1 ? "" : "s"})`) : null),
+      h("small.muted", b.details ? describeDetails(b.details.values) + (pending ? ` · applying to ${pending}…` : "") : "Date, place, people or notes, for every photo.")),
     h("button", { type: "button", onclick: () => editBatch(b) }, b.details ? "Change…" : "Add details…"),
     h("div.batch-details-text",
-      h("strong", "Album ", h("span.muted", "(optional)")),
-      h("small.muted", b.album ? h("span", "Going into ", h("a", { href: `#/?album=${b.album.id}` }, b.album.name)) : "Put the photos in this batch into an album (new or existing).")),
+      h("strong", "Album"),
+      h("small.muted", b.album ? h("span", "Going into ", h("a", { href: `#/?album=${b.album.id}` }, b.album.name)) : "Optional. New or existing.")),
     h("div.row-buttons",
       b.album ? h("button.link", { type: "button", title: "Photos already added stay in the album", onclick: () => { b.album = null; renderDetails(); } }, "None") : null,
       h("button", { type: "button", onclick: () => chooseAlbum(b) }, b.album ? "Change…" : "Choose album…")));
@@ -703,26 +703,27 @@ export function renderUploadPage(root) {
     for (const i of cur.items) if (i.state === "wait") i.keepCamera = keep;
     radios.keep.checked = keep;
     radios.remove.checked = !keep;
-    cameraNote.textContent = keep ? "Location, time, and date from the images are imported." : "Removes all data from files except name.";
+    cameraNote.textContent = keep ? "Taken from each photo." : "Removed from every photo.";
   };
   resetCamera = () => setCamera(state.me.upload_exif === "use");
   const cameraCard = h("div.camera-card",
     h("strong", "Date and location"),
     h("div.camera-opts", choice("keep", "Keep photo data"), choice("remove", "Clear photo data")),
-    cameraNote,
-    h("small.muted", "Applies to all photos in this batch. Reverts to site default for the next batch."));
+    cameraNote);
+  cameraCard.title = "Applies to this batch only; the next batch starts at the site default.";
   if (!cur.items.length) resetCamera(); else setCamera(keepCamera);
   renderSummary();
   renderDetails();
   clear(root, h("div.page",
     h("div.up-head", h("h1", "Upload"), clearBtn),
-    h("p.muted", "JPEG (full size, 75–90% quality), or HEIC, PNG, GIF, WebP or AVIF, which are kept as they are and shown as JPEG. Duplicates and faces are detected on upload. ",
-      h("a", { href: "#/admin/dupes" }, "Review possible duplicates")),
+    h("p.muted", "JPEG (full size), HEIC, PNG, GIF, WebP or AVIF. ",
+      h("a", { href: "#/admin/dupes" }, "Possible duplicates")),
     stopped,
     shareNote,
     askEl,
+    drop,
     h("section.card.batch-card", detailsEl, cameraCard), // both are for the current batch
-    drop, jpegOnlyRow, leftOutEl, summaryEl, listEl,
+    jpegOnlyRow, leftOutEl, summaryEl, listEl,
     shareCard()));
   renderAsk();
   // Photos shared from the phone's Share Sheet (Android app, iPhone Shortcut) join this batch, at most PHONE_MAX at a time.

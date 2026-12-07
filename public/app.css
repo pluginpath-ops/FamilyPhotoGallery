@@ -268,8 +268,11 @@ body.has-selbar { --bottom-h: 0px; }
 @media (hover: none) { .lb-nav { display: none; } }
 @media (max-width: 860px) {
   .lb { flex-direction: column; }
-  .lb-info { width: auto; max-height: 62vh; border-left: 0; border-radius: 16px 16px 0 0; padding-bottom: env(safe-area-inset-bottom); }
+  .lb { overflow: hidden; }
+  /* min-height: 0 on the photo column (flex items default to min-height: auto): without it a tall photo's own height pushes the panel off the bottom of the screen. */
+  .lb-info { width: auto; flex: 0 1 auto; min-height: 0; max-height: 62vh; max-height: 62dvh; border-left: 0; border-radius: 16px 16px 0 0; padding-bottom: env(safe-area-inset-bottom); overscroll-behavior: contain; }
   .lb.info-open .lb-main { flex: 1; }
+  .lb-main { min-height: 0; }
   /* The bar sits below the photo instead of over it, so it never hides part of the picture. */
   .lb-main { display: flex; flex-direction: column; }
   .lb-stage { position: relative; inset: auto; flex: 1; min-height: 0; }
