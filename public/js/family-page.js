@@ -1,5 +1,5 @@
-// Family page (#/family): the overview map of every tree, friends' families and everyone not placed yet, and the focus
-// view around one person (#/family?focus=<id>). Layouts come from lib/tree.js; this file draws them as SVG, pans and
+// People → Map (#/people/map): the overview map of every tree, friends' families and everyone not placed yet; and
+// People → Family view (#/people/family?focus=<id>): one person's family around them. Layouts come from lib/tree.js; this file draws them as SVG, pans and
 // zooms, and shows the selected person beside the drawing.
 import { state, loadPeople, loadFamily, imgUrl, personName } from "./api.js";
 import { h, clear } from "./ui.js";
@@ -20,6 +20,21 @@ function s(tag, attrs = {}, ...children) {
   return el;
 }
 
+/**
+ * The People page's views: Pictures (everyone's face), Map, Family view. Links, so they work from anywhere;
+ * Family view goes to whoever is picked (pick()), else the last person shown. set(name) marks the current one.
+ */
+export function peopleViews(active, pick = () => state.familyLast) {
+  const a = (name, label, href, title) => h("a.seg-btn", { href, title, "data-view": name, onclick: name === "family" ? (e) => { const id = pick(); e.currentTarget.href = id ? `#/people/family?focus=${id}` : "#/people/family"; } : null }, label);
+  const el = h("nav.seg.people-views", { "aria-label": "People views" },
+    a("pictures", "Pictures", "#/people", "Everyone, by face"),
+    a("map", "Map", "#/people/map", "Everyone, as one family map"),
+    a("family", "Family view", "#/people/family", "One person's family around them"));
+  el.set = (name) => el.querySelectorAll("a").forEach((x) => x.classList.toggle("on", x.dataset.view === name));
+  el.set(active);
+  return el;
+}
+
 const params = () => new URLSearchParams(location.hash.split("?")[1] || "");
 let unmount = null;
 
@@ -34,18 +49,16 @@ export async function renderFamilyPage(view) {
   const side = h("aside.family-side");
   const find = h("input", { type: "search", placeholder: "Find someone", "aria-label": "Find someone in the family", autocomplete: "off" });
   const findList = h("div.fe-results.family-find-results");
-  const mapBtn = h("button", { type: "button", title: "Everyone, as one map", onclick: () => go(null) }, "Map");
-  // The close-up of one person's family: whoever is selected, else the last one shown, else the top of the tree.
-  const closeBtn = h("button", { type: "button", title: "One person's family around them", onclick: () => go(sel ?? lastFocus ?? mainRoot) }, "Family view");
-  const title = h("h1", "Family");
+  const views = peopleViews(null, () => sel ?? state.familyLast);
+  const title = h("h1", "People");
   const page = h("div.page.family-page",
-    h("div.family-bar", title, h("div.seg", mapBtn, closeBtn), h("div.family-find", find, findList),
+    h("div.family-bar", title, views, h("div.family-find", find, findList),
       h("div.family-zoom", h("button", { type: "button", title: "Fit the whole drawing on screen", onclick: () => fit() }, "Fit"), h("button", { type: "button", title: "Zoom out", "aria-label": "Zoom out", onclick: () => zoomBy(1 / 1.3) }, "−"), h("button", { type: "button", title: "Zoom in", "aria-label": "Zoom in", onclick: () => zoomBy(1.3) }, "+"))),
     h("div.family-stage", svg, side));
   clear(view, page);
 
   // ---- data ----
-  let ix, info, sel = null, focus = null, box = null, open = new Set(), lastFocus = null, mainRoot = null;
+  let ix, info, sel = null, focus = null, box = null, open = new Set();
   const byId = () => new Map(state.people.map((p) => [p.id, p]));
   let people = byId();
   function load() {
@@ -153,7 +166,7 @@ export async function renderFamilyPage(view) {
   }
 
   function drawMap() {
-    title.textContent = "Family";
+    title.textContent = "People";
     const pp = state.people.map((p) => ({ id: p.id, photos: p.n, inTree: info.get(p.id)?.inTree !== false }));
     const o = overview(ix, pp, { year, name: personName });
     const out = [];
@@ -217,7 +230,6 @@ export async function renderFamilyPage(view) {
     if (o.trees.length) {
       // The biggest tree as dots; every other tree a bubble beside it, tied by its friend link if it has one.
       const main = o.trees[0];
-      mainRoot = main.root;
       out.push(s("text", { x: 0, y: -40, class: "lb head" }, `${main.name} · ${main.ids.length} people`));
       const m = dotsOf(main, 0, 0);
       out.push(m.g);
@@ -290,7 +302,7 @@ export async function renderFamilyPage(view) {
     drawSide();
   }
   function go(id) {
-    const hash = id ? `#/family?focus=${id}` : "#/family";
+    const hash = id ? `#/people/family?focus=${id}` : "#/people/map";
     if (location.hash !== hash) location.hash = hash; else show();
   }
   async function edit(id) {
@@ -299,9 +311,8 @@ export async function renderFamilyPage(view) {
   }
   function draw(refit = true) {
     focus ? drawFocus(focus) : drawMap();
-    mapBtn.classList.toggle("on", !focus);
-    closeBtn.classList.toggle("on", !!focus);
-    if (focus) lastFocus = focus;
+    views.set(focus ? "family" : "map");
+    if (focus) state.familyLast = focus;
     if (refit) refitView();
   }
   function refitView() {
@@ -316,6 +327,11 @@ export async function renderFamilyPage(view) {
   function show() {
     const f = Number(params().get("focus")) || null;
     focus = f && people.has(f) ? f : null;
+    // Family view with nobody named: the last person shown, else the top of the biggest tree.
+    if (!focus && location.hash.startsWith("#/people/family")) {
+      const to = [state.familyLast, overview(ix, state.people.map((p) => ({ id: p.id, photos: p.n })), { year }).trees[0]?.root].find((x) => x && people.has(x));
+      if (to) { location.replace(`#/people/family?focus=${to}`); return; }
+    }
     sel = focus ?? sel;
     draw();
     drawSide();
@@ -324,7 +340,7 @@ export async function renderFamilyPage(view) {
   function drawSide() {
     if (!sel || !people.has(sel)) { clear(side, h("div.side-empty", h("p.muted", focus ? "" : "Click anyone to see who they are to the family; double-click to see their family around them."))); return; }
     const p = people.get(sel), i = info.get(sel) || {};
-    const list = (label, ids) => ids.length ? h("li", h("b", label), ids.map((x) => h("a", { href: `#/family?focus=${x}` }, personName(x))).flatMap((a, n) => (n ? [", ", a] : [a]))) : null;
+    const list = (label, ids) => ids.length ? h("li", h("b", label), ids.map((x) => h("a", { href: `#/people/family?focus=${x}` }, personName(x))).flatMap((a, n) => (n ? [", ", a] : [a]))) : null;
     const prt = partnersInOrder(ix, sel, year);
     const { full, half } = siblingsOf(ix, sel);
     clear(side,
@@ -333,7 +349,7 @@ export async function renderFamilyPage(view) {
       h("p", photos(sel) ? h("a", { href: `#/?person=${sel}` }, `See ${photos(sel)} photo${photos(sel) === 1 ? "" : "s"}`) : h("span.muted", "No photos yet: ready to tag when one turns up.")),
       h("ul.family-list",
         list("Parents", parentsOf(ix, sel)),
-        prt.length ? h("li", h("b", "Partners"), prt.map((x) => [h("a", { href: `#/family?focus=${x.id}` }, personName(x.id)), x.word !== "spouse" ? ` (${x.word})` : ""]).flatMap((a, n) => (n ? [", ", ...a] : a))) : null,
+        prt.length ? h("li", h("b", "Partners"), prt.map((x) => [h("a", { href: `#/people/family?focus=${x.id}` }, personName(x.id)), x.word !== "spouse" ? ` (${x.word})` : ""]).flatMap((a, n) => (n ? [", ", ...a] : a))) : null,
         list("Children", childrenOf(ix, sel)), list("Brothers and sisters", full), list("Half-siblings", half),
         list("Friends", (ix.friends.get(sel) || []).map((x) => x.id))),
       h("div.row-buttons",
@@ -352,7 +368,7 @@ export async function renderFamilyPage(view) {
 
   // Moving between views picks up changes made since (here or by others): the server answers 304 when nothing changed.
   const onHash = async () => {
-    if (!location.hash.startsWith("#/family")) return;
+    if (!/^#\/people\/(map|family)/.test(location.hash)) return;
     show();
     const before = state.family;
     try { await loadFamily(); } catch { return; }

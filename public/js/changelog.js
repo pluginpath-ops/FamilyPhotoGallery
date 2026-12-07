@@ -4,9 +4,9 @@ export const CHANGELOG = [
   {
     id: 26, date: "2026-12-07", title: "The family tree",
     items: [
-      "A new Family page shows everyone's family at once: each family as a tree of dots (bigger dots, more photos), friends' families hanging off their friend, and everyone not placed yet, most photos first.",
+      "People has two new views beside Pictures. Map shows everyone's family at once: each family as a tree of dots (bigger dots, more photos), friends' families hanging off their friend, and everyone not placed yet, most photos first.",
       "Double-click anyone (or use Find someone) to see their family around them: parents and grandparents, brothers and sisters, partners and the children from each, and grandchildren.",
-      "Edit family… (on the Family page, or Edit on the People page) adds parents, partners, children and friends, including people with no photo yet. Every change can be undone.",
+      "Edit family… (in Map and Family view, or Edit on a person) adds parents, partners, children and friends, including people with no photo yet. Every change can be undone.",
     ],
   },
   {

@@ -1,6 +1,7 @@
 // People page: everyone with a cover photo and count; rename, aliases, merge (admin, or anyone in warm-up mode).
 import { api, state, loadPeople, loadFamily, imgUrl, untilDone, matchPeople, personName } from "./api.js";
 import { editFamilyDialog } from "./family-edit.js";
+import { peopleViews } from "./family-page.js";
 import { indexLinks, parentsOf, childrenOf, siblingsOf } from "./lib/family.js";
 import { h, clear, dialog, toast, confirmDialog, chipInput } from "./ui.js";
 import { nameLikeness, possibleDuplicates } from "./lib/names.js";
@@ -20,7 +21,7 @@ export async function renderPeoplePage(root) {
   const groupsEl = groupsSection();
   const canMerge = state.me.is_admin || state.me.warmup;
   let dupesEl = null;
-  clear(root, h("div.page.wide", h("div.page-head", h("h1", "People"), filter, pickBtn, leadersBtn), pickBar, groupsEl, facesEl, grid));
+  clear(root, h("div.page.wide", h("div.page-head", h("h1", "People"), peopleViews("pictures"), filter, pickBtn, leadersBtn), pickBar, groupsEl, facesEl, grid));
   await loadPeople();
   if (canMerge) { dupesEl = duplicatesSection(() => draw()); facesEl.before(dupesEl); }
   if (!state.me.viewer) drawFaces(facesEl, () => draw());
@@ -182,7 +183,7 @@ function familyList(id, onEdit) {
     ["Siblings", named(full)], ["Half-siblings", named(half)], ["Friends", friends.flatMap((x, i) => (i ? [", ", ...x] : x))]].filter(([, v]) => v.length);
   const actions = h("div.row-buttons",
     onEdit ? h("button", { type: "button", onclick: onEdit }, "Edit family…") : null,
-    h("a", { href: `#/family?focus=${id}`, onclick: () => document.querySelector("dialog.dlg[open]")?.close() }, "See on the family tree"));
+    h("a", { href: `#/people/family?focus=${id}`, onclick: () => document.querySelector("dialog.dlg[open]")?.close() }, "See on the family tree"));
   return h("div.field", h("span.lbl", "Family"), rows.length ? h("ul.family-list", rows.map(([k, v]) => h("li", h("b", k), v))) : h("small.muted", "No family links yet."), actions);
 }
 

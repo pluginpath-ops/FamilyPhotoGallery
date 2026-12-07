@@ -754,11 +754,15 @@ a.button { display: inline-block; text-decoration: none; color: inherit; }
 .family-list b { color: var(--fg-2); font-weight: 600; margin-right: 0.25rem; }
 .tree-check { display: flex; align-items: center; gap: 0.375rem; flex-wrap: wrap; }
 
-/* ---------- Family page (#/family) ---------- */
+/* ---------- People → Map and Family view (#/people/map, #/people/family) ---------- */
 .page.family-page { max-width: none; padding: 0.75rem 1rem 0; display: flex; flex-direction: column; height: calc(100dvh - var(--top-h) - var(--bottom-h)); }
 .family-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin-bottom: 0.5rem; }
 .family-bar h1 { margin: 0; font-size: 1.375rem; margin-right: auto; }
-.family-bar .seg button.on { color: var(--accent); border-color: var(--accent); }
+/* People → Pictures | Map | Family view */
+.people-views { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; padding: 2px; gap: 2px; background: var(--bg-2); }
+.people-views a { padding: 0.3rem 0.8rem; border-radius: 999px; color: var(--fg-2); text-decoration: none; font-size: 0.875rem; white-space: nowrap; }
+.people-views a:hover { color: var(--fg); }
+.people-views a.on { background: var(--bg); color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
 .family-find { position: relative; }
 .family-find input { width: 13rem; }
 .family-find-results { position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; right: 0; min-width: 16rem; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }

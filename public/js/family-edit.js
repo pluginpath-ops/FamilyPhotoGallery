@@ -34,7 +34,7 @@ export async function editFamilyDialog(id) {
     const sub = (kind, link, onchange) => h("select", { "aria-label": "How", onchange: (e) => onchange(e.target.value) },
       SUBTYPES[kind].map((s) => h("option", { value: s, selected: s === (link.subtype || SUBTYPES[kind][0]) }, WORDS[kind][s])));
     const remove = (link, who, what) => h("button.link-btn", { type: "button", onclick: () => save({ kind: link.kind, a: link.a, b: link.b, remove: true }, `${who} is no longer ${what}`) }, "Remove");
-    const name = (x) => h("a", { href: `#/family?focus=${x}`, onclick: () => document.querySelector("dialog.dlg[open]")?.close() }, personName(x));
+    const name = (x) => h("a", { href: `#/people/family?focus=${x}`, onclick: () => document.querySelector("dialog.dlg[open]")?.close() }, personName(x));
     const field = (label, value, onsave, placeholder) => {
       const input = h("input", { type: "text", value: value || "", placeholder, "aria-label": label, size: 12 });
       input.addEventListener("change", () => onsave(input.value.trim()));
