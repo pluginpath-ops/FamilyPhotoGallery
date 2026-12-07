@@ -59,3 +59,8 @@ test("the pane builds the Other sizes block and the lightbox the hide button", (
   assert.match(lb, /dragScrollFacts/); // a mouse drags the prompts row sideways
   assert.match(editor, /Math\.max\(photo\.width, photo\.height\) > 2048\) \? view\("display", "View HD"/); // only when there is a real HD copy
 });
+
+test("phone edit pane with the keyboard up or on its side: the panel takes nearly the whole short screen, and focused fields scroll clear of the header", () => {
+  assert.match(css, /@media \(max-width: 860px\) and \(max-height: 520px\) \{\s*\.lb-info \{ max-height: calc\(100vh - 3\.5rem\); max-height: calc\(100dvh - 3\.5rem\)/);
+  assert.match(block("\\.lb-info"), /scroll-padding-top/);
+});

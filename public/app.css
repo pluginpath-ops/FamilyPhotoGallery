@@ -284,6 +284,9 @@ body.has-selbar { --bottom-h: 0px; }
   .lb-sheet-head .grab { position: absolute; top: 0.3125rem; left: 50%; width: 2.5rem; height: 0.25rem; margin-left: -1.25rem; border-radius: 2px; background: var(--line); }
   .lb-sheet-title { flex: 1; font-size: 1rem; }
   .lb-done { min-height: 2.25rem; padding: 0.25rem 1.125rem; border-radius: 999px; }
+  /* A focused field scrolls clear of the sticky header (the keyboard can leave very little room). */
+  .lb-info { scroll-padding-top: 4.5rem; scroll-padding-bottom: 1rem; }
+  .lb-sheet-head { padding-top: 0.75rem; padding-bottom: 0.5rem; }
   /* Edit moves down beside the prompts; they scroll sideways rather than wrapping to a second line. */
   .lb-top .lb-edit, .lb-top .lb-dl { display: none; }
   .lb-edit-cap { display: inline-flex; pointer-events: auto; margin-left: 0; }
@@ -310,6 +313,11 @@ body.has-selbar { --bottom-h: 0px; }
   .dl-more .dl-btn, a.button.dl-view { flex: 1 1 0; min-width: 0; padding-left: 0.25rem; padding-right: 0.25rem; white-space: nowrap; }
   a.button.dl-view { display: inline-flex; flex-direction: column; align-items: center; line-height: 1.2; padding-top: 0.375rem; padding-bottom: 0.375rem; }
   a.button.dl-view small { font-size: 0.75rem; opacity: .75; }
+}
+/* Short screens (a phone on its side, or the keyboard up): the panel takes nearly all of the height, so there's room to type. */
+@media (max-width: 860px) and (max-height: 520px) {
+  .lb-info { max-height: calc(100vh - 3.5rem); max-height: calc(100dvh - 3.5rem); }
+  .lb-sheet-head { padding-top: 0.625rem; padding-bottom: 0.375rem; }
 }
 .info { padding: 1rem; display: grid; gap: 0.875rem; }
 .field { display: grid; gap: 0.25rem; }
