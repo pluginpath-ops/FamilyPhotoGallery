@@ -91,7 +91,7 @@ export function focusLayout(ix, id, { year = () => null } = {}) {
   const py = (i) => CH / 2 + PV + i * (CH + PV);
   prt.forEach((p, i) => {
     const y = py(i);
-    line(`M${colX(0) + 10},${CH / 2}V${y + CH / 2}H${px(i)}`, "partner");
+    line(`M${colX(0) + 10},${CH / 2}V${y + CH / 2}H${px(i)}`, p.link?.subtype === "former" ? "partner former" : "partner");
     label(px(i) + 8, y - 8, p.word, "partner", "start");
     card(p.id, px(i), y, "partner");
     if (parentsOf(ix, p.id).length || siblingsOf(ix, p.id).full.length)
@@ -327,7 +327,8 @@ export function treeDots(ix, group, { year = () => null, photos = () => 0, dx = 
   }
   const dots = new Map(group.map((x) => [x, { x: X.get(x) ?? 0, y: ((gen.get(x) ?? 0) - min) * dy, gen: (gen.get(x) ?? 0) - min }]));
   const lines = [];
-  for (const x of group) for (const p of partnersOf(ix, x)) if (inGroup.has(p) && x < p) lines.push({ a: x, b: p, kind: "partner" });
+  // A couple who divorced or separated is a dotted line.
+  for (const x of group) for (const { id: p, link } of ix.partners.get(x) || []) if (inGroup.has(p) && x < p) lines.push({ a: x, b: p, kind: link.subtype === "former" ? "partner former" : "partner" });
   // One family per set of parents: drawn as a single drop to a bar over their children.
   const fams = new Map();
   for (const c of group) {
