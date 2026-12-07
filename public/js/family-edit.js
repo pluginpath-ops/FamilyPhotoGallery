@@ -8,7 +8,7 @@ import { partnersInOrder } from "./lib/tree.js";
 
 const WORDS = {
   parent: { birth: "birth", adopted: "adopted", step: "step", foster: "foster" },
-  partner: { married: "married", partner: "partners, not married", former: "former (divorced or separated)", widowed: "widowed" },
+  partner: { married: "married", partner: "partners (not married)", former: "divorced or separated", widowed: "widowed" },
 };
 
 /** Resolves true if anything changed. */
@@ -33,7 +33,8 @@ export async function editFamilyDialog(id) {
     const rows = (map) => map.get(id) || [];
     const sub = (kind, link, onchange) => h("select", { "aria-label": "How", onchange: (e) => onchange(e.target.value) },
       SUBTYPES[kind].map((s) => h("option", { value: s, selected: s === (link.subtype || SUBTYPES[kind][0]) }, WORDS[kind][s])));
-    const remove = (link, who, what) => h("button.link-btn", { type: "button", onclick: () => save({ kind: link.kind, a: link.a, b: link.b, remove: true }, `${who} is no longer ${what}`) }, "Remove");
+    const remove = (link, who, what) => h("button.x-btn", { type: "button", title: `Remove ${who} as ${what}`, "aria-label": `Remove ${who} as ${what}`,
+      onclick: () => save({ kind: link.kind, a: link.a, b: link.b, remove: true }, `${who} is no longer ${what}`) }, "×");
     const name = (x) => h("a", { href: `#/people/family?focus=${x}`, onclick: () => document.querySelector("dialog.dlg[open]")?.close() }, personName(x));
     const field = (label, value, onsave, placeholder) => {
       const input = h("input", { type: "text", value: value || "", placeholder, "aria-label": label, size: 12 });
@@ -59,10 +60,10 @@ export async function editFamilyDialog(id) {
           save({ kind: "parent", a: p, b: id, subtype: "birth" }, `${personName(p)} added as ${me}'s parent`);
         }) : h("p.muted.small", "Two parents. Remove one to add another.")),
       h("section", h("h3", "Partners and spouses"),
-        partners.map(({ id: p, link }) => h("div.fe-row.wrap", name(p), sub("partner", link, (v) => save(full(link, { subtype: v }))),
-          field("From", link.start, (v) => save(full(link, { start: v }))),
-          link.subtype === "former" || link.subtype === "widowed" || link.end ? field("Until", link.end, (v) => save(full(link, { end: v }))) : null,
-          remove(link, personName(p), `${me}'s partner`))),
+        partners.map(({ id: p, link }) => h("div.fe-row", name(p), sub("partner", link, (v) => save(full(link, { subtype: v }))),
+          remove(link, personName(p), `${me}'s partner`),
+          h("div.fe-dates", field("From", link.start, (v) => save(full(link, { start: v }))),
+            link.subtype === "former" || link.subtype === "widowed" || link.end ? field("Until", link.end, (v) => save(full(link, { end: v }))) : null))),
         picker("Add a partner or spouse", taken, (p) => save({ kind: "partner", a: id, b: p, subtype: "married" }, `${personName(p)} added as ${me}'s partner`))),
       h("section", h("h3", "Children"),
         children.map(({ id: c, link }) => h("div.fe-row", name(c), sub("parent", link, (v) => save(full(link, { subtype: v }))), remove(link, personName(c), `${me}'s child`))),
