@@ -21,3 +21,39 @@ test("phone viewer: the edit panel is capped to the dynamic viewport and scrolls
   assert.match(info, /safe-area-inset-bottom/);
   assert.match(css, /\.lb-info \{[^}]*overflow-y: auto/);
 });
+
+test("phone viewer: Edit sits beside the prompts over the photo (no bar), prompts scroll sideways, Download is not in the top bar", () => {
+  assert.match(block("\\.lb-caption"), /position: absolute/);
+  assert.match(block("\\.lb-caption"), /background: none/);
+  assert.match(block("\\.lb-facts"), /flex-wrap: nowrap/);
+  assert.match(block("\\.lb-facts"), /overflow-x: auto/);
+  assert.match(block("\\.lb-fact"), /rgba\(0,0,0,\.5\)/);
+  assert.match(block("\\.lb-edit-cap"), /display: inline-flex/);
+  assert.match(block("\\.lb-top \\.lb-edit, \\.lb-top \\.lb-dl"), /display: none/);
+});
+
+test("phone viewer: a top-right button hides everything but itself and the close button", () => {
+  assert.match(block("\\.lb-bare-btn"), /display: inline-flex/);
+  assert.match(phone, /\.lb\.lb-bare \.lb-top > :not\(:first-child\):not\(\.spacer\):not\(\.lb-bare-btn\)/);
+  assert.match(css, /\.lb-edit-cap, \.lb-bare-btn, \.info \.dl-more \{ display: none; \}/); // desktop: none of these
+});
+
+test("phone edit pane: Rotate/Delete follow Albums, then Other sizes, around-then strips, and Requests last", () => {
+  const order = (sel) => Number(/order: (\d+)/.exec(block(sel))?.[1] ?? NaN);
+  assert.ok(order("\\.info \\.tool-group") < order("\\.info \\.dl-more"));
+  assert.ok(order("\\.info \\.dl-more") < order("\\.info \\.nearby"));
+  assert.ok(order("\\.info \\.nearby") < order("\\.info \\.meta"));
+  assert.ok(order("\\.info \\.meta") < order("\\.info \\.requests-field"));
+  assert.match(block("\\.info-actions"), /display: contents/);
+  assert.match(block("\\.info-actions \\.dl"), /display: none/);
+});
+
+test("the pane builds the Other sizes block and the lightbox the hide button", () => {
+  const editor = readFileSync(new URL("../public/js/editor.js", import.meta.url), "utf8");
+  const lb = readFileSync(new URL("../public/js/lightbox.js", import.meta.url), "utf8");
+  assert.match(editor, /"Other sizes"/);
+  assert.match(editor, /"View Original"/);
+  assert.match(editor, /"View HD"/);
+  assert.match(editor, /target: "_blank"/);
+  assert.match(lb, /toggleBare/);
+});

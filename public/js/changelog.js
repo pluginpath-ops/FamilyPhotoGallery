@@ -5,6 +5,8 @@ export const CHANGELOG = [
     id: 27, date: "2026-12-07", title: "Editing on a phone",
     items: [
       "A tall photo no longer pushes the edit panel off the bottom of the screen: you can scroll to the last field and button.",
+      "In the photo view, Edit now sits beside When / Who / Where over the picture, and a new eye button (top right) hides everything but the picture. Download moved into the edit panel under Other sizes, with View Original and View HD.",
+      "The Upload page is shorter.",
     ],
   },
   {
