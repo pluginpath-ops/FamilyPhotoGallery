@@ -7,7 +7,8 @@ export const state = {
   me: null,          // { id, name, status, can_upload, is_admin, trust_mode }
   people: [],        // [{ id, name, aliases, n, cover }]
   facets: { places: [], tags: [], decades: [] },
-  collections: { albums: [], groups: [] }, // albums [{ id, name, n, cover }], people groups [{ id, name, members }]
+  collections: { albums: [], groups: [] },
+  family: { links: [], people: [] }, // GET /api/family: links [[id, kind, a, b, subtype, label, start, end]], people [[id, born, died, sex, in_tree]] // albums [{ id, name, n, cover }], people groups [{ id, name, members }]
   rev: 0,
   listeners: new Set(),
 };
@@ -112,6 +113,8 @@ export const groupName = (id) => state.collections.groups.find((g) => g.id === N
 // `fresh` asks the server to recompute people.
 export const loadCollections = async () => (await loadList("collections", "/api/collections"), state.collections);
 export const loadPeople = async ({ fresh = false } = {}) => (await loadList("people", `/api/people${fresh ? "?fresh=1" : ""}`), state.people);
+/** The family tree: every link, and people's life dates. */
+export const loadFamily = async () => (state.family = await api("/api/family"));
 export const loadFacets = async () => (await loadList("facets", "/api/facets"), state.facets);
 /**
  * After changes (this tab's own, or others' it has just noticed) or on coming back to the gallery: ask for the chips'

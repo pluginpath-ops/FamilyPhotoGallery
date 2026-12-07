@@ -12,6 +12,7 @@ export function testDb() {
     all: async () => ({ results: db.prepare(sql).all(...args) }),
     run: async () => { db.prepare(sql).run(...args); return { success: true }; },
     _run: () => db.prepare(sql).run(...args),
+    _all: () => db.prepare(sql).all(...args),
   });
-  return { raw: db, prepare: (sql) => stmt(sql), batch: async (list) => { db.exec("BEGIN"); try { list.forEach((s) => s._run()); db.exec("COMMIT"); } catch (e) { db.exec("ROLLBACK"); throw e; } } };
+  return { raw: db, prepare: (sql) => stmt(sql), batch: async (list) => { db.exec("BEGIN"); try { const out = list.map((s) => ({ results: s._all() })); db.exec("COMMIT"); return out; } catch (e) { db.exec("ROLLBACK"); throw e; } } };
 }

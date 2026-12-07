@@ -4,6 +4,7 @@
 import { parseDate, dateSearchTerms } from "../public/js/lib/dates.js";
 import { HttpError, parseJson, placeholders, cleanMidSpec, forgetCachedJson } from "./util.js";
 import { answerStatements } from "./questions.js";
+import { lifeDate } from "../public/js/lib/family.js";
 
 export const FIELDS = {
   caption: { kind: "text", max: 5000 },
@@ -311,9 +312,13 @@ export async function recomputePeople(env, ids) {
     if (name) { sets.push("name = ?"); binds.push(name); }
     if (s.aliases) { sets.push("aliases = ?"); binds.push(val(s.aliases) || ""); }
     if (s.cover) { sets.push("cover_face_id = ?"); binds.push(Number.isInteger(val(s.cover)) ? val(s.cover) : null); }
+    for (const f of ["born", "died"]) if (s[f]) { const d = lifeDate(val(s[f])); sets.push(`${f}_text = ?`, `${f}_from = ?`, `${f}_to = ?`); binds.push(d?.text ?? null, d?.from ?? null, d?.to ?? null); }
+    if (s.sex) { sets.push("sex = ?"); binds.push(val(s.sex)); }
+    if (s.ext_ref) { sets.push("ext_ref = ?"); binds.push(val(s.ext_ref)); }
+    if (s.in_tree) { sets.push("in_tree = ?"); binds.push(val(s.in_tree) === false ? 0 : 1); }
     stmts.push(db.prepare(`UPDATE people SET ${sets.join(", ")} WHERE id = ?`).bind(...binds, id));
   }
-  stmts.push(bumpRev(db), forgetCachedJson(db, "people"));
+  stmts.push(bumpRev(db), forgetCachedJson(db, "people"), forgetCachedJson(db, "family"));
   await db.batch(stmts);
 }
 

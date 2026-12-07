@@ -10,6 +10,7 @@ import * as requests from "./requests.js";
 import * as questions from "./questions.js";
 import * as faces from "./faces.js";
 import * as points from "./points.js";
+import * as family from "./family.js";
 import * as dupes from "./dupes.js";
 import * as coll from "./collections.js";
 import * as share from "./share.js";
@@ -105,6 +106,13 @@ const routes = [
   ["POST", /^\/api\/people$/, ({ request, env, device }) => people.addPerson(request, env, device)],
   ["POST", /^\/api\/people\/(\d+)$/, ({ request, env, device }, id) => people.editPerson(request, env, device, Number(id))],
   ["POST", /^\/api\/people\/(\d+)\/delete$/, ({ env, device }, id) => people.deletePerson(env, device, Number(id))],
+  ["GET", /^\/api\/family$/, ({ request, env }) => family.getFamily(request, env), VIEW],
+  ["POST", /^\/api\/family\/links$/, ({ request, env, device }) => family.setLink(request, env, device)],
+  ["GET", /^\/api\/admin\/family\/refs$/, ({ env, device }) => family.importedRefs(env, device)],
+  ["GET", /^\/api\/admin\/family\/imports$/, ({ env, device }) => family.listImports(env, device)],
+  ["POST", /^\/api\/admin\/family\/import\/people$/, ({ request, env, device }) => family.importPeople(request, env, device)],
+  ["POST", /^\/api\/admin\/family\/import\/links$/, ({ request, env, device }) => family.importLinks(request, env, device)],
+  ["POST", /^\/api\/admin\/family\/import\/undo$/, ({ request, env, device }) => family.undoImport(request, env, device)],
   ["POST", /^\/api\/admin\/people\/merge$/, ({ request, env, device }) => people.mergePeople(request, env, device)],
 
   ["POST", /^\/api\/share\/codes$/, ({ request, env, device }) => share.createCode(request, env, device)],

@@ -4,6 +4,7 @@ import { requireAdmin, forgetSetting, viewMode, uploadMode, uploadExif, warmup, 
 import { recomputePhotos, recomputePeople, applyPhotoEdits, ftsStatements, bumpRev } from "./edits.js";
 import { recomputeFaces } from "./faces.js";
 import { recomputePoints } from "./points.js";
+import { recomputeRelations } from "./family.js";
 import { revokeDeviceShares } from "./shares.js";
 import { undoReplace } from "./photos.js";
 
@@ -36,15 +37,17 @@ async function processDeviceEdits(env, deviceId, action) {
     const { results: files } = await db.prepare("SELECT * FROM edits WHERE device_id = ? AND entity = 'photo' AND field = 'file' AND status != 'reverted' ORDER BY id DESC").bind(deviceId).all();
     for (const e of files) await undoReplace(env, e).catch(() => stuck.push(e.entity_id));
   }
-  const [{ results: photos }, { results: people }, { results: faces }, { results: points }] = await db.batch([
+  const [{ results: photos }, { results: people }, { results: faces }, { results: points }, { results: relations }] = await db.batch([
     db.prepare(`SELECT DISTINCT entity_id AS id FROM edits WHERE device_id = ? AND entity = 'photo' AND ${statusFilter} LIMIT ${CHUNK}`).bind(deviceId),
     db.prepare(`SELECT DISTINCT entity_id AS id FROM edits WHERE device_id = ? AND entity = 'person' AND ${statusFilter} LIMIT ${CHUNK}`).bind(deviceId),
     db.prepare(`SELECT DISTINCT entity_id AS id FROM edits WHERE device_id = ? AND entity = 'face' AND ${statusFilter} LIMIT ${CHUNK * 4}`).bind(deviceId),
     db.prepare(`SELECT DISTINCT entity_id AS id FROM edits WHERE device_id = ? AND entity = 'point' AND ${statusFilter} LIMIT ${CHUNK * 4}`).bind(deviceId),
+    db.prepare(`SELECT DISTINCT entity_id AS id FROM edits WHERE device_id = ? AND entity = 'relation' AND ${statusFilter} LIMIT ${CHUNK * 4}`).bind(deviceId),
   ]);
-  const photoIds = photos.map((r) => r.id), personIds = people.map((r) => r.id), faceIds = faces.map((r) => r.id), pointIds = points.map((r) => r.id);
+  const photoIds = photos.map((r) => r.id), personIds = people.map((r) => r.id), faceIds = faces.map((r) => r.id), pointIds = points.map((r) => r.id), relationIds = relations.map((r) => r.id);
   const stmts = [];
   if (faceIds.length) stmts.push(db.prepare(`UPDATE edits SET status = ? WHERE device_id = ? AND entity = 'face' AND ${statusFilter} AND entity_id IN (${placeholders(faceIds.length)})`).bind(newStatus, deviceId, ...faceIds));
+  if (relationIds.length) stmts.push(db.prepare(`UPDATE edits SET status = ? WHERE device_id = ? AND entity = 'relation' AND ${statusFilter} AND entity_id IN (${placeholders(relationIds.length)})`).bind(newStatus, deviceId, ...relationIds));
   if (pointIds.length) stmts.push(db.prepare(`UPDATE edits SET status = ? WHERE device_id = ? AND entity = 'point' AND ${statusFilter} AND entity_id IN (${placeholders(pointIds.length)})`).bind(newStatus, deviceId, ...pointIds));
   if (photoIds.length) stmts.push(db.prepare(`UPDATE edits SET status = ? WHERE device_id = ? AND entity = 'photo' AND ${statusFilter} AND entity_id IN (${placeholders(photoIds.length)})`).bind(newStatus, deviceId, ...photoIds));
   if (personIds.length) stmts.push(db.prepare(`UPDATE edits SET status = ? WHERE device_id = ? AND entity = 'person' AND ${statusFilter} AND entity_id IN (${placeholders(personIds.length)})`).bind(newStatus, deviceId, ...personIds));
@@ -53,6 +56,7 @@ async function processDeviceEdits(env, deviceId, action) {
   await recomputePhotos(env, photoIds);
   if (action === "revert") await recomputeFaces(env, faceIds);
   if (action === "revert") await recomputePoints(env, pointIds);
+  if (action === "revert") await recomputeRelations(env, relationIds);
   const left = await db.prepare(`SELECT COUNT(DISTINCT entity || entity_id) AS n FROM edits WHERE device_id = ? AND ${statusFilter}`).bind(deviceId).first();
   return { remaining: left.n, ...(stuck.length ? { stuck: [...new Set(stuck)] } : {}) };
 }
@@ -92,7 +96,7 @@ export async function listEdits(env, device, url) {
   if (sp.get("before")) { where.push("e.id < ?"); binds.push(Number(sp.get("before"))); }
   if (sp.get("status")) { where.push("e.status = ?"); binds.push(sp.get("status")); }
   const { results } = await env.DB.prepare(`
-    SELECT e.*, d.name AS device_name, COALESCE(p.thumb_key, fc.crop_key, ptp.thumb_key) AS thumb_key, COALESCE(pe.name, ptpe.name) AS person_name,
+    SELECT e.*, d.name AS device_name, rl.kind AS rel_kind, rla.name AS rel_a, rlb.name AS rel_b, COALESCE(p.thumb_key, fc.crop_key, ptp.thumb_key) AS thumb_key, COALESCE(pe.name, ptpe.name) AS person_name,
       CASE WHEN e.entity = 'face' THEN fc.photo_id WHEN e.entity = 'point' THEN pt.photo_id ELSE e.entity_id END AS photo_id
     FROM edits e LEFT JOIN devices d ON d.id = e.device_id
     LEFT JOIN photos p ON e.entity = 'photo' AND p.id = e.entity_id
@@ -101,6 +105,9 @@ export async function listEdits(env, device, url) {
     LEFT JOIN photo_points pt ON e.entity = 'point' AND pt.id = e.entity_id
     LEFT JOIN photos ptp ON ptp.id = pt.photo_id
     LEFT JOIN people ptpe ON ptpe.id = pt.person_id
+    LEFT JOIN relations rl ON e.entity = 'relation' AND rl.id = e.entity_id
+    LEFT JOIN people rla ON rla.id = rl.a
+    LEFT JOIN people rlb ON rlb.id = rl.b
     WHERE ${where.join(" AND ")} ORDER BY e.id DESC LIMIT 100`).bind(...binds).all();
   return json(results);
 }
@@ -117,6 +124,7 @@ export async function revertEdit(env, device, id) {
   if (e.entity === "photo") await recomputePhotos(env, [e.entity_id]);
   else if (e.entity === "face") await recomputeFaces(env, [e.entity_id]);
   else if (e.entity === "point") await recomputePoints(env, [e.entity_id]);
+  else if (e.entity === "relation") await recomputeRelations(env, [e.entity_id]);
   else await recomputePeople(env, [e.entity_id]);
   return json({ ok: true });
 }

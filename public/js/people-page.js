@@ -1,5 +1,6 @@
 // People page: everyone with a cover photo and count; rename, aliases, merge (admin, or anyone in warm-up mode).
-import { api, state, loadPeople, imgUrl, untilDone, matchPeople } from "./api.js";
+import { api, state, loadPeople, loadFamily, imgUrl, untilDone, matchPeople, personName } from "./api.js";
+import { indexLinks, parentsOf, childrenOf, siblingsOf } from "./lib/family.js";
 import { h, clear, dialog, toast, confirmDialog, chipInput } from "./ui.js";
 import { nameLikeness, possibleDuplicates } from "./lib/names.js";
 import { reviewGroup, scanAll, onScanProgress, regroupNow, canRegroup, choosePicture } from "./faces.js";
@@ -130,6 +131,12 @@ export async function editPerson(p) {
   const renameHint = h("p.muted", { hidden: true }, "The old name is kept as an also-known-as, so searches for it still work; remove it there if it was just a typo.");
   const name = h("input", { type: "text", value: p.name, oninput: () => { renameHint.hidden = !renamed(); } });
   const aliases = h("input", { type: "text", value: p.aliases || "", placeholder: "Nicknames, maiden name… (comma-separated)" });
+  try { await loadFamily(); } catch {}
+  const mine = state.family.people.find((r) => r[0] === p.id) || [p.id, null, null, null, 1];
+  const born = h("input", { type: "text", value: mine[1] || "", placeholder: "e.g. 1890, about 1890, before 1900" });
+  const died = h("input", { type: "text", value: mine[2] || "", placeholder: "Leave empty if living or unknown" });
+  const sex = h("select", h("option", { value: "" }, "—"), h("option", { value: "F", selected: mine[3] === "F" }, "Female (mother, daughter…)"), h("option", { value: "M", selected: mine[3] === "M" }, "Male (father, son…)"));
+  const inTree = h("input", { type: "checkbox", checked: mine[4] !== 0 });
   const buttons = [{ label: "Cancel", value: false }];
   if (state.me.is_admin || state.me.status === "trusted") buttons.push({ label: "Delete…", value: "delete", danger: true });
   if (state.me.is_admin || state.me.warmup) buttons.push({ label: "Merge into…", value: "merge" });
@@ -141,7 +148,11 @@ export async function editPerson(p) {
         h("button", { type: "button", onclick: () => dlg?.close("picture") }, "Choose picture…"))),
     h("label.field", h("span.lbl", "Name"), name),
     h("label.field", h("span.lbl", "Also known as"), aliases),
-    h("p.muted", "Searching for any of these names finds this person."), renameHint), [...buttons, { label: "Picture", value: "picture", hidden: true }],
+    h("p.muted", "Searching for any of these names finds this person."), renameHint,
+    h("div.family-grid", h("label.field", h("span.lbl", "Born"), born), h("label.field", h("span.lbl", "Died"), died)),
+    h("label.field", h("span.lbl", "Sex"), sex),
+    h("label.tree-check", inTree, " Part of the family tree ", h("small.muted", "(untick for pets, animals or places tagged like people)")),
+    familyList(p.id)), [...buttons, { label: "Picture", value: "picture", hidden: true }],
     { onOpen: (d) => { dlg = d; d.querySelector('.dlg-actions button[value="picture"]').hidden = true; } });
   if (r === "picture") return choosePicture(p);
   if (r === "merge") return mergePerson(p);
@@ -152,12 +163,24 @@ export async function editPerson(p) {
   if (renamed() && !akas.split(",").some((a) => a.trim().replace(/\s+/g, " ").toLowerCase() === old.toLowerCase()))
     akas = akas.trim() ? `${akas.trim().replace(/,\s*$/, "")}, ${old}` : old;
   try {
-    await api(`/api/people/${p.id}`, { method: "POST", body: { name: name.value, aliases: akas } });
+    await api(`/api/people/${p.id}`, { method: "POST", body: { name: name.value, aliases: akas, born: born.value, died: died.value, sex: sex.value || null, in_tree: inTree.checked } });
     await loadPeople();
     toast("Saved");
     return true;
   } catch (e) { toast(e.message, { error: true }); return false; }
 }
+/** Who someone is related to, from the family tree (links are made by a GEDCOM import for now). */
+function familyList(id) {
+  const ix = indexLinks(state.family?.links || []);
+  const named = (ids) => ids.map((x) => h("a", { href: `#/?person=${x}` }, personName(x))).flatMap((a, i) => (i ? [", ", a] : [a]));
+  const partners = (ix.partners.get(id) || []).map(({ id: x, link }) => [h("a", { href: `#/?person=${x}` }, personName(x)), link.subtype && link.subtype !== "married" ? ` (${link.subtype === "former" ? "former" : link.subtype})` : ""]);
+  const friends = (ix.friends.get(id) || []).map(({ id: x, link }) => [h("a", { href: `#/?person=${x}` }, personName(x)), link.label ? ` (${link.label})` : ""]);
+  const { full, half } = siblingsOf(ix, id);
+  const rows = [["Parents", named(parentsOf(ix, id))], ["Partners", partners.flatMap((x, i) => (i ? [", ", ...x] : x))], ["Children", named(childrenOf(ix, id))],
+    ["Siblings", named(full)], ["Half-siblings", named(half)], ["Friends", friends.flatMap((x, i) => (i ? [", ", ...x] : x))]].filter(([, v]) => v.length);
+  return h("div.field", h("span.lbl", "Family"), rows.length ? h("ul.family-list", rows.map(([k, v]) => h("li", h("b", k), v))) : h("small.muted", "No family links yet."));
+}
+
 /** For "only differs by case or spacing": lower case, no spaces. */
 const squash = (s) => String(s || "").toLowerCase().replace(/\s+/g, "");
 

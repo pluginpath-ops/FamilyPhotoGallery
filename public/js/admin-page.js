@@ -4,6 +4,7 @@ import { h, clear, toast, confirmDialog, dialog, timeAgo, fmtBytes } from "./ui.
 import { downloadAllMetadata } from "./download.js";
 import { phoneCopiesCard } from "./midcopies.js";
 import { renderRequests } from "./requests.js";
+import { renderFamilyAdmin } from "./family-import.js";
 import { checkAll, onCheckProgress, isChecking, closeness, reasons, BACKFILL_SOURCES, backfillSource, setBackfillSource } from "./dupes.js";
 
 export async function renderAdminPage(root, tab = "devices") {
@@ -12,7 +13,7 @@ export async function renderAdminPage(root, tab = "devices") {
     if (tab === "requests" && state.me.can_upload) return renderRequestsPage(root);
     return renderElevate(root);
   }
-  const tabs = [["devices", "Devices"], ["edits", "Edit log"], ["sharing", "Sharing"], ["requests", "Requests"], ["dupes", "Duplicates"], ["trash", "Trash"], ["settings", "Settings & export"]];
+  const tabs = [["devices", "Devices"], ["edits", "Edit log"], ["sharing", "Sharing"], ["requests", "Requests"], ["dupes", "Duplicates"], ["family", "Family tree"], ["trash", "Trash"], ["settings", "Settings & export"]];
   const body = h("div.admin-body", h("p.muted", "Loading…"));
   clear(root, h("div.page.wide",
     h("h1", "Admin"),
@@ -25,6 +26,7 @@ export async function renderAdminPage(root, tab = "devices") {
     else if (tab === "sharing") await sharing(body);
     else if (tab === "dupes") await duplicates(body);
     else if (tab === "requests") await renderRequests(body);
+    else if (tab === "family") await renderFamilyAdmin(body);
     else await settings(body);
   } catch (e) { clear(body, h("p.error", e.message)); }
 }
@@ -121,16 +123,27 @@ async function edits(body) {
     if ((field === "rotation" || field === "rotation_old") && v?.o) return `orientation ${v.o}`;
     if (field === "file" && v?.sha) return `${v.w} × ${v.h} picture (${fmtBytes(v.bytes)})`;
     if (field === "xy" && v && "x" in v) return `marked at ${Math.round(v.x * 100)}%, ${Math.round(v.y * 100)}%`;
+    if (field === "link") return v && typeof v === "object" ? [v.s, v.l, v.st && `from ${v.st}`, v.en && `to ${v.en}`].filter(Boolean).join(", ") || "linked" : "not linked";
+    if (field === "ext_ref") return v ? `the imported tree's ${String(v).split(":").pop()}` : "—";
+    if (field === "in_tree") return v === false ? "not in the tree" : "in the tree";
     if (field === "person" && v && "s" in v) return v.s === "rejected" ? "not a face" : v.p ? state.people.find((p) => p.id === v.p)?.name || `#${v.p}` : "unnamed";
     return typeof v === "object" ? JSON.stringify(v).slice(0, 80) : String(v).slice(0, 80);
+  };
+  // "linked Arthur as parent of Clara: birth", "unlinked Clara & Dennis (partner)", "changed … : married → former".
+  const relationText = (e) => {
+    const who = e.rel_kind === "parent" ? `${e.rel_a} as parent of ${e.rel_b}` : `${e.rel_a} & ${e.rel_b} (${e.rel_kind})`;
+    const on = (v) => { try { v = JSON.parse(v); } catch {} return v && typeof v === "object"; };
+    if (!on(e.old_value)) return [` linked ${who}: `, h("span.new", val(e.new_value, e.field))];
+    if (!on(e.new_value)) return [` unlinked ${who} (was `, h("span.old", val(e.old_value, e.field)), ")"];
+    return [` changed ${who}: `, h("span.old", val(e.old_value, e.field)), " → ", h("span.new", val(e.new_value, e.field))];
   };
   clear(body,
     qs ? h("p", "Showing one browser's edits. ", h("a", { href: "#/admin/edits" }, "Show everyone")) : null,
     list.length ? h("ul.edit-log", list.map((e) => h(`li.${e.status}`,
       e.thumb_key ? h("a", { href: `#/?photo=${e.photo_id}` }, h("img", { src: `/img/${e.thumb_key}`, alt: "", loading: "lazy" })) : h("span.ph", "👤"),
       h("div",
-        h("strong", e.author_name || e.device_name || "Someone"), e.entity === "point" ? ` changed where ${e.person_name || "someone"} is: ` : ` changed ${e.entity === "person" ? `person “${e.person_name}” ` : e.entity === "face" ? "a face" : ""}${e.entity === "face" ? "" : e.field}: `,
-        h("span.old", val(e.old_value, e.field)), " → ", h("span.new", val(e.new_value, e.field)),
+        h("strong", e.author_name || e.device_name || "Someone"), ...(e.entity === "relation" ? relationText(e) : e.entity === "person" && e.field === "create" ? [` added “${val(e.new_value, e.field)}” as a person`] : [e.entity === "point" ? ` changed where ${e.person_name || "someone"} is: ` : ` changed ${e.entity === "person" ? `person “${e.person_name}” ` : e.entity === "face" ? "a face" : ""}${e.entity === "face" ? "" : e.field}: `,
+        h("span.old", val(e.old_value, e.field)), " → ", h("span.new", val(e.new_value, e.field))]),
         h("br"), h("small", `${timeAgo(e.created_at)} · ${e.status}`)),
       e.status !== "reverted" ? h("button", {
         onclick: async () => { try { await api(`/api/admin/edits/${e.id}/revert`, { method: "POST" }); toast("Reverted"); edits(body); } catch (err) { toast(err.message, { error: true }); } },

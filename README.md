@@ -37,6 +37,8 @@ It runs entirely on Cloudflare: one Worker, a D1 database for the metadata and a
 - See every browser that has signed in, undo everything one of them did, block it, or make its edits wait for approval.
 - Restore or purge from the Trash, turn off share links, make the site public (view only), and export all metadata.
 - Review **possible duplicates**: pairs that look like the same picture. Keep both, or delete one (to the Trash). Anyone who can upload can do this too.
+- **Family tree import** (Admin → Family tree): choose a GEDCOM file (`.ged`, exported from MyHeritage, Ancestry, FamilySearch, Gramps and others) to bring in parents, partners (married, former, widowed) and children, birth and death dates and sex. Nothing is saved until **Import**. Each person in the file is matched to someone already here (the same full name; maiden and married names, e.g. "Clara Example" here as "Clara Example Second"; or, on a site that tags people by first name, the only person called just that first name, marked as a guess to check) or added as a new person with no photos yet, ready to tag; the admin can change any match. By default it brings in the people matched and their family up to two links away, not a whole tree of distant ancestors. Dates already typed in on the site are never overwritten. Every change is in the edit log, and **Undo this import** takes the whole import back (people it added, links, dates it filled and its matches), keeping changes made by hand since. Importing the same file again later recognises the people it brought in before.
+- **Family details on a person** (Edit on the People page): born and died ("about 1890", "before 1950" and the like are kept as typed), sex (for "mother" or "father" wording later), whether they're part of the family tree (untick for pets and places tagged like people), and their parents, partners, children, siblings, half-siblings and friends.
 - **Warm-up mode**: while getting the family started, the family password alone can upload, find faces and merge people.
 
 **Privacy by design:**
@@ -162,7 +164,7 @@ Family members can send photos to the site from their phone's own Share Sheet (P
 ### Backups
 
 - **Everything, to your disk:** `npm run archive -- ~/Pictures/family-archive --url https://photos.example.com` asks for the admin password. It mirrors every photo, with its metadata written in, into `<decade>s/` folders, plus `metadata.json` and `metadata.csv`. Re-running it only downloads what's new or changed.
-- **Database:** D1 Time Travel can restore the database to any minute in the last 7 days (`npx wrangler d1 time-travel restore family-photos-db --timestamp=…`). `wrangler d1 export` doesn't work with the search index, so `metadata.json` from the archive is the long-term copy.
+- **Database:** D1 Time Travel can restore the database to any minute in the last 7 days (`npx wrangler d1 time-travel restore family-photos-db --timestamp=…`). Plain `wrangler d1 export` refuses the search index; `--compatibility sqlite3_cli_only` gets past that (see [A local copy of a real site](#a-local-copy-of-a-real-site)), but `metadata.json` from the archive is still the long-term copy.
 
 ## Costs
 
@@ -203,6 +205,21 @@ npm run dev                      # http://localhost:8787 with its own throwaway 
 npm test                         # unit tests; the metadata tests use exiftool if it's installed
 ```
 
+### A local copy of a real site
+
+To try a change on a real site's people, edits and family links without touching it (photos stay in its bucket, so thumbnails don't show):
+
+```bash
+# 1. Read-only for the live site: run where that site's wrangler config is, with its database name and env.
+npx wrangler d1 export <database> --env <site> --remote --compatibility sqlite3_cli_only --output ~/Downloads/copy.sql
+# 2. Load it into a separate local database (replaced each time) and apply this branch's migrations.
+npm run local-copy -- ~/Downloads/copy.sql
+# 3. http://localhost:8788: sign in with FAMILY_PASSWORD from .dev.vars, ADMIN_PASSWORD on the Admin page.
+npm run dev:copy
+```
+
+Keep the export out of the repository: it's the family's data (`*.ged` files are git-ignored too). The copy lives in `.wrangler/test-copy`, apart from `npm run dev`'s data; its search index starts empty (Admin → Settings & export → Rebuild search index).
+
 How it's built:
 
 - `src/` is the Worker: routing, auth, edits, uploads, downloads, faces and sharing.
@@ -210,6 +227,7 @@ How it's built:
 - `public/js/lib/` holds pure helpers (photo format stripping, date parsing, file names, appearance fingerprints) shared by the browser, the Worker and the archive script.
 - `public/sw.js` is the Service Worker. It does nothing but receive Android shares; it caches nothing, so the site behaves as before.
 - `migrations/` holds the D1 schema.
+- Family links (`src/family.js`, `public/js/lib/family.js`) are rows in `relations`: `parent` (a is a parent of b: birth, adopted, step or foster), `partner` (married, partner, former or widowed, with start and end) and `friend`, two people each, stored lower id first for partners and friends. A child has at most two parents of each kind, and nobody can be their own ancestor. Like every other change they go through the edit log and can be reverted one by one, or by import (`edits.batch`). `GET /api/family` gives all links plus each person's dates, sex and whether they're in the tree, cached like the people list. GEDCOM 5.5.1 and 7.0 are read by `public/js/lib/gedcom.js` in the browser: INDI, FAM with HUSB/WIFE/CHIL, PEDI and Ancestry's `_FREL`/`_MREL`, DIV, `_MARNM`, ASSO, `_UID`/UID/RIN, date modifiers and phrases; UTF-8, UTF-16 and Windows-1252 (an ANSEL file gets a warning). Sources, notes, media and places are left out.
 - `public/app.css` sizes everything in `rem`, so the root font size scales the whole interface: 16px on computers, and on touch screens up to about 1.2× by screen width (a phone with Display Zoom, already bigger, gets less). Use `rem` for new sizes (hairline borders and shadows can stay in px), and check changes at phone width (393 and 320 CSS px) as well as on a computer.
 
 Edits are stored as an append-only log, which is what makes per-edit and per-browser undo possible. Full-text search uses SQLite FTS5.

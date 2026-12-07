@@ -5,3 +5,6 @@ wrangler.jsonc
 .DS_Store
 shortcuts/
 icons/
+wrangler.test.jsonc
+*.ged
+!test/fixtures/*.ged

@@ -7,13 +7,15 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
+    "dev:copy": "wrangler dev --config wrangler.test.jsonc --persist-to .wrangler/test-copy",
     "deploy": "wrangler deploy",
     "test": "node --test test/*.test.mjs",
     "db:migrate:local": "wrangler d1 migrations apply DB --local",
     "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
     "archive": "node scripts/archive.mjs",
     "shortcut": "node scripts/build-shortcut.mjs",
-    "icons": "node scripts/build-icons.mjs"
+    "icons": "node scripts/build-icons.mjs",
+    "local-copy": "node scripts/local-copy.mjs"
   },
   "devDependencies": {
     "wrangler": "^4.170.0"

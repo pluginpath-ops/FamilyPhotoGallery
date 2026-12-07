@@ -1,0 +1,92 @@
+0 HEAD
+1 SOUR MYHERITAGE
+2 NAME MyHeritage Family Tree Builder
+1 GEDC
+2 VERS 5.5.1
+2 FORM LINEAGE-LINKED
+1 CHAR UTF-8
+0 @I1@ INDI
+1 _UID 1A2B3C
+1 NAME Arthur /Example/
+2 GIVN Arthur
+2 SURN Example
+2 NICK Art
+1 SEX M
+1 BIRT
+2 DATE ABT 1890
+2 PLAC Somewhere
+1 DEAT
+2 DATE 12 MAR 1961
+1 FAMS @F1@
+0 @I2@ INDI
+1 _UID 4D5E6F
+1 NAME Beatrice /Sample/
+2 _MARNM Example
+1 SEX F
+1 BIRT
+2 DATE BET 1892 AND 1894
+1 DEAT Y
+1 FAMS @F1@
+0 @I3@ INDI
+1 NAME Clara /Example/
+1 SEX F
+1 BIRT
+2 DATE 4 JUL 1920
+1 FAMC @F1@
+1 FAMS @F2@
+1 FAMS @F3@
+1 NOTE Clara kept the family bible,
+2 CONC  and wrote in it
+2 CONT every Christmas.
+0 @I4@ INDI
+1 NAME Dennis /Former/
+1 SEX M
+1 FAMS @F2@
+0 @I5@ INDI
+1 NAME Eli /Former/
+1 SEX M
+1 BIRT
+2 DATE 1699/00
+1 FAMC @F2@
+0 @I6@ INDI
+1 NAME Frank /Second/
+1 SEX M
+1 FAMS @F3@
+1 ASSO @I1@
+2 RELA Neighbor
+0 @I7@ INDI
+1 NAME Grace /Second/
+1 SEX F
+1 BIRT
+2 DATE (during the war)
+1 FAMC @F3@
+2 PEDI adopted
+0 @I8@ INDI
+1 NAME Hal /Second/
+1 BIRT
+2 DATE BEF 1950
+1 FAMC @F3@
+0 @F1@ FAM
+1 HUSB @I1@
+1 WIFE @I2@
+1 MARR
+2 DATE JUN 1915
+1 CHIL @I3@
+0 @F2@ FAM
+1 HUSB @I4@
+1 WIFE @I3@
+1 MARR
+2 DATE 1940
+1 DIV
+2 DATE ABT 1946
+1 CHIL @I5@
+2 _FREL Natural
+2 _MREL Natural
+0 @F3@ FAM
+1 HUSB @I6@
+1 WIFE @I3@
+1 _STAT Married
+1 CHIL @I7@
+0 @S1@ SOUR
+1 TITLE A source the import ignores
+0 TRLR

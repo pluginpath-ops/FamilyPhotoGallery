@@ -1,6 +1,7 @@
 import { HttpError, json, rawJson, body, parseJson, cachedJson, cachedResponse, forgetCachedJson } from "./util.js";
 import { createPerson, applyPersonEdit, applyPhotoEdits, bumpRev, editStatus } from "./edits.js";
 import { requireAdmin } from "./auth.js";
+import { editPersonFamily } from "./family.js";
 
 /** GET /api/people — everyone with photo counts and a cover thumbnail. */
 /**
@@ -43,6 +44,7 @@ export async function editPerson(request, env, device, id) {
   if (b.name !== undefined) await applyPersonEdit(env, device, id, "name", b.name);
   if (b.aliases !== undefined) await applyPersonEdit(env, device, id, "aliases", b.aliases);
   if (b.cover !== undefined) await applyPersonEdit(env, device, id, "cover", b.cover);
+  await editPersonFamily(env, device, id, b);
   return json({ ok: true });
 }
 
@@ -89,6 +91,16 @@ export async function mergePeople(request, env, device) {
     env.DB.prepare("UPDATE face_clusters SET person_id = ? WHERE person_id = ?").bind(into, from),
     env.DB.prepare("INSERT OR IGNORE INTO person_group_members (group_id, person_id) SELECT group_id, ? FROM person_group_members WHERE person_id = ?").bind(into, from),
     env.DB.prepare("DELETE FROM person_group_members WHERE person_id = ?").bind(from),
+    // Their family links move too; a link the kept person already has, or one between the two of them, is dropped.
+    env.DB.prepare("UPDATE OR IGNORE relations SET a = ? WHERE a = ? AND b != ?").bind(into, from, into),
+    env.DB.prepare("UPDATE OR IGNORE relations SET b = ? WHERE b = ? AND a != ?").bind(into, from, into),
+    env.DB.prepare("UPDATE OR IGNORE relations SET a = b, b = a WHERE kind != 'parent' AND a > b AND (a = ? OR b = ?)").bind(into, into),
+    env.DB.prepare("UPDATE relations SET live = 0 WHERE a = ? OR b = ? OR (kind != 'parent' AND a > b)").bind(from, from),
+    env.DB.prepare(`UPDATE people SET born_text = COALESCE(born_text, (SELECT born_text FROM people WHERE id = ?)), born_from = COALESCE(born_from, (SELECT born_from FROM people WHERE id = ?)),
+      born_to = COALESCE(born_to, (SELECT born_to FROM people WHERE id = ?)), died_text = COALESCE(died_text, (SELECT died_text FROM people WHERE id = ?)),
+      died_from = COALESCE(died_from, (SELECT died_from FROM people WHERE id = ?)), died_to = COALESCE(died_to, (SELECT died_to FROM people WHERE id = ?)),
+      sex = COALESCE(sex, (SELECT sex FROM people WHERE id = ?)), ext_ref = COALESCE(ext_ref, (SELECT ext_ref FROM people WHERE id = ?)) WHERE id = ?`).bind(from, from, from, from, from, from, from, from, into),
+    forgetCachedJson(env.DB, "family"),
     bumpRev(env.DB),
     forgetCachedJson(env.DB, "people"),
     forgetCachedJson(env.DB, "collections"),
@@ -120,6 +132,7 @@ export async function deletePerson(env, device, id) {
     bumpRev(env.DB),
     forgetCachedJson(env.DB, "people"),
     forgetCachedJson(env.DB, "collections"),
+    forgetCachedJson(env.DB, "family"), // their links drop out of the tree (and come back if the deletion is reverted)
   ]);
   return json({ remaining: 0 });
 }
