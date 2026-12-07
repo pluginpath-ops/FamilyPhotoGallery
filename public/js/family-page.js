@@ -173,7 +173,7 @@ export async function renderFamilyPage(view) {
     const out = [];
     const extent = { x1: 0, y1: 0, x2: 0, y2: 0 };
     const grow = (x1, y1, x2, y2) => { extent.x1 = Math.min(extent.x1, x1); extent.y1 = Math.min(extent.y1, y1); extent.x2 = Math.max(extent.x2, x2); extent.y2 = Math.max(extent.y2, y2); };
-    const radius = (id) => (photos(id) ? Math.max(7, Math.min(20, 4 + Math.sqrt(photos(id)) * 1.4)) : 7);
+    const R = 16; // everyone in a tree the same size, room for a face
     const where = new Map(); // id -> [x, y] of everyone drawn as a dot
     const dotsOf = (t, ox, oy) => {
       const labelAll = t.ids.length <= 45;
@@ -216,7 +216,7 @@ export async function renderFamilyPage(view) {
         g.push(s("path", { class: "ln blood", d: `M${ox + f.ax - minX},${oy + f.ay}V${by}` + (f.lo < f.hi ? `M${ox + f.lo - minX},${by}H${ox + f.hi - minX}` : "") + f.cs.map((c) => `M${X(c)},${by}V${oy + c.y}`).join("") }));
       }
       for (const [id, p] of d.dots) {
-        const x = ox + p.x - minX, y = oy + p.y, r = radius(id);
+        const x = ox + p.x - minX, y = oy + p.y, r = R;
         where.set(id, [x, y]);
         g.push(dot(id, x, y, r, labelAll || photos(id) >= cut));
         grow(x - 60, y - r - 10, x + 60, y + r + 22);
