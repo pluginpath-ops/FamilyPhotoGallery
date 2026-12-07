@@ -52,7 +52,7 @@ test("the pane builds the Other sizes block and the lightbox the hide button", (
   const editor = readFileSync(new URL("../public/js/editor.js", import.meta.url), "utf8");
   const lb = readFileSync(new URL("../public/js/lightbox.js", import.meta.url), "utf8");
   assert.match(editor, /"Other sizes"/);
-  assert.match(editor, /"View Original"/);
+  assert.match(editor, /"View Orig\."/);
   assert.match(editor, /"View HD"/);
   assert.match(editor, /target: "_blank"/);
   assert.match(lb, /toggleBare/);
