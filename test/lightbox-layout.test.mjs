@@ -64,3 +64,7 @@ test("phone edit pane with the keyboard up or on its side: the panel takes nearl
   assert.match(css, /@media \(max-width: 860px\) and \(max-height: 520px\) \{\s*\.lb-info \{ max-height: calc\(100vh - 3\.5rem\); max-height: calc\(100dvh - 3\.5rem\)/);
   assert.match(block("\\.lb-info"), /scroll-padding-top/);
 });
+
+test("phone on its side: the edit panel is full screen", () => {
+  assert.match(css, /@media \(max-width: 860px\) and \(max-height: 520px\) and \(orientation: landscape\) \{\s*\.lb\.info-open \.lb-info \{ position: fixed; inset: 0;/);
+});
