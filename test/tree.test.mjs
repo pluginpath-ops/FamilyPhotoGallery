@@ -136,3 +136,23 @@ test("with no dates a former spouse comes first; each partner has a line of thei
   assert.equal(at(ps[0].d)[1], at(ps[1].d)[1], "both start at the person");
   assert.ok(at(ps[1].d)[0] < at(ps[0].d)[0], "the later partner's line runs outside the earlier one's");
 });
+
+test("family view: lines from the person and partners to their children never cross, whichever family is bigger", () => {
+  // 90's partners 91 and 92 (in that order). One of them has one child with 90; the other has two, who have three
+  // children each, so that family is tall enough to reach past the other partner's line if it were centred badly.
+  const fixture = (big, small) => indexLinks([[1, "partner", 90, 91, "married"], [2, "partner", 90, 92, "married"],
+    [3, "parent", 90, 93, "birth"], [4, "parent", small, 93, "birth"], [5, "parent", 90, 94, "birth"], [6, "parent", big, 94, "birth"], [7, "parent", 90, 95, "birth"], [8, "parent", big, 95, "birth"],
+    ...[100, 101, 102].map((c, i) => [20 + i, "parent", 94, c, "birth"]), ...[103, 104, 105].map((c, i) => [30 + i, "parent", 95, c, "birth"])]);
+  for (const [big, small] of [[92, 91], [91, 92]]) {
+    const t = fixture(big, small);
+    assert.deepEqual(partnersInOrder(t, 90).map((p) => p.id), [91, 92]);
+    const f = focusLayout(t, 90);
+    // Only the lines out to the children ("M sx,sy H xm V y H x"), not the grandchildren's.
+    const segs = f.lines.filter((l) => l.kind === "blood" && f.cards.some((c) => c.depth === 1 && l.d.endsWith(`H${c.x}`))).map((l) => l.d.match(/[-\d.]+/g).map(Number));
+    assert.equal(segs.length, 3);
+    const hs = [], vs = [];
+    for (const [sx, sy, xm, y, x] of segs) { hs.push([Math.min(sx, xm), Math.max(sx, xm), sy]); vs.push([xm, Math.min(sy, y), Math.max(sy, y)]); hs.push([xm, x, y]); }
+    for (const [vx, y1, y2] of vs) for (const [x1, x2, hy] of hs)
+      assert.ok(!(vx > x1 + 0.5 && vx < x2 - 0.5 && hy > y1 + 0.5 && hy < y2 - 0.5), `big family with ${big}: vertical at ${vx} (${y1} to ${y2}) crosses ${x1}-${x2} at ${hy}`);
+  }
+});

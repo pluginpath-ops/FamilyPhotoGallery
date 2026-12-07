@@ -127,9 +127,9 @@ export function focusLayout(ix, id, { year = () => null } = {}) {
   };
   for (const g of used) g.kids = g.kids.filter((c) => !seen.has(c) && (hOf(c, 1), true));
   used.splice(0, used.length, ...used.filter((g) => g.kids.length));
-  const total = used.reduce((n, g) => n + g.kids.reduce((m, c) => m + heights.get(c), 0), 0) + Math.max(0, used.length - 1) * 22;
-  const mid = used.length ? used.reduce((n, g) => n + g.src[1], 0) / used.length : 0;
-  let y0 = mid - total / 2;
+  // Each family is centred on the card it comes from, as far as the one above allows: stacked in order, none reaches
+  // past a lower partner's line, so with the upper families' verticals further right no two lines cross.
+  let y0 = -Infinity;
   const lay = (c, depth, top, k, from) => {
     const h = heights.get(c), cy = top + h / 2 - CH / 2, x = colX(depth) + k;
     line(from(x, cy + CH / 2));
@@ -142,6 +142,8 @@ export function focusLayout(ix, id, { year = () => null } = {}) {
   };
   used.forEach((g, gi) => {
     const xm = colX(1) - 20 - gi * 12;
+    const hg = g.kids.reduce((m, c) => m + heights.get(c), 0);
+    y0 = Math.max(y0, g.src[1] - hg / 2);
     for (const c of g.kids) {
       lay(c, 1, y0, g.k, (x, y) => `M${g.src[0]},${g.src[1]}H${xm}V${y}H${x}`);
       y0 += heights.get(c);
