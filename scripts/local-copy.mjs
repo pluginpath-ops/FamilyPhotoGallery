@@ -74,9 +74,11 @@ const counts = sqlite(work, "SELECT (SELECT COUNT(*) FROM people WHERE hidden = 
 writeFileSync(clean, dumpSql(work));
 
 const wranglerBin = join(root, "node_modules", ".bin", "wrangler");
+// CI=1: wrangler skips its "apply migrations?" question, which here is only ever about the local copy.
+const env = { ...process.env, CI: "1" };
 const wrangler = (...args) => existsSync(wranglerBin)
-  ? execFileSync(wranglerBin, args, { cwd: root, stdio: "inherit" })
-  : execFileSync("npx", ["--yes", "wrangler@4", ...args], { cwd: root, stdio: "inherit" });
+  ? execFileSync(wranglerBin, args, { cwd: root, stdio: "inherit", env })
+  : execFileSync("npx", ["--yes", "wrangler@4", ...args], { cwd: root, stdio: "inherit", env });
 const local = ["--local", "--config", CONFIG, "--persist-to", PERSIST];
 
 rmSync(PERSIST, { recursive: true, force: true });
