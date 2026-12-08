@@ -39,6 +39,7 @@ const routes = [
   ["POST", /^\/api\/elevate$/, ({ request, env, device }) => elevate(request, env, device)],
 
   ["GET", /^\/api\/photos$/, ({ request, env, device, url }) => photos.listPhotos(request, env, device, url), VIEW],
+  ["GET", /^\/api\/photos\/count$/, ({ env, device, url }) => photos.countPhotos(env, device, url), VIEW],
   ["POST", /^\/api\/photos$/, ({ request, env, device }) => photos.registerPhoto(request, env, device)],
   ["GET", /^\/api\/rev$/, ({ env }) => photos.revision(env), VIEW],
   ["GET", /^\/api\/changes$/, ({ env, url }) => photos.changes(env, url), VIEW],

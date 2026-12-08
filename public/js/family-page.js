@@ -1,12 +1,14 @@
 // People → Map (#/people/map): the overview map of every tree, friends' families and everyone not placed yet; and
 // People → Family view (#/people/family?focus=<id>): one person's family around them. Layouts come from lib/tree.js; this file draws them as SVG, pans and
 // zooms, and shows the selected person beside the drawing.
-import { state, loadPeople, loadFamily, imgUrl, personName } from "./api.js";
-import { h, clear } from "./ui.js";
+import { state, loadPeople, loadFamily, loadCollections, api, imgUrl, personName } from "./api.js";
+import { h, clear, toast } from "./ui.js";
 import { indexLinks, parentsOf, childrenOf, partnersOf, siblingsOf, lifeDate, lifeYear } from "./lib/family.js";
 import { focusLayout, overview, treeDots, partnersInOrder, CW, CH } from "./lib/tree.js";
 import { editFamilyDialog } from "./family-edit.js";
 import { editPerson } from "./people-page.js";
+import { groupDialog } from "./collections.js";
+import { resolveRule, ruleQuery, isEmptyRule, branchLabel, BRANCHES } from "./lib/group.js";
 
 const NS = "http://www.w3.org/2000/svg";
 /** An SVG element: s("g", { transform: … }, ...children). */
@@ -39,6 +41,18 @@ export function peopleViews(active, pick = () => state.familyLast) {
 const params = () => new URLSearchParams(location.hash.split("?")[1] || "");
 let unmount = null;
 
+// The selection (Select mode) lives out here, not in the page, so it is still there when you come back from the gallery
+// (and, kept in sessionStorage, after a reload). A rule: the people picked by hand, whole branches, and partners.
+const KEEP = "fpg-family-pick";
+const pick = (() => {
+  const fresh = { on: false, anchor: null, people: [], branches: [], partners: false, any: true };
+  try { return { ...fresh, ...JSON.parse(sessionStorage.getItem(KEEP) || "{}") }; } catch { return fresh; }
+})();
+const keepPick = () => { try { sessionStorage.setItem(KEEP, JSON.stringify(pick)); } catch {} };
+const pickRule = () => ({ people: pick.people, branches: pick.branches, partners: pick.partners, any: pick.any });
+const BRANCH_WORDS = { descendants: "Descendants", ancestors: "Ancestors", siblings: "Brothers and sisters", tree: "Whole family" };
+const plural = (n, one, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+
 export async function renderFamilyPage(view) {
   unmount?.();
   clear(view, h("div.page", h("p.muted", "Loading the family…")));
@@ -52,9 +66,10 @@ export async function renderFamilyPage(view) {
   const findList = h("div.fe-results.family-find-results");
   const views = peopleViews(null, () => sel ?? state.familyLast);
   const title = h("h1", "People");
+  const selectBtn = h("button.select-toggle", { type: "button", "aria-pressed": "false", title: "Tap people to pick them, then see their photos", onclick: () => setSelecting(!pick.on) }, "Select");
   const page = h("div.page.family-page",
-    h("div.family-bar", title, views, h("div.family-find", find, findList),
-      h("div.family-zoom", h("button", { type: "button", title: "Fit the whole drawing on screen", onclick: () => fit() }, "Fit"), h("button", { type: "button", title: "Zoom out", "aria-label": "Zoom out", onclick: () => zoomBy(1 / 1.3) }, "−"), h("button", { type: "button", title: "Zoom in", "aria-label": "Zoom in", onclick: () => zoomBy(1.3) }, "+"))),
+    h("div.family-bar", title, views, h("div.family-tools", h("div.family-find", find, findList), selectBtn,
+      h("div.family-zoom", h("button", { type: "button", title: "Fit the whole drawing on screen", onclick: () => fit() }, "Fit"), h("button", { type: "button", title: "Zoom out", "aria-label": "Zoom out", onclick: () => zoomBy(1 / 1.3) }, "−"), h("button", { type: "button", title: "Zoom in", "aria-label": "Zoom in", onclick: () => zoomBy(1.3) }, "+")))),
     h("div.family-stage", svg, side));
   clear(view, page);
 
@@ -68,6 +83,8 @@ export async function renderFamilyPage(view) {
     info = new Map(state.family.people.map(([id, born, died, sex, inTree]) => [id, { born, died, sex, inTree: inTree !== 0 }]));
   }
   load();
+  let chosen = new Set(); // everyone the selection stands for (the same rule the gallery will use)
+  const refreshChosen = () => { chosen = pick.on ? resolveRule(ix, pickRule(), (id) => people.has(id)) : new Set(); };
   const year = (id) => lifeYear(lifeDate(info.get(id)?.born));
   const photos = (id) => people.get(id)?.n || 0;
   const span = (id) => {
@@ -141,15 +158,24 @@ export async function renderFamilyPage(view) {
     // The picture over the initials; if it can't load, it goes and the initials show.
     return [plain, s("clipPath", { id: clip }, shape), s("image", { href: imgUrl(p.cover), x, y, width: size, height: size, preserveAspectRatio: "xMidYMid slice", "clip-path": `url(#${clip})`, onerror: (e) => e.target.remove() })];
   }
+  /** In Select mode, a mark on everyone picked: a tick, or "0" when they have no photos (so "Show photos" can't find them). */
+  const badge = (id, x, y, r) => pick.on && chosen.has(id)
+    ? s("g", { class: `pk-badge${photos(id) ? "" : " none"}`, transform: `translate(${x},${y})` }, s("circle", { r }),
+      photos(id) ? s("path", { d: `M${-r * 0.45},${r * 0.05}L${-r * 0.1},${r * 0.4}L${r * 0.5},${-r * 0.35}` }) : s("text", { y: r * 0.36, "text-anchor": "middle" }, "0"))
+    : null;
+  const pickState = (id) => (pick.on ? { "aria-pressed": String(chosen.has(id)) } : {});
+  const pickNote = (id) => (pick.on && chosen.has(id) ? `, selected${photos(id) ? "" : ", no photos yet"}` : "");
   function card(c) {
     const name = personName(c.id);
-    return s("g", { class: `card ${c.role}${c.dim ? " dim" : ""}${c.id === sel ? " sel" : ""}${photos(c.id) ? "" : " blank"}`, transform: `translate(${c.x},${c.y})`, tabindex: 0, role: "button", "aria-label": `${name}, ${c.role}`,
-      onclick: clickable(() => onCard(c)), onkeydown: (e) => { if (e.key === "Enter") onCard(c); } },
+    const act = () => (pick.on ? togglePick(c.id) : onCard(c));
+    return s("g", { class: `card ${c.role}${c.dim ? " dim" : ""}${c.id === sel ? " sel" : ""}${photos(c.id) ? "" : " blank"}${pick.on && chosen.has(c.id) ? " picked" : ""}`, transform: `translate(${c.x},${c.y})`, tabindex: 0, role: "button", "data-pid": c.id, "aria-label": `${name}, ${c.role}${pickNote(c.id)}`, ...pickState(c.id),
+      onclick: clickable(act), onkeydown: (e) => { if (e.key === "Enter" || (pick.on && e.key === " ")) { e.preventDefault(); act(); } } },
       s("title", `${name}${c.sub ? ` (${c.sub})` : ""}\n${subline(c.id)}`),
       s("rect", { class: "bg", width: CW, height: CH, rx: 10 }),
       avatar(c.id, 9, 9, 38, false),
       s("text", { x: 56, y: 24, class: "nm" }, name.length > 18 ? `${name.slice(0, 17)}…` : name),
-      s("text", { x: 56, y: 42, class: "sub" }, c.sub || subline(c.id)));
+      s("text", { x: 56, y: 42, class: "sub" }, c.sub || subline(c.id)),
+      badge(c.id, CW - 4, 4, 10));
   }
 
   function drawFocus(id) {
@@ -223,13 +249,16 @@ export async function renderFamilyPage(view) {
       }
       return { g, w: Math.max(...xs) - minX, h: Math.max(...[...d.dots.values()].map((p) => p.y)) };
     };
-    const dot = (id, x, y, r, named) => s("g", { class: `dot${photos(id) ? "" : " blank"}${id === sel ? " sel" : ""}`, tabindex: 0, role: "button", "aria-label": personName(id),
-      onclick: clickable(() => select(id)), ondblclick: () => go(id), onkeydown: (e) => { if (e.key === "Enter") go(id); } },
+    const dot = (id, x, y, r, named) => s("g", { class: `dot${photos(id) ? "" : " blank"}${id === sel ? " sel" : ""}${pick.on && chosen.has(id) ? " picked" : ""}`, tabindex: 0, role: "button", "data-pid": id, "aria-label": `${personName(id)}${pickNote(id)}`, ...pickState(id),
+      onclick: clickable(() => (pick.on ? togglePick(id) : select(id))), ondblclick: () => !pick.on && go(id),
+      onkeydown: (e) => { if (e.key === "Enter" || (pick.on && e.key === " ")) { e.preventDefault(); pick.on ? togglePick(id) : go(id); } } },
       s("title", `${personName(id)}\n${subline(id)}`),
+      s("circle", { cx: x, cy: y, r, class: "hit" }), // a fixed-size ring around it that catches taps, however far out the map is zoomed
       s("circle", { cx: x, cy: y, r }),
       photos(id) ? null : s("text", { x, y: y + 4, class: "q", "text-anchor": "middle" }, "?"),
       ...face(id, x, y, r),
-      named ? s("text", { x, y: y + r + 14, class: "dn", "text-anchor": "middle" }, short(personName(id))) : null);
+      named ? s("text", { x, y: y + r + 14, class: "dn", "text-anchor": "middle" }, short(personName(id))) : null,
+      badge(id, x + r * 0.75, y - r * 0.75, Math.max(8, r * 0.5)));
     // Their picture in the dot, under a ring (the outline stays on top); if it can't load, the plain dot shows.
     const face = (id, x, y, r) => {
       const cover = people.get(id)?.cover;
@@ -257,11 +286,12 @@ export async function renderFamilyPage(view) {
         const n = ids.reduce((a, x) => a + photos(x), 0);
         const head = t.ids.length === 1 ? personName(ids[0]) : t.name;
         const bub = s("g", { class: "bubble", transform: `translate(${bx},${by})`, tabindex: 0, role: "button",
-          onclick: clickable(() => { if (ids.length === 1) return select(ids[0]); isOpen ? open.delete(t.root) : open.add(t.root); draw(); }),
+          onclick: clickable(() => { if (ids.length === 1) return pick.on ? togglePick(ids[0]) : select(ids[0]); isOpen ? open.delete(t.root) : open.add(t.root); draw(); }),
           ondblclick: () => ids.length === 1 && go(ids[0]) },
           s("rect", { width: 260, height: 0, rx: 14 }),
           s("text", { x: 14, y: 24, class: "nm" }, head),
-          s("text", { x: 14, y: 44, class: "sub" }, ids.length === 1 ? subline(ids[0]) : `${ids.length} people · ${n} photos · ${isOpen ? "close" : "open"}`));
+          s("text", { x: 14, y: 44, class: "sub" }, ids.length === 1 ? subline(ids[0]) : `${ids.length} people · ${n} photos · ${isOpen ? "close" : "open"}`),
+          ids.length === 1 ? badge(ids[0], 244, 16, 9) : null);
         let h2 = 58;
         if (isOpen) {
           const inner = dotsOf(t, bx + 40 - 0, by + 90);
@@ -319,6 +349,103 @@ export async function renderFamilyPage(view) {
     draw(false);
     drawSide();
   }
+
+  // ---- Select mode ----
+  const counts = new Map(); // gallery query -> Promise of { n, people }: how many photos a group has, asked once per page
+  const countOf = (q) => { if (!counts.has(q)) counts.set(q, api(`/api/photos/count?${q}`).catch(() => null)); return counts.get(q); };
+  function setSelecting(on) {
+    pick.on = on; keepPick();
+    if (on && sel && !pick.anchor) pick.anchor = sel;
+    page.classList.toggle("selecting", on);
+    selectBtn.setAttribute("aria-pressed", String(on));
+    selectBtn.textContent = on ? "Done selecting" : "Select";
+    draw(false); drawSide();
+  }
+  function changed(note) {
+    keepPick();
+    // The drawing is rebuilt, so a keyboard user would lose their place: put focus back on the same person.
+    const back = svg.contains(document.activeElement) ? document.activeElement.getAttribute("data-pid") : null;
+    draw(false); drawSide();
+    if (back) svg.querySelector(`[data-pid="${back}"]`)?.focus();
+    if (note) status.textContent = note;
+  }
+  function togglePick(id) {
+    pick.anchor = id;
+    const i = pick.people.indexOf(id);
+    if (i >= 0) { pick.people.splice(i, 1); changed(`${personName(id)} removed`); return; }
+    if (chosen.has(id)) { changed(`${personName(id)} is already included through a branch. Remove the branch to take them out.`); return; }
+    pick.people.push(id);
+    changed(`${personName(id)} selected`);
+  }
+  function addBranch(k, of) {
+    if (!pick.branches.some((b) => b.k === k && b.of === of)) pick.branches.push({ k, of });
+    pick.people = pick.people.filter((id) => !resolveRule(ix, { branches: [{ k, of }] }).has(id)); // already covered
+    changed(`${BRANCH_WORDS[k]} of ${personName(of)} added`);
+  }
+  const status = h("p.sr-only", { role: "status", "aria-live": "polite" });
+  page.append(status);
+  /** The saved groups: start the selection from one (its people and its rule). */
+  function loadGroup(g) {
+    pick.people = (g.members || []).filter((id) => people.has(id));
+    pick.branches = (g.rule?.branches || []).filter((b) => people.has(b.of));
+    pick.partners = !!g.rule?.partners;
+    pick.any = true; // a saved group is "anyone in it"
+    pick.anchor = pick.branches[0]?.of ?? pick.people[0] ?? pick.anchor;
+    changed(`“${g.name}” loaded`);
+  }
+  async function saveGroup() {
+    if (!(await groupDialog(null, [...pick.people], pickRule()))) return;
+    toast("Group saved. Find it on the People page and in the gallery's Filters.");
+    drawSide();
+  }
+  function drawSelect() {
+    const rule = pickRule(), empty = isEmptyRule(rule);
+    const n = chosen.size, none = [...chosen].filter((id) => !photos(id)).length;
+    const countEl = h("span.muted", empty ? "" : "counting photos…");
+    const q = ruleQuery(rule);
+    if (!empty) countOf(q).then((r) => { if (countEl.isConnected && r) countEl.textContent = plural(r.n, "photo"); else if (countEl.isConnected) countEl.textContent = ""; });
+    const anchor = pick.anchor && people.has(pick.anchor) ? pick.anchor : null;
+    const has = (k) => ({ descendants: childrenOf(ix, anchor).length, ancestors: parentsOf(ix, anchor).length, siblings: siblingsOf(ix, anchor).full.length + siblingsOf(ix, anchor).half.length, tree: 1 })[k];
+    const chip = (label, onx) => h("span.fchip", label, h("button", { type: "button", "aria-label": `Remove ${label}`, onclick: onx }, "×"));
+    const groups = state.collections?.groups || [];
+    clear(side, h("div.select-panel",
+      h("div.select-head", h("b", empty ? "Nobody selected" : `${plural(n, "person", "people")} selected`), countEl),
+      none && !empty ? h("p.muted.small.none-note", none === 1 ? "1 has no photos yet." : `${none} have no photos yet.`) : null,
+      empty ? h("p.muted", "Tap people to pick them. Then add their descendants, ancestors, brothers and sisters, or whole family in one go.") : null,
+      h("div.row-buttons.pk-actions", empty ? h("button.primary", { type: "button", disabled: true }, "Show photos") : h("a.button.primary", { href: `#/?${q}` }, "Show photos"),
+        state.me.viewer ? null : h("button", { type: "button", disabled: empty, onclick: saveGroup }, "Save group"),
+        h("button", { type: "button", disabled: empty, onclick: () => { pick.people = []; pick.branches = []; pick.anchor = null; changed("Selection cleared"); } }, "Clear")),
+      h("div.row-buttons.pk-opts",
+        anchor ? [h("span.muted.small", `Add for ${personName(anchor).split(" ")[0]}:`), BRANCHES.map((k) => has(k) ? h("button.small", { type: "button", title: `${BRANCH_WORDS[k]} of ${personName(anchor)}`, disabled: pick.branches.some((b) => b.k === k && b.of === anchor), onclick: () => addBranch(k, anchor) }, BRANCH_WORDS[k]) : null)] : null,
+        h("label.inline.partners-opt", h("input", { type: "checkbox", checked: pick.partners, onchange: (e) => { pick.partners = e.target.checked; changed(pick.partners ? "Partners included" : "Partners left out"); } }), "Include partners")),
+      pick.branches.length + pick.people.length > 1 ? h("div.seg.pk-mode", { role: "group", "aria-label": "Photos with" },
+        [[true, "Any of them"], [false, "All together"]].map(([v, label]) => h("button.seg-btn", { type: "button", "aria-pressed": String(pick.any === v), class: pick.any === v ? "on" : "", title: v ? "Photos with anyone picked" : "Photos with someone from every person and branch picked",
+          onclick: () => { pick.any = v; changed(`${label}`); } }, label))) : null,
+      pick.branches.length || pick.people.length ? h("div.pk-chips", pick.branches.map((b, i) => chip(branchLabel(b, personName), () => { pick.branches.splice(i, 1); changed("Branch removed"); })),
+        pick.people.map((id) => chip(personName(id), () => togglePick(id)))) : null,
+      groups.length ? h("label.field.small", h("span.lbl", "Start from a saved group"), h("select", { onchange: (e) => { const g = groups.find((x) => String(x.id) === e.target.value); if (g) loadGroup(g); e.target.value = ""; } },
+        h("option", { value: "" }, "Choose…"), groups.map((g) => h("option", { value: g.id }, g.name)))) : null));
+  }
+  /** Not selecting: shortcuts from the person's own panel (photos of them and their descendants, ancestors, brothers and sisters, whole family). */
+  function shortcuts(id) {
+    const seen = new Set();
+    const link = (label, rule, sizeOf) => {
+      const set = resolveRule(ix, rule), size = set.size, sig = [...set].sort().join(",");
+      if (sizeOf && (size <= 1 || seen.has(sig))) return null; // nothing beyond themselves, or the same people as a line above
+      seen.add(sig);
+      const q = ruleQuery(rule);
+      const cnt = h("small.muted", ` ${plural(size, "person", "people")}`);
+      countOf(q).then((r) => { if (r && cnt.isConnected) cnt.textContent = ` ${plural(size, "person", "people")} · ${plural(r.n, "photo")}`; });
+      return h("li", h("a", { href: `#/?${q}` }, label), cnt);
+    };
+    const one = (k) => ({ people: [], branches: [{ k, of: id }], partners: pick.partners });
+    return h("div.shortcuts", h("b", "Photos of"),
+      h("ul", photos(id) ? h("li", h("a", { href: `#/?person=${id}` }, `Just ${personName(id).split(" ")[0]}`), h("small.muted", ` ${plural(photos(id), "photo")}`)) : h("li.muted", "Nothing tagged for them yet"),
+        link("Them and their descendants", one("descendants"), true), link("Them and their ancestors", one("ancestors"), true),
+        link("Them and their brothers and sisters", one("siblings"), true), link("Their whole family", one("tree"), true)),
+      h("label.inline.partners-opt", h("input", { type: "checkbox", checked: pick.partners, onchange: (e) => { pick.partners = e.target.checked; keepPick(); drawSide(); } }), "Include partners"));
+  }
+
   function go(id) {
     const hash = id ? `#/people/family?focus=${id}` : "#/people/map";
     if (location.hash !== hash) location.hash = hash; else show();
@@ -338,6 +465,7 @@ export async function renderFamilyPage(view) {
     drawSide();
   }
   function draw(refit = true) {
+    refreshChosen();
     focus ? drawFocus(focus) : drawMap();
     views.set(focus ? "family" : "map");
     if (focus) state.familyLast = focus;
@@ -366,6 +494,7 @@ export async function renderFamilyPage(view) {
   }
 
   function drawSide() {
+    if (pick.on) return drawSelect();
     if (!sel || !people.has(sel)) { clear(side, h("div.side-empty", h("p.muted", focus ? "" : "Click anyone to see who they are to the family; double-click to see their family around them."))); return; }
     const p = people.get(sel), i = info.get(sel) || {};
     const list = (label, ids) => ids.length ? h("li", h("b", label), ids.map((x) => h("a", { href: `#/people/family?focus=${x}` }, personName(x))).flatMap((a, n) => (n ? [", ", a] : [a]))) : null;
@@ -374,7 +503,7 @@ export async function renderFamilyPage(view) {
     clear(side,
       h("div.side-head", h("span.avatar", p.cover ? h("img", { src: imgUrl(p.cover), alt: "", onerror: (e) => e.target.replaceWith(h("span", p.name[0])) }) : h("span", p.name[0])),
         h("div", h("h2", p.name), h("p.muted", [i.born || i.died ? `${i.born || "?"} – ${i.died || ""}` : null, i.inTree === false ? "not in the family tree" : null].filter(Boolean).join(" · ") || "No dates yet"))),
-      h("p", photos(sel) ? h("a", { href: `#/?person=${sel}` }, `See ${photos(sel)} photo${photos(sel) === 1 ? "" : "s"}`) : h("span.muted", "No photos yet: ready to tag when one turns up.")),
+      shortcuts(sel),
       h("ul.family-list",
         list("Parents", parentsOf(ix, sel)),
         prt.length ? h("li", h("b", "Partners"), prt.map((x) => [h("a", { href: `#/people/family?focus=${x.id}` }, personName(x.id)), x.word !== "spouse" ? ` (${x.word})` : ""]).flatMap((a, n) => (n ? [", ", ...a] : a))) : null,
@@ -407,5 +536,9 @@ export async function renderFamilyPage(view) {
   window.addEventListener("hashchange", onHash);
   window.addEventListener("resize", onResize);
   unmount = () => { window.removeEventListener("hashchange", onHash); window.removeEventListener("resize", onResize); unmount = null; };
+  page.classList.toggle("selecting", pick.on);
+  selectBtn.setAttribute("aria-pressed", String(pick.on));
+  if (pick.on) selectBtn.textContent = "Done selecting";
+  loadCollections().then(() => pick.on && drawSide()).catch(() => {});
   show();
 }
