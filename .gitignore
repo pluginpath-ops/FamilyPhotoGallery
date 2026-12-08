@@ -11,4 +11,9 @@ wrangler.test.jsonc
 
 # npm lockfiles (the repo does not track one)
 package-lock.json
+
+# Local sample photos and scratch data (never committed)
+LocalDev/
+
+# Forbidden words
 .guard-words

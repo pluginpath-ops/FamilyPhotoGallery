@@ -163,6 +163,19 @@ Family members can send photos to the site from their phone's own Share Sheet (P
 
 **Screenshots for the steps:** put them in `public/help/` and each step shows its picture; a missing one just isn't shown. The names are `android-1-install.png`, `android-2-share.png`, `android-3-upload.png`, `ios-2-setup.png`, `ios-2-add.png`, `ios-3-scroll.png`, `ios-3-share.png`, `ios-4-allow.png`. Everything in `public/` can be seen without signing in, so **no family photos or faces in them** (share a test picture, or crop). About 360 px wide (`sips -Z 720` for sharp 2× images) and under 100 KB each.
 
+### A test site with sample photos
+
+A throwaway site (its own database and bucket, see "More than one site") is the place to try any branch on a phone. `scripts/seed-site.mjs` fills one with sample photos and data from a manifest you keep outside the repository, and empties it again:
+
+```bash
+npm i --no-save playwright-core          # once; it drives your installed Google Chrome
+export ADMIN_PASSWORD=...                # the test site's admin password (never on the command line)
+node scripts/seed-site.mjs seed  --url https://test.example.com --manifest ~/data/test-site/manifest.json
+node scripts/seed-site.mjs reset --url https://test.example.com --yes     # deletes every photo, person, album and family link
+```
+
+`seed` uploads each file through the app's own Upload page (so the browser-side work, such as removing camera data, making the copies and the duplicate fingerprints, runs as it does for a person), then sets dates, places, people, tags and albums, imports an optional GEDCOM family tree and adds friend links through the same API the app uses. Progress is kept next to the manifest, so a stopped run can be started again. The manifest format is described at the top of the script. Use only photos you may publish (public domain, CC0, or your own) and keep their source and licence in a list of your own. **Never run `reset` against a site with real photos.**
+
 ### Backups
 
 - **Everything, to your disk:** `npm run archive -- ~/Pictures/family-archive --url https://photos.example.com` asks for the admin password. It mirrors every photo, with its metadata written in, into `<decade>s/` folders, plus `metadata.json` and `metadata.csv`. Re-running it only downloads what's new or changed.
