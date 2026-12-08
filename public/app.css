@@ -976,3 +976,24 @@ dialog.dlg:has(.family-edit) { width: min(42rem, calc(100% - 1.5rem)); }
 .fe-results { display: grid; gap: 2px; }
 .fe-results button { text-align: left; border-radius: 6px; }
 .fe-results button.new { color: var(--accent); }
+
+/* Request access: the sign-in screen's alternative, the waiting screen and the admin's backlog */
+.or-request { display: grid; gap: 0.5rem; justify-items: stretch; }
+.or-request > span { color: var(--fg-2); font-size: 0.8125rem; }
+.waiting-title { margin: 0; font-size: 1.1875rem; }
+.request-form { display: grid; gap: 0.625rem; }
+.count-badge { display: inline-block; min-width: 1.25rem; margin-left: 0.375rem; padding: 0 0.375rem; border-radius: 0.625rem; background: #ff4d4f; color: #fff; font-size: 0.75rem; line-height: 1.25rem; text-align: center; }
+.count-badge[hidden] { display: none; }
+.access-list { list-style: none; margin: 0 0 1rem; padding: 0; display: grid; gap: 0.625rem; }
+.access-card { display: grid; gap: 0.375rem; padding: 0.75rem; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
+.access-head { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; align-items: baseline; justify-content: space-between; }
+.access-note { margin: 0; overflow-wrap: anywhere; }
+.access-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.25rem; }
+.access-actions select { flex: 1 1 12rem; min-width: 0; }
+.access-denied summary { cursor: pointer; margin-bottom: 0.5rem; color: var(--fg-2); }
+/* The count of people waiting for access, on the Admin button */
+.nav-count { position: absolute; top: 0.125rem; min-width: 1.125rem; padding: 0 0.3125rem; border-radius: 0.5625rem; background: #ff4d4f; color: #fff; font-size: 0.6875rem; font-weight: 600; line-height: 1.125rem; text-align: center; box-shadow: 0 0 0 2px var(--bg); pointer-events: none; }
+nav.side a { position: relative; }
+nav.side .nav-count { top: -0.125rem; right: -0.125rem; }
+nav.bottom a { position: relative; }
+nav.bottom .nav-count { right: calc(50% - 1.625rem); top: 0.0625rem; }

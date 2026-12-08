@@ -28,7 +28,8 @@ export async function sign(env, payload) {
 
 /**
  * Verify the cookie signature only (no database). Returns { d: deviceId } for a signed-in browser,
- * { v: shareLinkId } for someone who opened a view-only share link, or null.
+ * { v: shareLinkId } for someone who opened a view-only share link, { r: deviceId } for a browser waiting for its
+ * access request to be answered (that grants nothing; see src/access.js), or null.
  */
 export async function readSession(request, env) {
   if (!env.SESSION_SECRET) return null;
@@ -40,7 +41,8 @@ export async function readSession(request, env) {
     const ok = await crypto.subtle.verify("HMAC", await hmacKey(env.SESSION_SECRET), unb64url(sig), enc.encode(data));
     if (!ok) return null;
     const payload = JSON.parse(new TextDecoder().decode(unb64url(data)));
-    return typeof payload.d === "string" || Number.isInteger(payload.v) ? payload : null;
+    // d: a signed-in device. v: a view-only share link. r: a browser that has asked for access and is waiting (it grants nothing).
+    return typeof payload.d === "string" || Number.isInteger(payload.v) || typeof payload.r === "string" ? payload : null;
   } catch {
     return null;
   }
@@ -86,15 +88,22 @@ export async function login(request, env) {
     throw new HttpError(401, "Wrong password");
   }
   const existing = await readSession(request, env);
-  let device = existing?.d && (await env.DB.prepare("SELECT * FROM devices WHERE id = ?").bind(existing.d).first());
+  const deviceId = existing?.d || existing?.r;
+  let device = deviceId && (await env.DB.prepare("SELECT * FROM devices WHERE id = ?").bind(deviceId).first());
   if (device?.status === "blocked") throw new HttpError(403, "This browser has been blocked by the admin.");
-  if (!device) {
+  // A browser that asked for access (waiting, denied or approved for viewing only) and now has the password is a family browser.
+  const asked = device && ["requested", "denied", "viewonly"].includes(device.status);
+  if (!device || asked) {
     const mode = await env.DB.prepare("SELECT value FROM settings WHERE key = 'trust_mode'").first();
     const status = isAdmin || mode?.value !== "manual" ? "trusted" : "untrusted";
-    const id = randomId();
-    const ua = (request.headers.get("user-agent") || "").slice(0, 200);
-    await env.DB.prepare("INSERT INTO devices (id, status, can_upload, is_admin, ua) VALUES (?, ?, ?, ?, ?)").bind(id, status, isAdmin ? 1 : 0, isAdmin ? 1 : 0, ua).run();
-    device = { id };
+    if (asked) {
+      await env.DB.prepare("UPDATE devices SET status = ?, can_upload = ?, is_admin = ? WHERE id = ?").bind(status, isAdmin ? 1 : 0, isAdmin ? 1 : 0, device.id).run();
+    } else {
+      const id = randomId();
+      const ua = (request.headers.get("user-agent") || "").slice(0, 200);
+      await env.DB.prepare("INSERT INTO devices (id, status, can_upload, is_admin, ua) VALUES (?, ?, ?, ?, ?)").bind(id, status, isAdmin ? 1 : 0, isAdmin ? 1 : 0, ua).run();
+      device = { id };
+    }
   } else if (isAdmin) {
     await env.DB.prepare("UPDATE devices SET is_admin = 1, can_upload = 1, status = 'trusted' WHERE id = ?").bind(device.id).run();
   }
@@ -141,6 +150,8 @@ export const viewMode = (env) => siteSetting(env, "view_mode", "link");
 export const uploadMode = (env) => siteSetting(env, "upload_mode", "allowed");
 /** Warm-up mode: while "on", every trusted family-password browser gets the helper powers (see requireDevice). */
 export const warmup = (env) => siteSetting(env, "warmup", "off");
+/** 'on' lets a visitor without the password ask to be let in (Request access); 'off' (the default) hides the button and refuses. */
+export const requestAccess = (env) => siteSetting(env, "request_access", "off");
 /** 'use' copies the camera's date and location into new uploads; 'ignore' (for scans) doesn't. Default per site from UPLOAD_EXIF. */
 export const uploadExif = (env) => siteSetting(env, "upload_exif", env.UPLOAD_EXIF === "use" ? "use" : "ignore");
 
@@ -204,6 +215,9 @@ export async function loadDevice(env, id) {
   if (!(Date.now() - Date.parse(device.last_seen.replace(" ", "T") + "Z") < 10 * 60 * 1000)) {
     await env.DB.prepare("UPDATE devices SET last_seen = datetime('now') WHERE id = ?").bind(device.id).run();
   }
+  // Approved to look but not to change anything (Request access → "View only"): the same read-only visitor as a share link.
+  if (device.status === "viewonly") return { ...viewer(null), via: "approved", name: device.name };
+  if (device.status === "requested" || device.status === "denied") throw new HttpError(401, "Sign in required");
   if (!device.can_upload && (await uploadMode(env)) === "everyone") device.can_upload = 1;
   // Warm-up: trusted browsers can upload, rotate, find faces and merge people, with no edit rate limit.
   // The admin page itself (devices, settings, trash, reverting) still needs the admin password.

@@ -30,6 +30,9 @@
   // SITE_COLOR (optional, "#rrggbb"): the colour of the site's phone app icon; without it, a colour is picked from SITE_TITLE.
   // SITE_ICON (optional, a short tag like "1"): serve this site's own icon PNGs from its bucket (made and uploaded with
   // npm run icons, from your own artwork; see README.md) instead of the drawn one. Change the tag for each new set.
+  // ACCESS_REQUEST_LIMIT_PER_HOUR (optional, 1 to 20, default 3): how many "Request access" asks one address may make an hour.
+  // ACCESS_REQUEST_MAX_WAITING (optional, 5 to 200, default 50): how many requests may wait for the admin at once.
+  // Both are only defaults: Admin → Access requests can override them per site. "Request access" itself is off until the admin turns it on there.
   "vars": { "SITE_TITLE": "Family Photos", "ADMIN_NAME": "the admin", "UPLOAD_EXIF": "use" },
   "d1_databases": [
     {

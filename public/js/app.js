@@ -18,6 +18,7 @@ import { renderUploadPage, onUploaded } from "./upload.js";
 import { renderPeoplePage, leaderboardDialog, editPerson } from "./people-page.js";
 import { renderFamilyPage } from "./family-page.js";
 import { renderAdminPage } from "./admin-page.js";
+import { requestAccessScreen, pendingRequest } from "./access.js";
 import { shareDialog } from "./share.js";
 import { clearShared } from "./lib/sharing.js";
 import { savedSort, saveSort } from "./lib/sortpref.js";
@@ -61,6 +62,8 @@ function renderLogin(message, { back = false } = {}) {
       ? h("p.notice", "Sign in to upload the photos you shared. They'll be waiting on the Upload page.") : null,
     h("p.muted", back ? "Enter the family password to help label the photos." : "Enter the family password to see and help label the photos."), pw, h("button.primary", "Sign in"), err,
     back ? h("button.link", { type: "button", onclick: () => { grid?.destroy(); grid = null; renderShell(); lastPath = null; onRoute(); } }, "← Back to the photos") : null,
+    state.site.request_access ? h("div.or-request", h("span", "or"),
+      h("button", { type: "button", onclick: () => requestAccessScreen(app, state.site, { onApproved: boot, onBack: () => renderLogin("", { back }) }) }, "Request access")) : null,
     h("button.link.about-link", { type: "button", onclick: aboutDialog }, "How this site works, and your privacy"));
   clear(app, h("div.login", form));
   pw.focus();
@@ -102,8 +105,21 @@ function navLinks(cls) {
     h("a", { href: "#/albums", "data-nav": "albums" }, icon("album"), h("span", "Albums")),
     h("a", { href: "#/?needs=1", "data-nav": "needs" }, icon("help"), h("span", "Needs info")),
     me.can_upload || me.is_admin ? h("a", { href: "#/upload", "data-nav": "upload" }, icon("upload"), h("span", "Upload")) : null,
-    h("a", { href: "#/admin", "data-nav": "admin" }, icon("shield"), h("span", me.is_admin ? "Admin" : "More")));
+    h("a", { href: me.is_admin && me.access_waiting ? "#/admin/access" : "#/admin", "data-nav": "admin" }, icon("shield"), h("span", me.is_admin ? "Admin" : "More"), accessCount(me.access_waiting)));
 }
+
+/** The number of people waiting for access, on the Admin button (admins only); tapping it goes straight to Admin → Access requests. */
+const accessCount = (n) => (n ? h("b.nav-count", { title: `${n} waiting for access` }, n > 99 ? "99+" : n) : null);
+function setAccessWaiting(n) {
+  if (!state.me?.is_admin) return;
+  state.me.access_waiting = n;
+  document.querySelectorAll('[data-nav="admin"]').forEach((a) => {
+    a.querySelector(".nav-count")?.remove();
+    a.setAttribute("href", n ? "#/admin/access" : "#/admin");
+    if (n) a.append(accessCount(n));
+  });
+}
+window.addEventListener("access-count", (e) => setAccessWaiting(e.detail));
 
 function renderShell() {
   searchInput = h("input", { type: "search", placeholder: "Search people, places, years, tags…", "aria-label": "Search", enterkeyhint: "search" });
@@ -516,6 +532,7 @@ async function poll() {
   clearTimeout(pollTimer);
   try {
     if (document.visibilityState === "visible" && state.me) {
+      if (state.me.is_admin) api("/api/admin/access/count", { quiet: true }).then((r) => setAccessWaiting(r.n)).catch(() => {});
       const { rev } = await api("/api/rev");
       if (rev > state.rev) {
         const { rev: newRev, photos } = await api(`/api/changes?since=${state.rev}`);
@@ -674,7 +691,11 @@ async function boot() {
     if (denied) { forgetLists(); state.me = null; }
     if (stored && !denied) return; // can't reach the server: what's drawn stays
     try { state.site = await api("/api/site"); document.title = state.site.title; setFavicons(state.site); } catch {}
-    if (e.status === 401) return renderLogin();
+    if (e.status === 401) {
+      const waiting = await pendingRequest(); // asked before: show where the request stands, even if requests have been turned off since
+      if (waiting) return requestAccessScreen(app, state.site, { status: waiting, onApproved: boot, onBack: () => renderLogin() });
+      return renderLogin();
+    }
     if (e.status === 403) return clear(app, h("div.login", h("div.login-card", h("h1", "Blocked"), h("p", e.message))));
     return clear(app, h("div.login", h("div.login-card", h("h1", "Can't connect"), h("p.error", e.message))));
   }

@@ -13,14 +13,15 @@ export async function renderAdminPage(root, tab = "devices") {
     if (tab === "requests" && state.me.can_upload) return renderRequestsPage(root);
     return renderElevate(root);
   }
-  const tabs = [["devices", "Devices"], ["edits", "Edit log"], ["sharing", "Sharing"], ["requests", "Requests"], ["dupes", "Duplicates"], ["family", "Family tree"], ["trash", "Trash"], ["settings", "Settings & export"]];
+  const tabs = [["devices", "Devices"], ["access", "Access requests"], ["edits", "Edit log"], ["sharing", "Sharing"], ["requests", "Requests"], ["dupes", "Duplicates"], ["family", "Family tree"], ["trash", "Trash"], ["settings", "Settings & export"]];
   const body = h("div.admin-body", h("p.muted", "Loading…"));
   clear(root, h("div.page.wide",
     h("h1", "Admin"),
-    h("nav.subtabs", tabs.map(([k, label]) => h(`a${k === tab ? ".active" : ""}`, { href: `#/admin/${k}` }, label))),
+    h("nav.subtabs", tabs.map(([k, label]) => h(`a${k === tab ? ".active" : ""}`, { href: `#/admin/${k}` }, label, k === "access" && state.me.access_waiting ? h("span.count-badge", { title: "Waiting for an answer" }, state.me.access_waiting) : null))),
     body));
   try {
     if (tab === "devices") await devices(body);
+    else if (tab === "access") await accessRequests(body);
     else if (tab === "edits") await edits(body);
     else if (tab === "trash") await trash(body);
     else if (tab === "sharing") await sharing(body);
@@ -104,6 +105,58 @@ async function devices(body) {
           d.status === "blocked" ? h("button", { onclick: () => act(d, "unblock") }, "Unblock") : null,
           !d.is_admin ? h("button", { onclick: () => act(d, d.can_upload ? "deny_upload" : "allow_upload") }, d.can_upload ? "Stop uploads" : "Allow uploads") : null,
         ))))))));
+}
+
+/** The backlog of "Request access" asks: approve each at a level (never admin), or deny. Denied ones stay denied until removed. */
+async function accessRequests(body) {
+  const [{ requests, denied, levels, limits }, s] = await Promise.all([api("/api/admin/access"), api("/api/admin/settings")]);
+  state.me.access_waiting = requests.length;
+  const tab = document.querySelector(".subtabs a.active");
+  tab?.querySelector(".count-badge")?.remove();
+  if (tab && requests.length) tab.append(h("span.count-badge", { title: "Waiting for an answer" }, requests.length));
+  window.dispatchEvent(new CustomEvent("access-count", { detail: requests.length }));
+  const again = () => accessRequests(body);
+  const decide = async (r, payload, done) => {
+    try { await api(`/api/admin/access/${r.id}`, { method: "POST", body: payload }); toast(done); again(); } catch (e) { toast(e.message, { error: true }); }
+  };
+  const who = (r) => r.name || "(no name given)";
+  const card = (r, isDenied) => {
+    const level = h("select", { "aria-label": "Access level" }, levels.map((l) => h("option", { value: l.level }, l.label)));
+    return h("li.access-card",
+      h("div.access-head", h("strong", who(r)), h("small.muted", timeAgo(r.created_at))),
+      r.note ? h("p.access-note", `“${r.note}”`) : null,
+      h("small.muted", shortUa(r.ua) || "Unknown browser"),
+      h("div.access-actions",
+        level,
+        h("button.primary", { onclick: () => decide(r, { action: "approve", level: level.value }, `${who(r)} can now come in (${levels.find((l) => l.level === level.value).label.toLowerCase()})`) }, "Approve"),
+        isDenied
+          ? h("button.danger", { onclick: () => decide(r, { action: "remove" }, "Removed") }, "Remove")
+          : h("button.danger", { onclick: () => decide(r, { action: "deny" }, "Denied. That browser can't ask again.") }, "Deny")));
+  };
+  const toggle = h("select", [["off", "Off"], ["on", "On: show “Request access” on the sign-in page"]].map(([v, label]) => h("option", { value: v, selected: s.request_access === v }, label)));
+  toggle.addEventListener("change", async () => {
+    try { await api("/api/admin/settings", { method: "POST", body: { request_access: toggle.value } }); toast("Saved (takes up to a minute everywhere)"); again(); } catch (e) { toast(e.message, { error: true }); }
+  });
+  // Limits: the site's default comes from its settings file; saving here overrides it, and a blank box goes back to the default.
+  const limitBox = (name, key, label) => {
+    const L = limits[name];
+    const input = h("input", { type: "number", inputmode: "numeric", min: L.min, max: L.max, value: L.value, "aria-label": label });
+    input.addEventListener("change", async () => {
+      try { await api("/api/admin/settings", { method: "POST", body: { [key]: input.value.trim() } }); toast("Saved"); again(); } catch (e) { toast(e.message, { error: true }); }
+    });
+    return h("label.field", h("span.lbl", `${label} (${L.min}–${L.max}; empty = the site's default)`), input);
+  };
+  clear(body,
+    h("h2", `Waiting for you (${requests.length})`),
+    requests.length ? h("ul.access-list", requests.map((r) => card(r, false))) : h("p.muted", "No one is waiting."),
+    h("p.muted", "View only: look at the photos, change nothing. Family member: also tag and edit. Contributor: also upload. Admin access can't be given from here."),
+    denied.length ? h("details.access-denied", h("summary", `Denied (${denied.length})`), h("ul.access-list", denied.map((r) => card(r, true)))) : null,
+    h("section.card", h("h2", "Request access"), toggle,
+      h("p.muted", s.request_access === "on"
+        ? `Someone without the password can ask to be let in. They give a name and a short note, nothing else, and wait for you here. At most ${limits.waiting.value} requests wait at once, and one address can ask ${limits.per_hour.value} time${limits.per_hour.value === 1 ? "" : "s"} an hour.`
+        : "Off: the sign-in page only offers the password. Turn it on to let people ask for access; their requests will wait on this page."),
+      limitBox("per_hour", "access_limit", "Requests one address may make per hour"),
+      limitBox("waiting", "access_max_waiting", "Requests waiting at once")));
 }
 
 function shortUa(ua = "") {
