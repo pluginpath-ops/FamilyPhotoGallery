@@ -6,7 +6,7 @@
 // one ({ d }), and carries on. A request the admin denies stays as status 'denied', so the same browser can't ask again.
 // Off by default (setting request_access); no email or password is collected here.
 import { HttpError, json, body, randomId } from "./util.js";
-import { readSession, sign, cookieHeader, requireAdmin, requestAccess } from "./auth.js";
+import { readSession, sign, cookieHeader, requireAdmin, requestAccess, siteSetting } from "./auth.js";
 
 /** The levels an admin can approve a request at. Admin is deliberately not one of them. */
 export const LEVELS = {
@@ -19,8 +19,17 @@ export const levelFields = (level) => {
   return LEVELS[level];
 };
 
-export const MAX_WAITING = 50;       // pending requests kept at once
-const PER_IP = 3, PER_IP_MS = 3600;  // requests one address may make per hour
+// Limits: a Worker var sets each site's default, an admin setting (Admin → Access requests) overrides it, both kept inside the bounds.
+export const LIMITS = {
+  per_hour: { key: "access_limit", env: "ACCESS_REQUEST_LIMIT_PER_HOUR", fallback: 3, min: 1, max: 20 },   // requests one address may make per hour
+  waiting: { key: "access_max_waiting", env: "ACCESS_REQUEST_MAX_WAITING", fallback: 50, min: 5, max: 200 }, // requests waiting for an answer at once
+};
+const PER_IP_MS = 3600;
+const inRange = (L, v) => (Number.isInteger(v) && v >= L.min && v <= L.max ? v : null);
+export async function limit(env, name) {
+  const L = LIMITS[name];
+  return inRange(L, Number(await siteSetting(env, L.key, ""))) ?? inRange(L, Number(env[L.env])) ?? L.fallback;
+}
 const clientIp = (request) => request.headers.get("cf-connecting-ip") || "local";
 const clean = (s, max) => String(s ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().replace(/\s+/g, " ").slice(0, max);
 
@@ -45,8 +54,8 @@ export async function requestAccessRoute(request, env) {
     env.DB.prepare("SELECT COUNT(*) AS n FROM login_attempts WHERE ip = ? AND at > ?").bind(ip, now - PER_IP_MS),
     env.DB.prepare("SELECT COUNT(*) AS n FROM devices WHERE status = 'requested'"),
   ]);
-  if (recent.n >= PER_IP) throw new HttpError(429, "Too many requests from here. Please try again in an hour.");
-  if (waiting.n >= MAX_WAITING) throw new HttpError(429, "There are already a lot of requests waiting. Please ask the admin directly.");
+  if (recent.n >= (await limit(env, "per_hour"))) throw new HttpError(429, "Too many requests from here. Please try again in an hour.");
+  if (waiting.n >= (await limit(env, "waiting"))) throw new HttpError(429, "There are already a lot of requests waiting. Please ask the admin directly.");
   const id = randomId();
   const ua = (request.headers.get("user-agent") || "").slice(0, 200);
   await env.DB.batch([
@@ -71,6 +80,12 @@ export async function accessStatus(request, env) {
   return json({ status: "approved" }, { headers: { "set-cookie": cookieHeader(cookie, request) } });
 }
 
+/** GET /api/admin/access/count: how many are waiting (the admin's badge, checked now and then). */
+export async function accessCount(env, device) {
+  requireAdmin(device);
+  return json({ n: await waitingCount(env) });
+}
+
 /** How many requests are waiting (for the admin's badge). */
 export const waitingCount = async (env) => (await env.DB.prepare("SELECT COUNT(*) AS n FROM devices WHERE status = 'requested'").first()).n;
 
@@ -78,7 +93,8 @@ export const waitingCount = async (env) => (await env.DB.prepare("SELECT COUNT(*
 export async function listAccess(env, device) {
   requireAdmin(device);
   const { results } = await env.DB.prepare("SELECT id, name, note, status, ua, created_at FROM devices WHERE status IN ('requested', 'denied') ORDER BY status = 'denied', created_at, rowid").all();
-  return json({ requests: results.filter((r) => r.status === "requested"), denied: results.filter((r) => r.status === "denied"), levels: Object.entries(LEVELS).map(([k, v]) => ({ level: k, label: v.label })), max: MAX_WAITING });
+  return json({ requests: results.filter((r) => r.status === "requested"), denied: results.filter((r) => r.status === "denied"), levels: Object.entries(LEVELS).map(([k, v]) => ({ level: k, label: v.label })),
+    limits: Object.fromEntries(await Promise.all(Object.entries(LIMITS).map(async ([n, L]) => [n, { value: await limit(env, n), min: L.min, max: L.max }]))) });
 }
 
 /** POST /api/admin/access/:id { action: 'approve', level } | { action: 'deny' } | { action: 'remove' } */

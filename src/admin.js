@@ -7,6 +7,7 @@ import { recomputePoints } from "./points.js";
 import { recomputeRelations } from "./family.js";
 import { revokeDeviceShares } from "./shares.js";
 import { undoReplace } from "./photos.js";
+import { LIMITS } from "./access.js";
 
 const CHUNK = 25;
 
@@ -142,6 +143,13 @@ export async function putSettings(request, env, device) {
   if (trust_mode !== undefined) {
     if (!["auto", "manual"].includes(trust_mode)) throw new HttpError(400, "trust_mode must be auto or manual");
     await env.DB.prepare("UPDATE settings SET value = ? WHERE key = 'trust_mode'").bind(trust_mode).run();
+  }
+  for (const L of Object.values(LIMITS)) {
+    if (b[L.key] === undefined) continue;
+    const n = b[L.key] === "" || b[L.key] === null ? "" : Number(b[L.key]); // "" goes back to the site's default
+    if (n !== "" && !(Number.isInteger(n) && n >= L.min && n <= L.max)) throw new HttpError(400, `${L.key} must be a whole number from ${L.min} to ${L.max}`);
+    await env.DB.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(L.key, String(n)).run();
+    forgetSetting(L.key);
   }
   const choices = { view_mode: ["link", "public"], upload_mode: ["allowed", "everyone"], upload_exif: ["ignore", "use"], warmup: ["off", "on"], request_access: ["off", "on"], mid_edge: MID_EDGES, mid_quality: MID_QUALITIES };
   for (const [key, allowed] of Object.entries(choices)) {

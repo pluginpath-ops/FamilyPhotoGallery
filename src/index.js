@@ -132,6 +132,7 @@ const routes = [
   ["GET", /^\/api\/admin\/devices$/, ({ env, device }) => admin.listDevices(env, device)],
   ["POST", /^\/api\/admin\/devices\/([0-9a-f]+)$/, ({ request, env, device }, id) => admin.deviceAction(request, env, device, id)],
   ["GET", /^\/api\/admin\/access$/, ({ env, device }) => access.listAccess(env, device)],
+  ["GET", /^\/api\/admin\/access\/count$/, ({ env, device }) => access.accessCount(env, device)],
   ["POST", /^\/api\/admin\/access\/([0-9a-f]+)$/, ({ request, env, device }, id) => access.decideAccess(request, env, device, id)],
   ["GET", /^\/api\/admin\/edits$/, ({ env, device, url }) => admin.listEdits(env, device, url)],
   ["POST", /^\/api\/admin\/edits\/(\d+)\/revert$/, ({ env, device }, id) => admin.revertEdit(env, device, Number(id))],
