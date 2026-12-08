@@ -1,0 +1,164 @@
+name: Smoke-test deploy
+
+# Puts a commit on the long-lived public TEST site and runs scripts/smoke-test.mjs against it. See README, "Smoke-test deploy".
+#
+# Triggers
+#  - workflow_run: after the "CI" workflow finishes on a push to main. Chosen over a job in ci.yml because CI also runs for
+#    pull requests (including forks) and must stay secret-free; a workflow_run workflow always runs from the default
+#    branch's copy of this file and only for pushes we check below, so a pull request can never reach the secrets.
+#    It does nothing until the repository variable SMOKE_DEPLOY_ON_MAIN is "true" (off by default).
+#  - workflow_dispatch: Actions tab (or the GitHub phone app) > Run workflow, with an optional branch, tag or commit.
+#    Only people with write access can run it.
+# Secrets live in the "test-site" GitHub Environment, so a required reviewer can be added there for an approval gate.
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch, tag or commit to put on the test site (default: main)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+# One deploy at a time; a second one waits instead of cancelling a deploy in progress.
+concurrency:
+  group: smoke-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy and smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: test-site
+    # Automatic runs: only after a successful CI on a push to main of THIS repository, and only when switched on.
+    # Manual runs: always allowed (for people with write access).
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.head_repository.full_name == github.repository &&
+       vars.SMOKE_DEPLOY_ON_MAIN == 'true')
+    env:
+      # Allow-list, repository-level variables: the only site and Worker this workflow may ever deploy to or test.
+      SMOKE_ALLOWED_URL: ${{ vars.SMOKE_ALLOWED_URL }}
+      SMOKE_ALLOWED_WORKER: ${{ vars.SMOKE_ALLOWED_WORKER }}
+    steps:
+      # Tooling (scripts and the example config) always comes from the default branch, never from the ref being deployed,
+      # so a branch can't change how the allow-list is checked or what the smoke test does with the password.
+      - name: Check out tooling (default branch)
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: tools
+          persist-credentials: false
+
+      - name: Check out the app (the ref being deployed)
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || inputs.ref || github.event.repository.default_branch }}
+          path: app
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Which commit
+        id: commit
+        working-directory: app
+        run: |
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "short=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+          echo "subject=$(git log -1 --format=%s | cut -c1-60 | tr -d '\r\n')" >> "$GITHUB_OUTPUT"
+
+      # No secrets in this step: it runs the app's install scripts.
+      - name: Install
+        working-directory: app
+        run: npm install --no-audit --no-fund
+
+      # The config is written at run time from variables and secrets; nothing real is ever committed.
+      # Fails here, before anything touches Cloudflare, unless Worker and domain match the allow-list.
+      - name: Generate wrangler.jsonc (and check the allow-list)
+        working-directory: app
+        env:
+          WORKER_NAME: ${{ vars.TEST_SITE_WORKER_NAME }}
+          SITE_URL: ${{ vars.TEST_SITE_URL }}
+          D1_NAME: ${{ vars.TEST_SITE_D1_NAME }}
+          D1_ID: ${{ secrets.TEST_SITE_D1_ID }}
+          BUCKET_NAME: ${{ vars.TEST_SITE_BUCKET_NAME }}
+          SITE_TITLE: ${{ vars.TEST_SITE_TITLE }}
+          SITE_SHORT_NAME: ${{ vars.TEST_SITE_SHORT_NAME }}
+          SITE_SHORTCUT_NAME: ${{ vars.TEST_SITE_SHORTCUT_NAME }}
+          SITE_ICON: ${{ vars.TEST_SITE_ICON }}
+          SITE_COLOR: ${{ vars.TEST_SITE_COLOR }}
+          ADMIN_NAME: ${{ vars.TEST_SITE_ADMIN_NAME }}
+          UPLOAD_EXIF: ${{ vars.TEST_SITE_UPLOAD_EXIF }}
+        run: node ../tools/scripts/make-test-site-config.mjs --example ../tools/wrangler.example.jsonc --out wrangler.jsonc
+
+      # Restore point first. If this can't be read, nothing is deployed.
+      - name: D1 Time Travel restore point
+        id: bookmark
+        working-directory: app
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.TEST_SITE_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.TEST_SITE_CLOUDFLARE_ACCOUNT_ID }}
+          D1_NAME: ${{ vars.TEST_SITE_D1_NAME }}
+        run: |
+          out="$(npx wrangler d1 time-travel info "$D1_NAME" --config wrangler.jsonc 2>&1)" || { echo "$out"; exit 1; }
+          bookmark="$(printf '%s' "$out" | grep -o "bookmark is '[^']*'" | cut -d"'" -f2 || true)"
+          [ -n "$bookmark" ] || { echo "Couldn't read the database bookmark; stopping before any change." >&2; exit 1; }
+          echo "bookmark=$bookmark" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Restore point (before ${{ steps.commit.outputs.short }})"
+            echo
+            echo "D1 Time Travel bookmark: \`$bookmark\` (kept 7 days). To restore the database, from a machine with the site's config:"
+            echo '```'
+            echo "npx wrangler d1 time-travel restore <database> --bookmark=$bookmark"
+            echo '```'
+            echo "Code only: \`npx wrangler rollback\` puts the previous Worker version back."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Apply migrations
+        working-directory: app
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.TEST_SITE_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.TEST_SITE_CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler d1 migrations apply DB --config wrangler.jsonc --remote
+
+      - name: Deploy
+        working-directory: app
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.TEST_SITE_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.TEST_SITE_CLOUDFLARE_ACCOUNT_ID }}
+          SUBJECT: ${{ steps.commit.outputs.subject }}
+        run: npx wrangler deploy --config wrangler.jsonc --message "${{ steps.commit.outputs.short }} $SUBJECT" --tag "${{ steps.commit.outputs.short }}"
+
+      - name: Deployed commit
+        run: |
+          {
+            echo "### Deployed"
+            echo
+            echo "Commit \`${{ steps.commit.outputs.short }}\` (${{ steps.commit.outputs.sha }}) to ${SMOKE_ALLOWED_URL}"
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Read-only (see scripts/smoke-test.mjs). A new Worker version can take a few seconds to reach every edge, so retry briefly.
+      - name: Smoke test
+        env:
+          SMOKE_PASSWORD: ${{ secrets.TEST_SITE_CONTRIBUTOR_PASSWORD }}
+          SMOKE_EXPECTED_TITLE: ${{ vars.TEST_SITE_TITLE }}
+        run: |
+          for attempt in 1 2 3; do
+            if node tools/scripts/smoke-test.mjs --url "${{ vars.TEST_SITE_URL }}" --commit "${{ steps.commit.outputs.sha }}"; then exit 0; fi
+            [ "$attempt" = 3 ] || { echo "Attempt $attempt failed; retrying in 15 s"; sleep 15; }
+          done
+          echo "::error::Smoke test failed against the test site after deploying ${{ steps.commit.outputs.short }}. The restore point is in the job summary."
+          exit 1
