@@ -19,6 +19,7 @@ import { renderFamilyPage } from "./family-page.js";
 import { renderAdminPage } from "./admin-page.js";
 import { shareDialog } from "./share.js";
 import { clearShared } from "./lib/sharing.js";
+import { savedSort, saveSort } from "./lib/sortpref.js";
 
 const app = $("#app");
 const LIST_PARAMS = ["q", "newer", "near", "dnear", "when", "person", "pmode", "group", "album", "starred", "down", "requests", "asked", "with", "added", "tag", "place", "decade", "needs", "batch", "sort", "trash"];
@@ -190,14 +191,22 @@ const isUnfiltered = (params) => LIST_PARAMS.every((k) => k === "sort" || !param
 const SORTS = [["random", "Shuffle"], ["date", "Date: Oldest to Newest"], ["date_desc", "Date: Newest to Oldest"], ["upload", "Upload: Oldest to Newest"],
   ["added", "Upload: Newest to Oldest"], ["place", "Location: A → Z"], ["place_desc", "Location: Z → A"], ["people", "People: Most to Least"]];
 const defaultSort = (params) => (params.get("newer") || params.get("batch") || params.get("near") ? "upload" : params.get("dnear") ? "date" : "random");
-const sortOf = (params) => (SORTS.some(([v]) => v === params.get("sort")) ? params.get("sort") : defaultSort(params));
+const SORT_VALUES = SORTS.map(([v]) => v);
+const storage = () => { try { return window.localStorage; } catch { return null; } };
+// Lists about uploads (or "taken around then") keep their own starting order; any other list opens in the order this browser last chose.
+const sortOf = (params) => (SORT_VALUES.includes(params.get("sort")) ? params.get("sort")
+  : params.get("newer") || params.get("batch") || params.get("near") || params.get("dnear") ? defaultSort(params) : savedSort(storage(), SORT_VALUES) || defaultSort(params));
+const withoutSort = (params) => { const p = new URLSearchParams(params); p.delete("sort"); return p; };
 
 function renderPhotosView(params) {
   chipsBar = h("div.chips-bar");
   jumpBar = h("div.jump-bar");
   countEl = h("span.count");
   const sort = sortOf(params);
-  const sortSel = h("select.tool-select", { title: "Order", "aria-label": "Order", onchange: () => setParams({ sort: sortSel.value === defaultSort(params) ? null : sortSel.value }) },
+  const sortSel = h("select.tool-select", { title: "Order", "aria-label": "Order", onchange: () => {
+    saveSort(storage(), sortSel.value);
+    setParams({ sort: sortSel.value === sortOf(withoutSort(params)) ? null : sortSel.value }); // not in the address when it's what the page opens in anyway
+  } },
     SORTS.map(([v, label]) => h("option", { value: v, selected: v === sort }, label)));
   requestAnimationFrame(() => fitSelect(sortSel));
   const tools = toolsEl = h("div.tools",
@@ -550,7 +559,7 @@ function onRoute() {
   // Coming back to the gallery from another page: ask once whether the counts, people or albums changed (a 304 if not).
   if (path === "/" && lastPath && lastPath !== "/") refreshLists().then(listsChanged).catch(() => {});
   if (path === "/") {
-    if (lastPath !== "/" || lq !== lastListParams || !grid) {
+    if (lastPath !== "/" || lq + sortOf(params) !== lastListParams || !grid) {
       renderPhotosView(params);
       listKey = null;
       loadList(params);
@@ -580,7 +589,7 @@ function onRoute() {
     }
   }
   lastPath = path;
-  lastListParams = lq;
+  lastListParams = lq + (path === "/" ? sortOf(params) : "");
   // Lightbox
   const photo = Number(params.get("photo"));
   if (path === "/" && photo) {
