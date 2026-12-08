@@ -22,7 +22,7 @@ jobs:
         with:
           fetch-depth: 0 # the changelog warning diffs against the PR's base branch
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24 # current LTS; cache is off because package-lock.json is deliberately not tracked
 
