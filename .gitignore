@@ -11,3 +11,4 @@ wrangler.test.jsonc
 
 # npm lockfiles (the repo does not track one)
 package-lock.json
+.guard-words
