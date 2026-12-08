@@ -14,6 +14,38 @@ const jump = (a, b) => Math.hypot(a.tx - b.tx, a.ty - b.ty);
 /** Where a point of the drawing is on screen. */
 const screen = (v, x, y) => [v.tx + x * v.k, v.ty + y * v.k];
 
+test("2 -> 1: the first lift re-bases the pan on the remaining finger and the view as it is, whichever lifts, moving or still", () => {
+  for (const [lift, stay] of [[1, 2], [2, 1]]) {
+    for (const nudge of [[0, 0], [3, 2], [40, -25]]) {
+      const { g, v } = rig();
+      g.down(1, 150, 200); g.down(2, 250, 200);
+      g.move(1, 100, 200); g.move(2, 300, 200); // spread: scale 2, view changed
+      const pos = { 1: [100, 200], 2: [300, 200] };
+      // the lifting finger's own last event (same frame as a move) lands somewhere else: it must not matter
+      g.move(lift, pos[lift][0] + 15, pos[lift][1] - 9);
+      const mid = { ...v };
+      g.up(lift);
+      assert.deepEqual(v, mid); // the lift itself moves nothing
+      const [sx, sy] = pos[stay];
+      g.move(stay, sx + nudge[0], sy + nudge[1]);
+      assert.ok(Math.abs(v.tx - mid.tx - nudge[0]) < 1e-9 && Math.abs(v.ty - mid.ty - nudge[1]) < 1e-9, "pans by exactly the finger's travel");
+      assert.equal(v.k, mid.k);
+      const last = { ...v };
+      g.up(stay); // the last lift: nothing jumps either (already on screen)
+      assert.deepEqual(v, last);
+    }
+  }
+});
+
+test("a lift in the same frame as a move of the other finger: the move still counts once, no jump", () => {
+  const { g, v } = rig();
+  g.down(1, 150, 200); g.down(2, 250, 200); g.move(2, 300, 200);
+  g.move(2, 310, 205); g.up(1); // other finger moved, then 1 lifted
+  const before = { ...v };
+  g.move(2, 312, 206);
+  assert.ok(jump(v, before) < 3);
+});
+
 test("one finger pans by exactly how far it moved, and a tap does not move anything", () => {
   const { g, v } = rig();
   g.down(1, 100, 100); g.move(1, 103, 102); // within the slop: still a tap
