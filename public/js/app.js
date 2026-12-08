@@ -3,7 +3,8 @@ import { aboutDialog } from "./about.js";
 import { noteNewest, newSince, caughtUp, hasNewChange, reshuffle } from "./news.js";
 import { api, state, loadPeople, loadFacets, loadCollections, refreshLists, showStored, bootRequest, forgetLists, remember, matchPeople, personName, albumName, groupName } from "./api.js";
 import { whoIs, shellOf } from "./lib/listcache.js";
-import { setStars, setVote, addToAlbumDialog, moveToAlbumDialog, renderAlbumsPage, editAlbumDialog } from "./collections.js";
+import { setStars, setVote, addToAlbumDialog, moveToAlbumDialog, renderAlbumsPage, editAlbumDialog, groupDialog } from "./collections.js";
+import { BRANCHES, PARAM, branchLabel, ruleFromParams } from "./lib/group.js";
 import { h, clear, $, icon, siteLogo, setFavicons, iconButton, toast, dialog, confirmDialog, chipInput } from "./ui.js";
 import { Grid, R } from "./grid.js";
 import { parseWhen } from "./lib/dates.js";
@@ -22,7 +23,7 @@ import { clearShared } from "./lib/sharing.js";
 import { savedSort, saveSort } from "./lib/sortpref.js";
 
 const app = $("#app");
-const LIST_PARAMS = ["q", "newer", "near", "dnear", "when", "person", "pmode", "group", "album", "starred", "down", "requests", "asked", "with", "added", "tag", "place", "decade", "needs", "batch", "sort", "trash"];
+const LIST_PARAMS = ["q", "newer", "near", "dnear", "when", "person", "pmode", "descendants_of", "ancestors_of", "siblings_of", "tree_of", "partners", "group", "album", "starred", "down", "requests", "asked", "with", "added", "tag", "place", "decade", "needs", "batch", "sort", "trash"];
 let listSince = null; // where the "uploaded since" filter starts, as the server worked it out
 let grid, lightbox, view, listKey = null, listRows = [], pollTimer, searchInput, selBar, chipsBar, jumpBar, countEl, toolsEl;
 
@@ -257,8 +258,15 @@ function renderChips(params) {
   const persons = params.getAll("person");
   const any = params.get("pmode") === "any";
   persons.forEach((id, i) => chip(`${i ? (any ? "or " : "+ ") : "👤 "}${personName(Number(id))}`, "person", id));
+  // A branch of the family (a rule the server works out): its own chip each, and "Including partners".
+  for (const k of BRANCHES) for (const id of params.getAll(PARAM[k])) chip(branchLabel({ k, of: Number(id) }, personName), PARAM[k], id);
+  const ruled = BRANCHES.some((k) => params.get(PARAM[k]));
+  if (ruled && params.get("partners") === "1") chip("Including partners", "partners");
+  if (ruled && !params.get("partners")) chips.push(h("button.fchip.add-chip", { type: "button", title: "Add their partners too", onclick: () => setParams({ partners: "1" }) }, "+ Partners"));
+  if (ruled || persons.length > 1) chips.push(h("button.fchip.add-chip", { type: "button", title: "Keep this selection as a named group", onclick: async () => {
+    if (await groupDialog(null, persons.map(Number), ruleFromParams(params))) toast("Group saved. Find it on the People page and in Filters."); } }, "Save as group"));
   // With two or more people: all of them together, or any of them.
-  if (persons.length > 1) chips.push(h("button.fchip.mode-chip", { type: "button", title: "Switch between photos with all of them and photos with any of them",
+  if (persons.length > 1 && !ruled) chips.push(h("button.fchip.mode-chip", { type: "button", title: "Switch between photos with all of them and photos with any of them",
     onclick: () => setParams({ pmode: any ? null : "any" }) }, any ? "Any of them ⇄" : "All together ⇄"));
   if (persons.length) chips.push(h("button.fchip.add-chip", { type: "button", onclick: () => addPersonDialog(persons) }, "+ Add person"));
   // One person: rename them (or fix their aliases) right here. Merged or deleted: drop the filter.
@@ -367,7 +375,7 @@ async function filtersDialog() {
     h("label.field", h("span.lbl", "Uploaded"), addedSel),
     h("p.muted", "“Since my last edits” counts from your last edit made more than a day ago, on any browser signed in with your name.")),
   [{ label: "Clear all", value: "clear" }, { label: "Cancel", value: false }, { label: "Show photos", value: true, primary: true }]);
-  if (r === "clear") return setParams({ person: null, pmode: null, group: null, album: null, starred: null, down: null, requests: null, asked: null, with: null, place: null, when: null, dnear: null, added: null, tag: null, decade: null, needs: null, q: null });
+  if (r === "clear") return setParams({ person: null, pmode: null, descendants_of: null, ancestors_of: null, siblings_of: null, tree_of: null, partners: null, group: null, album: null, starred: null, down: null, requests: null, asked: null, with: null, place: null, when: null, dnear: null, added: null, tag: null, decade: null, needs: null, q: null });
   if (r !== true) return;
   setParams({ person: people.map((p) => p.id), pmode: people.length > 1 ? modeSel.value || null : null, group: groupSel.value || null, album: albumSel.value || null,
     starred: starSel.value || null, down: downSel.value || null, with: withSel.value || null, place: placeSel.value || null,

@@ -2,6 +2,15 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 29, date: "2026-12-08", title: "Photos of a whole branch of the family",
+    items: [
+      "On the Map and Family view, Select lets you tap people to build a group, then Show photos opens the gallery with any of them. Add someone's descendants, ancestors, brothers and sisters, or whole family in one tap, and see how many people and photos that is before you open it.",
+      "Without Select, a person's panel now has links to photos of them and their descendants, ancestors, brothers and sisters or whole family. Partners are left out unless you tick Include partners.",
+      "Save group keeps a selection under a name (People page and Filters). Branches are kept up to date: people added to the tree later are included.",
+      "Your selection is still there when you come back from the gallery.",
+    ],
+  },
+  {
     id: 28, date: "2026-12-08", title: "Order remembered, uploads kept apart",
     items: [
       "The gallery now opens in the order you last picked (Shuffle, Date, Upload, Location or People) on this phone or computer.",

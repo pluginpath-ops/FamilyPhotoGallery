@@ -848,6 +848,7 @@ a.button { display: inline-block; text-decoration: none; color: inherit; }
 .family-find input { width: 13rem; }
 .family-find-results { position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; right: 0; min-width: 16rem; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
 .family-find-results:empty { display: none; }
+.family-tools { display: flex; gap: 0.5rem; align-items: center; }
 .family-zoom { display: flex; gap: 0.25rem; }
 .family-zoom button { min-width: 2.25rem; }
 .family-stage { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 19rem; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: var(--bg-2); }
@@ -863,7 +864,8 @@ a.button { display: inline-block; text-decoration: none; color: inherit; }
   .page.family-page { padding: 0.5rem 0.5rem 0; }
   .family-bar { gap: 0.375rem; }
   .family-bar h1 { font-size: 1.125rem; flex: 1 1 auto; }
-  .family-find { order: 5; flex: 1 1 100%; }
+  .family-tools { flex: 1 1 100%; gap: 0.375rem; }
+  .family-find { flex: 1 1 6rem; min-width: 0; }
   .family-find input { width: 100%; }
   .family-stage { grid-template-columns: 1fr; grid-template-rows: 1fr auto; }
   .family-side { border-left: 0; border-top: 1px solid var(--line); max-height: 30vh; padding: 0.5rem 0.75rem; }
@@ -911,6 +913,41 @@ a.button { display: inline-block; text-decoration: none; color: inherit; }
 .family-svg .dot .dn { font-size: 11.5px; fill: var(--fg); paint-order: stroke; stroke: var(--bg-2); stroke-width: 3px; }
 .family-svg .bubble rect { fill: color-mix(in srgb, var(--ok) 9%, var(--bg)); stroke: color-mix(in srgb, var(--ok) 60%, var(--line)); }
 .family-svg .bubble { cursor: pointer; }
+/* Select mode: pick people (and whole branches) on the map or in a family view, then see their photos. */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.select-toggle[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+.family-svg .card.picked .bg { stroke: var(--accent); stroke-width: 2.4; fill: color-mix(in srgb, var(--accent) 14%, var(--bg)); }
+.family-svg .dot.picked circle:not(.ring):not(.hit) { stroke: var(--accent); stroke-width: 3; fill: color-mix(in srgb, var(--accent) 45%, var(--bg)); }
+.family-svg .pk-badge circle { fill: var(--accent); stroke: var(--bg); stroke-width: 1.5; }
+.family-svg .pk-badge path { fill: none; stroke: var(--accent-fg); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.family-svg .pk-badge.none circle { fill: var(--prov); }
+.family-svg .pk-badge text { font-size: 11px; font-weight: 700; fill: #000; }
+.page.selecting .family-svg .dot:hover circle:not(.ring):not(.hit) { stroke-width: 3; }
+.family-svg g.dot > circle.hit { fill: transparent; stroke: transparent; stroke-width: 26px; vector-effect: non-scaling-stroke; pointer-events: all; stroke-dasharray: none; }
+.select-panel { display: grid; gap: 0.5rem; }
+.select-head { display: flex; flex-wrap: wrap; gap: 0.125rem 0.5rem; align-items: baseline; }
+.select-panel p { margin: 0; }
+.none-note { color: var(--prov); }
+.select-panel .row-buttons button, .select-panel .row-buttons .button { min-height: 2.5rem; }
+.select-panel .row-buttons button.small { min-height: 2.25rem; padding: 0.25rem 0.75rem; font-size: 0.875rem; }
+.pk-opts { align-items: center; gap: 0.375rem; }
+.partners-opt { display: inline-flex; align-items: center; gap: 0.375rem; font-size: 0.875rem; color: var(--fg-2); min-height: 2.25rem; }
+.partners-opt input { width: 1.125rem; height: 1.125rem; }
+.pk-chips { display: flex; flex-wrap: wrap; gap: 0.375rem; max-height: 6rem; overflow: auto; }
+.shortcuts ul { list-style: none; margin: 0.25rem 0 0; padding: 0; display: grid; gap: 0.125rem; font-size: 0.875rem; }
+.shortcuts li { display: flex; flex-wrap: wrap; gap: 0 0.25rem; align-items: baseline; padding: 0.125rem 0; }
+.shortcuts { margin: 0.5rem 0; }
+.family-side .select-panel select { width: 100%; }
+.pk-actions { gap: 0.375rem; }
+.pk-actions > * { white-space: nowrap; }
+@media (max-width: 40rem) {
+  .select-panel { gap: 0.25rem; }
+  .pk-actions { flex-wrap: nowrap; }
+  .pk-actions > * { padding-left: 0.5rem; padding-right: 0.5rem; }
+  .pk-actions .primary { flex: 1 1 auto; }
+  .select-panel .row-buttons button, .select-panel .row-buttons .button { min-height: 2.25rem; }
+  .shortcuts li { padding: 0.25rem 0; }
+}
 /* Edit family… */
 /* A firm line above each section, faint ones between people. */
 .family-edit section { padding: 0.75rem 0 0.875rem; border-top: 1px solid var(--line); }

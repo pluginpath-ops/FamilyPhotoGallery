@@ -1,6 +1,7 @@
 // Stars (each person's own), albums (named collections of photos) and people groups (saved sets of people).
 import { api, state, loadCollections, thumbUrl, matchPeople, personName } from "./api.js";
 import { h, clear, toast, dialog, confirmDialog, chipInput, icon } from "./ui.js";
+import { branchLabel } from "./lib/group.js";
 
 // ---------- stars and thumbs down ----------
 /** Your own star (kind "star") or thumbs down ("down") on photos. Returns { stars: { id: n }, downs: { id: n } } or null. */
@@ -103,9 +104,16 @@ export async function renderAlbumsPage(root) {
 
 // ---------- people groups ----------
 /** Make or change a people group ("The dogs" = Rex, Daisy). Resolves true if anything changed. */
-export async function groupDialog(group = null, preset = []) {
+export async function groupDialog(group = null, preset = [], presetRule = null) {
   const name = h("input", { type: "text", value: group?.name || "", placeholder: "e.g. The dogs, the cousins", maxlength: 80 });
   let members = (group?.members || preset).map((id) => ({ id, label: personName(id) }));
+  // A group can also hold a rule: whole branches of the family, worked out each time, so people added later are in it.
+  const rule = group ? group.rule : presetRule;
+  let branches = [...(rule?.branches || [])], partners = !!rule?.partners;
+  const ruleWrap = h("div.pk-chips");
+  const drawRule = () => clear(ruleWrap, branches.map((b, i) => h("span.fchip", branchLabel(b, personName), h("button", { type: "button", "aria-label": `Remove ${branchLabel(b, personName)}`, onclick: () => { branches.splice(i, 1); drawRule(); } }, "×"))),
+    h("label.inline.partners-opt", h("input", { type: "checkbox", checked: partners, onchange: (e) => { partners = e.target.checked; } }), "Include partners"));
+  drawRule();
   const wrap = h("div");
   const redraw = () => clear(wrap, chipInput({ values: members, placeholder: members.length ? "Add someone else" : "Add a person",
     suggest: (q) => matchPeople(q).filter((p) => !members.some((m) => m.id === p.id)).map((p) => ({ id: p.id, label: p.name, hint: p.aliases || null })),
@@ -117,12 +125,13 @@ export async function groupDialog(group = null, preset = []) {
   const r = await dialog(group ? "People group" : "New people group", h("div.filters-form",
     h("label.field", h("span.lbl", "Name"), name),
     h("label.field", h("span.lbl", "Who's in it"), wrap),
+    branches.length || partners ? h("div.field", h("span.lbl", "Family branches (kept up to date)"), ruleWrap) : null,
     h("p.muted", "Filtering by a group shows photos with any of these people in them.")),
   buttons, { onOpen: () => name.focus() });
   try {
     if (r === "save") {
-      if (!name.value.trim() || !members.length) { toast("A group needs a name and at least one person", { error: true }); return groupDialog(group, members.map((m) => m.id)); }
-      await api(group ? `/api/groups/${group.id}` : "/api/groups", { method: "POST", body: { name: name.value, members: members.map((m) => m.id) } });
+      if (!name.value.trim() || !(members.length || branches.length)) { toast("A group needs a name and at least one person or branch", { error: true }); return groupDialog(group, members.map((m) => m.id), { branches, partners }); }
+      await api(group ? `/api/groups/${group.id}` : "/api/groups", { method: "POST", body: { name: name.value, members: members.map((m) => m.id), rule: { branches, partners } } });
       await loadCollections();
       return true;
     }
@@ -135,6 +144,12 @@ export async function groupDialog(group = null, preset = []) {
   return false;
 }
 
+/** A line about a group: its branches ("Ann and descendants") and its first few hand-picked people. */
+const groupAbout = (g) => {
+  const parts = [...(g.rule?.branches || []).map((b) => branchLabel(b, personName)), ...g.members.map(personName)];
+  return parts.slice(0, 4).join(", ") + (parts.length > 4 ? "…" : "");
+};
+
 /** People page: the groups, each a link to its photos, plus "New group". */
 export function groupsSection(onChange) {
   const el = h("section.groups-sec");
@@ -144,7 +159,7 @@ export function groupsSection(onChange) {
     clear(el, h("div.sec-title", h("h2", "Groups"), h("small.muted", "Saved sets of people. Tap one to see photos with any of them.")),
       h("div.group-chips",
         groups.map((g) => h("span.gchip",
-          h("a", { href: `#/?group=${g.id}` }, `👥 ${g.name}`, h("small", g.members.map(personName).slice(0, 4).join(", ") + (g.members.length > 4 ? "…" : ""))),
+          h("a", { href: `#/?group=${g.id}` }, `👥 ${g.name}`, h("small", groupAbout(g))),
           state.me.viewer ? null : h("button.link", { type: "button", onclick: async () => { if (await groupDialog(g)) { draw(); onChange?.(); } } }, "Edit"))),
         state.me.viewer ? null : h("button.add-chip.fchip", { type: "button", onclick: async () => { if (await groupDialog()) { draw(); onChange?.(); } } }, "+ New group")));
   };
