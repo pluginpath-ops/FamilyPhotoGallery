@@ -2,6 +2,12 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 28, date: "2026-12-08", title: "Order remembered, uploads kept apart",
+    items: [
+      "On the Upload page, Keep or Clear photo data now stays as you set it for every batch, until you clear the list and start a new batch or reload the page.",
+    ],
+  },
+  {
     id: 27, date: "2026-12-07", title: "Editing on a phone",
     items: [
       "A tall photo no longer pushes the edit panel off the bottom of the screen: you can scroll to the last field and button.",
