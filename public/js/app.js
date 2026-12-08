@@ -388,6 +388,18 @@ function renderJump(params) {
   clear(jumpBar, secs.map((s) => h("button", { type: "button", onclick: () => grid.scrollToSection(s.key) }, s.label)));
 }
 
+// The upload orders put a divider between uploads, labelled with when and who; those details come separately (one small, cached request).
+async function loadBatches(params) {
+  const sort = sortOf(params);
+  if (sort !== "upload" && sort !== "added") return;
+  try {
+    const res = await fetch("/api/upload-batches", { credentials: "same-origin", cache: "no-cache" });
+    if (!res.ok) return;
+    const { batches } = await res.json();
+    if (grid && sortOf(route().params) === sort) grid.setBatches(batches);
+  } catch { /* the dividers just say the day */ }
+}
+
 async function loadList(params) {
   const key = listQuery(params);
   if (key === listKey) return;
@@ -403,6 +415,7 @@ async function loadList(params) {
     if (JSON.stringify(data.since) !== JSON.stringify(listSince) || (isUnfiltered(params) && state.facets.latest_id > newSince())) { listSince = data.since; renderChips(params); }
     state.rev = Math.max(state.rev, data.rev);
     grid.setData(listRows, sortOf(params));
+    loadBatches(params);
     countEl.textContent = `${listRows.length.toLocaleString()} photo${listRows.length === 1 ? "" : "s"}`;
     renderJump(params);
     const centre = params.get("near") || params.get("dnear");

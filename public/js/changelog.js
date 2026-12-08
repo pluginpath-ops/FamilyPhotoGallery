@@ -5,6 +5,7 @@ export const CHANGELOG = [
     id: 28, date: "2026-12-08", title: "Order remembered, uploads kept apart",
     items: [
       "The gallery now opens in the order you last picked (Shuffle, Date, Upload, Location or People) on this phone or computer.",
+      "Sorted by upload, each upload has its own heading with when it was added, who added it and how many photos, even when two were on the same day.",
       "On the Upload page, Keep or Clear photo data now stays as you set it for every batch, until you clear the list and start a new batch or reload the page.",
     ],
   },

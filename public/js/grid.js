@@ -4,10 +4,11 @@ import { h, clear } from "./ui.js";
 import { thumbUrl } from "./api.js";
 import { decadeOf } from "./lib/dates.js";
 import { shuffleSeed } from "./news.js";
+import { uploadSection } from "./lib/uploadbatches.js";
 
-// Compact row from the API: [id, thumbHash, thumbW, thumbH, dateFrom, dateTo, uploadedDay, flags, sortKey, place, peopleCount, asked]
+// Compact row from the API: [id, thumbHash, thumbW, thumbH, dateFrom, dateTo, uploadedDay, flags, sortKey, place, peopleCount, asked, batchId]
 // (asked: the details someone asked about, "date,people", or null)
-export const R = { id: 0, hash: 1, w: 2, h: 3, from: 4, to: 5, day: 6, flags: 7, key: 8, place: 9, np: 10, asked: 11 };
+export const R = { id: 0, hash: 1, w: 2, h: 3, from: 4, to: 5, day: 6, flags: 7, key: 8, place: 9, np: 10, asked: 11, batch: 12 };
 const GAP = 3;
 
 /** Where a photo lands in the shuffled order: a hash of its id and this visit's seed (stable as photos come and go). */
@@ -22,12 +23,12 @@ function shuffleKey(id, seed) {
  *  place / place_desc (by place name), people (most people first). */
 export const SORT_KEYS = ["random", "date", "date_desc", "upload", "added", "place", "place_desc", "people"];
 
-const dayLabel = (day) => new Date(day + "T12:00:00").toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 const placeOf = (row) => (row[R.place] || "").trim();
 
-export function sectionOf(row, sort) {
+export function sectionOf(row, sort, batches = null) {
   if (sort === "random") return { key: "all", label: null };
-  if (sort === "added" || sort === "upload") return { key: row[R.day], label: `Added ${dayLabel(row[R.day])}` };
+  // One section per upload batch (two uploads on one day stay apart); `batches` is { id: [startedAt, who] } once loaded.
+  if (sort === "added" || sort === "upload") return uploadSection(row[R.batch], row[R.day], batches?.[row[R.batch]]);
   if (sort === "place" || sort === "place_desc") {
     const p = placeOf(row);
     return p ? { key: "p:" + p.toLowerCase(), label: p } : { key: "noplace", label: "No place" };
@@ -89,6 +90,7 @@ export class Grid {
     this.onSelect = onSelect;
     this.rows = [];
     this.sort = "date";
+    this.batches = null; // upload batches by id, for the headings in the upload orders
     this.selecting = false;
     this.selected = new Set();
     this.anchor = null; // the last photo picked, for shift-click ranges
@@ -116,13 +118,19 @@ export class Grid {
     this.render(false);
   }
 
+  /** The batches' start times and uploaders have arrived: relabel the upload headings. */
+  setBatches(batches) {
+    this.batches = batches;
+    if (this.sort === "added" || this.sort === "upload") this.render(true);
+  }
+
   ids() { return this.rows.map((r) => r[R.id]); }
 
   sections() {
     const out = [];
     let cur = null;
     for (const r of this.rows) {
-      const s = this.askedFirst && r[R.asked] ? { key: "asked", label: "❓ Questions" } : sectionOf(r, this.sort);
+      const s = this.askedFirst && r[R.asked] ? { key: "asked", label: "❓ Questions" } : sectionOf(r, this.sort, this.batches);
       if (!cur || cur.key !== s.key) { cur = { ...s, rows: [] }; out.push(cur); }
       cur.rows.push(r);
     }
@@ -146,7 +154,7 @@ export class Grid {
       // Shuffled: one section with no heading (just "Select all" while selecting).
       const header = sec.label === null
         ? (this.selecting ? h("div.sec-head", { "data-key": sec.key }, h("span.spacer"), h("button.link", { type: "button", onclick: () => this.selectAll(sec.rows) }, "Select all")) : null)
-        : h("div.sec-head", { "data-key": sec.key },
+        : h(this.sort === "upload" || this.sort === "added" ? "div.sec-head.upload-div" : "div.sec-head", { "data-key": sec.key },
           h("h2", sec.label), h("span.count", `${sec.rows.length}`),
           this.selecting ? h("button.link", { type: "button", onclick: () => this.selectAll(sec.rows) }, "Select all") : null);
       const body = h("div.sec-body");

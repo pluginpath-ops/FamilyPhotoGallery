@@ -154,13 +154,13 @@ async function uploadedSince(env, device, added) {
   return r.edit ? { at: r.edit, how: "edit" } : { at: r.first || "1970-01-01 00:00:00", how: "first" };
 }
 
-// Compact row: [id, thumbHash, thumbW, thumbH, dateFrom, dateTo, uploadedDay, flags, sortKey, place, peopleCount, asked]
+// Compact row: [id, thumbHash, thumbW, thumbH, dateFrom, dateTo, uploadedDay, flags, sortKey, place, peopleCount, asked, batchId]
 // (asked: the details someone asked about, "date,people", or null)
 // flags: 1 = has provisional values, 2 = flagged for deletion, 4 = deleted (trash), 8 = starred by someone, 16 = voted down,
 // 32 = someone asked for a better copy or for the slide/print to be kept
 const ROW = `json_array(p.id, substr(p.thumb_key, 3, 20), p.thumb_w, p.thumb_h, p.date_from, p.date_to, substr(p.uploaded_at, 1, 10),
   (p.provisional_json != '{}') + 2 * (p.delete_flagged_by IS NOT NULL) + 4 * (p.deleted_at IS NOT NULL) + 8 * (p.stars > 0) + 16 * (p.downs > 0) + 32 * (p.requests > 0), COALESCE(p.scanned_at, p.uploaded_at),
-  p.place, json_array_length(p.people_json), p.asked)`;
+  p.place, json_array_length(p.people_json), p.asked, p.batch_id)`;
 const NEARBY = 6; // photos either side in a photo's "uploaded around then" and "taken around then" strips
 const NEAR_RANGE = 150; // near=<id>: this many uploads either side
 // The browser puts the list in order itself (grid.js compareRows); these just send it roughly right.
@@ -181,6 +181,21 @@ export async function listPhotos(request, env, device, url) {
   const order = ORDER[sp.get("sort")] || ORDER.date;
   const row = await env.DB.prepare(`SELECT json_group_array(json(r)) AS j FROM (SELECT ${ROW} AS r FROM photos p WHERE ${where} ${order})`).bind(...binds).first();
   return rawJson(`{"rev":${rev},"since":${JSON.stringify(since)},"photos":${row.j}}`, { etag, "cache-control": "private, no-cache" });
+}
+
+/**
+ * GET /api/upload-batches — when each upload batch started and who uploaded it: { id: [firstUploadedAt, who] }, for the
+ * upload-order dividers. The names stay hidden from view-only links. ETag'd on the global rev.
+ */
+export async function uploadBatches(request, env, device) {
+  const rev = await getRev(env);
+  const etag = `W/"ub1-${rev}-${!!device.viewer}"`;
+  if (request.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers: { etag } });
+  const { results } = await env.DB.prepare(`SELECT p.batch_id AS id, MIN(p.uploaded_at) AS at, MIN(d.name) AS who
+    FROM photos p LEFT JOIN devices d ON d.id = p.uploaded_by WHERE p.batch_id IS NOT NULL GROUP BY p.batch_id`).all();
+  const batches = {};
+  for (const r of results) batches[r.id] = [r.at, device.viewer ? null : r.who || null];
+  return json({ batches }, { headers: { etag, "cache-control": "private, no-cache" } });
 }
 
 /** GET /api/rev — cheap poll for live updates. */
