@@ -14,6 +14,7 @@ import * as family from "./family.js";
 import * as dupes from "./dupes.js";
 import * as coll from "./collections.js";
 import * as share from "./share.js";
+import * as access from "./access.js";
 import { manifestResponse, iconResponse } from "./webapp.js";
 import { boot, siteInfo, meInfo } from "./boot.js";
 
@@ -130,6 +131,8 @@ const routes = [
 
   ["GET", /^\/api\/admin\/devices$/, ({ env, device }) => admin.listDevices(env, device)],
   ["POST", /^\/api\/admin\/devices\/([0-9a-f]+)$/, ({ request, env, device }, id) => admin.deviceAction(request, env, device, id)],
+  ["GET", /^\/api\/admin\/access$/, ({ env, device }) => access.listAccess(env, device)],
+  ["POST", /^\/api\/admin\/access\/([0-9a-f]+)$/, ({ request, env, device }, id) => access.decideAccess(request, env, device, id)],
   ["GET", /^\/api\/admin\/edits$/, ({ env, device, url }) => admin.listEdits(env, device, url)],
   ["POST", /^\/api\/admin\/edits\/(\d+)\/revert$/, ({ env, device }, id) => admin.revertEdit(env, device, Number(id))],
   ["GET", /^\/api\/admin\/settings$/, ({ env, device }) => admin.getSettings(env, device)],
@@ -152,6 +155,9 @@ async function handleApi(request, env, ctx, url) {
   // Public (no sign-in): what the sign-in page and "How this site works" need. upload_exif: whether uploads keep the camera's date and location.
   if (url.pathname === "/api/site" && method === "GET") return json(await siteInfo(env));
   if (url.pathname === "/api/login" && method === "POST") return login(request, env);
+  // Public: ask to be let in without the password (when the admin has turned that on), and check how the request stands.
+  if (url.pathname === "/api/access/request" && method === "POST") return access.requestAccessRoute(request, env);
+  if (url.pathname === "/api/access/status" && method === "GET") return access.accessStatus(request, env);
   if (url.pathname === "/api/logout" && method === "POST") return logout(request);
   // Public: the installable app's manifest and icons (browsers fetch them without the cookie), and the iPhone Shortcut.
   if (url.pathname === "/api/app/manifest.webmanifest" && method === "GET") return manifestResponse(env);

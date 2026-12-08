@@ -1,6 +1,6 @@
 // Admin: devices, the edit log, trust and revert, trash, settings, search index.
 import { HttpError, json, body, placeholders } from "./util.js";
-import { requireAdmin, forgetSetting, viewMode, uploadMode, uploadExif, warmup, midSpec, MID_EDGES, MID_QUALITIES } from "./auth.js";
+import { requireAdmin, forgetSetting, viewMode, uploadMode, uploadExif, warmup, requestAccess, midSpec, MID_EDGES, MID_QUALITIES } from "./auth.js";
 import { recomputePhotos, recomputePeople, applyPhotoEdits, ftsStatements, bumpRev } from "./edits.js";
 import { recomputeFaces } from "./faces.js";
 import { recomputePoints } from "./points.js";
@@ -18,7 +18,7 @@ export async function listDevices(env, device) {
       (SELECT COUNT(*) FROM edits e WHERE e.device_id = d.id AND e.status = 'provisional') AS provisional,
       (SELECT COUNT(*) FROM edits e WHERE e.device_id = d.id AND e.status = 'reverted') AS reverted,
       (SELECT COUNT(*) FROM photos p WHERE p.uploaded_by = d.id) AS uploads
-    FROM devices d ORDER BY d.last_seen DESC`).all();
+    FROM devices d WHERE d.status NOT IN ('requested', 'denied') ORDER BY d.last_seen DESC`).all();
   return json({ devices: results, me: device.id });
 }
 
@@ -132,7 +132,7 @@ export async function revertEdit(env, device, id) {
 export async function getSettings(env, device) {
   requireAdmin(device);
   const { results } = await env.DB.prepare("SELECT key, value FROM settings").all();
-  return json({ ...Object.fromEntries(results.map((r) => [r.key, r.value])), view_mode: await viewMode(env), upload_mode: await uploadMode(env), upload_exif: await uploadExif(env), warmup: await warmup(env), mid: await midSpec(env) });
+  return json({ ...Object.fromEntries(results.map((r) => [r.key, r.value])), view_mode: await viewMode(env), upload_mode: await uploadMode(env), upload_exif: await uploadExif(env), warmup: await warmup(env), request_access: await requestAccess(env), mid: await midSpec(env) });
 }
 
 export async function putSettings(request, env, device) {
@@ -143,7 +143,7 @@ export async function putSettings(request, env, device) {
     if (!["auto", "manual"].includes(trust_mode)) throw new HttpError(400, "trust_mode must be auto or manual");
     await env.DB.prepare("UPDATE settings SET value = ? WHERE key = 'trust_mode'").bind(trust_mode).run();
   }
-  const choices = { view_mode: ["link", "public"], upload_mode: ["allowed", "everyone"], upload_exif: ["ignore", "use"], warmup: ["off", "on"], mid_edge: MID_EDGES, mid_quality: MID_QUALITIES };
+  const choices = { view_mode: ["link", "public"], upload_mode: ["allowed", "everyone"], upload_exif: ["ignore", "use"], warmup: ["off", "on"], request_access: ["off", "on"], mid_edge: MID_EDGES, mid_quality: MID_QUALITIES };
   for (const [key, allowed] of Object.entries(choices)) {
     if (b[key] === undefined) continue;
     if (!allowed.includes(b[key])) throw new HttpError(400, `${key} must be ${allowed.join(" or ")}`);
