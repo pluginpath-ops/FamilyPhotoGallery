@@ -22,30 +22,33 @@ test("phone viewer: the edit panel is capped to the dynamic viewport and scrolls
   assert.match(css, /\.lb-info \{[^}]*overflow-y: auto/);
 });
 
-test("phone viewer: Edit sits beside the prompts over the photo (no bar), prompts scroll sideways, Download is not in the top bar", () => {
+test("phone viewer: Edit sits beside the prompts over the photo (no bar), prompts scroll sideways, and the top bar has no Download", () => {
   assert.match(block("\\.lb-caption"), /position: absolute/);
   assert.match(block("\\.lb-caption"), /background: none/);
   assert.match(block("\\.lb-facts"), /flex-wrap: nowrap/);
   assert.match(block("\\.lb-facts"), /overflow-x: auto/);
   assert.match(block("\\.lb-fact"), /rgba\(0,0,0,\.5\)/);
   assert.match(block("\\.lb-edit-cap"), /display: inline-flex/);
-  assert.match(block("\\.lb-top \\.lb-edit, \\.lb-top \\.lb-dl"), /display: none/);
+  assert.match(block("\\.lb-top \\.lb-edit"), /display: none/);
+  assert.doesNotMatch(readFileSync(new URL("../public/js/lightbox.js", import.meta.url), "utf8"), /lb-dl/); // Download is under Other sizes, on every screen
 });
 
 test("phone viewer: a top-right button hides everything but itself and the close button", () => {
   assert.match(block("\\.lb-bare-btn"), /display: inline-flex/);
   assert.match(phone, /\.lb\.lb-bare \.lb-top > :not\(:first-child\):not\(\.spacer\):not\(\.lb-bare-btn\)/);
-  assert.match(css, /\.lb-edit-cap, \.lb-bare-btn, \.info \.dl-more \{ display: none; \}/); // desktop: none of these
+  assert.match(css, /\.lb-edit-cap, \.lb-bare-btn \{ display: none; \}/); // desktop: none of these
 });
 
-test("phone edit pane: Rotate/Delete follow Albums, then Other sizes, around-then strips, and Requests last", () => {
-  const order = (sel) => Number(/order: (\d+)/.exec(block(sel))?.[1] ?? NaN);
+test("edit pane, on every screen: Rotate/Delete follow Albums, then Other sizes, around-then strips, and Requests last", () => {
+  const shared = css.replace(/^@media[^\n]*\{\n[\s\S]*?\n\}\n/gm, ""); // outside every media query: the same on phones, desktops and sideways
+  const rule = (sel) => [...shared.matchAll(new RegExp(`^${sel} \\{([^}]*)\\}`, "gm"))].map((m) => m[1]).join(" ");
+  const order = (sel) => Number(/order: (\d+)/.exec(rule(sel))?.[1] ?? NaN);
   assert.ok(order("\\.info \\.tool-group") < order("\\.info \\.dl-more"));
   assert.ok(order("\\.info \\.dl-more") < order("\\.info \\.nearby"));
   assert.ok(order("\\.info \\.nearby") < order("\\.info \\.meta"));
   assert.ok(order("\\.info \\.meta") < order("\\.info \\.requests-field"));
-  assert.match(block("\\.info-actions"), /display: contents/);
-  assert.match(block("\\.info-actions \\.dl"), /display: none/);
+  assert.match(rule("\\.info-actions"), /display: contents/);
+  assert.doesNotMatch(readFileSync(new URL("../public/js/editor.js", import.meta.url), "utf8"), /downloadButtons|"Download"\), h\("a\.link"/); // one set of buttons, not a second one for wide screens
 });
 
 test("the pane builds the Other sizes block and the lightbox the hide button", () => {

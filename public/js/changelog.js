@@ -2,6 +2,13 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 30, date: "2026-12-08", title: "One edit panel on every screen",
+    items: [
+      "On a computer, and on a phone turned sideways, the edit panel now has the same order and buttons as on an upright phone: Albums, Rotate and Delete, Other sizes (Download, View Orig. and View HD, each with its file size), the Taken and Uploaded around then strips, History, and Requests last.",
+      "The Download button at the top of the photo is gone; Download is under Other sizes. People who only have a view-only link get Other sizes too.",
+    ],
+  },
+  {
     id: 29, date: "2026-12-08", title: "Photos of a whole branch of the family",
     items: [
       "On the Map and Family view, Select lets you tap people to build a group, then Show photos opens the gallery with any of them. Add someone's descendants, ancestors, brothers and sisters, or whole family in one tap, and see how many people and photos that is before you open it.",

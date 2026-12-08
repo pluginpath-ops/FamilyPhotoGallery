@@ -271,7 +271,7 @@ body.has-selbar { --bottom-h: 0px; }
 .lb.info-open .lb-info { display: block; }
 .lb.info-open .lb-caption { display: none; }
 .lb-sheet-head { display: none; }
-.lb-edit-cap, .lb-bare-btn, .info .dl-more { display: none; } /* phones only (below) */
+.lb-edit-cap, .lb-bare-btn { display: none; } /* phones only (below) */
 @media (hover: none) { .lb-nav { display: none; } }
 /* Desktop and landscape: the prompts stack down the right-hand side, right-aligned (Edit is up there too), and leave the bottom of the picture clear. */
 @media (min-width: 861px), (orientation: landscape) {
@@ -312,7 +312,7 @@ body.has-selbar { --bottom-h: 0px; }
   .lb-info { scroll-padding-top: 4.5rem; scroll-padding-bottom: 1rem; }
   .lb-sheet-head { padding-top: 0.75rem; padding-bottom: 0.5rem; }
   /* Edit moves down beside the prompts; they scroll sideways rather than wrapping to a second line. */
-  .lb-top .lb-edit, .lb-top .lb-dl { display: none; }
+  .lb-top .lb-edit { display: none; }
   .lb-edit-cap { display: inline-flex; pointer-events: auto; margin-left: 0; }
   .lb-facts { flex: 0 1 auto; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; pointer-events: auto; touch-action: pan-x; }
   .lb-facts::-webkit-scrollbar { display: none; }
@@ -322,21 +322,6 @@ body.has-selbar { --bottom-h: 0px; }
   .lb.lb-bare .lb-top { background: none; }
   .lb.lb-bare .lb-top > :not(:first-child):not(.spacer):not(.lb-bare-btn),
   .lb.lb-bare .lb-caption, .lb.lb-bare .lb-nav, .lb.lb-bare .lb-mark, .lb.lb-bare .lb-faces, .lb.lb-bare .lb-info { display: none; }
-  /* The edit pane's order: fields, Albums, Rotate/Delete, Other sizes, Taken/Uploaded around then, then the rest, Requests last. */
-  .info-actions { display: contents; }
-  .info-actions .dl { display: none; }
-  .info .dl-more { display: grid; }
-  .info .tool-group { order: 1; }
-  .info .dl-more { order: 2; }
-  .info .nearby { order: 3; }
-  .info .dupe-hint { order: 4; }
-  .info .history { order: 5; }
-  .info .meta { order: 6; }
-  .info .requests-field { order: 9; }
-  .dl-more .dl-group { flex-wrap: nowrap; gap: 0.25rem; }
-  .dl-more .dl-btn, a.button.dl-view { flex: 1 1 0; min-width: 0; padding-left: 0.25rem; padding-right: 0.25rem; white-space: nowrap; }
-  a.button.dl-view { display: inline-flex; flex-direction: column; align-items: center; line-height: 1.2; padding-top: 0.375rem; padding-bottom: 0.375rem; }
-  a.button.dl-view small { font-size: 0.75rem; opacity: .75; }
 }
 /* Short screens (a phone on its side, or the keyboard up): the panel takes nearly all of the height, so there's room to type. */
 @media (max-width: 860px) and (orientation: portrait) and (max-height: 520px) {
@@ -373,9 +358,6 @@ body.has-selbar { --bottom-h: 0px; }
 .chips input { flex: 1; min-width: 7.5rem; border: 0; padding: 0.25rem; box-shadow: none !important; background: transparent; }
 .chip { display: inline-flex; align-items: center; gap: 2px; padding: 0.1875rem 0.25rem 0.1875rem 0.625rem; border-radius: 999px; background: var(--bg-3); font-size: 0.875rem; }
 .chip button { border: 0; background: none; min-height: 0; padding: 0 0.3125rem; font-size: 1rem; line-height: 1; color: var(--fg-2); }
-.info-actions { display: grid; gap: 0.625rem; padding-top: 0.25rem; border-top: 1px solid var(--line); padding-top: 0.875rem; }
-.dl-head { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; margin-bottom: 0.375rem; }
-.dl-head .link { font-size: 0.8125rem; }
 .dl-group { display: flex; flex-wrap: wrap; gap: 0.375rem; }
 .dl-btn { display: inline-flex; flex-direction: column; align-items: center; line-height: 1.2; padding-top: 0.375rem; padding-bottom: 0.375rem; }
 .dl-btn small { font-size: 0.75rem; font-weight: 400; opacity: .75; }
@@ -388,6 +370,20 @@ body.has-selbar { --bottom-h: 0px; }
 .history li.reverted { text-decoration: line-through; opacity: .6; }
 .history li.provisional { color: var(--prov); }
 .meta { color: var(--fg-2); font-size: 0.75rem; margin: 0; }
+/* The edit pane's order, the same on phones, desktops and sideways: fields, Albums, Rotate/Delete, Other sizes, Taken/Uploaded around then, the rest, Requests last. */
+.info-actions { display: contents; }
+.info .tool-group { order: 1; }
+.info .dl-more { order: 2; }
+.info .nearby { order: 3; }
+.info .dupe-hint { order: 4; }
+.info .history { order: 5; }
+.info .meta { order: 6; }
+.info .requests-field { order: 9; }
+.dl-more .dl-group { flex-wrap: nowrap; gap: 0.25rem; }
+.dl-more .dl-btn, a.button.dl-view { flex: 1 1 0; min-width: 0; padding-left: 0.25rem; padding-right: 0.25rem; white-space: nowrap; }
+a.button.dl-view { display: inline-flex; flex-direction: column; align-items: center; line-height: 1.2; padding-top: 0.375rem; padding-bottom: 0.375rem; }
+a.button.dl-view small { font-size: 0.75rem; opacity: .75; }
+.dl-more .dl-note { display: block; margin-top: 0.25rem; }
 
 /* ---------- dialogs & toasts ---------- */
 dialog.dlg { border: 1px solid var(--line); border-radius: 14px; padding: 0; width: min(30rem, calc(100% - 1.5rem)); background: var(--bg); color: var(--fg); box-shadow: var(--shadow); }
