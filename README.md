@@ -235,6 +235,20 @@ Run the same locally with `npm run check` (add `--base origin/main` to `node scr
 
 **Branch protection (switch on by hand, once the workflow has run at least once):** GitHub → Settings → Branches → add a rule for `main`: *Require a pull request before merging*, *Require status checks to pass before merging* with **Checks** selected, and *Require branches to be up to date before merging*. The workflow doesn't change any repository setting.
 
+### Smoke-testing a deployed site
+
+CI never deploys and holds no Cloudflare credentials. Trying a commit on a real (public, throwaway-data) test site is a manual step, run from a machine that is signed in to Cloudflare with `wrangler login`; no API token is stored in GitHub. Deploy it your usual way (take a restore point, apply migrations, `wrangler deploy`), then run the read-only smoke test:
+
+```bash
+SMOKE_PASSWORD=<contributor password> npm run smoke -- --url https://<test-site> --allow-url https://<test-site> --title "<Site Title>" [--commit <sha>]
+```
+
+- `--allow-url` (or `SMOKE_ALLOWED_URL`) is the one site the script may touch. It refuses to start if `--url` has a different origin, so a typo or a pasted family-site address can't be tested by mistake. It also insists on https (plain http only for localhost).
+- `--title` (or `SMOKE_EXPECTED_TITLE`) is the title `/api/site` must return; `--no-login` skips the checks that need the password; `SMOKE_PASSWORD` is only read from the environment, never from an argument.
+- It checks: home page, site title, manifest, service worker, the icons (PNG, right size), a wrong password (must be refused), contributor sign-in, a non-empty photo list and one photo's details, upload batches, share codes, the Shortcut route, and `/api/share-upload` refusing an unauthenticated caller. It never uploads, edits or deletes a photo. Its only write: each sign-in adds a row to the site's list of devices, as any new browser would. Exit code 1 if anything fails.
+
+An agent working on this machine can run the same two steps for you; keep the test site's config, password and Cloudflare login outside this repository (it is public).
+
 ### A local copy of a real site
 
 To try a change on a real site's people, edits and family links without touching it (photos stay in its bucket, so thumbnails don't show):
