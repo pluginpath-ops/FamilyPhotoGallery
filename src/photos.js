@@ -13,6 +13,8 @@ import { whoKey } from "./collections.js";
 import { DATE_ORDER, datedAroundSql } from "./dateorder.js";
 import { betterCopyDone, openRequests } from "./requests.js";
 import { photoQuestions, askedFilter } from "./questions.js";
+import { peopleInRule, peopleInGroup } from "./family.js";
+import { ruleFromParams, hasBranches } from "../public/js/lib/group.js";
 
 /** Fit w × h in a box (same arithmetic as imaging.js drawOriented). */
 const fit = (w, h, box) => { const s = Math.min(1, box / w, box / h); return { width: Math.max(1, Math.round(w * s)), height: Math.max(1, Math.round(h * s)) }; };
@@ -75,11 +77,24 @@ async function filters(env, device, sp) {
   }
   // person=…&person=…: everyone together; with pmode=any, any of them.
   const persons = sp.getAll("person").map(Number).filter(Number.isInteger).slice(0, 50);
-  if (persons.length && sp.get("pmode") === "any") {
+  // descendants_of / ancestors_of / siblings_of / tree_of=<id> (and partners=1): a rule, worked out here from the family
+  // links, so a big branch isn't held to the 50 people above and people added later are included. Anyone matching
+  // any part of the rule (and any person= beside it) counts.
+  const rule = ruleFromParams(sp);
+  if (hasBranches(rule)) {
+    where.push(`EXISTS (SELECT 1 FROM photo_people pp WHERE pp.photo_id = p.id AND pp.person_id IN (SELECT value FROM json_each(?)))`);
+    binds.push(JSON.stringify([...(await peopleInRule(env, rule))]));
+  } else if (persons.length && sp.get("pmode") === "any") {
     where.push(`EXISTS (SELECT 1 FROM photo_people pp WHERE pp.photo_id = p.id AND pp.person_id IN (${placeholders(persons.length)}))`); binds.push(...persons);
   } else for (const id of persons) { where.push("EXISTS (SELECT 1 FROM photo_people pp WHERE pp.photo_id = p.id AND pp.person_id = ?)"); binds.push(id); }
   // group=<id>: anyone in that people group.
   for (const g of sp.getAll("group")) {
+    const ruled = await env.DB.prepare("SELECT 1 AS x FROM person_groups WHERE id = ? AND rule IS NOT NULL").bind(Number(g)).first();
+    if (ruled) { // a group with a rule: its hand-picked people and whatever the rule stands for now
+      where.push("EXISTS (SELECT 1 FROM photo_people pp WHERE pp.photo_id = p.id AND pp.person_id IN (SELECT value FROM json_each(?)))");
+      binds.push(JSON.stringify([...(await peopleInGroup(env, Number(g)))]));
+      continue;
+    }
     where.push("EXISTS (SELECT 1 FROM photo_people pp JOIN person_group_members gm ON gm.person_id = pp.person_id WHERE pp.photo_id = p.id AND gm.group_id = ?)"); binds.push(Number(g));
   }
   // newer=<id>: photos added after that one (the "new since your last visit" shortcut).
@@ -181,6 +196,16 @@ export async function listPhotos(request, env, device, url) {
   const order = ORDER[sp.get("sort")] || ORDER.date;
   const row = await env.DB.prepare(`SELECT json_group_array(json(r)) AS j FROM (SELECT ${ROW} AS r FROM photos p WHERE ${where} ${order})`).bind(...binds).first();
   return rawJson(`{"rev":${rev},"since":${JSON.stringify(since)},"photos":${row.j}}`, { etag, "cache-control": "private, no-cache" });
+}
+
+/** GET /api/photos/count?<the same filters as the list> — { n, people }: how many photos match, and how many people a group rule stands for. */
+export async function countPhotos(env, device, url) {
+  const sp = url.searchParams;
+  const { where, binds } = await filters(env, device, sp);
+  const row = await env.DB.prepare(`SELECT COUNT(*) AS n FROM photos p WHERE ${where}`).bind(...binds).first();
+  const rule = ruleFromParams(sp);
+  const people = hasBranches(rule) || rule.partners ? (await peopleInRule(env, rule)).size : null;
+  return json({ n: row.n, people }, { headers: { "cache-control": "private, no-cache" } });
 }
 
 /**

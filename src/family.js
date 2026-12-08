@@ -8,6 +8,7 @@ import { HttpError, json, body, placeholders, parseJson, cachedResponse, forgetC
 import { bumpRev, editStatus, checkRate, recomputePeople } from "./edits.js";
 import { requireAdmin } from "./auth.js";
 import { indexLinks, parentLinkProblem, orderPair, KINDS, SUBTYPES, lifeDate } from "../public/js/lib/family.js";
+import { resolveRule, cleanRule } from "../public/js/lib/group.js";
 
 export const FAMILY_MS = 5 * 60_000;
 const PERSON_FIELDS = ["born", "died", "sex", "in_tree"];
@@ -335,4 +336,26 @@ export async function undoImport(request, env, device) {
   await recomputePeople(env, people);
   const left = await db.prepare("SELECT COUNT(*) AS n FROM edits WHERE batch = ? AND status != 'reverted'").bind(batch).first();
   return json({ remaining: left.n });
+}
+
+// ---------- groups as rules (issue #20; the same groups serve alerts, issue #6) ----------
+/** The live parent, partner and friend links as an index, for working out a rule. One query. */
+export async function linkIndex(env) {
+  const { results } = await env.DB.prepare(`SELECT r.id, r.kind, r.a, r.b FROM relations r
+    JOIN people pa ON pa.id = r.a AND pa.hidden = 0 JOIN people pb ON pb.id = r.b AND pb.hidden = 0 WHERE r.live = 1`).all();
+  return indexLinks(results.map((r) => [r.id, r.kind, r.a, r.b]));
+}
+
+/** Everyone a rule stands for right now: a Set of person ids (resolveRule, with the links read from the database). */
+export async function peopleInRule(env, rule) {
+  const r = cleanRule(rule);
+  return r ? resolveRule(r.branches.length || r.partners ? await linkIndex(env) : indexLinks([]), r) : new Set();
+}
+
+/** Everyone in a saved people group: its hand-picked people plus whatever its rule stands for. null if there is no such group. */
+export async function peopleInGroup(env, groupId) {
+  const g = await env.DB.prepare("SELECT rule FROM person_groups WHERE id = ?").bind(groupId).first();
+  if (!g) return null;
+  const { results } = await env.DB.prepare("SELECT person_id FROM person_group_members WHERE group_id = ?").bind(groupId).all();
+  return peopleInRule(env, { ...parseJson(g.rule, {}), people: results.map((r) => r.person_id) });
 }
