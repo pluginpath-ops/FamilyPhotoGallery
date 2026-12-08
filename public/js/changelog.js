@@ -2,11 +2,20 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
-    id: 29, date: "2026-12-08", title: "Ask to be let in",
+    id: 30, date: "2026-12-08", title: "Ask to be let in",
     items: [
       "If the admin turns it on, the sign-in page has a Request access button beside the password. Give your name and a short note (no email needed) and wait: this page lets you in as soon as the admin says yes.",
       "The admin chooses how much each person can do: only look at the photos, add names and info, or also upload. Until then you can't see anything private.",
       "Nothing changes on a site until the admin turns this on.",
+    ],
+  },
+  {
+    id: 29, date: "2026-12-08", title: "Photos of a whole branch of the family",
+    items: [
+      "On the Map and Family view, Select lets you tap people to build a group, then Show photos opens the gallery with any of them. Add someone's descendants, ancestors, brothers and sisters, or whole family in one tap, and see how many people and photos that is before you open it.",
+      "Without Select, a person's panel now has links to photos of them and their descendants, ancestors, brothers and sisters or whole family. Partners are left out unless you tick Include partners.",
+      "Save group keeps a selection under a name (People page and Filters). Branches are kept up to date: people added to the tree later are included.",
+      "Your selection is still there when you come back from the gallery.",
     ],
   },
   {
