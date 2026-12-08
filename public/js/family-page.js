@@ -8,6 +8,7 @@ import { focusLayout, overview, treeDots, partnersInOrder, CW, CH } from "./lib/
 import { editFamilyDialog } from "./family-edit.js";
 import { editPerson } from "./people-page.js";
 import { groupDialog } from "./collections.js";
+import { Gesture, MIN_K, MAX_K } from "./lib/gesture.js";
 import { resolveRule, ruleQuery, isEmptyRule, branchLabel, BRANCHES } from "./lib/group.js";
 
 const NS = "http://www.w3.org/2000/svg";
@@ -110,41 +111,39 @@ export async function renderFamilyPage(view) {
   function zoomBy(f, cx, cy) {
     const r = svg.getBoundingClientRect();
     cx ??= r.width / 2; cy ??= r.height / 2;
-    const nk = Math.min(3, Math.max(0.08, k * f));
+    const nk = Math.min(MAX_K, Math.max(MIN_K, k * f));
     tx = cx - ((cx - tx) * nk) / k; ty = cy - ((cy - ty) * nk) / k; k = nk;
     apply();
   }
-  const pointers = new Map();
-  let drag = null, moved = false, pinch = null;
+  // Fingers and mouse: lib/gesture.js keeps the pan and pinch (re-based whenever a finger comes or goes, so nothing jumps)
+  // and brings the drawing back on screen when the last one lets go.
+  const gesture = new Gesture({
+    get: () => ({ k, tx, ty }),
+    set: (v) => { k = v.k; tx = v.tx; ty = v.ty; apply(); },
+    size: () => { const r = svg.getBoundingClientRect(); return r.width && r.height ? { w: r.width, h: r.height } : null; },
+    box: () => box,
+  });
+  const at = (e) => { const r = svg.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
   svg.addEventListener("pointerdown", (e) => {
-    pointers.set(e.pointerId, [e.clientX, e.clientY]);
-    if (pointers.size === 1) { drag = { x: e.clientX, y: e.clientY, tx, ty }; moved = false; }
-    else if (pointers.size === 2) { const [a, b] = [...pointers.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), k }; }
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    gesture.down(e.pointerId, ...at(e));
   });
   svg.addEventListener("pointermove", (e) => {
-    if (!pointers.has(e.pointerId)) return;
-    pointers.set(e.pointerId, [e.clientX, e.clientY]);
-    if (pinch && pointers.size === 2) {
-      const [a, b] = [...pointers.values()];
-      const r = svg.getBoundingClientRect();
-      zoomBy((pinch.k * Math.hypot(a[0] - b[0], a[1] - b[1])) / pinch.d / k, (a[0] + b[0]) / 2 - r.left, (a[1] + b[1]) / 2 - r.top);
-      moved = true;
-    } else if (drag) {
-      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-      if (Math.abs(dx) + Math.abs(dy) > 4) { moved = true; svg.setPointerCapture?.(e.pointerId); }
-      if (moved) { tx = drag.tx + dx; ty = drag.ty + dy; apply(); }
-    }
+    const was = gesture.moved;
+    gesture.move(e.pointerId, ...at(e));
+    if (!was && gesture.moved && gesture.pointers.size === 1) svg.setPointerCapture?.(e.pointerId); // a drag keeps following the finger off the drawing
   });
-  const up = (e) => { pointers.delete(e.pointerId); if (pointers.size < 2) pinch = null; if (!pointers.size) drag = null; };
-  svg.addEventListener("pointerup", up);
-  svg.addEventListener("pointercancel", up);
+  const up = (e) => gesture.up(e.pointerId);
+  for (const t of ["pointerup", "pointercancel", "lostpointercapture"]) svg.addEventListener(t, up);
+  window.addEventListener("blur", () => gesture.reset());
   svg.addEventListener("wheel", (e) => {
     e.preventDefault();
     const r = svg.getBoundingClientRect();
     zoomBy(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)), e.clientX - r.left, e.clientY - r.top);
+    gesture.settle();
   }, { passive: false });
   // A click that was really a drag isn't a click.
-  const clickable = (fn) => (e) => { if (moved) { moved = false; return; } e.stopPropagation(); fn(e); };
+  const clickable = (fn) => (e) => { if (gesture.moved) { gesture.moved = false; return; } e.stopPropagation(); fn(e); };
 
   // ---- drawing ----
   function avatar(id, x, y, size, round) {

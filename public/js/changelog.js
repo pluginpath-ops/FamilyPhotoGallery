@@ -2,6 +2,13 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 33, date: "2026-12-09", title: "Smoother pinch zoom",
+    items: [
+      "On a phone, pinching the Map or Family view no longer jumps when you lift your fingers. The drawing stays under your fingers while you zoom, and lifting one finger carries on as a drag.",
+      "You can't lose the drawing off the screen any more; Fit still brings it all back.",
+    ],
+  },
+  {
     id: 32, date: "2026-12-09", title: "One scroll on the family pages",
     items: [
       "On a phone, the Map and Family view now fit the screen exactly. The page no longer scrolls on top of the panel under the drawing, so the group buttons at the bottom of Select mode are easy to reach.",
