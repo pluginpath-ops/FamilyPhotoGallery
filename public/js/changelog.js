@@ -2,6 +2,14 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 32, date: "2026-12-09", title: "One scroll on the family pages",
+    items: [
+      "On a phone, the Map and Family view now fit the screen exactly. The page no longer scrolls on top of the panel under the drawing, so the group buttons at the bottom of Select mode are easy to reach.",
+      "In Select mode, the count and the Show photos, Save group and Clear buttons stay in view while you scroll the rest of the panel.",
+      "Turned on its side, a phone shows the panel beside the drawing.",
+    ],
+  },
+  {
     id: 31, date: "2026-12-08", title: "Ask to be let in",
     items: [
       "If the admin turns it on, the sign-in page has a Request access button beside the password. Give your name and a short note (no email needed) and wait: this page lets you in as soon as the admin says yes.",
