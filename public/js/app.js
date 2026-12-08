@@ -266,7 +266,7 @@ function renderChips(params) {
   if (ruled || persons.length > 1) chips.push(h("button.fchip.add-chip", { type: "button", title: "Keep this selection as a named group", onclick: async () => {
     if (await groupDialog(null, persons.map(Number), ruleFromParams(params))) toast("Group saved. Find it on the People page and in Filters."); } }, "Save as group"));
   // With two or more people: all of them together, or any of them.
-  if (persons.length > 1 && !ruled) chips.push(h("button.fchip.mode-chip", { type: "button", title: "Switch between photos with all of them and photos with any of them",
+  if (persons.length + BRANCHES.reduce((n, k) => n + params.getAll(PARAM[k]).length, 0) > 1) chips.push(h("button.fchip.mode-chip", { type: "button", title: "Switch between photos with all of them and photos with any of them",
     onclick: () => setParams({ pmode: any ? null : "any" }) }, any ? "Any of them ⇄" : "All together ⇄"));
   if (persons.length) chips.push(h("button.fchip.add-chip", { type: "button", onclick: () => addPersonDialog(persons) }, "+ Add person"));
   // One person: rename them (or fix their aliases) right here. Merged or deleted: drop the filter.
@@ -377,7 +377,7 @@ async function filtersDialog() {
   [{ label: "Clear all", value: "clear" }, { label: "Cancel", value: false }, { label: "Show photos", value: true, primary: true }]);
   if (r === "clear") return setParams({ person: null, pmode: null, descendants_of: null, ancestors_of: null, siblings_of: null, tree_of: null, partners: null, group: null, album: null, starred: null, down: null, requests: null, asked: null, with: null, place: null, when: null, dnear: null, added: null, tag: null, decade: null, needs: null, q: null });
   if (r !== true) return;
-  setParams({ person: people.map((p) => p.id), pmode: people.length > 1 ? modeSel.value || null : null, group: groupSel.value || null, album: albumSel.value || null,
+  setParams({ person: people.map((p) => p.id), pmode: people.length + BRANCHES.reduce((n, k) => n + params.getAll(PARAM[k]).length, 0) > 1 ? modeSel.value || null : null, group: groupSel.value || null, album: albumSel.value || null,
     starred: starSel.value || null, down: downSel.value || null, with: withSel.value || null, place: placeSel.value || null,
     when: parseWhen(whenIn.value) ? whenIn.value.trim() : null, added: addedSel.value || null });
 }

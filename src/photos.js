@@ -13,7 +13,7 @@ import { whoKey } from "./collections.js";
 import { DATE_ORDER, datedAroundSql } from "./dateorder.js";
 import { betterCopyDone, openRequests } from "./requests.js";
 import { photoQuestions, askedFilter } from "./questions.js";
-import { peopleInRule, peopleInGroup } from "./family.js";
+import { peopleInRule, peopleClauses, peopleInGroup } from "./family.js";
 import { ruleFromParams, hasBranches } from "../public/js/lib/group.js";
 
 /** Fit w × h in a box (same arithmetic as imaging.js drawOriented). */
@@ -78,12 +78,15 @@ async function filters(env, device, sp) {
   // person=…&person=…: everyone together; with pmode=any, any of them.
   const persons = sp.getAll("person").map(Number).filter(Number.isInteger).slice(0, 50);
   // descendants_of / ancestors_of / siblings_of / tree_of=<id> (and partners=1): a rule, worked out here from the family
-  // links, so a big branch isn't held to the 50 people above and people added later are included. Anyone matching
-  // any part of the rule (and any person= beside it) counts.
+  // links, so a big branch isn't held to the 50 people above and people added later are included. Each branch and each
+  // person= is one part: with pmode=any a photo needs someone from any part, otherwise someone from every part.
   const rule = ruleFromParams(sp);
   if (hasBranches(rule)) {
-    where.push(`EXISTS (SELECT 1 FROM photo_people pp WHERE pp.photo_id = p.id AND pp.person_id IN (SELECT value FROM json_each(?)))`);
-    binds.push(JSON.stringify([...(await peopleInRule(env, rule))]));
+    const parts = rule.any ? [await peopleInRule(env, rule)] : await peopleClauses(env, rule);
+    for (const set of parts) {
+      where.push(`EXISTS (SELECT 1 FROM photo_people pp WHERE pp.photo_id = p.id AND pp.person_id IN (SELECT value FROM json_each(?)))`);
+      binds.push(JSON.stringify([...set]));
+    }
   } else if (persons.length && sp.get("pmode") === "any") {
     where.push(`EXISTS (SELECT 1 FROM photo_people pp WHERE pp.photo_id = p.id AND pp.person_id IN (${placeholders(persons.length)}))`); binds.push(...persons);
   } else for (const id of persons) { where.push("EXISTS (SELECT 1 FROM photo_people pp WHERE pp.photo_id = p.id AND pp.person_id = ?)"); binds.push(id); }

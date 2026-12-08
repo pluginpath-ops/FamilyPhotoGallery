@@ -45,11 +45,11 @@ let unmount = null;
 // (and, kept in sessionStorage, after a reload). A rule: the people picked by hand, whole branches, and partners.
 const KEEP = "fpg-family-pick";
 const pick = (() => {
-  const fresh = { on: false, anchor: null, people: [], branches: [], partners: false };
+  const fresh = { on: false, anchor: null, people: [], branches: [], partners: false, any: true };
   try { return { ...fresh, ...JSON.parse(sessionStorage.getItem(KEEP) || "{}") }; } catch { return fresh; }
 })();
 const keepPick = () => { try { sessionStorage.setItem(KEEP, JSON.stringify(pick)); } catch {} };
-const pickRule = () => ({ people: pick.people, branches: pick.branches, partners: pick.partners });
+const pickRule = () => ({ people: pick.people, branches: pick.branches, partners: pick.partners, any: pick.any });
 const BRANCH_WORDS = { descendants: "Descendants", ancestors: "Ancestors", siblings: "Brothers and sisters", tree: "Whole family" };
 const plural = (n, one, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 
@@ -66,7 +66,7 @@ export async function renderFamilyPage(view) {
   const findList = h("div.fe-results.family-find-results");
   const views = peopleViews(null, () => sel ?? state.familyLast);
   const title = h("h1", "People");
-  const selectBtn = h("button.select-toggle", { type: "button", "aria-pressed": "false", title: "Tap people to pick them, then see the photos with any of them", onclick: () => setSelecting(!pick.on) }, "Select");
+  const selectBtn = h("button.select-toggle", { type: "button", "aria-pressed": "false", title: "Tap people to pick them, then see their photos", onclick: () => setSelecting(!pick.on) }, "Select");
   const page = h("div.page.family-page",
     h("div.family-bar", title, views, h("div.family-tools", h("div.family-find", find, findList), selectBtn,
       h("div.family-zoom", h("button", { type: "button", title: "Fit the whole drawing on screen", onclick: () => fit() }, "Fit"), h("button", { type: "button", title: "Zoom out", "aria-label": "Zoom out", onclick: () => zoomBy(1 / 1.3) }, "−"), h("button", { type: "button", title: "Zoom in", "aria-label": "Zoom in", onclick: () => zoomBy(1.3) }, "+")))),
@@ -389,6 +389,7 @@ export async function renderFamilyPage(view) {
     pick.people = (g.members || []).filter((id) => people.has(id));
     pick.branches = (g.rule?.branches || []).filter((b) => people.has(b.of));
     pick.partners = !!g.rule?.partners;
+    pick.any = true; // a saved group is "anyone in it"
     pick.anchor = pick.branches[0]?.of ?? pick.people[0] ?? pick.anchor;
     changed(`“${g.name}” loaded`);
   }
@@ -417,6 +418,9 @@ export async function renderFamilyPage(view) {
       h("div.row-buttons.pk-opts",
         anchor ? [h("span.muted.small", `Add for ${personName(anchor).split(" ")[0]}:`), BRANCHES.map((k) => has(k) ? h("button.small", { type: "button", title: `${BRANCH_WORDS[k]} of ${personName(anchor)}`, disabled: pick.branches.some((b) => b.k === k && b.of === anchor), onclick: () => addBranch(k, anchor) }, BRANCH_WORDS[k]) : null)] : null,
         h("label.inline.partners-opt", h("input", { type: "checkbox", checked: pick.partners, onchange: (e) => { pick.partners = e.target.checked; changed(pick.partners ? "Partners included" : "Partners left out"); } }), "Include partners")),
+      pick.branches.length + pick.people.length > 1 ? h("div.seg.pk-mode", { role: "group", "aria-label": "Photos with" },
+        [[true, "Any of them"], [false, "All together"]].map(([v, label]) => h("button.seg-btn", { type: "button", "aria-pressed": String(pick.any === v), class: pick.any === v ? "on" : "", title: v ? "Photos with anyone picked" : "Photos with someone from every person and branch picked",
+          onclick: () => { pick.any = v; changed(`${label}`); } }, label))) : null,
       pick.branches.length || pick.people.length ? h("div.pk-chips", pick.branches.map((b, i) => chip(branchLabel(b, personName), () => { pick.branches.splice(i, 1); changed("Branch removed"); })),
         pick.people.map((id) => chip(personName(id), () => togglePick(id)))) : null,
       groups.length ? h("label.field.small", h("span.lbl", "Start from a saved group"), h("select", { onchange: (e) => { const g = groups.find((x) => String(x.id) === e.target.value); if (g) loadGroup(g); e.target.value = ""; } },

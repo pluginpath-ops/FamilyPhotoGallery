@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { testDb } from "./d1.mjs";
 import { indexLinks } from "../public/js/lib/family.js";
-import { resolveRule, branchPeople, familyOf, ruleFromParams, ruleToParams, ruleQuery, cleanRule, branchLabel } from "../public/js/lib/group.js";
+import { resolveRule, ruleClauses, branchPeople, familyOf, ruleFromParams, ruleToParams, ruleQuery, cleanRule, branchLabel } from "../public/js/lib/group.js";
 import { listPhotos, countPhotos } from "../src/photos.js";
 import { createGroup, editGroup, computeCollections } from "../src/collections.js";
 import { peopleInGroup } from "../src/family.js";
@@ -43,11 +43,14 @@ test("a rule is the hand-picked people and the branches together, with partners 
 
 test("a rule round-trips through gallery parameters, and bad input is dropped", () => {
   const rule = { people: [3, 4], branches: [{ k: "descendants", of: 1 }, { k: "tree", of: 2 }], partners: true };
-  const q = ruleQuery(rule);
+  const q = ruleQuery({ ...rule, any: true });
   assert.equal(q, "person=3&person=4&descendants_of=1&tree_of=2&partners=1&pmode=any");
-  assert.deepEqual(ruleFromParams(new URLSearchParams(q)), rule);
+  assert.deepEqual(ruleFromParams(new URLSearchParams(q)), { ...rule, any: true });
+  assert.equal(ruleQuery({ ...rule, any: false }), "person=3&person=4&descendants_of=1&tree_of=2&partners=1"); // all together is the default
+  assert.equal(ruleQuery({ people: [], branches: [{ k: "tree", of: 2 }], any: true }), "tree_of=2"); // one part: no mode
   assert.deepEqual(ruleToParams({ people: [5], branches: [], partners: false }), [["person", 5]]); // one person: a plain filter
-  assert.deepEqual(ruleFromParams(new URLSearchParams("descendants_of=abc&descendants_of=7&person=0&person=x&partners=0")), { people: [], branches: [{ k: "descendants", of: 7 }], partners: false });
+  assert.deepEqual(ruleClauses(ix, { people: [P.Lone], branches: [{ k: "siblings", of: P.Dan }], partners: true }).map(ids), [["Lone"], ["Cat", "Dan", "Fay", "Zed"]]); // one set per part
+  assert.deepEqual(ruleFromParams(new URLSearchParams("descendants_of=abc&descendants_of=7&person=0&person=x&partners=0")), { people: [], branches: [{ k: "descendants", of: 7 }], partners: false, any: false });
   assert.equal(cleanRule({ branches: [{ k: "bogus", of: 1 }, { k: "tree", of: "x" }] }), null);
   assert.deepEqual(cleanRule({ people: ["2", 2, 3.5], branches: [{ k: "siblings", of: "4" }], partners: 1 }), { people: [2], branches: [{ k: "siblings", of: 4 }], partners: true });
   assert.equal(branchLabel({ k: "tree", of: 1 }, () => "Ann"), "Ann's family");
@@ -84,11 +87,18 @@ test("the gallery filters by descendants, ancestors, siblings and tree, and coun
   assert.deepEqual((await list(`siblings_of=${P.Dan}`)).sort(), [cat, zed].sort());
   assert.deepEqual((await list(`tree_of=${P.Cat}`)).sort(), [a, cat, eve, zed].sort()); // blood family: Fay is a partner, so not yet
   assert.deepEqual((await list(`tree_of=${P.Cat}&partners=1`)).sort(), [a, cat, eve, fay, zed].sort());
-  assert.deepEqual((await list(`descendants_of=${P.Cat}&person=${P.Lone}`)).sort(), [cat, eve, lone].sort()); // beside a hand-picked person
+  assert.deepEqual((await list(`descendants_of=${P.Cat}&person=${P.Lone}&pmode=any`)).sort(), [cat, eve, lone].sort()); // beside a hand-picked person
   assert.deepEqual(await list(`descendants_of=999`), []);
   assert.deepEqual(await count(`descendants_of=${P.Cat}`), { n: 2, people: 2 });
   assert.deepEqual(await count(`tree_of=${P.Ann}&partners=1`), { n: 5, people: 7 });
   assert.deepEqual(await count(`person=${P.Ivy}`), { n: 1, people: null });
+  // All together (the default with several parts): someone from every part, in one photo or across them.
+  const both = photoOf("Eve", "Dan"), ann2 = photoOf("Ann", "Zed");
+  assert.deepEqual((await list(`descendants_of=${P.Cat}&siblings_of=${P.Dan}`)).sort(), [cat, both].sort()); // Cat is in both sets; Eve and Dan are one from each
+  assert.deepEqual((await list(`descendants_of=${P.Cat}&siblings_of=${P.Dan}&pmode=any`)).sort(), [cat, eve, zed, both, ann2].sort());
+  assert.deepEqual(await list(`person=${P.Eve}&person=${P.Dan}`), [both]);
+  assert.deepEqual((await list(`descendants_of=${P.Ann}&person=${P.Zed}`)).sort(), [zed, ann2].sort()); // Zed is both a person and one of Ann's descendants
+  assert.deepEqual(await list(`descendants_of=${P.Cat}&person=${P.Lone}`), []); // nobody is in a photo with both a Cat-descendant and Lone
   assert.ok(none);
 });
 

@@ -8,7 +8,7 @@ import { HttpError, json, body, placeholders, parseJson, cachedResponse, forgetC
 import { bumpRev, editStatus, checkRate, recomputePeople } from "./edits.js";
 import { requireAdmin } from "./auth.js";
 import { indexLinks, parentLinkProblem, orderPair, KINDS, SUBTYPES, lifeDate } from "../public/js/lib/family.js";
-import { resolveRule, cleanRule } from "../public/js/lib/group.js";
+import { resolveRule, ruleClauses, cleanRule } from "../public/js/lib/group.js";
 
 export const FAMILY_MS = 5 * 60_000;
 const PERSON_FIELDS = ["born", "died", "sex", "in_tree"];
@@ -350,6 +350,12 @@ export async function linkIndex(env) {
 export async function peopleInRule(env, rule) {
   const r = cleanRule(rule);
   return r ? resolveRule(r.branches.length || r.partners ? await linkIndex(env) : indexLinks([]), r) : new Set();
+}
+
+/** A rule as its separate parts (one Set per person and per branch), for "all together". */
+export async function peopleClauses(env, rule) {
+  const r = cleanRule(rule);
+  return r ? ruleClauses(await linkIndex(env), r) : [];
 }
 
 /** Everyone in a saved people group: its hand-picked people plus whatever its rule stands for. null if there is no such group. */

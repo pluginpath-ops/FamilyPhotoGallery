@@ -38,25 +38,38 @@ export function resolveRule(ix, rule, exists = () => true) {
   return out;
 }
 
+/**
+ * The rule as separate parts: each hand-picked person and each branch is one Set (partners added to each when asked).
+ * "Any of them" is the union of the parts (resolveRule); "all together" needs someone from every part in the photo.
+ */
+export function ruleClauses(ix, rule, exists = () => true) {
+  const parts = [...(rule?.people || []).map((id) => new Set([id])), ...(rule?.branches || []).map((b) => branchPeople(ix, b))];
+  return parts.map((set) => {
+    if (rule?.partners) for (const x of [...set]) for (const p of partnersOf(ix, x)) set.add(p);
+    for (const x of set) if (!exists(x)) set.delete(x);
+    return set;
+  });
+}
+
 /** True when a rule has a branch (so it can't be sent as a plain person list). */
 export const hasBranches = (rule) => !!rule?.branches?.length;
 export const isEmptyRule = (rule) => !rule || (!rule.people?.length && !rule.branches?.length);
 
 const ints = (a) => [...new Set((a || []).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
 
-/** A rule from gallery parameters (URLSearchParams). */
+/** A rule from gallery parameters (URLSearchParams). `any` is pmode=any: photos with any part, not every part. */
 export function ruleFromParams(sp) {
   const branches = [];
   for (const k of BRANCHES) for (const v of ints(sp.getAll(PARAM[k])).slice(0, MAX_PARTS)) branches.push({ k, of: v });
-  return { people: ints(sp.getAll("person")), branches, partners: sp.get("partners") === "1" };
+  return { people: ints(sp.getAll("person")), branches, partners: sp.get("partners") === "1", any: sp.get("pmode") === "any" };
 }
 
-/** A rule as [key, value] gallery parameters, for building a link; hand-picked people only get pmode=any when mixed or several. */
+/** A rule as [key, value] gallery parameters, for building a link. pmode=any when the rule says `any` (all together is the default). */
 export function ruleToParams(rule) {
   const out = (rule.people || []).map((id) => ["person", id]);
   for (const b of rule.branches || []) out.push([PARAM[b.k], b.of]);
   if (rule.partners && !isEmptyRule(rule)) out.push(["partners", 1]);
-  if ((rule.people?.length || 0) + (rule.branches?.length || 0) > 1 || hasBranches(rule)) out.push(["pmode", "any"]);
+  if (rule.any && (rule.people?.length || 0) + (rule.branches?.length || 0) > 1) out.push(["pmode", "any"]);
   return out;
 }
 export const ruleQuery = (rule) => ruleToParams(rule).map(([k, v]) => `${k}=${v}`).join("&");
