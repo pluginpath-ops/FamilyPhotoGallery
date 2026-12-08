@@ -6,7 +6,6 @@ import { flush, pendingFor, onSaved } from "./saving.js";
 import { applyPending } from "./lib/pending.js";
 import { showAsked } from "./questions.js";
 import { parseAsked } from "./lib/questions.js";
-import { downloadOne } from "./download.js";
 import { formatRange } from "./lib/dates.js";
 import { toUpright, pointToUpright, pointFromUpright, viewerToPoint } from "./lib/faces.js";
 import { shareDialog } from "./share.js";
@@ -69,7 +68,6 @@ export class Lightbox {
       this.starBtn = state.me?.viewer ? null : h("button.lb-star", { type: "button", title: "Star this photo (s)", onclick: () => this.toggleVote("star") }, icon("star"), h("span")),
       this.downBtn = state.me?.viewer ? null : h("button.lb-star.lb-down", { type: "button", title: "Thumbs down: nobody needs this one", onclick: () => this.toggleVote("down") }, icon("down"), h("span")),
       this.shareBtn = iconButton("share", "Share a view-only link to this photo", () => this.id && shareDialog(this.id)),
-      iconButton("download", "Download", () => this.id && downloadOne(this.id), ".lb-dl"), // phones: Download is in the edit pane instead
       this.hdBtn = h("button.lb-hd", { type: "button", onclick: () => this.toggleHd() }, "HD"),
       this.infoBtn = h("button.lb-edit", { type: "button", title: "Info and edit (i)", onclick: () => this.toggleInfo() }, icon("edit"), h("span", "Edit")));
     const top = this.top = h("div.lb-top",
@@ -125,7 +123,7 @@ export class Lightbox {
     this.placeActions();
   }
 
-  /** Star, thumbs down, share, download, HD and Edit: in the top bar, or along the top of the panel while it's open (not on an upright phone). */
+  /** Star, thumbs down, share, HD and Edit: in the top bar, or along the top of the panel while it's open (not on an upright phone). */
   placeActions() {
     if (this.infoOpen && !this.phone()) { if (this.actions.parentNode !== this.info) this.info.prepend(this.actions); }
     else if (this.actions.parentNode !== this.top) this.top.insertBefore(this.actions, this.bareBtn);
