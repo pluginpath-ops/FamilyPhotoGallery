@@ -47,6 +47,7 @@ const routes = [
   ["POST", /^\/api\/photos\/(\d+)\/edit$/, ({ request, env, device, url }, id) => photos.editPhotos(request, env, device, Number(id), url)],
   ["POST", /^\/api\/edit$/, ({ request, env, device }) => photos.editPhotos(request, env, device, null)],
   ["POST", /^\/api\/photos\/(\d+)\/take-over$/, ({ request, env, device }, id) => photos.takeOver(request, env, device, Number(id))],
+  ["GET", /^\/api\/upload-batches$/, ({ request, env, device }) => photos.uploadBatches(request, env, device), VIEW],
   ["GET", /^\/api\/photos\/(\d+)\/download$/, ({ env, ctx, url }, id) => photos.download(env, ctx, Number(id), url), VIEW],
   ["POST", /^\/api\/upload\/check$/, ({ request, env, device }) => photos.uploadCheck(request, env, device)],
   ["POST", /^\/api\/upload\/convert$/, ({ request, env, device }) => photos.convertSource(request, env, device)],
