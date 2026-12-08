@@ -207,6 +207,21 @@ npm run dev                      # http://localhost:8787 with its own throwaway 
 npm test                         # unit tests; the metadata tests use exiftool if it's installed
 ```
 
+### Checks
+
+Every pull request and every push to `main` runs [`.github/workflows/ci.yml`](.github/workflows/ci.yml), one job called **Checks**, with no Cloudflare account or secrets (nothing deploys, nothing touches a site):
+
+1. `npm install` (not `npm ci`: the repo deliberately tracks no `package-lock.json`, and `npm ci` refuses to run without one).
+2. `scripts/check-repo.mjs`, the guard rails. It fails if a real `wrangler.jsonc`, `.dev.vars`, `shortcuts/` or `icons/` output, `package-lock.json` or an obvious secret is tracked, or if a family site's name appears in any tracked file. The names are not kept in the repo: set them in the `GUARD_FORBIDDEN_WORDS` repository variable (comma separated) for CI, or in a git-ignored `.guard-words` file (one per line) for local runs; with neither, that one check is skipped with a notice. It only warns, on pull requests, when `public/` or `src/` changed without `public/js/changelog.js`.
+3. `scripts/check-syntax.mjs`: `node --check` over `src/` and `public/`.
+4. `npm test`.
+5. `scripts/check-migrations.mjs`: files in `migrations/` are numbered uniquely and with no gaps.
+6. Using a placeholder `wrangler.jsonc` copied from `wrangler.example.jsonc`: the migrations apply to an empty local D1, and `wrangler deploy --dry-run` builds the Worker.
+
+Run the same locally with `npm run check` (add `--base origin/main` to `node scripts/check-repo.mjs` for the changelog warning). Dependabot opens weekly pull requests for npm (wrangler) and for the GitHub Actions versions.
+
+**Branch protection (switch on by hand, once the workflow has run at least once):** GitHub → Settings → Branches → add a rule for `main`: *Require a pull request before merging*, *Require status checks to pass before merging* with **Checks** selected, and *Require branches to be up to date before merging*. The workflow doesn't change any repository setting.
+
 ### A local copy of a real site
 
 To try a change on a real site's people, edits and family links without touching it (photos stay in its bucket, so thumbnails don't show):
