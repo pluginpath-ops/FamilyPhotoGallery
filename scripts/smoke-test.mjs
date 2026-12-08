@@ -1,14 +1,14 @@
 #!/usr/bin/env node
-// Read-only smoke test of a deployed site. Runs in CI after the smoke-deploy workflow, and locally:
+// Read-only smoke test of a deployed site, run by hand (or by an agent) after a deploy:
 //
-//   SMOKE_PASSWORD=... node scripts/smoke-test.mjs --url https://test.example.com --allow-url https://test.example.com \
+//   SMOKE_PASSWORD=... npm run smoke -- --url https://test.example.com --allow-url https://test.example.com \
 //        [--title "Expected Site Title"] [--commit <sha>] [--no-login]
 //
 //   --url        the site to test.
 //   --allow-url  the ONE site this script may touch (env SMOKE_ALLOWED_URL). If --url's origin differs, it refuses to start.
 //   --title      expected /api/site title (env SMOKE_EXPECTED_TITLE); not checked when left out.
 //   --no-login   skip the checks that need the contributor password (env SMOKE_PASSWORD).
-//   Writes a Markdown table to $GITHUB_STEP_SUMMARY when that is set. Exit code 1 if any check fails.
+//   Exit code 1 if any check fails.
 //
 // It only reads: GETs, one deliberately wrong sign-in (must be refused), one real sign-in, and one unauthenticated
 // share-upload (must be refused). It never uploads, edits or deletes a photo. (Each sign-in without an existing browser

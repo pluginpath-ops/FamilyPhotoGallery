@@ -235,76 +235,19 @@ Run the same locally with `npm run check` (add `--base origin/main` to `node scr
 
 **Branch protection (switch on by hand, once the workflow has run at least once):** GitHub → Settings → Branches → add a rule for `main`: *Require a pull request before merging*, *Require status checks to pass before merging* with **Checks** selected, and *Require branches to be up to date before merging*. The workflow doesn't change any repository setting.
 
-### Smoke-test deploy
+### Smoke-testing a deployed site
 
-[`.github/workflows/smoke-deploy.yml`](.github/workflows/smoke-deploy.yml) puts a commit on **one long-lived public test site** (throwaway data, no real family) and runs [`scripts/smoke-test.mjs`](scripts/smoke-test.mjs) against it. It is separate from CI on purpose: CI runs on pull requests (including forks) and has no secrets; this workflow only ever runs for a push to `main` of this repository (after **CI** succeeded) or when someone with write access starts it by hand.
-
-- **After a merge:** `workflow_run` on CI. It is off until you set the repository variable `SMOKE_DEPLOY_ON_MAIN` to `true`, and it runs from `main`'s copy of the workflow, so a pull request can't change it or read its secrets.
-- **By hand:** Actions tab (or the GitHub mobile app) → *Smoke-test deploy* → *Run workflow*, optionally with a branch, tag or commit in **ref** (default `main`). The app code comes from that ref; the scripts (config generator, smoke test) always come from the default branch.
-- One deploy at a time (`concurrency`, never cancelling one in progress). Secrets sit in the **`test-site`** GitHub Environment, so you can add *Required reviewers* there for an approval step.
-- Steps: generate `wrangler.jsonc` from [`wrangler.example.jsonc`](wrangler.example.jsonc) and the variables below (nothing real is committed) → record the **D1 Time Travel bookmark** (printed in the job summary with the restore command) → `wrangler d1 migrations apply DB --remote` → `wrangler deploy` (tagged with the commit) → smoke test, retried briefly while the new version spreads. The summary shows the deployed commit and URL.
-- **Can't deploy anywhere else:** the repository variables `SMOKE_ALLOWED_URL` and `SMOKE_ALLOWED_WORKER` are the allow-list. [`scripts/make-test-site-config.mjs`](scripts/make-test-site-config.mjs) stops the run, before anything touches Cloudflare, unless the Worker name equals `SMOKE_ALLOWED_WORKER` and the site URL has the same origin as `SMOKE_ALLOWED_URL`; the generated config has exactly one Worker, one route and no `env` blocks. `smoke-test.mjs` refuses any URL that isn't the allow-listed one. The real safety net is the Cloudflare token, scoped to this site only (below).
-- **The smoke test is read-only:** page, `/api/site` title, manifest, service worker, the icons (PNG, right size), a wrong password (must be refused), contributor sign-in, a non-empty photo list and one photo's details, upload batches, share codes, the Shortcut route, and `/api/share-upload` refusing an unauthenticated caller. It never uploads, edits or deletes a photo. Its only write: each sign-in adds a row to the site's list of devices, as any new browser would. Run it yourself: `SMOKE_PASSWORD=... node scripts/smoke-test.mjs --url https://test.example.com --allow-url https://test.example.com [--title "Site Title"]` (`--no-login` to skip the password checks).
-
-**Variables and secrets** (names are exactly what the workflow reads):
-
-| Where | Name | What it is |
-|---|---|---|
-| repository variable | `SMOKE_ALLOWED_URL` | `https://` origin of the one test site; the allow-list for the deploy and the smoke test |
-| repository variable | `SMOKE_ALLOWED_WORKER` | the one Worker name that may be deployed |
-| repository variable | `SMOKE_DEPLOY_ON_MAIN` | `true` to deploy automatically after CI passes on `main`; leave unset for manual runs only |
-| repository variable | `GUARD_FORBIDDEN_WORDS` | see *Checks* above (not used by this workflow, but the repo checks need it) |
-| environment `test-site` variable | `TEST_SITE_WORKER_NAME` | Worker name; must equal `SMOKE_ALLOWED_WORKER` |
-| environment variable | `TEST_SITE_URL` | same origin as `SMOKE_ALLOWED_URL`; its host becomes the Worker's custom-domain route |
-| environment variable | `TEST_SITE_D1_NAME`, `TEST_SITE_BUCKET_NAME` | the test site's D1 database and R2 bucket names |
-| environment variable | `TEST_SITE_TITLE`, `TEST_SITE_SHORT_NAME`, `TEST_SITE_SHORTCUT_NAME` | site vars (`SITE_TITLE`, `SITE_SHORT_NAME`, `SITE_SHORTCUT_NAME`); the title is also what the smoke test expects |
-| environment variable (optional) | `TEST_SITE_ICON`, `TEST_SITE_COLOR`, `TEST_SITE_ADMIN_NAME`, `TEST_SITE_UPLOAD_EXIF` | `SITE_ICON`, `SITE_COLOR`, `ADMIN_NAME`, `UPLOAD_EXIF` |
-| environment secret | `TEST_SITE_CLOUDFLARE_API_TOKEN` | the scoped API token |
-| environment secret | `TEST_SITE_CLOUDFLARE_ACCOUNT_ID` | the Cloudflare account id (a scoped token can't look it up) |
-| environment secret | `TEST_SITE_D1_ID` | the database's id (a secret so it stays out of the public logs) |
-| environment secret | `TEST_SITE_CONTRIBUTOR_PASSWORD` | the test site's contributor (family) password, for the sign-in checks |
-
-The Worker's own secrets (`FAMILY_PASSWORD`, `ADMIN_PASSWORD`, `SESSION_SECRET`) are already on the Worker; `wrangler deploy` keeps them, and this workflow never sets or reads them.
-
-**Cloudflare API token.** Create it by hand in the dashboard (My Profile → API Tokens → *Create Token* → *Create Custom Token*; wrangler can't create tokens). Give it only:
-
-- *Account* → **Workers Scripts: Edit**
-- *Account* → **D1: Edit** (migrations, Time Travel)
-- *Account* → **Workers R2 Storage: Edit** (wrangler checks the bucket binding)
-- *Zone* → **Workers Routes: Edit** (the custom domain), and *Zone* → **Zone: Read**, with *Zone Resources* limited to the test site's zone
-- *Account Resources*: just your account. Add an expiry date. Cloudflare doesn't scope Workers or D1 permissions to a single Worker or database, so the token can reach anything else in that account's Workers and D1: keep the test site on a separate Cloudflare account if that matters (the allow-list in this workflow is the second lock). Cloudflare Images isn't needed to deploy. If a run fails with an authentication error naming a permission, add exactly that one.
-
-**Owner checklist** (once; replace every `<placeholder>`, never commit real values):
-
-1. Create the token above and note the account id (dashboard sidebar → Workers & Pages → Account ID).
-2. Create the environment: repo → Settings → Environments → *New environment* → `test-site`. Optional: *Required reviewers* (add yourself) so each deploy waits for your tap; restrict *Deployment branches* to `main` if you only deploy `main`.
-3. Set the variables and secrets (the `--env` ones land in that environment):
+CI never deploys and holds no Cloudflare credentials. Trying a commit on a real (public, throwaway-data) test site is a manual step, run from a machine that is signed in to Cloudflare with `wrangler login`; no API token is stored in GitHub. Deploy it your usual way (take a restore point, apply migrations, `wrangler deploy`), then run the read-only smoke test:
 
 ```bash
-gh variable set SMOKE_ALLOWED_URL --body "https://<test-site-domain>"
-gh variable set SMOKE_ALLOWED_WORKER --body "<worker-name>"
-gh variable set SMOKE_DEPLOY_ON_MAIN --body "true"        # optional: deploy after every green merge to main
-gh variable set GUARD_FORBIDDEN_WORDS --body "<name1>,<name2>"   # family-site names the repo checks must never see
-
-gh variable set TEST_SITE_WORKER_NAME --env test-site --body "<worker-name>"
-gh variable set TEST_SITE_URL --env test-site --body "https://<test-site-domain>"
-gh variable set TEST_SITE_D1_NAME --env test-site --body "<d1-database-name>"
-gh variable set TEST_SITE_BUCKET_NAME --env test-site --body "<r2-bucket-name>"
-gh variable set TEST_SITE_TITLE --env test-site --body "<site title>"
-gh variable set TEST_SITE_SHORT_NAME --env test-site --body "<app name>"
-gh variable set TEST_SITE_SHORTCUT_NAME --env test-site --body "<Shortcut name>"
-gh variable set TEST_SITE_ICON --env test-site --body "<icon tag>"      # optional, like TEST_SITE_COLOR / _ADMIN_NAME / _UPLOAD_EXIF
-
-gh secret set TEST_SITE_CLOUDFLARE_API_TOKEN --env test-site            # prompts; paste the token
-gh secret set TEST_SITE_CLOUDFLARE_ACCOUNT_ID --env test-site
-gh secret set TEST_SITE_D1_ID --env test-site
-gh secret set TEST_SITE_CONTRIBUTOR_PASSWORD --env test-site
+SMOKE_PASSWORD=<contributor password> npm run smoke -- --url https://<test-site> --allow-url https://<test-site> --title "<Site Title>" [--commit <sha>]
 ```
 
-4. Run it once by hand (Actions → *Smoke-test deploy* → *Run workflow*) and check the job summary: restore point, deployed commit, smoke-test table.
-5. Rollback: the database from the bookmark in the job summary (`npx wrangler d1 time-travel restore <database> --bookmark=<bookmark>`, within 7 days; prefer fixing forward after a migration), code with `npx wrangler rollback`. To stop automatic deploys, delete the `SMOKE_DEPLOY_ON_MAIN` variable.
+- `--allow-url` (or `SMOKE_ALLOWED_URL`) is the one site the script may touch. It refuses to start if `--url` has a different origin, so a typo or a pasted family-site address can't be tested by mistake. It also insists on https (plain http only for localhost).
+- `--title` (or `SMOKE_EXPECTED_TITLE`) is the title `/api/site` must return; `--no-login` skips the checks that need the password; `SMOKE_PASSWORD` is only read from the environment, never from an argument.
+- It checks: home page, site title, manifest, service worker, the icons (PNG, right size), a wrong password (must be refused), contributor sign-in, a non-empty photo list and one photo's details, upload batches, share codes, the Shortcut route, and `/api/share-upload` refusing an unauthenticated caller. It never uploads, edits or deletes a photo. Its only write: each sign-in adds a row to the site's list of devices, as any new browser would. Exit code 1 if anything fails.
 
-Notes: this repository is public, so Actions logs are too: nothing in the workflow prints secrets, and the database id is a secret so GitHub masks it. The first migration or deploy that fails halfway needs a look at the summary's bookmark, as with any manual deploy (see [docs/PRE-DEPLOY-CHECKLIST.md](docs/PRE-DEPLOY-CHECKLIST.md)).
+An agent working on this machine can run the same two steps for you; keep the test site's config, password and Cloudflare login outside this repository (it is public).
 
 ### A local copy of a real site
 
