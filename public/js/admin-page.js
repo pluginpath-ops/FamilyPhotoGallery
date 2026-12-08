@@ -111,8 +111,9 @@ async function devices(body) {
 async function accessRequests(body) {
   const [{ requests, denied, levels, max }, s] = await Promise.all([api("/api/admin/access"), api("/api/admin/settings")]);
   state.me.access_waiting = requests.length;
-  const tabBadge = document.querySelector(".subtabs a.active .count-badge");
-  if (tabBadge) { tabBadge.textContent = requests.length; tabBadge.hidden = !requests.length; }
+  const tab = document.querySelector(".subtabs a.active");
+  tab?.querySelector(".count-badge")?.remove();
+  if (tab && requests.length) tab.append(h("span.count-badge", { title: "Waiting for an answer" }, requests.length));
   document.querySelectorAll('[data-nav="admin"]').forEach((a) => a.classList.toggle("has-dot", requests.length > 0));
   const again = () => accessRequests(body);
   const decide = async (r, payload, done) => {
@@ -137,14 +138,14 @@ async function accessRequests(body) {
     try { await api("/api/admin/settings", { method: "POST", body: { request_access: toggle.value } }); toast("Saved (takes up to a minute everywhere)"); again(); } catch (e) { toast(e.message, { error: true }); }
   });
   clear(body,
-    h("section.card", h("h2", "Request access"), toggle,
-      h("p.muted", s.request_access === "on"
-        ? `Someone without the password can ask to be let in. They give a name and a short note, nothing else, and wait for you here. At most ${max} requests wait at once, and one address can ask three times an hour.`
-        : "Off: the sign-in page only offers the password. Turn it on to let people ask for access; their requests will wait on this page.")),
     h("h2", `Waiting for you (${requests.length})`),
     requests.length ? h("ul.access-list", requests.map((r) => card(r, false))) : h("p.muted", "No one is waiting."),
     h("p.muted", "View only: look at the photos, change nothing. Family member: also tag and edit. Contributor: also upload. Admin access can't be given from here."),
-    denied.length ? h("details.access-denied", h("summary", `Denied (${denied.length})`), h("ul.access-list", denied.map((r) => card(r, true)))) : null);
+    denied.length ? h("details.access-denied", h("summary", `Denied (${denied.length})`), h("ul.access-list", denied.map((r) => card(r, true)))) : null,
+    h("section.card", h("h2", "Request access"), toggle,
+      h("p.muted", s.request_access === "on"
+        ? `Someone without the password can ask to be let in. They give a name and a short note, nothing else, and wait for you here. At most ${max} requests wait at once, and one address can ask three times an hour.`
+        : "Off: the sign-in page only offers the password. Turn it on to let people ask for access; their requests will wait on this page.")));
 }
 
 function shortUa(ua = "") {
