@@ -71,12 +71,13 @@ if (login) {
   let signedIn = false;
   await check("contributor sign-in works", async () => { const r = await call("/api/login", { method: "POST", body: { password } }); expect(r, 200); if (!cookie) throw new Error("no session cookie came back"); signedIn = true; });
   if (signedIn) {
-    await check("signed in as a contributor who can upload", async () => { const r = await call("/api/me"); expect(r, 200); const me = await json(r); if (!me.can_upload) throw new Error("this device can't upload (is SMOKE_PASSWORD the contributor password?)"); });
+    // A freshly signed-in device is "pending" until the admin trusts it (unless the site lets everyone upload), so being unable to upload is normal here.
+    await check("signed in (the family password was accepted)", async () => { const r = await call("/api/me"); expect(r, 200); const me = await json(r); return me.can_upload ? "can upload" : "new device, can't upload yet (normal)"; });
     let firstId;
     await check("photo list is not empty", async () => { const r = await call("/api/photos"); expect(r, 200); const j = await json(r); problem(checkPhotoList(j)); firstId = j.photos[0][0]; return `${j.photos.length} photos`; });
     if (firstId) await check("one photo's details load", async () => { expect(await call(`/api/photos/${firstId}`), 200); });
     await check("upload batches respond", async () => { const r = await call("/api/upload-batches"); expect(r, 200); problem(checkUploadBatches(await json(r))); });
-    await check("share codes respond", async () => { const r = await call("/api/share/codes"); expect(r, 200); problem(checkShareCodes(await json(r))); });
+    await check("share codes respond (or refuse a device that can't upload yet)", async () => { const r = await call("/api/share/codes"); expect(r, 200, 403); if (r.status === 200) problem(checkShareCodes(await json(r))); return `HTTP ${r.status}`; });
     await check("iPhone Shortcut route responds", async () => { const r = await call("/api/share/shortcut", { method: "HEAD", auth: false }); expect(r, 200, 404); return `HTTP ${r.status}`; });
   }
 }
