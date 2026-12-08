@@ -2,6 +2,7 @@
 // None of these change what a photo IS, so they aren't logged in `edits`; they bump `rev` so open lists catch up.
 import { HttpError, json, rawJson, body, placeholders, cachedResponse, forgetCachedJson } from "./util.js";
 import { bumpRev } from "./edits.js";
+import { cleanRule } from "../public/js/lib/group.js";
 
 const ints = (a, max = 500) => [...new Set((Array.isArray(a) ? a : []).map(Number).filter(Number.isInteger))].slice(0, max);
 const cleanName = (s) => String(s || "").trim().replace(/\s+/g, " ").slice(0, 80);
@@ -52,7 +53,7 @@ export async function computeCollections(env) {
           (SELECT substr(p.thumb_key, 3, 20) FROM album_photos ap JOIN photos p ON p.id = ap.photo_id AND p.deleted_at IS NULL
             WHERE ap.album_id = a.id ORDER BY ap.added_at DESC, ap.photo_id DESC LIMIT 1)) AS cover
       FROM albums a ORDER BY a.updated_at DESC)`),
-    env.DB.prepare(`SELECT json_group_array(json_object('id', g.id, 'name', g.name, 'members',
+    env.DB.prepare(`SELECT json_group_array(json_object('id', g.id, 'name', g.name, 'rule', json(g.rule), 'members',
         (SELECT json_group_array(m.person_id) FROM person_group_members m JOIN people pe ON pe.id = m.person_id AND pe.hidden = 0 WHERE m.group_id = g.id))) AS j
       FROM person_groups g ORDER BY g.name COLLATE NOCASE`),
   ]);
@@ -127,10 +128,13 @@ async function saveGroup(env, device, id, b) {
   const name = cleanName(b.name);
   if (!name) throw new HttpError(400, "Please give the group a name");
   const members = ints(b.members, 200);
+  const full = cleanRule({ ...b.rule, people: members });
+  if (!full) throw new HttpError(400, "A group needs at least one person");
+  const rule = full.branches.length || full.partners ? { branches: full.branches, partners: full.partners } : null; // the hand-picked people live in person_group_members
   const db = env.DB;
   if (id === null) id = (await db.prepare("INSERT INTO person_groups (name, created_by) VALUES (?, ?) RETURNING id").bind(name, device.id).first()).id;
   else if (!(await db.prepare("SELECT id FROM person_groups WHERE id = ?").bind(id).first())) throw new HttpError(404, "No such group");
-  const stmts = [db.prepare("UPDATE person_groups SET name = ? WHERE id = ?").bind(name, id), db.prepare("DELETE FROM person_group_members WHERE group_id = ?").bind(id)];
+  const stmts = [db.prepare("UPDATE person_groups SET name = ?, rule = ? WHERE id = ?").bind(name, rule ? JSON.stringify(rule) : null, id), db.prepare("DELETE FROM person_group_members WHERE group_id = ?").bind(id)];
   for (let i = 0; i < members.length; i += 90) {
     const part = members.slice(i, i + 90);
     stmts.push(db.prepare(`INSERT OR IGNORE INTO person_group_members (group_id, person_id) SELECT ?, id FROM people WHERE id IN (${placeholders(part.length)})`).bind(id, ...part));
@@ -139,7 +143,7 @@ async function saveGroup(env, device, id, b) {
   await db.batch(stmts);
   return json({ id, name });
 }
-/** POST /api/groups { name, members: [person ids] } */
+/** POST /api/groups { name, members: [person ids], rule?: { branches: [{ k, of }], partners } } */
 export async function createGroup(request, env, device) { noViewers(device); return saveGroup(env, device, null, await body(request)); }
 /** POST /api/groups/:id { name, members } */
 export async function editGroup(request, env, device, id) { noViewers(device); return saveGroup(env, device, id, await body(request)); }
