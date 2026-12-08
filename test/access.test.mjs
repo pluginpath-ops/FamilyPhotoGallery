@@ -59,6 +59,14 @@ test("a request makes a waiting device whose cookie grants nothing", async () =>
   forgetSetting("view_mode");
 });
 
+test("a signed-in browser can't ask, but a stale cookie for a vanished device can", async () => {
+  const env = setup();
+  const signed = withCookie;
+  const real = await sign(env, { d: "fam", t: 1 }), gone = await sign(env, { d: "nobody", t: 1 });
+  assert.equal(await err(ask(env, {}, signed(real))), 400);
+  assert.equal((await (await ask(env, {}, signed(gone))).json()).status, "requested");
+});
+
 test("asking again from the same browser updates its one request", async () => {
   const env = setup();
   const c = cookieOf(await ask(env, { name: "Pat" }));
