@@ -17,6 +17,7 @@ import { renderUploadPage, onUploaded } from "./upload.js";
 import { renderPeoplePage, leaderboardDialog, editPerson } from "./people-page.js";
 import { renderFamilyPage } from "./family-page.js";
 import { renderAdminPage } from "./admin-page.js";
+import { requestAccessScreen, pendingRequest } from "./access.js";
 import { shareDialog } from "./share.js";
 import { clearShared } from "./lib/sharing.js";
 import { savedSort, saveSort } from "./lib/sortpref.js";
@@ -60,6 +61,8 @@ function renderLogin(message, { back = false } = {}) {
       ? h("p.notice", "Sign in to upload the photos you shared. They'll be waiting on the Upload page.") : null,
     h("p.muted", back ? "Enter the family password to help label the photos." : "Enter the family password to see and help label the photos."), pw, h("button.primary", "Sign in"), err,
     back ? h("button.link", { type: "button", onclick: () => { grid?.destroy(); grid = null; renderShell(); lastPath = null; onRoute(); } }, "← Back to the photos") : null,
+    state.site.request_access ? h("div.or-request", h("span", "or"),
+      h("button", { type: "button", onclick: () => requestAccessScreen(app, state.site, { onApproved: boot, onBack: () => renderLogin("", { back }) }) }, "Request access")) : null,
     h("button.link.about-link", { type: "button", onclick: aboutDialog }, "How this site works, and your privacy"));
   clear(app, h("div.login", form));
   pw.focus();
@@ -666,7 +669,11 @@ async function boot() {
     if (denied) { forgetLists(); state.me = null; }
     if (stored && !denied) return; // can't reach the server: what's drawn stays
     try { state.site = await api("/api/site"); document.title = state.site.title; setFavicons(state.site); } catch {}
-    if (e.status === 401) return renderLogin();
+    if (e.status === 401) {
+      const waiting = await pendingRequest(); // asked before: show where the request stands, even if requests have been turned off since
+      if (waiting) return requestAccessScreen(app, state.site, { status: waiting, onApproved: boot, onBack: () => renderLogin() });
+      return renderLogin();
+    }
     if (e.status === 403) return clear(app, h("div.login", h("div.login-card", h("h1", "Blocked"), h("p", e.message))));
     return clear(app, h("div.login", h("div.login-card", h("h1", "Can't connect"), h("p.error", e.message))));
   }
@@ -690,6 +697,7 @@ function updateDots() {
   const newPhotos = state.facets.latest_id > newSince();
   document.querySelectorAll('[data-nav="photos"]').forEach((a) => a.classList.toggle("has-dot", newPhotos));
   document.querySelectorAll(".about-btn").forEach((b) => b.classList.toggle("has-dot", hasNewChange()));
+  document.querySelectorAll('[data-nav="admin"]').forEach((a) => a.classList.toggle("has-dot", !!state.me.access_waiting));
   document.querySelectorAll('[data-nav="needs"]').forEach((a) => a.classList.toggle("has-dot", !!state.me.answered));
 }
 window.addEventListener("news-changed", updateDots);

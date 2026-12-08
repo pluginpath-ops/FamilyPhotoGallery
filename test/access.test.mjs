@@ -10,7 +10,7 @@ import * as admin from "../src/admin.js";
 import { meInfo, siteInfo } from "../src/boot.js";
 
 function setup(on = true) {
-  const env = { DB: testDb(), FAMILY_PASSWORD: "family-pw", ADMIN_PASSWORD: "admin-pw", SESSION_SECRET: "s".repeat(32), SITE_TITLE: "Test Photos" };
+  const env = { DB: testDb(), FAMILY_PASSWORD: "f", ADMIN_PASSWORD: "a", SESSION_SECRET: "s".repeat(32), SITE_TITLE: "Test Photos" };
   env.DB.raw.prepare("INSERT INTO devices (id, name, status, can_upload, is_admin) VALUES ('adm', 'Admin', 'trusted', 1, 1)").run();
   env.DB.raw.prepare("INSERT INTO devices (id, name, status, can_upload, is_admin) VALUES ('fam', 'Fam', 'trusted', 0, 0)").run();
   if (on) env.DB.raw.prepare("INSERT INTO settings (key, value) VALUES ('request_access', 'on')").run();
@@ -162,7 +162,7 @@ test("the family password still works for a waiting browser, and makes it a fami
   const env = setup();
   const c = cookieOf(await ask(env, { name: "Pat" }));
   const id = env.DB.raw.prepare("SELECT id FROM devices WHERE name = 'Pat'").get().id;
-  const res = await login(post({ password: "family-pw" }, withCookie(c), "https://x/api/login"), env);
+  const res = await login(post({ password: "f" }, withCookie(c), "https://x/api/login"), env);
   assert.equal(res.status, 200);
   assert.deepEqual([dev(env, id).status, dev(env, id).can_upload, dev(env, id).is_admin], ["trusted", 0, 0]);
   assert.equal(env.DB.raw.prepare("SELECT COUNT(*) AS n FROM devices").get().n, 3); // no leftover row
