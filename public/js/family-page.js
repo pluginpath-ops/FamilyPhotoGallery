@@ -409,12 +409,13 @@ export async function renderFamilyPage(view) {
     const chip = (label, onx) => h("span.fchip", label, h("button", { type: "button", "aria-label": `Remove ${label}`, onclick: onx }, "×"));
     const groups = state.collections?.groups || [];
     clear(side, h("div.select-panel",
+      h("div.pk-top",
       h("div.select-head", h("b", empty ? "Nobody selected" : `${plural(n, "person", "people")} selected`), countEl),
       none && !empty ? h("p.muted.small.none-note", none === 1 ? "1 has no photos yet." : `${none} have no photos yet.`) : null,
-      empty ? h("p.muted", "Tap people to pick them. Then add their descendants, ancestors, brothers and sisters, or whole family in one go.") : null,
       h("div.row-buttons.pk-actions", empty ? h("button.primary", { type: "button", disabled: true }, "Show photos") : h("a.button.primary", { href: `#/?${q}` }, "Show photos"),
         state.me.viewer ? null : h("button", { type: "button", disabled: empty, onclick: saveGroup }, "Save group"),
-        h("button", { type: "button", disabled: empty, onclick: () => { pick.people = []; pick.branches = []; pick.anchor = null; changed("Selection cleared"); } }, "Clear")),
+        h("button", { type: "button", disabled: empty, onclick: () => { pick.people = []; pick.branches = []; pick.anchor = null; changed("Selection cleared"); } }, "Clear"))),
+      empty ? h("p.muted", "Tap people to pick them. Then add their descendants, ancestors, brothers and sisters, or whole family in one go.") : null,
       h("div.row-buttons.pk-opts",
         anchor ? [h("span.muted.small", `Add for ${personName(anchor).split(" ")[0]}:`), BRANCHES.map((k) => has(k) ? h("button.small", { type: "button", title: `${BRANCH_WORDS[k]} of ${personName(anchor)}`, disabled: pick.branches.some((b) => b.k === k && b.of === anchor), onclick: () => addBranch(k, anchor) }, BRANCH_WORDS[k]) : null)] : null,
         h("label.inline.partners-opt", h("input", { type: "checkbox", checked: pick.partners, onchange: (e) => { pick.partners = e.target.checked; changed(pick.partners ? "Partners included" : "Partners left out"); } }), "Include partners")),
@@ -526,16 +527,34 @@ export async function renderFamilyPage(view) {
 
   // Moving between views picks up changes made since (here or by others): the server answers 304 when nothing changed.
   const onHash = async () => {
-    if (!/^#\/people\/(map|family)/.test(location.hash)) return;
+    if (!/^#\/people\/(map|family)/.test(location.hash)) { unmount?.(); return; } // left for another page: give the page its scrolling back
     show();
     const before = state.family;
     try { await loadFamily(); } catch { return; }
     if (state.family !== before && JSON.stringify(state.family) !== JSON.stringify(before)) { load(); draw(false); drawSide(); }
   };
-  const onResize = () => refitView();
+  // The page is as tall as the visible area under the top bar and above the bottom nav (see .family-page in app.css).
+  // Measured, not assumed: the bar's real height, the nav with the phone's safe area, and the visual viewport (which
+  // follows the address bar and, with the keyboard up, the keyboard; the nav is then behind it).
+  function sizePage() {
+    const vv = window.visualViewport, vh = vv ? vv.height : window.innerHeight;
+    const keyboard = vv && window.innerHeight - vv.height > 120;
+    const top = document.querySelector(".top")?.offsetHeight || 0;
+    const nav = keyboard ? 0 : document.querySelector("nav.bottom")?.offsetHeight || 0;
+    page.style.setProperty("--fam-h", `${Math.max(200, Math.floor(vh - top - nav))}px`);
+    if (window.scrollY) window.scrollTo(0, 0);
+  }
+  const onResize = () => { sizePage(); refitView(); };
+  document.body.classList.add("fam-open");
+  sizePage();
   window.addEventListener("hashchange", onHash);
   window.addEventListener("resize", onResize);
-  unmount = () => { window.removeEventListener("hashchange", onHash); window.removeEventListener("resize", onResize); unmount = null; };
+  window.visualViewport?.addEventListener("resize", onResize);
+  unmount = () => {
+    window.removeEventListener("hashchange", onHash); window.removeEventListener("resize", onResize); window.visualViewport?.removeEventListener("resize", onResize);
+    document.body.classList.remove("fam-open");
+    unmount = null;
+  };
   page.classList.toggle("selecting", pick.on);
   selectBtn.setAttribute("aria-pressed", String(pick.on));
   if (pick.on) selectBtn.textContent = "Done selecting";
