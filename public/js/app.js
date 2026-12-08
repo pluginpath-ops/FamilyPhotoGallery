@@ -104,8 +104,21 @@ function navLinks(cls) {
     h("a", { href: "#/albums", "data-nav": "albums" }, icon("album"), h("span", "Albums")),
     h("a", { href: "#/?needs=1", "data-nav": "needs" }, icon("help"), h("span", "Needs info")),
     me.can_upload || me.is_admin ? h("a", { href: "#/upload", "data-nav": "upload" }, icon("upload"), h("span", "Upload")) : null,
-    h("a", { href: "#/admin", "data-nav": "admin" }, icon("shield"), h("span", me.is_admin ? "Admin" : "More")));
+    h("a", { href: me.is_admin && me.access_waiting ? "#/admin/access" : "#/admin", "data-nav": "admin" }, icon("shield"), h("span", me.is_admin ? "Admin" : "More"), accessCount(me.access_waiting)));
 }
+
+/** The number of people waiting for access, on the Admin button (admins only); tapping it goes straight to Admin → Access requests. */
+const accessCount = (n) => (n ? h("b.nav-count", { title: `${n} waiting for access` }, n > 99 ? "99+" : n) : null);
+function setAccessWaiting(n) {
+  if (!state.me?.is_admin) return;
+  state.me.access_waiting = n;
+  document.querySelectorAll('[data-nav="admin"]').forEach((a) => {
+    a.querySelector(".nav-count")?.remove();
+    a.setAttribute("href", n ? "#/admin/access" : "#/admin");
+    if (n) a.append(accessCount(n));
+  });
+}
+window.addEventListener("access-count", (e) => setAccessWaiting(e.detail));
 
 function renderShell() {
   searchInput = h("input", { type: "search", placeholder: "Search people, places, years, tags…", "aria-label": "Search", enterkeyhint: "search" });
@@ -511,6 +524,7 @@ async function poll() {
   clearTimeout(pollTimer);
   try {
     if (document.visibilityState === "visible" && state.me) {
+      if (state.me.is_admin) api("/api/admin/access/count", { quiet: true }).then((r) => setAccessWaiting(r.n)).catch(() => {});
       const { rev } = await api("/api/rev");
       if (rev > state.rev) {
         const { rev: newRev, photos } = await api(`/api/changes?since=${state.rev}`);
@@ -697,7 +711,6 @@ function updateDots() {
   const newPhotos = state.facets.latest_id > newSince();
   document.querySelectorAll('[data-nav="photos"]').forEach((a) => a.classList.toggle("has-dot", newPhotos));
   document.querySelectorAll(".about-btn").forEach((b) => b.classList.toggle("has-dot", hasNewChange()));
-  document.querySelectorAll('[data-nav="admin"]').forEach((a) => a.classList.toggle("has-dot", !!state.me.access_waiting));
   document.querySelectorAll('[data-nav="needs"]').forEach((a) => a.classList.toggle("has-dot", !!state.me.answered));
 }
 window.addEventListener("news-changed", updateDots);

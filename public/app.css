@@ -956,3 +956,9 @@ dialog.dlg:has(.family-edit) { width: min(42rem, calc(100% - 1.5rem)); }
 .access-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.25rem; }
 .access-actions select { flex: 1 1 12rem; min-width: 0; }
 .access-denied summary { cursor: pointer; margin-bottom: 0.5rem; color: var(--fg-2); }
+/* The count of people waiting for access, on the Admin button */
+.nav-count { position: absolute; top: 0.125rem; min-width: 1.125rem; padding: 0 0.3125rem; border-radius: 0.5625rem; background: #ff4d4f; color: #fff; font-size: 0.6875rem; font-weight: 600; line-height: 1.125rem; text-align: center; box-shadow: 0 0 0 2px var(--bg); pointer-events: none; }
+nav.side a { position: relative; }
+nav.side .nav-count { top: -0.125rem; right: -0.125rem; }
+nav.bottom a { position: relative; }
+nav.bottom .nav-count { right: calc(50% - 1.625rem); top: 0.0625rem; }

@@ -109,12 +109,12 @@ async function devices(body) {
 
 /** The backlog of "Request access" asks: approve each at a level (never admin), or deny. Denied ones stay denied until removed. */
 async function accessRequests(body) {
-  const [{ requests, denied, levels, max }, s] = await Promise.all([api("/api/admin/access"), api("/api/admin/settings")]);
+  const [{ requests, denied, levels, limits }, s] = await Promise.all([api("/api/admin/access"), api("/api/admin/settings")]);
   state.me.access_waiting = requests.length;
   const tab = document.querySelector(".subtabs a.active");
   tab?.querySelector(".count-badge")?.remove();
   if (tab && requests.length) tab.append(h("span.count-badge", { title: "Waiting for an answer" }, requests.length));
-  document.querySelectorAll('[data-nav="admin"]').forEach((a) => a.classList.toggle("has-dot", requests.length > 0));
+  window.dispatchEvent(new CustomEvent("access-count", { detail: requests.length }));
   const again = () => accessRequests(body);
   const decide = async (r, payload, done) => {
     try { await api(`/api/admin/access/${r.id}`, { method: "POST", body: payload }); toast(done); again(); } catch (e) { toast(e.message, { error: true }); }
@@ -137,6 +137,15 @@ async function accessRequests(body) {
   toggle.addEventListener("change", async () => {
     try { await api("/api/admin/settings", { method: "POST", body: { request_access: toggle.value } }); toast("Saved (takes up to a minute everywhere)"); again(); } catch (e) { toast(e.message, { error: true }); }
   });
+  // Limits: the site's default comes from its settings file; saving here overrides it, and a blank box goes back to the default.
+  const limitBox = (name, key, label) => {
+    const L = limits[name];
+    const input = h("input", { type: "number", inputmode: "numeric", min: L.min, max: L.max, value: L.value, "aria-label": label });
+    input.addEventListener("change", async () => {
+      try { await api("/api/admin/settings", { method: "POST", body: { [key]: input.value.trim() } }); toast("Saved"); again(); } catch (e) { toast(e.message, { error: true }); }
+    });
+    return h("label.field", h("span.lbl", `${label} (${L.min}–${L.max}; empty = the site's default)`), input);
+  };
   clear(body,
     h("h2", `Waiting for you (${requests.length})`),
     requests.length ? h("ul.access-list", requests.map((r) => card(r, false))) : h("p.muted", "No one is waiting."),
@@ -144,8 +153,10 @@ async function accessRequests(body) {
     denied.length ? h("details.access-denied", h("summary", `Denied (${denied.length})`), h("ul.access-list", denied.map((r) => card(r, true)))) : null,
     h("section.card", h("h2", "Request access"), toggle,
       h("p.muted", s.request_access === "on"
-        ? `Someone without the password can ask to be let in. They give a name and a short note, nothing else, and wait for you here. At most ${max} requests wait at once, and one address can ask three times an hour.`
-        : "Off: the sign-in page only offers the password. Turn it on to let people ask for access; their requests will wait on this page.")));
+        ? `Someone without the password can ask to be let in. They give a name and a short note, nothing else, and wait for you here. At most ${limits.waiting.value} requests wait at once, and one address can ask ${limits.per_hour.value} time${limits.per_hour.value === 1 ? "" : "s"} an hour.`
+        : "Off: the sign-in page only offers the password. Turn it on to let people ask for access; their requests will wait on this page."),
+      limitBox("per_hour", "access_limit", "Requests one address may make per hour"),
+      limitBox("waiting", "access_max_waiting", "Requests waiting at once")));
 }
 
 function shortUa(ua = "") {
