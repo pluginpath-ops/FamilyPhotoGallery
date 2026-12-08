@@ -32,9 +32,10 @@ let listEl = null, summaryEl = null, detailsEl = null, askEl = null, clearBtn = 
 // Files waiting for a decision (possible duplicates), oldest first. They don't hold up the rest of the upload:
 // each one steps out of the queue, and goes back in (read again from disk) if the answer is "upload anyway".
 const asks = [];
-// Keep the camera's date and location for files added from now on? Starts at the site's setting each time the
-// Upload page is opened; the uploader can change it for their files.
+// Keep the camera's date and location for files added from now on? Starts at the site's setting; once the uploader
+// picks one it stays for every batch after, until they clear the list and start a new batch (or reload the page).
 let keepCamera = false;
+let cameraChosen = false;
 let resetCamera = () => {}; // back to the site default (set by the Upload page while it's shown)
 let batchFaces = null; // { batch, el, ready }: the "who's in this upload" section for the last finished batch
 const listeners = new Set();
@@ -638,8 +639,7 @@ function renderSummary() {
   if (!summaryEl) return;
   if (!left && cur.items.length) {
     last = cur;
-    cur = newBatch(); // the next drop starts a new batch
-    resetCamera();
+    cur = newBatch(); // the next drop starts a new batch (the date and location choice carries over)
   }
   // Finished, or finished again after retrying failed files: announce what's new and offer its faces.
   if (!left && last) {
@@ -695,9 +695,9 @@ export function renderUploadPage(root) {
   const cameraNote = h("p.muted.camera-note");
   const radios = {};
   const choice = (value, label) => h("label.camera-opt",
-    radios[value] = h("input", { type: "radio", name: "camera", value, onchange: () => setCamera(value === "keep") }),
+    radios[value] = h("input", { type: "radio", name: "camera", value, onchange: () => { cameraChosen = true; setCamera(value === "keep"); } }),
     h("span", label));
-  // The choice is for this batch: files of it still waiting follow a change, and the next batch starts at the site default.
+  // Files of the batch still waiting follow a change, and so does every batch after it, until the list is cleared.
   const setCamera = (keep) => {
     keepCamera = keep;
     for (const i of cur.items) if (i.state === "wait") i.keepCamera = keep;
@@ -705,13 +705,13 @@ export function renderUploadPage(root) {
     radios.remove.checked = !keep;
     cameraNote.textContent = keep ? "Taken from each photo." : "Removed from every photo.";
   };
-  resetCamera = () => setCamera(state.me.upload_exif === "use");
+  resetCamera = () => { cameraChosen = false; setCamera(state.me.upload_exif === "use"); };
   const cameraCard = h("div.camera-card",
     h("strong", "Date and location"),
     h("div.camera-opts", choice("keep", "Keep photo data"), choice("remove", "Clear photo data")),
     cameraNote);
-  cameraCard.title = "Applies to this batch only; the next batch starts at the site default.";
-  if (!cur.items.length) resetCamera(); else setCamera(keepCamera);
+  cameraCard.title = "Applies to every batch until you clear the list and start a new one, or reload the page.";
+  if (cameraChosen || cur.items.length) setCamera(keepCamera); else resetCamera();
   renderSummary();
   renderDetails();
   clear(root, h("div.page",

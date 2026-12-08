@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the changelog warning diffs against the PR's base branch
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24 # current LTS; cache is off because package-lock.json is deliberately not tracked
+
+      # `npm ci` needs a lockfile and this repo deliberately doesn't commit one, so use `npm install`.
+      # wrangler is the only dependency (a caret range), so CI always builds with the newest compatible wrangler.
+      - name: Install
+        run: npm install --no-audit --no-fund
+
+      - name: Repo guard rails
+        env:
+          # Names that must never appear in the repo. Set this repository variable by hand; the names are not kept in git.
+          GUARD_FORBIDDEN_WORDS: ${{ vars.GUARD_FORBIDDEN_WORDS }}
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            node scripts/check-repo.mjs --base "origin/${{ github.base_ref }}"
+          else
+            node scripts/check-repo.mjs
+          fi
+
+      - name: Syntax check (src/ and public/)
+        run: node scripts/check-syntax.mjs
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Migration numbers are unique and sequential
+        run: node scripts/check-migrations.mjs
+
+      # wrangler.jsonc is git-ignored; the example file has only placeholders (no real IDs or secrets), which is
+      # enough for a local D1 and a dry-run build. Nothing here talks to Cloudflare.
+      - name: Placeholder wrangler.jsonc
+        run: cp wrangler.example.jsonc wrangler.jsonc
+
+      - name: Migrations apply to an empty local D1
+        run: npx wrangler d1 migrations apply DB --local
+
+      - name: Worker builds (wrangler deploy --dry-run)
+        run: npx wrangler deploy --dry-run --outdir "$RUNNER_TEMP/dry-run"
