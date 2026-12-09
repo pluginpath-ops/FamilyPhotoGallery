@@ -21,6 +21,7 @@ export async function renderAdminPage(root, tab = "devices") {
     h("h1", "Admin"),
     h("nav.subtabs", tabs.map(([k, label]) => h(`a${k === tab ? ".active" : ""}`, { href: `#/admin/${k}`, "data-tab": k }, label, tabBadge(k)))),
     body));
+  root.querySelector(".subtabs a.active")?.scrollIntoView({ inline: "center", block: "nearest" }); // on a phone the open tab may be off to the side
   fetchWaiting(); // the counts may have changed since the page loaded (and the tab badges follow them)
   try {
     if (tab === "devices") await devices(body);
