@@ -4,6 +4,7 @@ import { h, clear, toast, confirmDialog, dialog, timeAgo, fmtBytes } from "./ui.
 import { downloadAllMetadata } from "./download.js";
 import { phoneCopiesCard } from "./midcopies.js";
 import { renderRequests } from "./requests.js";
+import { pickName } from "./devices-page.js";
 import { renderFamilyAdmin } from "./family-import.js";
 import { checkAll, onCheckProgress, isChecking, closeness, reasons, BACKFILL_SOURCES, backfillSource, setBackfillSource } from "./dupes.js";
 
@@ -81,6 +82,9 @@ function renderElevate(root) {
     },
   }, h("p", "Enter the admin password to make this browser an admin."), pw, h("button.primary", "Continue"));
   clear(root, h("div.page", h("h1", "Admin"),
+    h("section.card", h("h2", "My devices"),
+      h("p.muted", "Use more than one phone or computer? Put them together so you count as one person on the leaderboard."),
+      h("a.button", { href: "#/devices" }, "My devices")),
     state.me.can_upload ? h("section.card", h("h2", "Possible duplicates"),
       h("p.muted", "Anyone who can upload can sort out photos that may be the same picture."),
       h("a.button", { href: "#/admin/dupes" }, "Review possible duplicates")) : null,
@@ -105,15 +109,53 @@ async function devices(body) {
     } catch (e) { toast(e.message, { error: true }); }
   };
   const devices_ = () => renderAdminPage(body.closest(".page").parentElement, "devices");
+  // Device sync: browsers of one person, counted as one on the leaderboard. Groups get a letter (A, B…) so the list shows who is together.
+  const letters = new Map();
+  for (const d of devices) if (d.sync_id && !letters.has(d.sync_id)) letters.set(d.sync_id, String.fromCharCode(65 + letters.size % 26));
+  const nameKey = (d) => (d.name || "").trim().toLowerCase();
+  const picked = new Set();
+  const together = h("button.primary", { type: "button", disabled: true, onclick: async () => {
+    // They will all use one name. The names in play are those of the ticked browsers and of everyone already in a group
+    // with one of them (those groups merge too); the most recently used is pre-selected (the list is newest first).
+    const chosen = devices.filter((d) => picked.has(d.id));
+    const groups = new Set(chosen.map((d) => d.sync_id).filter(Boolean));
+    const inPlay = devices.filter((d) => picked.has(d.id) || (d.sync_id && groups.has(d.sync_id)));
+    const seen = new Map();
+    for (const d of inPlay) { const n = (d.name || "").trim(); if (n && !seen.has(n.toLowerCase())) seen.set(n.toLowerCase(), n); }
+    const options = [...seen.values()];
+    let name = options[0] || "";
+    if (options.length !== 1) {
+      name = await pickName("Which name should they all use?", options, options[0], "These browsers will be called the same name and count as one person on the leaderboard. Each keeps its own permissions. Earlier edits keep the name they were made under.", "Treat as one person");
+      if (!name) return;
+    }
+    try { await api("/api/admin/sync/group", { method: "POST", body: { device_ids: [...picked], name } }); toast(`Treated as one person, called ${name}`); devices_(); } catch (e) { toast(e.message, { error: true }); }
+  } }, "Treat as one person");
+  const bar = h("div.sync-bar", h("span.muted", "Tick two or more browsers that belong to one person. They will use one name and count as one on the leaderboard."), together);
+  const sameNameHint = (d) => {
+    if (!nameKey(d)) return null;
+    const others = devices.filter((x) => x.id !== d.id && nameKey(x) === nameKey(d) && !(d.sync_id && x.sync_id === d.sync_id));
+    return others.length ? h("small.also", `also named “${d.name.trim()}”: ${others.length} other browser${others.length === 1 ? "" : "s"}`) : null;
+  };
+  const separate = async (d) => {
+    if (!(await confirmDialog("Separate this browser?", `${d.name || "This browser"} keeps its current name and counts as its own person again.`, "Separate", true))) return;
+    try { await api("/api/admin/sync/separate", { method: "POST", body: { device_id: d.id } }); toast("Separated"); devices_(); } catch (e) { toast(e.message, { error: true }); }
+  };
   clear(body,
     h("p.muted", state.me.trust_mode === "manual"
       ? "Manual trust: new browsers' edits are provisional until you trust them."
       : "Every browser that signs in is trusted, so its edits count straight away. Untrust a browser to make its future edits provisional, or revert everything it did."),
+    bar,
     h("div.table-wrap", h("table.devices",
-      h("thead", h("tr", ["Who", "Status", "Edits", "Last seen", ""].map((t) => h("th", t)))),
+      h("thead", h("tr", ["", "Who", "Status", "Edits", "Last seen", ""].map((t) => h("th", t)))),
       h("tbody", devices.map((d) => h(`tr.${d.status}`,
+        h("td.pick", ["trusted", "untrusted"].includes(d.status) ? h("input", { type: "checkbox", "aria-label": `Select ${d.name || "this browser"}`, onchange: (e) => {
+          e.target.checked ? picked.add(d.id) : picked.delete(d.id);
+          together.disabled = picked.size < 2;
+        } }) : null),
         h("td", h("strong", d.name || "(no name yet)"), d.id === me ? h("span.tag", "this browser") : null, d.is_admin ? h("span.tag", "admin") : null,
-          d.can_upload && !d.is_admin ? h("span.tag", "uploader") : null, h("br"), h("small.muted", shortUa(d.ua))),
+          d.can_upload && !d.is_admin ? h("span.tag", "uploader") : null,
+          d.sync_id ? h("span.tag.sync", { title: d.sync_forced ? "Put together by the admin; they can leave" : "Together with the same letter (a code, or the admin)" }, `together ${letters.get(d.sync_id)}${d.sync_forced ? " · by admin" : ""}`) : null,
+          h("br"), h("small.muted", shortUa(d.ua)), sameNameHint(d) ? h("br") : null, sameNameHint(d)),
         h("td", d.status),
         h("td", h("a", { href: `#/admin/edits?device=${d.id}` }, `${d.edits}`), d.provisional ? h("small", ` (${d.provisional} provisional)`) : null,
           d.reverted ? h("small", ` (${d.reverted} reverted)`) : null, d.uploads ? h("small", ` · ${d.uploads} uploads`) : null),
@@ -125,6 +167,7 @@ async function devices(body) {
           d.id !== me && d.status !== "blocked" ? h("button.danger", { onclick: () => act(d, "block", `Block ${d.name || "this browser"}? It won't be able to see or edit anything, and any view-only links it made stop working.`) }, "Block") : null,
           d.status === "blocked" ? h("button", { onclick: () => act(d, "unblock") }, "Unblock") : null,
           !d.is_admin ? h("button", { onclick: () => act(d, d.can_upload ? "deny_upload" : "allow_upload") }, d.can_upload ? "Stop uploads" : "Allow uploads") : null,
+          d.sync_id ? h("button", { onclick: () => separate(d) }, "Separate") : null,
         ))))))));
 }
 

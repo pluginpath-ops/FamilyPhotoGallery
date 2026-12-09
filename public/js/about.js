@@ -45,6 +45,7 @@ export function aboutDialog() {
       "People someone has sent a view-only link to. Links can be turned off at any time.",
       isPublic ? `Right now ${admin} has also made the site open to anyone with its address (look only, no changes).` : null,
       `${admin} can see which browsers have signed in (the name you typed, the kind of browser, when it was last used) and who changed what.`,
+      "If you put your own browsers together in My devices, they use one name and count as one person on the leaderboard. Only you (and the admin) can see which browsers those are.",
       "Stars and thumbs down show how many people gave one, not who.",
       "If you ask for a better copy of a photo or for its original to be kept, your name and note are shown with the request."),
     section("When a photo is uploaded",

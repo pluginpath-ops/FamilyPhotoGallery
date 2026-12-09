@@ -15,6 +15,7 @@ import * as dupes from "./dupes.js";
 import * as coll from "./collections.js";
 import * as share from "./share.js";
 import * as access from "./access.js";
+import * as sync from "./sync.js";
 import { manifestResponse, iconResponse } from "./webapp.js";
 import { boot, siteInfo, meInfo } from "./boot.js";
 
@@ -30,13 +31,7 @@ const routes = [
     return json(await meInfo(env, device, mode?.value, answered));
   }, VIEW],
   ["GET", /^\/api\/boot$/, ({ env, device, url }) => boot(env, device, url), VIEW],
-  ["POST", /^\/api\/me$/, async ({ request, env, device }) => {
-    const { name } = await body(request);
-    const clean = String(name || "").trim().replace(/\s+/g, " ").slice(0, 60);
-    if (!clean) throw new HttpError(400, "Please enter your name");
-    await env.DB.prepare("UPDATE devices SET name = ? WHERE id = ?").bind(clean, device.id).run();
-    return json({ ok: true });
-  }],
+  ["POST", /^\/api\/me$/, ({ request, env, device }) => sync.renameMe(request, env, device)],
   ["POST", /^\/api\/elevate$/, ({ request, env, device }) => elevate(request, env, device)],
 
   ["GET", /^\/api\/photos$/, ({ request, env, device, url }) => photos.listPhotos(request, env, device, url), VIEW],
@@ -130,6 +125,12 @@ const routes = [
   ["POST", /^\/api\/shares\/(\d+)\/revoke$/, ({ env, device }, id) => shares.revokeShare(env, device, Number(id))],
   ["GET", /^\/api\/admin\/shares$/, ({ env, device }) => shares.allShares(env, device)],
 
+  ["GET", /^\/api\/sync$/, ({ env, device }) => sync.getSync(env, device)],
+  ["POST", /^\/api\/sync\/pair\/start$/, ({ request, env, device }) => sync.startPairing(request, env, device)],
+  ["POST", /^\/api\/sync\/pair\/join$/, ({ request, env, device }) => sync.joinWithCode(request, env, device)],
+  ["POST", /^\/api\/sync\/leave$/, ({ env, device }) => sync.leave(env, device)],
+  ["POST", /^\/api\/admin\/sync\/group$/, ({ request, env, device }) => sync.adminGroup(request, env, device)],
+  ["POST", /^\/api\/admin\/sync\/separate$/, ({ request, env, device }) => sync.adminSeparate(request, env, device)],
   ["GET", /^\/api\/admin\/devices$/, ({ env, device }) => admin.listDevices(env, device)],
   ["POST", /^\/api\/admin\/devices\/([0-9a-f]+)$/, ({ request, env, device }, id) => admin.deviceAction(request, env, device, id)],
   ["GET", /^\/api\/admin\/access$/, ({ env, device }) => access.listAccess(env, device)],
@@ -184,8 +185,8 @@ function hsts(res) {
   return out;
 }
 
-/** Daily: delete shared photos nobody took in time. */
-const dailyJob = (env) => share.cleanup(env, Date.now(), 500);
+/** Daily: delete shared photos nobody took in time, and pairing codes that ran out. */
+const dailyJob = (env) => Promise.all([share.cleanup(env, Date.now(), 500), sync.cleanup(env)]);
 /** cron expression (as written in the Wrangler config) -> job. An expression nobody listed runs the daily job, as before. */
 export const CRON_JOBS = { "17 3 * * *": dailyJob };
 export const runCron = (event, env) => (CRON_JOBS[event?.cron] || dailyJob)(env);
