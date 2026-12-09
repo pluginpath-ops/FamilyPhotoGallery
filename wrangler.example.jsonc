@@ -7,6 +7,8 @@
 //
 // Secrets (set with `npx wrangler secret put NAME [--env <name>]`, never in this file):
 //   FAMILY_PASSWORD, ADMIN_PASSWORD, SESSION_SECRET
+//   ALERTS_KEY (email alerts; `openssl rand -base64 32`, and keep it: changing it makes stored addresses unreadable)
+//   RESEND_API_KEY (only if MAIL_PROVIDER is "resend")
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "family-photos",
@@ -33,7 +35,15 @@
   // ACCESS_REQUEST_LIMIT_PER_HOUR (optional, 1 to 20, default 3): how many "Request access" asks one address may make an hour.
   // ACCESS_REQUEST_MAX_WAITING (optional, 5 to 200, default 50): how many requests may wait for the admin at once.
   // Both are only defaults: Admin → Access requests can override them per site. "Request access" itself is off until the admin turns it on there.
-  "vars": { "SITE_TITLE": "Family Photos", "ADMIN_NAME": "the admin", "UPLOAD_EXIF": "use" },
+  // Email alerts (optional, off until the admin turns them on; see README, "Email alerts: what to do by hand"):
+  //   MAIL_FROM: the sending address, on a sending subdomain you onboarded in Cloudflare, e.g. "alerts@mail.example.com"
+  //     (one subdomain per site, named mail.<the site's host>).
+  //   MAIL_PROVIDER: "cloudflare" (the default: Cloudflare Email Service, the send_email binding below) or "resend" (fallback).
+  //   SITE_URL (optional): "https://photos.example.com", the address links in emails point to; without it the request's own host is used.
+  "vars": { "SITE_TITLE": "Family Photos", "ADMIN_NAME": "the admin", "UPLOAD_EXIF": "use", "MAIL_FROM": "alerts@mail.example.com" },
+  // Cloudflare Email Service: the binding must be called EMAIL. Needs the Workers Paid plan to email anyone.
+  // Uncomment (and add it to each extra site's block under "env" too):
+  // "send_email": [{ "name": "EMAIL" }],
   "d1_databases": [
     {
       "binding": "DB",

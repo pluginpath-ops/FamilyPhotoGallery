@@ -27,6 +27,15 @@ Mark each item done or "not applicable, because…" in the PR or commit notes.
 - [ ] **Third-party code:** no new dependency, vendored file or CDN script without reading what it does and recording its licence in `README.md` ("Licence").
 - [ ] **Run the review:** `/security-review` on the diff, and read the diff once yourself for the points above.
 
+## 2b. Email (alerts, issue #6)
+
+- [ ] **Off unless set up.** `alerts_enabled` is `off` by default and nothing is sent without a working `send_email` binding (or Resend key) and `MAIL_FROM`. Check Admin → Alerts shows the status you expect.
+- [ ] **Secrets are secrets.** `ALERTS_KEY` and `RESEND_API_KEY` are set with `wrangler secret put`, never in a file, a var or chat. `.dev.vars.example` holds a throwaway local value only. Don't change `ALERTS_KEY` on a site that has stored addresses (they become unreadable).
+- [ ] **No address anywhere it shouldn't be.** Addresses are never logged, never in `settings.alerts_mail_status` (code and time only), never returned by an API, and never in the edit log, export, archive or local-copy scripts. Don't add `alert_*` tables to any of those (`test/alerts-mail.test.mjs` fails if you do).
+- [ ] **Messages are fixed templates.** Only fixed wording plus the recipient's own display name (escaped), only the site's own links, no photos, no tracking links. A new message type gets a test like the existing ones.
+- [ ] **Sender health:** after onboarding a sending subdomain, SPF, DKIM and DMARC pass in a real inbox (Gmail "Show original"), the message isn't in spam, and the DMARC policy is set (README, "Email alerts: what to do by hand").
+- [ ] **Cost:** Cloudflare Email Service sends are metered on Workers Paid (3,000 a month included). Look at the usage after the first week.
+
 ## 3. Before and after deploying
 
 - [ ] `npm test` passes (run it, don't assume). Add a test for every bug you fix and every new rule above.

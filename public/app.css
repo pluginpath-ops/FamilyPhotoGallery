@@ -1058,3 +1058,16 @@ small.also { color: var(--prov); }
 .dlg-rows button.danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 55%, var(--line)); }
 .dlg-row.center { justify-content: center; }
 .dlg-rows button .icon { width: 1.125rem; height: 1.125rem; }
+
+/* Admin → Alerts */
+.mail-status { display: grid; gap: 0.25rem; padding: 0.75rem; border: 1px solid var(--line); border-left-width: 4px; border-radius: 12px; background: var(--bg); }
+.mail-status p { margin: 0; overflow-wrap: anywhere; }
+.mail-status.ok { border-left-color: var(--ok); }
+.mail-status.bad { border-left-color: var(--danger); }
+.mail-facts { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 0.75rem; margin: 0; }
+.mail-facts dt { color: var(--fg-2); }
+.mail-facts dd { margin: 0; overflow-wrap: anywhere; }
+.mail-test-result { margin: 0; min-height: 1.5rem; overflow-wrap: anywhere; }
+.mail-test-result.ok { color: var(--ok); }
+.mail-test-result.bad { color: var(--danger); }
+@media (max-width: 30rem) { .mail-facts { grid-template-columns: 1fr; } .mail-facts dd { margin-bottom: 0.375rem; } }

@@ -6,6 +6,7 @@ import { phoneCopiesCard } from "./midcopies.js";
 import { renderRequests } from "./requests.js";
 import { pickName } from "./devices-page.js";
 import { renderFamilyAdmin } from "./family-import.js";
+import { renderAlertsAdmin } from "./alerts-admin.js";
 import { checkAll, onCheckProgress, isChecking, closeness, reasons, BACKFILL_SOURCES, backfillSource, setBackfillSource } from "./dupes.js";
 
 export async function renderAdminPage(root, tab = "devices") {
@@ -14,12 +15,13 @@ export async function renderAdminPage(root, tab = "devices") {
     if (tab === "requests" && state.me.can_upload) return renderRequestsPage(root);
     return renderElevate(root);
   }
-  const tabs = [["devices", "Devices"], ["access", "Access requests"], ["edits", "Edit log"], ["sharing", "Sharing"], ["requests", "Requests"], ["dupes", "Duplicates"], ["family", "Family tree"], ["trash", "Trash"], ["settings", "Settings & export"]];
+  const tabs = [["devices", "Devices"], ["access", "Access requests"], ["edits", "Edit log"], ["sharing", "Sharing"], ["requests", "Requests"], ["dupes", "Duplicates"], ["family", "Family tree"], ["alerts", "Alerts"], ["trash", "Trash"], ["settings", "Settings & export"]];
   const body = h("div.admin-body", h("p.muted", "Loading…"));
   clear(root, h("div.page.wide",
     h("h1", "Admin"),
     h("nav.subtabs", tabs.map(([k, label]) => h(`a${k === tab ? ".active" : ""}`, { href: `#/admin/${k}`, "data-tab": k }, label, tabBadge(k)))),
     body));
+  root.querySelector(".subtabs a.active")?.scrollIntoView({ inline: "center", block: "nearest" }); // on a phone the open tab may be off to the side
   fetchWaiting(); // the counts may have changed since the page loaded (and the tab badges follow them)
   try {
     if (tab === "devices") await devices(body);
@@ -30,6 +32,7 @@ export async function renderAdminPage(root, tab = "devices") {
     else if (tab === "dupes") await duplicates(body);
     else if (tab === "requests") await renderRequests(body);
     else if (tab === "family") await renderFamilyAdmin(body);
+    else if (tab === "alerts") await renderAlertsAdmin(body);
     else await settings(body);
   } catch (e) { clear(body, h("p.error", e.message)); }
 }

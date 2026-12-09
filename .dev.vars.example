@@ -4,3 +4,12 @@ ADMIN_PASSWORD=pick-a-different-local-admin-password
 SESSION_SECRET=any-long-random-string
 # Local dev serves plain http; this turns off the redirect to https (never set it on a real site).
 ALLOW_HTTP=1
+
+# Email alerts (see README: "Email alerts: what to do by hand"). Names only; real values go in the Wrangler config (vars) or `wrangler secret put`.
+# Local dev can't send real mail: "fake" (only with ALLOW_HTTP=1) keeps messages in memory. An address whose name part contains
+# needs_paid, domain_unverified, binding_misconfigured, limited, suppressed or failed makes the test fail that way, to see each status.
+MAIL_PROVIDER=fake
+MAIL_FROM=alerts@mail.example.com
+# ALERTS_KEY: 32 random bytes, base64 (`openssl rand -base64 32`). Throwaway value for local use only; never reuse a real site's.
+ALERTS_KEY=bG9jYWwtZGV2LW9ubHktYWxlcnRzLWtleS0zMmJ5dGVzIQ==
+# RESEND_API_KEY=   (only if MAIL_PROVIDER=resend)
