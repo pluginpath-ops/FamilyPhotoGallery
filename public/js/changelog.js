@@ -2,6 +2,13 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 34, date: "2026-12-09", title: "Typing on a phone",
+    items: [
+      "With the keyboard up, the photo viewer and pop-up windows now fit in the space you can see, so the top of the details panel and the bottom of it can always be reached.",
+      "On a small phone the photo steps aside while you type and comes back when the keyboard goes.",
+    ],
+  },
+  {
     id: 33, date: "2026-12-09", title: "Smoother pinch zoom",
     items: [
       "On a phone, pinching the Map or Family view no longer jumps when you lift your fingers. The drawing stays under your fingers while you zoom, and lifting one finger carries on as a drag.",
