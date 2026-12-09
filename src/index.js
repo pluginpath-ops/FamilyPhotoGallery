@@ -16,6 +16,7 @@ import * as coll from "./collections.js";
 import * as share from "./share.js";
 import * as access from "./access.js";
 import * as sync from "./sync.js";
+import * as alerts from "./alerts.js";
 import { manifestResponse, iconResponse } from "./webapp.js";
 import { boot, siteInfo, meInfo } from "./boot.js";
 
@@ -138,6 +139,9 @@ const routes = [
   ["POST", /^\/api\/admin\/access\/([0-9a-f]+)$/, ({ request, env, device }, id) => access.decideAccess(request, env, device, id)],
   ["GET", /^\/api\/admin\/edits$/, ({ env, device, url }) => admin.listEdits(env, device, url)],
   ["POST", /^\/api\/admin\/edits\/(\d+)\/revert$/, ({ env, device }, id) => admin.revertEdit(env, device, Number(id))],
+  ["GET", /^\/api\/admin\/alerts$/, ({ env, device }) => alerts.getAlerts(env, device)],
+  ["POST", /^\/api\/admin\/alerts$/, ({ request, env, device }) => alerts.putAlerts(request, env, device)],
+  ["POST", /^\/api\/admin\/alerts\/test$/, ({ request, env, device }) => alerts.sendTest(request, env, device)],
   ["GET", /^\/api\/admin\/settings$/, ({ env, device }) => admin.getSettings(env, device)],
   ["POST", /^\/api\/admin\/settings$/, ({ request, env, device }) => admin.putSettings(request, env, device)],
   ["POST", /^\/api\/admin\/photos\/(\d+)\/restore$/, ({ env, device }, id) => admin.restorePhoto(env, device, Number(id))],

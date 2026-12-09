@@ -2,6 +2,13 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 37, date: "2026-12-09", title: "Admin: email setup and a test message",
+    items: [
+      "For the admin: a new Alerts tab under Admin. It shows whether the site can send email, says in plain words what is wrong if it can't, and has a Send a test button for an address you own.",
+      "Nothing is sent to anyone else, and nothing changes for the family yet. Email alerts will come in later steps, always off until each person turns them on.",
+    ],
+  },
+  {
     id: 36, date: "2026-12-09", title: "My devices: one you, many browsers",
     items: [
       "If you use the site on a phone and a computer, you can now put them together. Open My devices (More on a phone, or your initial at the top), tap Make a code on one and type it on the other. Together they count as one person on the leaderboard and in “added since my last edit”.",

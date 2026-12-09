@@ -92,6 +92,27 @@ You'll need a Cloudflare account (free) and Node.js 20 or newer.
 
 **Updating:** `git pull`, then `npm run db:migrate:remote` (it only applies new migrations), then `npm run deploy`. Remake the iPhone Shortcut (`npm run shortcut -- --upload`) only when a change says so.
 
+## Email alerts: what to do by hand
+
+Email alerts (issue #6) are being built in small steps. So far the site has the sending code and an **Admin → Alerts** page with a mail status line and a "Send a test" button. **Nothing is sent to family members yet**, and everything stays off until you set it up and turn it on. You can skip all of this and the site works as before.
+
+Do this once per site (each site has its own sending address):
+
+1. **Check your plan.** Cloudflare Email Service can email anyone only on the **Workers Paid** plan (dash.cloudflare.com → Billing → Subscriptions). On the free plan it only emails addresses you have verified on your account: fine for testing, no use for family. If Cloudflare ever refuses for this reason, Admin → Alerts says so in plain words.
+2. **Onboard a sending subdomain.** Dashboard → Email Service → Email Sending → onboard a subdomain of your site's address, named `mail.<your site's host>` (a site at `photos.example.com` sends from `alerts@mail.photos.example.com`). Cloudflare adds the DNS records itself; wait until it says *verified* (5 to 15 minutes). If Cloudflare refuses a name two levels below your domain, use one level instead (for example `photosmail.example.com`).
+3. **Add the binding and the sender** to that site's `wrangler.jsonc` (see the commented lines in `wrangler.example.jsonc`): `"send_email": [{ "name": "EMAIL" }]` and, in `vars`, `"MAIL_FROM": "alerts@mail.<your site's host>"`. Optionally `"SITE_URL": "https://<your site's host>"`.
+4. **Set the secret key** (32 random bytes; it encrypts stored addresses later on, so keep it and never change it):
+   ```bash
+   openssl rand -base64 32 | npx wrangler secret put ALERTS_KEY
+   ```
+5. **Migrate and deploy** as for any update (`npm run db:migrate:remote`, then `npm run deploy`). Add `--env <name>` for an extra site.
+6. **DMARC.** Add a DMARC record for the sending subdomain if Cloudflare didn't (a TXT record named `_dmarc.mail.<your site's host>`). Start with `v=DMARC1; p=none; rua=mailto:<an address you read>` and move to `p=quarantine` after a few clean weeks.
+7. **Test it.** Admin → Alerts → *Send a test* to a Gmail, an Outlook, an iCloud and one other address you own. Each should land in the inbox, not spam. In Gmail's "Show original" (or Outlook's message source) check that SPF, DKIM and DMARC all say **pass**. The status line should say email is working.
+
+**Fallback: Resend.** Only if the tests above land in spam or are refused. Create a Resend account and API key, add your domain and paste the DNS records it shows, set `"MAIL_PROVIDER": "resend"` in `vars`, and run `npx wrangler secret put RESEND_API_KEY`. Resend then sees every recipient address; Cloudflare's own mail does not leave Cloudflare.
+
+**Local development** can't send real mail. `.dev.vars.example` sets `MAIL_PROVIDER=fake`, which keeps messages in memory.
+
 ## Day to day
 
 ### Uploading from Lightroom
@@ -193,7 +214,7 @@ Everything starts on Cloudflare's free tiers. The allowances are per Cloudflare 
 |---|---|---|
 | R2 storage | 10 GB | $0.015 per GB-month above that. 2,000–10,000 full-size JPEGs is roughly 15–120 GB, so about **$0.10–$1.65/month**. Downloads and viewing are always free. |
 | R2 operations | 1M writes, 10M reads | Not reachable by a family (about 3 writes per uploaded photo). |
-| Workers | 100,000 requests/day | Thumbnails are cached by browsers. Workers Paid is $5/month if you ever need more. |
+| Workers | 100,000 requests/day | Thumbnails are cached by browsers. Workers Paid is $5/month if you ever need more, and is needed to email family members (email alerts, when they arrive: 3,000 messages a month included). |
 | D1 | 5M reads, 100k writes/day, 5 GB | Far below the limits. |
 
 ## Photo formats: HEIC, PNG, GIF, WebP and AVIF
