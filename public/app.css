@@ -1022,6 +1022,8 @@ dialog.dlg:has(.family-edit) { width: min(42rem, calc(100% - 1.5rem)); }
 /* The count of people waiting for access, on the Admin button */
 .nav-count { position: absolute; top: 0.125rem; min-width: 1.125rem; padding: 0 0.3125rem; border-radius: 0.5625rem; background: #ff4d4f; color: #fff; font-size: 0.6875rem; font-weight: 600; line-height: 1.125rem; text-align: center; box-shadow: 0 0 0 2px var(--bg); pointer-events: none; }
 nav.side a { position: relative; }
+.nav-count.wide { padding: 0 0.25rem; font-size: 0.625rem; } /* "99+": a little smaller, and above the icon rather than over it */
+nav.bottom .nav-count.wide { top: -0.25rem; }
 nav.side .nav-count { top: -0.125rem; right: -0.125rem; }
 nav.bottom a { position: relative; }
 nav.bottom .nav-count { right: calc(50% - 1.625rem); top: 0.0625rem; }

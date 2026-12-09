@@ -2,6 +2,13 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 35, date: "2026-12-09", title: "One number for what needs the admin",
+    items: [
+      "For the admin, the number on the Admin button (More on a phone) now adds up everything waiting: people asking to be let in, photos flagged for deletion, and browsers waiting to be trusted. Tapping it opens the tab with the most urgent one first.",
+      "Each of those tabs shows its own number too. Nobody else sees any of this.",
+    ],
+  },
+  {
     id: 34, date: "2026-12-09", title: "Typing on a phone",
     items: [
       "With the keyboard up, the photo viewer and pop-up windows now fit in the space you can see, so the top of the details panel and the bottom of it can always be reached.",

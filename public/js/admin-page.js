@@ -17,8 +17,9 @@ export async function renderAdminPage(root, tab = "devices") {
   const body = h("div.admin-body", h("p.muted", "Loading…"));
   clear(root, h("div.page.wide",
     h("h1", "Admin"),
-    h("nav.subtabs", tabs.map(([k, label]) => h(`a${k === tab ? ".active" : ""}`, { href: `#/admin/${k}` }, label, k === "access" && state.me.access_waiting ? h("span.count-badge", { title: "Waiting for an answer" }, state.me.access_waiting) : null))),
+    h("nav.subtabs", tabs.map(([k, label]) => h(`a${k === tab ? ".active" : ""}`, { href: `#/admin/${k}`, "data-tab": k }, label, tabBadge(k)))),
     body));
+  fetchWaiting(); // the counts may have changed since the page loaded (and the tab badges follow them)
   try {
     if (tab === "devices") await devices(body);
     else if (tab === "access") await accessRequests(body);
@@ -30,6 +31,26 @@ export async function renderAdminPage(root, tab = "devices") {
     else if (tab === "family") await renderFamilyAdmin(body);
     else await settings(body);
   } catch (e) { clear(body, h("p.error", e.message)); }
+}
+
+// The red numbers on the tabs that hold something waiting: Access requests (people asking in), Devices (browsers
+// waiting for trust, when trust is manual) and Trash (photos flagged for deletion). Kept in step with the Admin button.
+const WAITING_TABS = { access: ["access", "Waiting for an answer"], devices: ["untrusted", "Waiting for you to trust them"], trash: ["flagged", "Flagged for deletion"] };
+function tabBadge(k) {
+  const [key, title] = WAITING_TABS[k] || [];
+  const n = key && state.me.admin_waiting?.[key];
+  return n ? h("span.count-badge", { title }, n) : null;
+}
+window.addEventListener("admin-waiting-changed", () => {
+  document.querySelectorAll(".subtabs a[data-tab]").forEach((a) => {
+    a.querySelector(".count-badge")?.remove();
+    const badge = tabBadge(a.dataset.tab);
+    if (badge) a.append(badge);
+  });
+});
+/** Ask the server what is waiting for the admin now, and let the Admin button and tab badges follow. */
+async function fetchWaiting() {
+  try { const { waiting } = await api("/api/admin/access/count", { quiet: true }); window.dispatchEvent(new CustomEvent("admin-waiting", { detail: { access: waiting.access, untrusted: waiting.untrusted, flagged: waiting.flagged } })); } catch {}
 }
 
 /** Duplicates for browsers that can upload but aren't admins: the same page, without the other admin tabs. */
@@ -110,11 +131,7 @@ async function devices(body) {
 /** The backlog of "Request access" asks: approve each at a level (never admin), or deny. Denied ones stay denied until removed. */
 async function accessRequests(body) {
   const [{ requests, denied, levels, limits }, s] = await Promise.all([api("/api/admin/access"), api("/api/admin/settings")]);
-  state.me.access_waiting = requests.length;
-  const tab = document.querySelector(".subtabs a.active");
-  tab?.querySelector(".count-badge")?.remove();
-  if (tab && requests.length) tab.append(h("span.count-badge", { title: "Waiting for an answer" }, requests.length));
-  window.dispatchEvent(new CustomEvent("access-count", { detail: requests.length }));
+  window.dispatchEvent(new CustomEvent("admin-waiting", { detail: { access: requests.length } }));
   const again = () => accessRequests(body);
   const decide = async (r, payload, done) => {
     try { await api(`/api/admin/access/${r.id}`, { method: "POST", body: payload }); toast(done); again(); } catch (e) { toast(e.message, { error: true }); }
@@ -332,6 +349,7 @@ async function duplicates(body) {
 
 async function trash(body) {
   const { photos } = await api("/api/photos?trash=1&sort=added");
+  fetchWaiting();
   clear(body,
     h("p.muted", "Photos people deleted (hidden) or flagged (still visible). Restore them, or delete them permanently."),
     photos.length ? h("div.trash", photos.map((r) => {

@@ -22,6 +22,7 @@ import { requestAccessScreen, pendingRequest } from "./access.js";
 import { shareDialog } from "./share.js";
 import { clearShared } from "./lib/sharing.js";
 import { savedSort, saveSort } from "./lib/sortpref.js";
+import { NONE, withTotal, waitingHref, waitingLabel, waitingTitle } from "./lib/waiting.js";
 import { watchViewport } from "./viewport.js";
 
 const app = $("#app");
@@ -107,21 +108,28 @@ function navLinks(cls) {
     h("a", { href: "#/albums", "data-nav": "albums" }, icon("album"), h("span", "Albums")),
     h("a", { href: "#/?needs=1", "data-nav": "needs" }, icon("help"), h("span", "Needs info")),
     me.can_upload || me.is_admin ? h("a", { href: "#/upload", "data-nav": "upload" }, icon("upload"), h("span", "Upload")) : null,
-    h("a", { href: me.is_admin && me.access_waiting ? "#/admin/access" : "#/admin", "data-nav": "admin" }, icon("shield"), h("span", me.is_admin ? "Admin" : "More"), accessCount(me.access_waiting)));
+    h("a", { href: waitingHref(me.admin_waiting), "data-nav": "admin" }, icon("shield"), h("span", me.is_admin ? "Admin" : "More"), waitingBadge(me.admin_waiting)));
 }
 
-/** The number of people waiting for access, on the Admin button (admins only); tapping it goes straight to Admin → Access requests. */
-const accessCount = (n) => (n ? h("b.nav-count", { title: `${n} waiting for access` }, n > 99 ? "99+" : n) : null);
-function setAccessWaiting(n) {
-  if (!state.me?.is_admin) return;
-  state.me.access_waiting = n;
+/**
+ * What needs the admin (access requests, photos flagged for deletion, browsers waiting for trust), as a count on the
+ * Admin button (More on a phone). Tapping goes to the tab holding the most urgent item. Admins only: others never get the data.
+ */
+const waitingBadge = (w) => (w?.total ? h(`b.nav-count${waitingLabel(w).length > 2 ? ".wide" : ""}`, { title: waitingTitle(w) }, waitingLabel(w)) : null);
+function setWaiting(w) {
+  if (!state.me?.is_admin || !w) return;
+  state.me.admin_waiting = w;
+  state.me.access_waiting = w.access;
   document.querySelectorAll('[data-nav="admin"]').forEach((a) => {
     a.querySelector(".nav-count")?.remove();
-    a.setAttribute("href", n ? "#/admin/access" : "#/admin");
-    if (n) a.append(accessCount(n));
+    a.setAttribute("href", waitingHref(w));
+    const badge = waitingBadge(w);
+    if (badge) a.append(badge);
   });
+  window.dispatchEvent(new CustomEvent("admin-waiting-changed", { detail: w }));
 }
-window.addEventListener("access-count", (e) => setAccessWaiting(e.detail));
+/** A page that knows one count changed says so ({ access: 2 }); the sum and the tab are worked out here. */
+window.addEventListener("admin-waiting", (e) => setWaiting(withTotal({ ...(state.me?.admin_waiting || NONE), ...e.detail })));
 
 function renderShell() {
   searchInput = h("input", { type: "search", placeholder: "Search people, places, years, tags…", "aria-label": "Search", enterkeyhint: "search" });
@@ -534,7 +542,7 @@ async function poll() {
   clearTimeout(pollTimer);
   try {
     if (document.visibilityState === "visible" && state.me) {
-      if (state.me.is_admin) api("/api/admin/access/count", { quiet: true }).then((r) => setAccessWaiting(r.n)).catch(() => {});
+      if (state.me.is_admin) api("/api/admin/access/count", { quiet: true }).then((r) => setWaiting(r.waiting)).catch(() => {});
       const { rev } = await api("/api/rev");
       if (rev > state.rev) {
         const { rev: newRev, photos } = await api(`/api/changes?since=${state.rev}`);
@@ -705,6 +713,7 @@ async function boot() {
   if (!shown) startApp();
   else if (whoIs(shown) !== whoIs(state.me) || shellOf(shown) !== shellOf(state.me)) window.dispatchEvent(new CustomEvent("me-changed")); // not who the saved copy was for: draw it again
   else listsChanged();
+  setWaiting(state.me.admin_waiting); // a page drawn from the saved copy shows last visit's count until now
   poll();
   if (!state.me.viewer && !state.me.name) askName();
   sendLeftovers(); // changes a previous visit didn't get to save
