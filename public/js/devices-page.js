@@ -1,6 +1,6 @@
 // More → My devices: put your own browsers together (Device sync, see src/sync.js).
-// A group counts as ONE person on the leaderboard and in "added since my last edit". It shares nothing else:
-// every browser keeps its own permissions and the name it typed.
+// A group counts as ONE person, with ONE name, on the leaderboard and in "added since my last edit". It shares nothing
+// else: every browser keeps its own permissions.
 import { api, state } from "./api.js";
 import { h, clear, toast, confirmDialog, dialog, timeAgo, $ } from "./ui.js";
 
