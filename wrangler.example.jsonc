@@ -54,6 +54,7 @@
   "observability": { "enabled": true },
   // Daily: delete photos shared from a phone that nobody took into the Upload page within a day (src/share.js).
   // Without it they're deleted the next time anyone shares. Add it to each extra site's block under "env" too.
+  // scheduled() picks the job by this exact string (CRON_JOBS in src/index.js); keep it as written.
   "triggers": { "crons": ["17 3 * * *"] }
 
   // A second, separate site. Uncomment, create its own database and bucket, and fill in its values.

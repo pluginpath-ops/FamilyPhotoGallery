@@ -113,7 +113,7 @@ function navLinks(cls) {
  * What needs the admin (access requests, photos flagged for deletion, browsers waiting for trust), as a count on the
  * Admin button (More on a phone). Tapping goes to the tab holding the most urgent item. Admins only: others never get the data.
  */
-const waitingBadge = (w) => (w?.total ? h("b.nav-count", { title: waitingTitle(w) }, waitingLabel(w)) : null);
+const waitingBadge = (w) => (w?.total ? h(`b.nav-count${waitingLabel(w).length > 2 ? ".wide" : ""}`, { title: waitingTitle(w) }, waitingLabel(w)) : null);
 function setWaiting(w) {
   if (!state.me?.is_admin || !w) return;
   state.me.admin_waiting = w;
@@ -711,6 +711,7 @@ async function boot() {
   if (!shown) startApp();
   else if (whoIs(shown) !== whoIs(state.me) || shellOf(shown) !== shellOf(state.me)) window.dispatchEvent(new CustomEvent("me-changed")); // not who the saved copy was for: draw it again
   else listsChanged();
+  setWaiting(state.me.admin_waiting); // a page drawn from the saved copy shows last visit's count until now
   poll();
   if (!state.me.viewer && !state.me.name) askName();
   sendLeftovers(); // changes a previous visit didn't get to save
