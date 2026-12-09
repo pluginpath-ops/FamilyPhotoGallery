@@ -127,6 +127,17 @@ function moreBubble(box) {
  * A modal dialog; resolves with the value of the button that closed it (null for Escape). `beforeClose(value)`, if
  * given, runs first for every way of closing it (a button, Escape) and keeps it open by resolving false.
  */
+/** The buttons at the foot of a dialog: one line, or (when some have `row: n`) one line per row; a row holding a `start` button puts it at the left and the rest at the right. */
+function actions(buttons) {
+  const make = (b) => h(`button${b.primary ? ".primary" : ""}${b.danger ? ".danger" : ""}`, { value: String(b.value), type: b.submit === false ? "button" : "submit" }, b.label);
+  if (!buttons.some((b) => b.row !== undefined)) return h("div.dlg-actions", buttons.map(make));
+  const rows = [...new Set(buttons.map((b) => b.row ?? 0))].sort((a, b) => a - b);
+  return h("div.dlg-actions.dlg-rows", rows.map((n) => {
+    const mine = buttons.filter((b) => (b.row ?? 0) === n);
+    return h(`div.dlg-row${mine.some((b) => b.start) ? ".split" : ""}`, mine.filter((b) => b.start).map(make), h("div.dlg-row-end", mine.filter((b) => !b.start).map(make)));
+  }));
+}
+
 export function dialog(title, content, buttons = [{ label: "OK", value: true, primary: true }], { onOpen, beforeClose } = {}) {
   return new Promise((resolve) => {
     const dlg = h("dialog.dlg");
@@ -134,7 +145,7 @@ export function dialog(title, content, buttons = [{ label: "OK", value: true, pr
     const form = h("form", { method: "dialog" },
       h("h2", title),
       h("div.dlg-scroll", body, moreBubble(body)),
-      h("div.dlg-actions", buttons.map((b) => h(`button${b.primary ? ".primary" : ""}${b.danger ? ".danger" : ""}`, { value: String(b.value), type: b.submit === false ? "button" : "submit" }, b.label))),
+      actions(buttons),
     );
     dlg.append(form);
     document.body.append(dlg);

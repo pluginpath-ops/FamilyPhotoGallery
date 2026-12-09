@@ -193,7 +193,9 @@ function renderShell() {
 async function meMenu() {
   const r = await dialog(state.me.name || "You", h("div",
     h("p.muted", `This browser: ${state.me.is_admin ? "admin" : state.me.status}${state.me.can_upload ? ", can upload" : ""}${state.me.warmup ? " (warm-up mode is on, so everyone signed in can upload, find faces and merge people)" : ""}.`)),
-    [{ label: "Change name", value: "name" }, { label: "My devices…", value: "devices" }, { label: "Sign out", value: "out" }, { label: "Share a view-only link…", value: "share" }, { label: "Close", value: false, primary: true }]);
+    [{ label: "Change name", value: "name", row: 0 }, { label: "My devices…", value: "devices", row: 0 },
+      { label: "Share a view-only link…", value: "share", row: 1 },
+      { label: "Sign out", value: "out", row: 2, start: true, danger: true }, { label: "Close", value: false, primary: true, row: 2 }]);
   if (r === "name") askName(true);
   if (r === "devices") location.hash = "#/devices";
   if (r === "share") shareDialog();
