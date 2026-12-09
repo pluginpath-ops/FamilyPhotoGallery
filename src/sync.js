@@ -3,7 +3,9 @@
 // A browser is a device row (cookie { d }). A sync group lets several of one person's browsers (phone, laptop, the Home
 // Screen app) count as ONE person on the leaderboard and in "added since my last edit". It shares only that (and later
 // alert settings). It never shares permissions, upload rights, sign-in or the name in the edit log: each device keeps its
-// own level and its own typed name.
+// own level. A group has ONE name (owner decision): every browser in it is called that, devices.name is kept in step, so
+// everything that reads a device's name (new edits, uploads, the leaderboard) follows. Past edits keep the author_name
+// they were made under; nothing in the edit log is rewritten.
 //
 // How a device joins (it must prove it belongs): a pairing code shown on a device already in the group (6 characters,
 // 5 minutes, once, only a salted hash is stored), or the admin puts devices together (the members are told, and can
@@ -23,7 +25,9 @@ const enc = new TextEncoder();
 
 const clientIp = (request) => request.headers.get("cf-connecting-ip") || "local";
 const nowSec = () => Math.floor(Date.now() / 1000);
-const cleanName = (s) => String(s ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().replace(/\s+/g, " ").slice(0, 60);
+/** The cleaning every device name gets: no control characters, one space between words, at most 60 characters. */
+export const cleanName = (s) => String(s ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().replace(/\s+/g, " ").slice(0, 60);
+const RENAMES_PER_HOUR = 10;
 
 /** A new code: CODE_LENGTH characters, drawn without bias from a 31-character alphabet. */
 export function newCode() {
@@ -60,8 +64,9 @@ async function ensureGroup(env, deviceId) {
   const have = await membership(env, deviceId);
   if (have) return have.sync_id;
   const id = randomId();
+  const mine = await env.DB.prepare("SELECT name FROM devices WHERE id = ?").bind(deviceId).first();
   await env.DB.batch([
-    env.DB.prepare("INSERT INTO device_syncs (id) VALUES (?)").bind(id),
+    env.DB.prepare("INSERT INTO device_syncs (id, name) VALUES (?, ?)").bind(id, cleanName(mine?.name) || null),
     env.DB.prepare("INSERT INTO device_sync_members (device_id, sync_id, via) VALUES (?, ?, 'first')").bind(deviceId, id),
   ]);
   return id;
@@ -85,19 +90,49 @@ async function wrongCount(env, key, sinceSec) {
 }
 const note = (env, key) => env.DB.prepare("INSERT INTO login_attempts (ip, at) VALUES (?, ?)").bind(key, nowSec()).run();
 
+/** Give the group, and every browser in it, one name. Past edits keep the name they were made under. */
+async function renameGroup(env, syncId, name) {
+  await env.DB.batch([
+    env.DB.prepare("UPDATE device_syncs SET name = ? WHERE id = ?").bind(name, syncId),
+    env.DB.prepare("UPDATE devices SET name = ? WHERE id IN (SELECT device_id FROM device_sync_members WHERE sync_id = ?)").bind(name, syncId),
+    forgetBoard(env),
+  ]);
+}
+/**
+ * The group's one name. A group made before names were shared (its members may be called different things, or it may have
+ * no name yet) is brought into line the first time it is looked at: its own name if it has one, else the most recently
+ * active member's. Returns the name ("" if nobody in it has one).
+ */
+async function groupName(env, syncId) {
+  const { results } = await env.DB.prepare(`SELECT d.name, s.name AS gname FROM device_sync_members m JOIN devices d ON d.id = m.device_id JOIN device_syncs s ON s.id = m.sync_id
+    WHERE m.sync_id = ? ORDER BY d.last_seen DESC`).bind(syncId).all();
+  if (!results.length) return "";
+  const want = cleanName(results[0].gname) || results.map((r) => cleanName(r.name)).find(Boolean) || "";
+  if (want && results.some((r) => r.name !== want || r.gname !== want)) await renameGroup(env, syncId, want);
+  return want;
+}
+
 // ---------- what a browser sees ----------
-/** GET /api/sync — this browser's group: its members' names and last seen (never ids, permissions or anything else). */
+/** "Chrome on Mac": a coarse label so a person can tell their own browsers apart (every member has the same name now). */
+export function shortUa(ua = "") {
+  const os = /iPhone|iPad|Android|Mac OS X|Windows|Linux/.exec(ua || "")?.[0]?.replace("Mac OS X", "Mac") || "";
+  const br = /Edg|Firefox|CriOS|Chrome|Safari/.exec(ua || "")?.[0]?.replace("Edg", "Edge").replace("CriOS", "Chrome") || "";
+  return [br, os].filter(Boolean).join(" on ");
+}
+
+/** GET /api/sync — this browser's group: its one name and its members' browser kind and last seen (never ids, permissions or anything else). */
 export async function getSync(env, device) {
   requireMember(device);
   const m = await membership(env, device.id);
   if (!m) return json({ group: null, max: MAX_MEMBERS });
-  const { results } = await env.DB.prepare(`SELECT d.id, d.name, d.last_seen FROM device_sync_members x JOIN devices d ON d.id = x.device_id
+  const name = await groupName(env, m.sync_id);
+  const { results } = await env.DB.prepare(`SELECT d.id, d.ua, d.last_seen FROM device_sync_members x JOIN devices d ON d.id = x.device_id
     WHERE x.sync_id = ? ORDER BY d.last_seen DESC`).bind(m.sync_id).all();
   return json({
     max: MAX_MEMBERS,
     group: {
-      name: m.name || "", forced: !!m.forced,
-      members: results.map((r) => ({ name: r.name || "", last_seen: r.last_seen, this: r.id === device.id })),
+      name, forced: !!m.forced,
+      members: results.map((r) => ({ device: shortUa(r.ua), last_seen: r.last_seen, this: r.id === device.id })),
     },
   });
 }
@@ -127,7 +162,7 @@ export async function joinWithCode(request, env, device) {
   // Over the limit even the right code is refused, so the limit can't be used to tell right from wrong.
   if ((await wrongCount(env, dKey, 3600)) >= WRONG_PER_DEVICE_HOUR) throw new HttpError(429, "Too many wrong codes from this browser. Try again in an hour.");
   if ((await wrongCount(env, aKey, 86400)) >= WRONG_PER_ADDRESS_DAY) throw new HttpError(429, "Too many wrong codes from here today. Try again tomorrow.");
-  const { code } = await body(request);
+  const { code, check } = await body(request);
   const clean = cleanCode(code);
   const fail = async () => { await Promise.all([note(env, dKey), note(env, aKey)]); throw new HttpError(400, BAD_CODE); };
   if (!clean) return fail();
@@ -138,13 +173,22 @@ export async function joinWithCode(request, env, device) {
   const mine = await membership(env, device.id);
   if (mine) throw new HttpError(409, mine.sync_id === row.sync_id ? "This browser is already in that group." : "This browser is already in a group of devices. Tap Leave first, then enter the code.");
   if ((await memberCount(env, row.sync_id)) >= MAX_MEMBERS) throw new HttpError(409, `That group already holds ${MAX_MEMBERS} devices.`);
+  const name = (await groupName(env, row.sync_id)) || cleanName(device.name);
+  // check: only say what this browser would be called (the screen asks first). The code is not used up.
+  if (check) return json({ name });
   // Single use: whoever deletes the row owns the code.
   const used = await env.DB.prepare("DELETE FROM device_sync_codes WHERE code_hash = ? AND expires_at > datetime('now') RETURNING sync_id").bind(hash).first();
   if (!used) return fail();
   const joined = await env.DB.prepare(`INSERT INTO device_sync_members (device_id, sync_id, via)
     SELECT ?1, ?2, 'code' WHERE (SELECT COUNT(*) FROM device_sync_members WHERE sync_id = ?2) < ${MAX_MEMBERS} RETURNING device_id`).bind(device.id, used.sync_id).first();
   if (!joined) throw new HttpError(409, `That group already holds ${MAX_MEMBERS} devices.`);
-  await forgetBoard(env).run();
+  // This browser takes the group's name from now on (what it did before stays under the name it was made with).
+  await env.DB.batch([
+    env.DB.prepare("UPDATE devices SET name = ? WHERE id = ?").bind(name, device.id),
+    env.DB.prepare("UPDATE device_syncs SET name = ? WHERE id = ?").bind(name, used.sync_id),
+    forgetBoard(env),
+  ]);
+  device.name = name;
   return getSync(env, device);
 }
 
@@ -155,13 +199,21 @@ export async function leave(env, device) {
   return json({ ok: true });
 }
 
-/** POST /api/sync/name { name } — the name this person's row shows on the leaderboard ("" = the most recently active device's name). */
-export async function setName(request, env, device) {
+/**
+ * POST /api/me { name } — change this browser's name. In a sync group it renames every browser in the group (and the
+ * group), so there is only ever one name; the same cleaning as before, and at most 10 renames of a group an hour.
+ */
+export async function renameMe(request, env, device) {
   requireMember(device);
   const { name } = await body(request);
-  const clean = cleanName(name).slice(0, 40) || null;
-  const syncId = clean ? await ensureGroup(env, device.id) : (await membership(env, device.id))?.sync_id;
-  if (syncId) await env.DB.batch([env.DB.prepare("UPDATE device_syncs SET name = ? WHERE id = ?").bind(clean, syncId), forgetBoard(env)]);
+  const clean = cleanName(name);
+  if (!clean) throw new HttpError(400, "Please enter your name");
+  const m = await membership(env, device.id);
+  if (!m) { await env.DB.prepare("UPDATE devices SET name = ? WHERE id = ?").bind(clean, device.id).run(); return json({ ok: true }); }
+  const key = `syncname:${m.sync_id}`;
+  if ((await wrongCount(env, key, 3600)) >= RENAMES_PER_HOUR) throw new HttpError(429, "That's a lot of name changes. Try again in an hour.");
+  await note(env, key);
+  await renameGroup(env, m.sync_id, clean);
   return json({ ok: true });
 }
 
@@ -169,7 +221,9 @@ export async function setName(request, env, device) {
 /** POST /api/admin/sync/group { device_ids } — treat these browsers as one person (alerts and leaderboard); the members are told. */
 export async function adminGroup(request, env, admin) {
   requireAdmin(admin);
-  const { device_ids } = await body(request);
+  const { device_ids, name } = await body(request);
+  const shared = cleanName(name);
+  if (!shared) throw new HttpError(400, "Choose the name they will all use.");
   const ids = [...new Set(Array.isArray(device_ids) ? device_ids.filter((x) => typeof x === "string") : [])];
   if (ids.length < 2) throw new HttpError(400, "Pick at least two browsers.");
   if (ids.length > MAX_MEMBERS) throw new HttpError(400, `Pick at most ${MAX_MEMBERS} browsers.`);
@@ -194,8 +248,9 @@ export async function adminGroup(request, env, admin) {
   for (const d of found.filter((x) => !x.sync_id)) stmts.push(env.DB.prepare("INSERT INTO device_sync_members (device_id, sync_id, via) VALUES (?, ?, 'admin')").bind(d.id, target));
   for (const g of others) stmts.push(env.DB.prepare("DELETE FROM device_syncs WHERE id = ?").bind(g));
   stmts.push(env.DB.prepare("DELETE FROM device_sync_codes WHERE sync_id = ?").bind(target)); // a code shown before the merge isn't good any more
-  stmts.push(env.DB.prepare("UPDATE device_syncs SET forced = 1 WHERE id = ?").bind(target), forgetBoard(env));
+  stmts.push(env.DB.prepare("UPDATE device_syncs SET forced = 1 WHERE id = ?").bind(target));
   await env.DB.batch(stmts);
+  await renameGroup(env, target, shared); // everyone in the merged group, the ones who were already in it too
   return json({ ok: true });
 }
 

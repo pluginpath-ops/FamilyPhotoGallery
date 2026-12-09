@@ -22,6 +22,9 @@ const post = (b = {}, headers = {}) => new Request("https://x/api/sync", { metho
 const err = async (p) => { try { await p; return 200; } catch (e) { assert.ok(e instanceof HttpError, e); return e.status; } };
 const start = async (env, id) => (await (await sync.startPairing(post(), env, dev(env, id))).json()).code;
 const join = (env, id, code, headers) => sync.joinWithCode(post({ code }, headers), env, dev(env, id));
+const me = (env, id, name) => sync.renameMe(post({ name }), env, dev(env, id));
+const together = (env, ids, name = "Sam") => sync.adminGroup(post({ device_ids: ids, name }), env, dev(env, "adm"));
+const names = (env, ...ids) => ids.map((i) => dev(env, i).name);
 const group = async (env, id) => (await (await sync.getSync(env, dev(env, id))).json()).group;
 const rows = (env, sql, ...a) => env.DB.raw.prepare(sql).all(...a);
 const count = (env, t) => env.DB.raw.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get().n;
@@ -33,19 +36,24 @@ test("a code is 6 characters from an alphabet without look-alikes, shown as XXX-
   for (const bad of ["K7Q2M", "K7Q2M90", "K7Q2MO", "K7Q2M1", "K7Q2ML", "", null, undefined, 123456, "K7Q 2M!"]) assert.equal(sync.cleanCode(bad), null);
 });
 
-test("pairing: a code from one device joins another; both then see the same two members", async () => {
+test("pairing: a code from one device joins another; the joiner takes the group's one name", async () => {
   const env = setup();
   assert.equal(await group(env, "phone"), null);
   const code = await start(env, "phone");
   assert.match(code, /^[A-Z2-9]{3}-[A-Z2-9]{3}$/);
-  const res = await join(env, "laptop", code.toLowerCase());
-  const g = (await res.json()).group;
-  assert.deepEqual(g.members.map((m) => m.name).sort(), ["Sam", "Sam's phone"]);
+  // asking what it would be called does not use the code up
+  const peek = await (await sync.joinWithCode(post({ code, check: true }), env, dev(env, "laptop"))).json();
+  assert.deepEqual(peek, { name: "Sam's phone" });
+  assert.equal(await group(env, "laptop"), null);
+  assert.equal(names(env, "laptop")[0], "Sam");
+  const g = (await (await join(env, "laptop", code.toLowerCase())).json()).group;
+  assert.equal(g.name, "Sam's phone");
+  assert.deepEqual(names(env, "phone", "laptop"), ["Sam's phone", "Sam's phone"]);
+  assert.equal(g.members.length, 2);
   assert.equal(g.members.filter((m) => m.this).length, 1);
   assert.equal(g.forced, false);
-  assert.deepEqual((await group(env, "phone")).members.map((m) => m.name).sort(), ["Sam", "Sam's phone"]);
-  // members see names and last seen only: no ids, status, upload rights
-  assert.deepEqual(Object.keys(g.members[0]).sort(), ["last_seen", "name", "this"]);
+  // members see the name, the kind of browser and last seen: no ids, status, upload rights
+  assert.deepEqual(Object.keys(g.members[0]).sort(), ["device", "last_seen", "this"]);
   assert.deepEqual(rows(env, "SELECT via FROM device_sync_members ORDER BY via").map((r) => r.via), ["code", "first"]);
 });
 
@@ -109,7 +117,7 @@ test("wrong tries are also limited per address across browsers", async () => {
 test("viewers and request-access browsers can't pair, start a code, leave or look", async () => {
   const env = setup();
   const viewer = { viewer: true, id: null };
-  for (const f of [() => sync.getSync(env, viewer), () => sync.startPairing(post(), env, viewer), () => sync.joinWithCode(post({ code: "AAA-AAA" }), env, viewer), () => sync.leave(env, viewer), () => sync.setName(post({ name: "x" }), env, viewer)]) assert.equal(await err(f()), 403);
+  for (const f of [() => sync.getSync(env, viewer), () => sync.startPairing(post(), env, viewer), () => sync.joinWithCode(post({ code: "AAA-AAA" }), env, viewer), () => sync.leave(env, viewer), () => sync.renameMe(post({ name: "x" }), env, viewer)]) assert.equal(await err(f()), 403);
   // an approved view-only browser is a viewer too (requireDevice hands back the same read-only device)
   env.DB.raw.prepare("INSERT INTO devices (id, name, status) VALUES ('vo', 'Guest', 'viewonly')").run();
   const asViewOnly = await requireDevice(new Request("https://x/", { headers: { cookie: `ph=${await sign(env, { d: "vo" })}` } }), env);
@@ -129,7 +137,8 @@ test("one group per device: a member can't join a second group until it leaves, 
   assert.equal(rows(env, "SELECT COUNT(*) AS n FROM device_sync_codes")[0].n, 1); // still usable
   await sync.leave(env, dev(env, "laptop"));
   await join(env, "laptop", b);
-  assert.deepEqual((await group(env, "other")).members.map((m) => m.name).sort(), ["Robin", "Sam"]);
+  assert.equal((await group(env, "other")).members.length, 2);
+  assert.deepEqual(names(env, "other", "laptop"), ["Robin", "Robin"]); // the joiner is now called what the group is called
   assert.equal(rows(env, "SELECT COUNT(*) AS n FROM device_sync_members WHERE device_id = 'laptop'")[0].n, 1);
 });
 
@@ -151,7 +160,7 @@ test("at most 8 devices in a group", async () => {
   env2.DB.raw.prepare("INSERT INTO device_sync_codes (code_hash, sync_id, expires_at) SELECT 'h', sync_id, datetime('now', '+1 minute') FROM device_sync_members LIMIT 1").run();
   assert.equal(count(env2, "device_sync_members"), 8);
   // the admin can't make it bigger either
-  await assert.rejects(sync.adminGroup(post({ device_ids: ["phone", "x7"] }), env2, dev(env2, "adm")), (e) => e.status === 400 && /at most 8/.test(e.message) || e.status === 400);
+  await assert.rejects(sync.adminGroup(post({ device_ids: ["phone", "x7"], name: "Sam" }), env2, dev(env2, "adm")), (e) => e.status === 400 && /at most 8/.test(e.message));
 });
 
 test("Leave: always possible, and the last member out removes the group and its codes", async () => {
@@ -172,12 +181,15 @@ test("Leave: always possible, and the last member out removes the group and its 
 test("admin: Treat as one person makes a forced group the members can see and leave; Separate takes one out", async () => {
   const env = setup();
   const a = dev(env, "adm");
-  assert.equal(await err(sync.adminGroup(post({ device_ids: ["phone", "laptop"] }), env, dev(env, "phone"))), 403); // not an admin
-  assert.equal(await err(sync.adminGroup(post({ device_ids: ["phone"] }), env, a)), 400);
-  assert.equal(await err(sync.adminGroup(post({ device_ids: ["phone", "nobody"] }), env, a)), 404);
+  assert.equal(await err(sync.adminGroup(post({ device_ids: ["phone", "laptop"], name: "Sam" }), env, dev(env, "phone"))), 403); // not an admin
+  assert.equal(await err(sync.adminGroup(post({ device_ids: ["phone"], name: "Sam" }), env, a)), 400);
+  assert.equal(await err(sync.adminGroup(post({ device_ids: ["phone", "nobody"], name: "Sam" }), env, a)), 404);
   env.DB.raw.prepare("INSERT INTO devices (id, name, status) VALUES ('vo', 'Guest', 'viewonly')").run();
-  assert.equal(await err(sync.adminGroup(post({ device_ids: ["phone", "vo"] }), env, a)), 400);
-  await sync.adminGroup(post({ device_ids: ["phone", "laptop", "tablet"] }), env, a);
+  assert.equal(await err(sync.adminGroup(post({ device_ids: ["phone", "vo"], name: "Sam" }), env, a)), 400)
+  assert.equal(await err(sync.adminGroup(post({ device_ids: ["phone", "laptop"] }), env, a)), 400); // the admin must choose the name
+  assert.equal(await err(sync.adminGroup(post({ device_ids: ["phone", "laptop"], name: "  \n " }), env, a)), 400);;
+  await sync.adminGroup(post({ device_ids: ["phone", "laptop", "tablet"], name: "  Sam \u0007  Q  " }), env, a);
+  assert.deepEqual(names(env, "phone", "laptop", "tablet", "other", "adm"), ["Sam Q", "Sam Q", "Sam Q", "Robin", "Admin"]); // cleaned like any name; only the chosen ones
   const g = await group(env, "laptop");
   assert.equal(g.forced, true);
   assert.equal(g.members.length, 3);
@@ -194,6 +206,7 @@ test("admin: Treat as one person makes a forced group the members can see and le
   // the admin separates one; a forced group left with one device is dissolved
   await sync.adminSeparate(post({ device_id: "laptop" }), env, a);
   assert.equal(count(env, "device_syncs"), 0);
+  assert.deepEqual(names(env, "phone", "laptop"), ["Sam Q", "Sam Q"]); // separated browsers keep the shared name until their person changes it
   assert.equal(await err(sync.adminSeparate(post({ device_id: "laptop" }), env, a)), 400);
 });
 
@@ -202,25 +215,43 @@ test("admin grouping merges existing groups, keeps the biggest, and clears its p
   await join(env, "laptop", await start(env, "phone"));        // group 1: phone, laptop
   await start(env, "other");                                  // group 2: other (with a live code)
   const stale = await start(env, "phone");
-  await sync.adminGroup(post({ device_ids: ["other", "tablet"] }), env, dev(env, "adm"));
+  await together(env, ["other", "tablet"], "Robin");
   assert.equal(count(env, "device_syncs"), 2);
-  await sync.adminGroup(post({ device_ids: ["phone", "other"] }), env, dev(env, "adm"));
+  await together(env, ["phone", "other"], "Sam");
+  assert.deepEqual(names(env, "phone", "laptop", "other", "tablet"), ["Sam", "Sam", "Sam", "Sam"]); // two groups with different names merged: the admin's choice wins for all
   assert.equal(count(env, "device_syncs"), 1);
   assert.equal((await group(env, "tablet")).members.length, 4);
   assert.equal(count(env, "device_sync_codes"), 0);
   assert.equal(await err(join(env, "adm", stale)), 400);
 });
 
-test("a group name is optional, short and replaces the member's name on the leaderboard", async () => {
+test("renaming from any browser in the group renames all of them; history keeps the old name; cleaned and rate-limited", async () => {
   const env = setup();
-  await sync.setName(post({ name: "  Sam   Q.  " }), env, dev(env, "phone"));
-  assert.equal((await group(env, "phone")).name, "Sam Q.");
-  await sync.setName(post({ name: "x".repeat(100) }), env, dev(env, "phone"));
-  assert.equal((await group(env, "phone")).name.length, 40);
-  await sync.setName(post({ name: "" }), env, dev(env, "phone"));
-  assert.equal((await group(env, "phone")).name, "");
-  assert.equal(await err(sync.setName(post({ name: "" }), env, dev(env, "tablet"))), 200); // nothing to clear, nothing made
+  await join(env, "laptop", await start(env, "phone"));
+  env.DB.raw.prepare("INSERT INTO edits (entity, entity_id, field, old_value, new_value, device_id, author_name, status) VALUES ('photo', 1, 'caption', 'a', 'b', 'laptop', 'Sam', 'accepted')").run();
+  await me(env, "laptop", "  Samantha   \u0001 Q.  ");
+  assert.deepEqual(names(env, "phone", "laptop", "tablet"), ["Samantha Q.", "Samantha Q.", "Sam"]); // the unrelated browser is untouched
+  assert.equal((await group(env, "phone")).name, "Samantha Q.");
+  assert.equal(rows(env, "SELECT author_name FROM edits")[0].author_name, "Sam"); // not rewritten
+  await me(env, "phone", "x".repeat(100));
+  assert.equal(names(env, "laptop")[0].length, 60);
+  assert.equal(await err(me(env, "phone", "   ")), 400);
+  // an ungrouped browser renames only itself, as before
+  await me(env, "tablet", "Pat");
+  assert.deepEqual(names(env, "tablet", "phone"), ["Pat", "x".repeat(60)]);
+  // rate limit per group: 10 an hour
+  for (let i = 0; i < 8; i++) await me(env, "laptop", "N" + i);
+  assert.equal(await err(me(env, "phone", "Again")), 429);
   assert.equal(count(env, "device_syncs"), 1);
+});
+
+test("a group made before names were shared is brought into line when first looked at", async () => {
+  const env = setup();
+  env.DB.raw.prepare("INSERT INTO device_syncs (id, name) VALUES ('old', NULL)").run();
+  env.DB.raw.prepare("INSERT INTO device_sync_members (device_id, sync_id, via) VALUES ('phone', 'old', 'first'), ('laptop', 'old', 'code')").run();
+  env.DB.raw.prepare("UPDATE devices SET last_seen = datetime('now', '-1 day') WHERE id = 'phone'").run();
+  assert.equal((await group(env, "phone")).name, "Sam"); // the most recently active member's
+  assert.deepEqual(names(env, "phone", "laptop"), ["Sam", "Sam"]);
 });
 
 test("removing a device removes its membership; the last one takes the group with it", async () => {
@@ -244,23 +275,22 @@ function edit(env, device, n, field = "caption") {
 }
 const board = async (env) => (await (await people.leaderboard(env)).json());
 
-test("leaderboard: three devices with three different names are one row; ungrouped devices count by name as before", async () => {
+test("leaderboard: three devices with three different names are one row under the shared name; ungrouped devices count by name as before", async () => {
   const env = setup();
   env.DB.raw.prepare("UPDATE devices SET name = 'Sam Laptop' WHERE id = 'laptop'").run();
   env.DB.raw.prepare("UPDATE devices SET name = 'Sam Tablet' WHERE id = 'tablet'").run();
-  env.DB.raw.prepare("UPDATE devices SET last_seen = datetime('now', '-3 days') WHERE id != 'phone'").run();
   edit(env, "phone", 3); edit(env, "laptop", 2); edit(env, "tablet", 4); edit(env, "other", 5);
   let b = await board(env);
   assert.deepEqual(b.details.map((r) => [r.name, r.n]).sort(), [["Robin", 5], ["Sam Laptop", 2], ["Sam Tablet", 4], ["Sam's phone", 3]]); // before: four rows
-  await sync.adminGroup(post({ device_ids: ["phone", "laptop", "tablet"] }), env, dev(env, "adm")); // clears the cache
+  await together(env, ["phone", "laptop", "tablet"], "Sam"); // clears the cache
   b = await board(env);
-  assert.deepEqual(b.details.map((r) => [r.name, r.n]), [["Sam's phone", 9], ["Robin", 5]]); // most recently active member's name
-  // a chosen name wins, immediately
-  await sync.setName(post({ name: "Sam" }), env, dev(env, "laptop"));
-  assert.deepEqual((await board(env)).details.map((r) => r.name), ["Sam", "Robin"]);
-  // leaving puts the device back under its own name
+  assert.deepEqual(b.details.map((r) => [r.name, r.n]), [["Sam", 9], ["Robin", 5]]);
+  // a rename shows at once
+  await me(env, "laptop", "Samantha");
+  assert.deepEqual((await board(env)).details.map((r) => r.name), ["Samantha", "Robin"]);
+  // leaving puts the device back under its own (the shared) name: still a separate person key
   await sync.leave(env, dev(env, "tablet"));
-  assert.deepEqual((await board(env)).details.map((r) => [r.name, r.n]).sort((a, b) => a[0].localeCompare(b[0])), [["Robin", 5], ["Sam", 5], ["Sam Tablet", 4]]);
+  assert.deepEqual((await board(env)).details.map((r) => [r.name, r.n]).sort((a, b) => a[0].localeCompare(b[0]) || a[1] - b[1]), [["Robin", 5], ["Samantha", 4], ["Samantha", 5]]); // an unrelated browser with the same name is a separate row (until verified email, PR 3)
 });
 
 test("leaderboard: same typed name still counts as one person for ungrouped devices, and uploads sum across a group", async () => {
@@ -270,19 +300,21 @@ test("leaderboard: same typed name still counts as one person for ungrouped devi
   const cols = env.DB.raw.prepare("PRAGMA table_info(photos)").all().filter((c) => c.notnull && c.dflt_value === null && !c.pk).map((c) => c.name);
   const ins = (id, by) => env.DB.raw.prepare(`INSERT INTO photos (id, uploaded_by, ${cols.join(", ")}) VALUES (?, ?, ${cols.map(() => "'k" + id + "'").join(", ")})`).run(id, by);
   ins(1, "phone"); ins(2, "laptop"); ins(3, "other");
-  await sync.adminGroup(post({ device_ids: ["phone", "laptop"] }), env, dev(env, "adm"));
+  await together(env, ["phone", "laptop"]);
   const u = (await board(env)).uploads.map((r) => r.n).sort();
   assert.deepEqual(u, [1, 2]); // phone + laptop = 2, other = 1
 });
 
-test("leaderboard: a group of nameless devices uses its chosen name or is left out", async () => {
+test("leaderboard: a group whose members have no name is left out until it has one", async () => {
   const env = setup();
   env.DB.raw.prepare("UPDATE devices SET name = NULL WHERE id IN ('phone', 'laptop')").run();
   edit(env, "phone", 1); edit(env, "laptop", 1);
-  await sync.adminGroup(post({ device_ids: ["phone", "laptop"] }), env, dev(env, "adm"));
+  env.DB.raw.prepare("INSERT INTO device_syncs (id) VALUES ('g')").run();
+  env.DB.raw.prepare("INSERT INTO device_sync_members (device_id, sync_id, via) VALUES ('phone', 'g', 'first'), ('laptop', 'g', 'code')").run();
   assert.deepEqual((await board(env)).details, []);
-  await sync.setName(post({ name: "Pat" }), env, dev(env, "phone"));
+  await me(env, "phone", "Pat");
   assert.deepEqual((await board(env)).details.map((r) => [r.name, r.n]), [["Pat", 2]]);
+  assert.deepEqual(names(env, "laptop"), ["Pat"]);
 });
 
 test("added since my last edit counts the edits of every device in the group", async () => {
@@ -293,7 +325,7 @@ test("added since my last edit counts the edits of every device in the group", a
   const { listPhotos } = await import("../src/photos.js");
   const cut = async (id) => { const r = await listPhotos(new Request("https://x/api/photos?added=edit"), env, dev(env, id), new URL("https://x/api/photos?added=edit")); return r.headers.get("etag"); };
   const before = await cut("phone");
-  await sync.adminGroup(post({ device_ids: ["phone", "laptop"] }), env, dev(env, "adm"));
+  await together(env, ["phone", "laptop"]);
   const after = await cut("phone");
   assert.notEqual(before, after);
   assert.match(after, /-\d{4}-\d\d-\d\d \d\d:\d\d:\d\d"$/);

@@ -31,13 +31,7 @@ const routes = [
     return json(await meInfo(env, device, mode?.value, answered));
   }, VIEW],
   ["GET", /^\/api\/boot$/, ({ env, device, url }) => boot(env, device, url), VIEW],
-  ["POST", /^\/api\/me$/, async ({ request, env, device }) => {
-    const { name } = await body(request);
-    const clean = String(name || "").trim().replace(/\s+/g, " ").slice(0, 60);
-    if (!clean) throw new HttpError(400, "Please enter your name");
-    await env.DB.prepare("UPDATE devices SET name = ? WHERE id = ?").bind(clean, device.id).run();
-    return json({ ok: true });
-  }],
+  ["POST", /^\/api\/me$/, ({ request, env, device }) => sync.renameMe(request, env, device)],
   ["POST", /^\/api\/elevate$/, ({ request, env, device }) => elevate(request, env, device)],
 
   ["GET", /^\/api\/photos$/, ({ request, env, device, url }) => photos.listPhotos(request, env, device, url), VIEW],
@@ -135,7 +129,6 @@ const routes = [
   ["POST", /^\/api\/sync\/pair\/start$/, ({ request, env, device }) => sync.startPairing(request, env, device)],
   ["POST", /^\/api\/sync\/pair\/join$/, ({ request, env, device }) => sync.joinWithCode(request, env, device)],
   ["POST", /^\/api\/sync\/leave$/, ({ env, device }) => sync.leave(env, device)],
-  ["POST", /^\/api\/sync\/name$/, ({ request, env, device }) => sync.setName(request, env, device)],
   ["POST", /^\/api\/admin\/sync\/group$/, ({ request, env, device }) => sync.adminGroup(request, env, device)],
   ["POST", /^\/api\/admin\/sync\/separate$/, ({ request, env, device }) => sync.adminSeparate(request, env, device)],
   ["GET", /^\/api\/admin\/devices$/, ({ env, device }) => admin.listDevices(env, device)],

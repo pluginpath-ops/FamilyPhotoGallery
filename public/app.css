@@ -1045,3 +1045,5 @@ table.devices td.pick input { width: 1.25rem; height: 1.25rem; }
 small.also { color: var(--prov); }
 .sync-body .card p { margin: 0; }
 .sync-body .card .error:empty { display: none; }
+.sync-names { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem; margin-top: 0.5rem; }
+.sync-names small { flex-basis: 100%; }

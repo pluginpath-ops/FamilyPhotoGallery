@@ -2,7 +2,7 @@
 // A group counts as ONE person on the leaderboard and in "added since my last edit". It shares nothing else:
 // every browser keeps its own permissions and the name it typed.
 import { api, state } from "./api.js";
-import { h, clear, toast, confirmDialog, timeAgo } from "./ui.js";
+import { h, clear, toast, confirmDialog, timeAgo, $ } from "./ui.js";
 
 export async function renderMyDevices(root) {
   const body = h("div.sync-body", h("p.muted", "Loading…"));
@@ -18,7 +18,7 @@ async function draw(body) {
     try { await fn(); if (done) toast(done); again(); } catch (e) { toast(e.message, { error: true }); }
   };
   const g = data.group;
-  const intro = h("p.muted", "Use this if you sign in on more than one phone or computer. Together they count as one person on the leaderboard and in “added since my last edit”. They share nothing else: each browser keeps its own permissions and the name it typed.");
+  const intro = h("p.muted", "Use this if you sign in on more than one phone or computer. Together they count as one person on the leaderboard and in “added since my last edit”. They use one name, and share nothing else: each browser keeps its own permissions.");
   if (!g) {
     clear(body, intro,
       h("section.card", h("h2", "This browser"),
@@ -28,31 +28,39 @@ async function draw(body) {
       codeCard(run));
     return;
   }
-  const others = g.members.filter((m) => !m.this);
   clear(body, intro,
     g.forced ? h("section.card.sync-forced", h("h2", "Put together by the admin"),
-      h("p", `${state.site.admin ? cap(state.site.admin) : "The admin"} has put this browser together with ${others.length ? others.map((m) => m.name || "another browser").join(", ") : "another browser"} for the leaderboard. They keep their own permissions and names.`),
+      h("p", `${state.site.admin ? cap(state.site.admin) : "The admin"} has put this browser together with ${g.members.length - 1} other${g.members.length === 2 ? "" : "s"}. They all use the name “${g.name}” and count as one person on the leaderboard. Each keeps its own permissions.`),
       h("p.muted", "You can leave any time with the button at the bottom.")) : null,
+    nameCard(g),
     h("section.card", h("h2", `Together (${g.members.length})`),
-      h("ul.sync-members", g.members.map((m) => h("li", h("span.who", h("strong", m.name || "(no name yet)"), m.this ? h("span.tag", "this browser") : null), h("small.muted", m.this ? "using it now" : `last seen ${timeAgo(m.last_seen)}`))))),
-    nameCard(g, run),
+      h("ul.sync-members", g.members.map((m) => h("li", h("span.who", h("strong", m.device || "A browser"), m.this ? h("span.tag", "this browser") : null), h("small.muted", m.this ? "using it now" : `last seen ${timeAgo(m.last_seen)}`))))),
     addDeviceCard(body, data, run, g),
     h("section.card", h("h2", "Leave"),
-      h("p.muted", "This browser goes back to counting under its own name. Nothing is deleted. The other browsers stay together."),
+      h("p.muted", `This browser stays called “${g.name}” until you change it, and no longer counts with the others. Nothing is deleted.`),
       h("button.danger", { type: "button", onclick: async () => {
-        if (!(await confirmDialog("Leave this group?", "This browser will count under its own name again. You can rejoin with a new code from one of the others.", "Leave", true))) return;
+        if (!(await confirmDialog("Leave this group?", "This browser will count as its own person again. You can rejoin with a new code from one of the others.", "Leave", true))) return;
         run(() => api("/api/sync/leave", { method: "POST" }), "You left the group");
       } }, "Leave")));
 }
 
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
 
-function nameCard(g, run) {
-  const input = h("input", { type: "text", maxlength: "40", value: g.name, placeholder: "Most recently used name", "aria-label": "Name on the leaderboard" });
-  return h("section.card", h("h2", "Name on the leaderboard"),
-    h("p.muted", "One row for all of these browsers. Optional."),
-    h("form.sync-row", { onsubmit: (e) => { e.preventDefault(); run(() => api("/api/sync/name", { method: "POST", body: { name: input.value } }), "Saved (the leaderboard updates within a few minutes)"); } },
-      input, h("button.primary", "Save")));
+function nameCard(g) {
+  const input = h("input", { type: "text", maxlength: "60", value: g.name, required: true, "aria-label": "Your name" });
+  return h("section.card", h("h2", "Your name"),
+    h("p.muted", "Every browser in the group uses this one name. Changing it changes it on all of them, for what is done from now on; what was done before keeps the name it had."),
+    h("form.sync-row", { onsubmit: async (e) => {
+      e.preventDefault();
+      const name = input.value.trim();
+      if (!name || name === g.name) return;
+      try {
+        await api("/api/me", { method: "POST", body: { name } });
+        state.me.name = name;
+        const btn = $(".me"); if (btn) btn.textContent = name[0].toUpperCase();
+        toast("Renamed on all of them");
+      } catch (ex) { toast(ex.message, { error: true }); }
+    } }, input, h("button.primary", "Save")));
 }
 
 function addDeviceCard(body, data, run, g) {
@@ -81,7 +89,16 @@ function codeCard(run) {
     h("form.sync-row", { onsubmit: async (e) => {
       e.preventDefault();
       err.textContent = "";
-      try { await api("/api/sync/pair/join", { method: "POST", body: { code: input.value } }); toast("Together now"); run(async () => {}); }
-      catch (ex) { err.textContent = ex.message; input.select(); }
+      try {
+        // First ask what this browser would be called (the code isn't used up), then confirm.
+        const { name } = await api("/api/sync/pair/join", { method: "POST", body: { code: input.value, check: true } });
+        const ok = await confirmDialog("Join this group?", `This browser will be called “${name}”.${state.me.name && state.me.name !== name ? ` What you do from now on shows under that name, not “${state.me.name}”; what you did before keeps its name.` : ""}`, "Join");
+        if (!ok) return;
+        await api("/api/sync/pair/join", { method: "POST", body: { code: input.value } });
+        state.me.name = name;
+        const btn = $(".me"); if (btn) btn.textContent = name[0].toUpperCase();
+        toast("Together now");
+        run(async () => {});
+      } catch (ex) { err.textContent = ex.message; input.select(); }
     } }, input, h("button.primary", "Join")), err);
 }
