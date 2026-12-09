@@ -330,10 +330,10 @@ body.has-selbar { --bottom-h: 0px; }
 }
 /* On-screen keyboard up (html.kb-up, set by js/viewport.js from the visual viewport): the phone leaves the layout
    viewport at full height and pans over it, so the viewer sits exactly over what is visible instead, the panel takes
-   what the photo can spare (all of it when there is little room: html.kb-nophoto), and the safe-area padding under it goes. */
+   what the photo can spare (all of it when there is little room: html.kb-nophoto), and the safe-area padding under it becomes a little spare room, so the last row clears the keyboard strip. */
 @media (max-width: 860px) and (orientation: portrait) {
   html.kb-up .lb { top: var(--vv-top, 0px); bottom: auto; height: var(--vv-h, 100dvh); }
-  html.kb-up .lb-info { max-height: calc(var(--vv-h, 100dvh) - var(--vv-photo, 0px)); padding-bottom: 0; border-radius: 16px 16px 0 0; }
+  html.kb-up .lb-info { max-height: calc(var(--vv-h, 100dvh) - var(--vv-photo, 0px)); padding-bottom: 1.5rem; border-radius: 16px 16px 0 0; }
   html.kb-nophoto .lb-main { display: none; }
   html.kb-nophoto .lb-info { border-radius: 0; }
 }

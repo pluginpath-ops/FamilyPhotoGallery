@@ -78,7 +78,7 @@ test("watchViewport sets the variables with the keyboard up, removes them when i
 const css = readFileSync(new URL("../public/app.css", import.meta.url), "utf8");
 test("CSS: with the keyboard up the viewer sits over the visible area and the panel keeps clear of it", () => {
   assert.match(css, /html\.kb-up \.lb \{[^}]*top: var\(--vv-top, 0px\)[^}]*height: var\(--vv-h, 100dvh\)/);
-  assert.match(css, /html\.kb-up \.lb-info \{[^}]*max-height: calc\(var\(--vv-h, 100dvh\) - var\(--vv-photo, 0px\)\)[^}]*padding-bottom: 0/);
+  assert.match(css, /html\.kb-up \.lb-info \{[^}]*max-height: calc\(var\(--vv-h, 100dvh\) - var\(--vv-photo, 0px\)\)[^}]*padding-bottom: 1.5rem/);
   assert.match(css, /html\.kb-nophoto \.lb-main \{ display: none; \}/);
   assert.match(css, /html\.kb-up dialog\.dlg \{[^}]*max-height: calc\(var\(--vv-h, 100dvh\) - 1rem\)/);
   // phones upright only: the rules sit inside the portrait media query
