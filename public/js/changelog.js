@@ -2,6 +2,14 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 36, date: "2026-12-09", title: "My devices: one you, many browsers",
+    items: [
+      "If you use the site on a phone and a computer, you can now put them together. Open My devices (More on a phone, or your initial at the top), tap Make a code on one and type it on the other. Together they count as one person on the leaderboard and in “added since my last edit”.",
+      "They share nothing else: each browser keeps its own permissions and the name you typed there. Anyone in the group can leave at any time.",
+      "The admin can also put browsers together from the Devices tab (you will see that on My devices, with a Leave button).",
+    ],
+  },
+  {
     id: 35, date: "2026-12-09", title: "One number for what needs the admin",
     items: [
       "For the admin, the number on the Admin button (More on a phone) now adds up everything waiting: people asking to be let in, photos flagged for deletion, and browsers waiting to be trusted. Tapping it opens the tab with the most urgent one first.",

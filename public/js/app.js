@@ -18,6 +18,7 @@ import { renderUploadPage, onUploaded } from "./upload.js";
 import { renderPeoplePage, leaderboardDialog, editPerson } from "./people-page.js";
 import { renderFamilyPage } from "./family-page.js";
 import { renderAdminPage } from "./admin-page.js";
+import { renderMyDevices } from "./devices-page.js";
 import { requestAccessScreen, pendingRequest } from "./access.js";
 import { shareDialog } from "./share.js";
 import { clearShared } from "./lib/sharing.js";
@@ -192,8 +193,9 @@ function renderShell() {
 async function meMenu() {
   const r = await dialog(state.me.name || "You", h("div",
     h("p.muted", `This browser: ${state.me.is_admin ? "admin" : state.me.status}${state.me.can_upload ? ", can upload" : ""}${state.me.warmup ? " (warm-up mode is on, so everyone signed in can upload, find faces and merge people)" : ""}.`)),
-    [{ label: "Change name", value: "name" }, { label: "Sign out", value: "out" }, { label: "Share a view-only link…", value: "share" }, { label: "Close", value: false, primary: true }]);
+    [{ label: "Change name", value: "name" }, { label: "My devices…", value: "devices" }, { label: "Sign out", value: "out" }, { label: "Share a view-only link…", value: "share" }, { label: "Close", value: false, primary: true }]);
   if (r === "name") askName(true);
+  if (r === "devices") location.hash = "#/devices";
   if (r === "share") shareDialog();
   if (r === "out") {
     if (!(await confirmDialog("Sign out?", "You'll need the family password to sign back in. Your edits stay.", "Sign out"))) return;
@@ -602,6 +604,7 @@ function onRoute() {
   updateDots();
   document.querySelectorAll("[data-nav]").forEach((a) => a.classList.toggle("active",
     (a.dataset.nav === "photos" && path === "/" && !isAskedView(params)) || (a.dataset.nav === "needs" && path === "/" && isAskedView(params)) ||
+    (a.dataset.nav === "admin" && path === "/devices") || // My devices lives under More
     (a.dataset.nav !== "photos" && a.dataset.nav !== "needs" && path.startsWith(`/${a.dataset.nav}`))));
   const lq = listQuery(params);
   // Coming back to the gallery from another page: ask once whether the counts, people or albums changed (a 304 if not).
@@ -631,6 +634,7 @@ function onRoute() {
       else if (familyView(path)) renderFamilyPage(view);
       else if (path === "/albums") renderAlbumsPage(view);
       else if (path === "/upload") renderUploadPage(view);
+      else if (path === "/devices") renderMyDevices(view);
       else if (path.startsWith("/admin")) renderAdminPage(view, path.split("/")[2] || "devices");
       else clear(view, h("div.page", h("h1", "Not found"), h("a", { href: "#/" }, "Back to photos")));
       window.scrollTo(0, 0);

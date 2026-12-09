@@ -1027,3 +1027,21 @@ nav.bottom .nav-count.wide { top: -0.25rem; }
 nav.side .nav-count { top: -0.125rem; right: -0.125rem; }
 nav.bottom a { position: relative; }
 nav.bottom .nav-count { right: calc(50% - 1.625rem); top: 0.0625rem; }
+
+/* Device sync: More → My devices, and the Devices tab's grouping (src/sync.js) */
+.sync-members { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+.sync-members li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.25rem 0.75rem; align-items: baseline; }
+.sync-members .who { min-width: 0; overflow-wrap: anywhere; }
+.sync-row { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.sync-row input { flex: 1 1 11rem; min-width: 0; }
+.sync-code { font: 700 2.25rem/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.12em; text-align: center; padding: 0.75rem 0.5rem; background: var(--bg-3); border-radius: var(--radius); user-select: all; overflow-wrap: anywhere; }
+.sync-code-input { text-transform: uppercase; letter-spacing: 0.08em; }
+.card.sync-forced { border-color: var(--accent); }
+.sync-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin: 0.5rem 0; }
+.sync-bar .muted { flex: 1 1 14rem; font-size: 0.875rem; }
+table.devices td.pick { width: 1.75rem; padding-right: 0; }
+table.devices td.pick input { width: 1.25rem; height: 1.25rem; }
+.tag.sync { background: color-mix(in srgb, var(--accent) 14%, var(--bg-3)); color: var(--fg); }
+small.also { color: var(--prov); }
+.sync-body .card p { margin: 0; }
+.sync-body .card .error:empty { display: none; }
