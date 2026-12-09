@@ -161,12 +161,13 @@ const DAY_RANGES = { "1d": 1, "7d": 7, "30d": 30, "90d": 90, "365d": 365 };
 /**
  * Where an "uploaded since" filter starts: { at: 'YYYY-MM-DD HH:MM:SS', how }.
  * "edit": your last edit from before the last 24 hours (so today's own session doesn't hide what's new), counting
- * every browser signed in under your name; with no edits that old, since you first signed in.
+ * every browser signed in under your name and every browser in your device-sync group (src/sync.js); with no edits that old, since you first signed in.
  */
 async function uploadedSince(env, device, added) {
   if (DAY_RANGES[added]) return { at: new Date(Date.now() - DAY_RANGES[added] * 864e5).toISOString().slice(0, 19).replace("T", " "), how: added };
   if (added !== "edit" || device.viewer) return null;
-  const r = await env.DB.prepare(`WITH mine AS (SELECT id, created_at FROM devices WHERE id = ?1 OR (lower(trim(name)) = lower(trim(?2)) AND trim(?2) != ''))
+  const r = await env.DB.prepare(`WITH mine AS (SELECT id, created_at FROM devices WHERE id = ?1 OR (lower(trim(name)) = lower(trim(?2)) AND trim(?2) != '')
+      OR id IN (SELECT device_id FROM device_sync_members WHERE sync_id = (SELECT sync_id FROM device_sync_members WHERE device_id = ?1)))
     SELECT (SELECT MAX(e.created_at) FROM edits e WHERE e.device_id IN (SELECT id FROM mine) AND e.created_at < datetime('now', '-1 day')) AS edit,
       (SELECT MIN(created_at) FROM mine) AS first`).bind(device.id, device.name || "").first();
   return r.edit ? { at: r.edit, how: "edit" } : { at: r.first || "1970-01-01 00:00:00", how: "first" };

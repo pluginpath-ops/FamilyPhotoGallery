@@ -14,12 +14,13 @@ const CHUNK = 25;
 export async function listDevices(env, device) {
   requireAdmin(device);
   const { results } = await env.DB.prepare(`
-    SELECT d.id, d.name, d.status, d.can_upload, d.is_admin, d.ua, d.created_at, d.last_seen,
+    SELECT d.id, d.name, d.status, d.can_upload, d.is_admin, d.ua, d.created_at, d.last_seen, m.sync_id, s.forced AS sync_forced,
       (SELECT COUNT(*) FROM edits e WHERE e.device_id = d.id) AS edits,
       (SELECT COUNT(*) FROM edits e WHERE e.device_id = d.id AND e.status = 'provisional') AS provisional,
       (SELECT COUNT(*) FROM edits e WHERE e.device_id = d.id AND e.status = 'reverted') AS reverted,
       (SELECT COUNT(*) FROM photos p WHERE p.uploaded_by = d.id) AS uploads
-    FROM devices d WHERE d.status NOT IN ('requested', 'denied') ORDER BY d.last_seen DESC`).all();
+    FROM devices d LEFT JOIN device_sync_members m ON m.device_id = d.id LEFT JOIN device_syncs s ON s.id = m.sync_id
+    WHERE d.status NOT IN ('requested', 'denied') ORDER BY d.last_seen DESC`).all();
   return json({ devices: results, me: device.id });
 }
 

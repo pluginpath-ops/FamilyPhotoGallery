@@ -136,21 +136,28 @@ export async function deletePerson(env, device, id) {
 
 /**
  * GET /api/leaderboard — who has helped most: faces named, details added (dates, places, captions, tags, people typed in),
- * and photos uploaded. Every browser signed in under the same name counts as one person. Recomputed at most every 10 minutes.
+ * and photos uploaded. Every browser signed in under the same name counts as one person, and so do all the browsers in one device-sync group. Recomputed at most every 10 minutes.
  * Reverted edits don't count, and people added to a photo by naming a face count as the face, not twice. Details that came
  * with an upload (the camera's date and place, and whatever the uploader set for the whole batch) count as the upload, not
  * as details: they're the uploader's own edits made within two minutes of the photo arriving.
  */
 export async function leaderboard(env) {
   const value = await cachedJson(env, "leaderboard", 10 * 60_000, async () => {
-    const who = "lower(trim(d.name))";
-    const top = (sql) => env.DB.prepare(`SELECT MAX(d.name) AS name, COUNT(*) AS n ${sql} AND trim(COALESCE(d.name, '')) != '' GROUP BY ${who} ORDER BY n DESC LIMIT 10`);
+    // One person per sync group (src/sync.js: a person's own devices, joined with a code or by the admin); every other
+    // browser counts under its typed name, as before (same letters, capitals and end spaces ignored).
+    // A group shows as its chosen name, else the name of its most recently active member.
+    const who = "COALESCE('g:' || m.sync_id, 'n:' || lower(trim(d.name)))";
+    const shown = `CASE WHEN m.sync_id IS NULL THEN MAX(d.name) ELSE COALESCE(NULLIF(trim(s.name), ''),
+      (SELECT x.name FROM device_sync_members xm JOIN devices x ON x.id = xm.device_id WHERE xm.sync_id = m.sync_id AND trim(COALESCE(x.name, '')) != '' ORDER BY x.last_seen DESC LIMIT 1)) END`;
+    const top = (sql) => env.DB.prepare(`SELECT name, n FROM (SELECT ${shown} AS name, COUNT(*) AS n ${sql} AND (m.sync_id IS NOT NULL OR trim(COALESCE(d.name, '')) != '') GROUP BY ${who})
+      WHERE trim(COALESCE(name, '')) != '' ORDER BY n DESC LIMIT 10`);
+    const PERSON = "LEFT JOIN device_sync_members m ON m.device_id = d.id LEFT JOIN device_syncs s ON s.id = m.sync_id";
     // A people edit counts as the face's when it came within seconds of naming a face on that photo, or (naming a face in
     // a photo's details leaves its people to be saved with the other waiting details, a countdown that waits while
     // dialogs are open, so that save can come minutes later) when it adds the person a face there was named as.
     const [faces, meta, uploads] = await env.DB.batch([
-      top(`FROM edits e JOIN devices d ON d.id = e.device_id WHERE e.entity = 'face' AND e.status != 'reverted' AND json_extract(e.new_value, '$.s') = 'named'`),
-      top(`FROM edits e JOIN devices d ON d.id = e.device_id WHERE e.entity = 'photo' AND e.status != 'reverted'
+      top(`FROM edits e JOIN devices d ON d.id = e.device_id ${PERSON} WHERE e.entity = 'face' AND e.status != 'reverted' AND json_extract(e.new_value, '$.s') = 'named'`),
+      top(`FROM edits e JOIN devices d ON d.id = e.device_id ${PERSON} WHERE e.entity = 'photo' AND e.status != 'reverted'
         AND e.field IN ('caption', 'date_text', 'place', 'city', 'state', 'country', 'geo', 'people', 'tags')
         AND NOT EXISTS (SELECT 1 FROM photos p WHERE p.id = e.entity_id AND p.uploaded_by = e.device_id AND e.created_at <= datetime(p.uploaded_at, '+2 minutes'))
         AND NOT (e.field = 'people' AND EXISTS (SELECT 1 FROM faces f JOIN edits fe ON fe.entity = 'face' AND fe.entity_id = f.id
@@ -159,7 +166,7 @@ export async function leaderboard(env) {
             OR (fe.created_at BETWEEN datetime(e.created_at, '-1 day') AND e.created_at
               AND json_extract(fe.new_value, '$.p') IN (SELECT value FROM json_each(e.new_value))
               AND json_extract(fe.new_value, '$.p') NOT IN (SELECT value FROM json_each(COALESCE(e.old_value, '[]')))))))`),
-      top(`FROM photos p JOIN devices d ON d.id = p.uploaded_by WHERE p.deleted_at IS NULL`),
+      top(`FROM photos p JOIN devices d ON d.id = p.uploaded_by ${PERSON} WHERE p.deleted_at IS NULL`),
     ]);
     return JSON.stringify({ faces: faces.results, details: meta.results, uploads: uploads.results });
   });
