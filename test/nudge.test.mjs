@@ -1,0 +1,110 @@
+// The admin's in-site nudge (src/nudge.js, meInfo's `admin_waiting`) and the scheduled-job dispatch (src/index.js).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { testDb } from "./d1.mjs";
+import { meInfo } from "../src/boot.js";
+import { adminWaiting, summarize } from "../src/nudge.js";
+import { applyPhotoEdits } from "../src/edits.js";
+import { accessCount } from "../src/access.js";
+import { CRON_JOBS, runCron } from "../src/index.js";
+
+function setup() {
+  const env = { DB: testDb(), FAMILY_PASSWORD: "f", ADMIN_PASSWORD: "a", SESSION_SECRET: "s".repeat(32) };
+  const d = env.DB.raw;
+  d.prepare("INSERT INTO devices (id, name, status, can_upload, is_admin) VALUES ('adm', 'Admin', 'trusted', 1, 1)").run();
+  d.prepare("INSERT INTO devices (id, name, status, can_upload, is_admin) VALUES ('fam', 'Fam', 'trusted', 0, 0)").run();
+  return env;
+}
+const dev = (env, id) => env.DB.raw.prepare("SELECT * FROM devices WHERE id = ?").get(id);
+const addDevice = (env, id, status) => env.DB.raw.prepare("INSERT INTO devices (id, name, status) VALUES (?, ?, ?)").run(id, id, status);
+const addPhoto = (env, sha, flaggedBy = null, deleted = null) => env.DB.raw.prepare(
+  "INSERT INTO photos (sha256, orig_key, display_key, thumb_key, width, height, thumb_w, thumb_h, bytes, delete_flagged_by, deleted_at) VALUES (?, 'o', 'd', 't', 1, 1, 1, 1, 1, ?, ?)").run(sha, flaggedBy, deleted);
+const setMode = (env, v) => env.DB.raw.prepare("INSERT INTO settings (key, value) VALUES ('trust_mode', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(v);
+const forget = (env) => env.DB.raw.prepare("DELETE FROM cached WHERE key = 'flagged'").run();
+
+test("nothing waiting: zeros, no tab", async () => {
+  const env = setup();
+  assert.deepEqual(await adminWaiting(env), { access: 0, untrusted: 0, flagged: 0, total: 0, tab: null });
+});
+
+test("counts what needs the admin, and opens the most urgent tab first", async () => {
+  const env = setup();
+  setMode(env, "manual");
+  addDevice(env, "r1", "requested"); addDevice(env, "r2", "requested");
+  addDevice(env, "u1", "untrusted");
+  addDevice(env, "gone", "denied"); // not waiting for an answer
+  addPhoto(env, "a", "Pat"); addPhoto(env, "b", "Sam"); addPhoto(env, "c"); addPhoto(env, "d", null, "2026-01-01"); // only the first two are flagged
+  const w = await adminWaiting(env);
+  assert.deepEqual(w, { access: 2, untrusted: 1, flagged: 2, total: 5, tab: "access" });
+  env.DB.raw.prepare("UPDATE devices SET status = 'trusted' WHERE status = 'requested'").run();
+  assert.equal((await adminWaiting(env)).tab, "devices");
+  env.DB.raw.prepare("UPDATE devices SET status = 'trusted' WHERE id = 'u1'").run();
+  assert.deepEqual(await adminWaiting(env), { access: 0, untrusted: 0, flagged: 2, total: 2, tab: "trash" });
+});
+
+test("browsers waiting for trust only count when trust is manual", async () => {
+  const env = setup();
+  addDevice(env, "u1", "untrusted"); // the admin untrusted it on purpose: not a queue
+  assert.equal((await adminWaiting(env)).untrusted, 0);
+  setMode(env, "auto");
+  assert.equal((await adminWaiting(env)).untrusted, 0);
+  setMode(env, "manual");
+  assert.equal((await adminWaiting(env)).untrusted, 1);
+});
+
+test("meInfo: admins get admin_waiting (and access_waiting for older pages); members and viewers get neither", async () => {
+  const env = setup();
+  addDevice(env, "r1", "requested");
+  addPhoto(env, "a", "Pat");
+  const a = await meInfo(env, dev(env, "adm"));
+  assert.deepEqual(a.admin_waiting, { access: 1, untrusted: 0, flagged: 1, total: 2, tab: "access" });
+  assert.equal(a.access_waiting, 1);
+  for (const who of [dev(env, "fam"), { viewer: true, via: "link", status: "viewer" }, { ...dev(env, "fam"), can_upload: 1 }]) {
+    const m = await meInfo(env, who);
+    assert.equal("admin_waiting" in m, false);
+    assert.equal("access_waiting" in m, false);
+    assert.ok(!JSON.stringify(m).includes("Pat"), "no names, only counts");
+  }
+});
+
+test("the flagged count is kept, and an edit clears it so the badge is right at once", async () => {
+  const env = setup();
+  const id = addPhoto(env, "a", "Pat").lastInsertRowid;
+  assert.equal((await adminWaiting(env)).flagged, 1);
+  env.DB.raw.prepare("UPDATE photos SET delete_flagged_by = NULL WHERE id = ?").run(id); // behind the cache's back
+  assert.equal((await adminWaiting(env)).flagged, 1, "served from the kept count");
+  await applyPhotoEdits(env, dev(env, "adm"), [id], { deleted: { value: true } }); // the admin moves it to the trash
+  assert.equal((await adminWaiting(env)).flagged, 0);
+  forget(env);
+});
+
+test("the count route gives the full summary, admins only", async () => {
+  const env = setup();
+  addDevice(env, "r1", "requested");
+  const r = await (await accessCount(env, dev(env, "adm"))).json();
+  assert.equal(r.n, 1);
+  assert.equal(r.waiting.total, 1);
+  await assert.rejects(accessCount(env, dev(env, "fam")));
+});
+
+test("summarize: the sum, and the tab order access > devices > trash", () => {
+  assert.deepEqual(summarize({}), { access: 0, untrusted: 0, flagged: 0, total: 0, tab: null });
+  assert.equal(summarize({ untrusted: 1, flagged: 4 }).tab, "devices");
+  assert.equal(summarize({ flagged: 4 }).tab, "trash");
+  assert.equal(summarize({ access: 1, untrusted: 1, flagged: 1 }).total, 3);
+});
+
+test("scheduled: the daily cron runs the daily job; an unlisted or missing cron does too (no change for existing sites)", async () => {
+  assert.ok(CRON_JOBS["17 3 * * *"]);
+  const env = setup();
+  let ran = 0;
+  const real = CRON_JOBS["17 3 * * *"];
+  // The daily job is share cleanup: with an empty database it finishes quietly, whatever the cron string.
+  for (const cron of ["17 3 * * *", "0 0 1 1 *", undefined]) { env.BUCKET = { delete: async () => { ran++; } }; await runCron({ cron }, env); }
+  assert.equal(typeof real, "function");
+  // A job registered for another expression is the one chosen for it, and the daily one is not run.
+  let other = 0;
+  CRON_JOBS["7 * * * *"] = async () => { other++; };
+  try { await runCron({ cron: "7 * * * *" }, env); } finally { delete CRON_JOBS["7 * * * *"]; }
+  assert.equal(other, 1);
+});

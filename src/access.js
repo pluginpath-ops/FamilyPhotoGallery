@@ -6,6 +6,7 @@
 // one ({ d }), and carries on. A request the admin denies stays as status 'denied', so the same browser can't ask again.
 // Off by default (setting request_access); no email or password is collected here.
 import { HttpError, json, body, randomId } from "./util.js";
+import { adminWaiting } from "./nudge.js";
 import { readSession, sign, cookieHeader, requireAdmin, requestAccess, siteSetting } from "./auth.js";
 
 /** The levels an admin can approve a request at. Admin is deliberately not one of them. */
@@ -80,10 +81,11 @@ export async function accessStatus(request, env) {
   return json({ status: "approved" }, { headers: { "set-cookie": cookieHeader(cookie, request) } });
 }
 
-/** GET /api/admin/access/count: how many are waiting (the admin's badge, checked now and then). */
+/** GET /api/admin/access/count: what is waiting for the admin (the badge, checked now and then): `n` access requests, `waiting` the full summary (see nudge.js). */
 export async function accessCount(env, device) {
   requireAdmin(device);
-  return json({ n: await waitingCount(env) });
+  const waiting = await adminWaiting(env);
+  return json({ n: waiting.access, waiting });
 }
 
 /** How many requests are waiting (for the admin's badge). */

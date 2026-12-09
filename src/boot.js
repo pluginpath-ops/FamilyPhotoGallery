@@ -6,7 +6,7 @@
 import { appShortName, shortcutName, iconTag } from "./webapp.js";
 import { rawJson, cacheTag, storeCached, placeholders } from "./util.js";
 import { uploadExif, viewMode, midSpec, requestAccess } from "./auth.js";
-import { waitingCount } from "./access.js";
+import { adminWaiting } from "./nudge.js";
 import { answeredStatement } from "./questions.js";
 import { computePeople, PEOPLE_MS } from "./people.js";
 import { computeFacets, FACETS_MS } from "./photos.js";
@@ -23,10 +23,16 @@ export async function siteInfo(env) {
   return { title: env.SITE_TITLE || "Family Photos", short_name: appShortName(env), shortcut_name: shortcutName(env), icon: iconTag(env), admin: env.ADMIN_NAME || "the admin", upload_exif: await uploadExif(env), request_access: (await requestAccess(env)) === "on" };
 }
 
+/** What an admin is told is waiting: `admin_waiting` (counts, total, tab to open) and `access_waiting`, kept for older pages. */
+async function waitingFields(env) {
+  const w = await adminWaiting(env);
+  return { admin_waiting: w, access_waiting: w.access };
+}
+
 /** GET /api/me: who this browser is. `trustMode` and `answered` are looked up by the caller (see bootAnswer). */
 export async function meInfo(env, device, trustMode, answered) {
   if (device.viewer) return { viewer: true, via: device.via, shared_by: device.shared_by, status: "viewer", can_upload: false, is_admin: false, view_mode: await viewMode(env) };
-  return { id: device.id, name: device.name, status: device.status, can_upload: !!device.can_upload, is_admin: !!device.is_admin, warmup: !!device.warmup, trust_mode: trustMode, view_mode: await viewMode(env), upload_exif: await uploadExif(env), mid: await midSpec(env), answered, ...(device.is_admin ? { access_waiting: await waitingCount(env) } : {}) };
+  return { id: device.id, name: device.name, status: device.status, can_upload: !!device.can_upload, is_admin: !!device.is_admin, warmup: !!device.warmup, trust_mode: trustMode, view_mode: await viewMode(env), upload_exif: await uploadExif(env), mid: await midSpec(env), answered, ...(device.is_admin ? await waitingFields(env) : {}) };
 }
 
 /** The body of the answer: { site, me, tags: { name: tag }, <name>: the list, or null if the browser has this version }. */

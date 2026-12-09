@@ -184,6 +184,12 @@ function hsts(res) {
   return out;
 }
 
+/** Daily: delete shared photos nobody took in time. */
+const dailyJob = (env) => share.cleanup(env, Date.now(), 500);
+/** cron expression (as written in the Wrangler config) -> job. An expression nobody listed runs the daily job, as before. */
+export const CRON_JOBS = { "17 3 * * *": dailyJob };
+export const runCron = (event, env) => (CRON_JOBS[event?.cron] || dailyJob)(env);
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -207,10 +213,10 @@ export default {
       return json({ error: "Something went wrong" }, { status: 500 });
     }
   },
-  // Daily, if the site has a cron trigger (see wrangler.example.jsonc): delete shared photos nobody took in time.
-  // Without one, the same cleanup runs whenever someone shares.
+  // Cron triggers (see wrangler.example.jsonc), told apart by `event.cron`. Without a trigger, the daily job's
+  // cleanup runs whenever someone shares. Later jobs (alerts) get their own entry in CRON_JOBS.
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(share.cleanup(env, Date.now(), 500));
+    ctx.waitUntil(runCron(event, env));
   },
 };
 

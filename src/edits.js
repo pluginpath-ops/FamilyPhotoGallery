@@ -253,7 +253,8 @@ export async function applyPhotoEdits(env, device, ids, changes, { rateLimit = t
   }
   await runGroups(env.DB, groups);
   // The search chips' counts (needs info, questions…) are kept exact, not just cached for a few minutes.
-  if (groups.length) await forgetCachedJson(env.DB, "facets").run();
+  // The admin's "flagged for deletion" count (nudge.js) is kept for a minute; an edit may have flagged or cleared one.
+  if (groups.length) await env.DB.batch([forgetCachedJson(env.DB, "facets"), forgetCachedJson(env.DB, "flagged")]);
   return count;
 }
 
@@ -287,7 +288,7 @@ export async function recomputePhotos(env, ids) {
     groups.push([bumpRev(db), ...materialize(db, p, states, {})]);
   }
   await runGroups(db, groups);
-  if (groups.length) await forgetCachedJson(db, "facets").run();
+  if (groups.length) await db.batch([forgetCachedJson(db, "facets"), forgetCachedJson(db, "flagged")]);
 }
 
 export async function recomputePeople(env, ids) {
