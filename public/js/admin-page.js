@@ -4,6 +4,7 @@ import { h, clear, toast, confirmDialog, dialog, timeAgo, fmtBytes } from "./ui.
 import { downloadAllMetadata } from "./download.js";
 import { phoneCopiesCard } from "./midcopies.js";
 import { renderRequests } from "./requests.js";
+import { pickName } from "./devices-page.js";
 import { renderFamilyAdmin } from "./family-import.js";
 import { checkAll, onCheckProgress, isChecking, closeness, reasons, BACKFILL_SOURCES, backfillSource, setBackfillSource } from "./dupes.js";
 
@@ -114,17 +115,20 @@ async function devices(body) {
   const nameKey = (d) => (d.name || "").trim().toLowerCase();
   const picked = new Set();
   const together = h("button.primary", { type: "button", disabled: true, onclick: async () => {
-    // They will all use one name: choose it (the most recently used one is filled in; the others are one tap away).
+    // They will all use one name. The names in play are those of the ticked browsers and of everyone already in a group
+    // with one of them (those groups merge too); the most recently used is pre-selected (the list is newest first).
     const chosen = devices.filter((d) => picked.has(d.id));
-    const options = [...new Set(chosen.map((d) => (d.name || "").trim()).filter(Boolean))];
-    const input = h("input", { type: "text", maxlength: "60", value: options[0] || "", required: true, "aria-label": "The name they will all use" });
-    const ok = await dialog("Treat as one person", h("div",
-      h("p.muted", "These browsers will all be called the same name, and count as one person on the leaderboard. Each keeps its own permissions. Their earlier edits keep the name they were made under."),
-      h("label.field", h("span.lbl", "The name they will all use"), input),
-      options.length > 1 ? h("div.sync-names", h("small.muted", "Or pick one they use now:"), options.map((n) => h("button", { type: "button", onclick: () => { input.value = n; } }, n))) : null),
-      [{ label: "Cancel", value: false }, { label: "Treat as one person", value: true, primary: true }], { onOpen: () => input.select() });
-    if (!ok) return;
-    try { await api("/api/admin/sync/group", { method: "POST", body: { device_ids: [...picked], name: input.value } }); toast("Treated as one person"); devices_(); } catch (e) { toast(e.message, { error: true }); }
+    const groups = new Set(chosen.map((d) => d.sync_id).filter(Boolean));
+    const inPlay = devices.filter((d) => picked.has(d.id) || (d.sync_id && groups.has(d.sync_id)));
+    const seen = new Map();
+    for (const d of inPlay) { const n = (d.name || "").trim(); if (n && !seen.has(n.toLowerCase())) seen.set(n.toLowerCase(), n); }
+    const options = [...seen.values()];
+    let name = options[0] || "";
+    if (options.length !== 1) {
+      name = await pickName("Which name should they all use?", options, options[0], "These browsers will be called the same name and count as one person on the leaderboard. Each keeps its own permissions. Earlier edits keep the name they were made under.", "Treat as one person");
+      if (!name) return;
+    }
+    try { await api("/api/admin/sync/group", { method: "POST", body: { device_ids: [...picked], name } }); toast(`Treated as one person, called ${name}`); devices_(); } catch (e) { toast(e.message, { error: true }); }
   } }, "Treat as one person");
   const bar = h("div.sync-bar", h("span.muted", "Tick two or more browsers that belong to one person. They will use one name and count as one on the leaderboard."), together);
   const sameNameHint = (d) => {

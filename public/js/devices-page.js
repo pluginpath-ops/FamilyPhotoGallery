@@ -2,7 +2,21 @@
 // A group counts as ONE person on the leaderboard and in "added since my last edit". It shares nothing else:
 // every browser keeps its own permissions and the name it typed.
 import { api, state } from "./api.js";
-import { h, clear, toast, confirmDialog, timeAgo, $ } from "./ui.js";
+import { h, clear, toast, confirmDialog, dialog, timeAgo, $ } from "./ui.js";
+
+/** Choose one of the names in play (the first is pre-selected) or type a new one. Resolves to the name, or null if cancelled. */
+export async function pickName(title, options, preselect, note, okLabel) {
+  const group = `name-${Math.random().toString(36).slice(2)}`;
+  let useText = !options.includes(preselect), value = preselect;
+  const text = h("input", { type: "text", maxlength: "60", placeholder: "Type a new name", "aria-label": "Type a new name" });
+  const radios = options.map((n) => h("label.sync-opt", h("input", { type: "radio", name: group, value: n, checked: n === preselect, onchange: () => { useText = false; value = n; } }), h("span", n)));
+  const other = h("input", { type: "radio", name: group, checked: useText, onchange: () => { useText = true; text.focus(); } });
+  text.addEventListener("input", () => { useText = true; other.checked = true; });
+  const ok = await dialog(title, h("div", h("p.muted", note), radios, h("label.sync-opt", other, text)),
+    [{ label: "Cancel", value: false }, { label: okLabel, value: true, primary: true }], { onOpen: () => { if (useText) text.focus(); } });
+  if (!ok) return null;
+  return (useText ? text.value : value).trim() || null;
+}
 
 export async function renderMyDevices(root) {
   const body = h("div.sync-body", h("p.muted", "Loading…"));
@@ -90,11 +104,19 @@ function codeCard(run) {
       e.preventDefault();
       err.textContent = "";
       try {
-        // First ask what this browser would be called (the code isn't used up), then confirm.
-        const { name } = await api("/api/sync/pair/join", { method: "POST", body: { code: input.value, check: true } });
-        const ok = await confirmDialog("Join this group?", `This browser will be called “${name}”.${state.me.name && state.me.name !== name ? ` What you do from now on shows under that name, not “${state.me.name}”; what you did before keeps its name.` : ""}`, "Join");
-        if (!ok) return;
-        await api("/api/sync/pair/join", { method: "POST", body: { code: input.value } });
+        // First ask what the group is called (the code isn't used up). If this browser has a different name, choose one.
+        const { name: groupName, mine } = await api("/api/sync/pair/join", { method: "POST", body: { code: input.value, check: true } });
+        const same = !mine || mine.trim().toLowerCase() === groupName.trim().toLowerCase();
+        let name = groupName;
+        if (same) {
+          if (!(await confirmDialog("Join this group?", `This browser will be called “${groupName}”.`, "Join"))) return;
+        } else {
+          const picked = await pickName("Which name should they all use?", [groupName, mine], groupName,
+            "Everyone in the group will be called this. What was done before keeps the name it was made under.", "Join");
+          if (!picked) return;
+          name = picked;
+        }
+        await api("/api/sync/pair/join", { method: "POST", body: { code: input.value, name } });
         state.me.name = name;
         const btn = $(".me"); if (btn) btn.textContent = name[0].toUpperCase();
         toast("Together now");

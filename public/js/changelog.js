@@ -5,9 +5,9 @@ export const CHANGELOG = [
     id: 36, date: "2026-12-09", title: "My devices: one you, many browsers",
     items: [
       "If you use the site on a phone and a computer, you can now put them together. Open My devices (More on a phone, or your initial at the top), tap Make a code on one and type it on the other. Together they count as one person on the leaderboard and in “added since my last edit”.",
-      "A group has one name. When a browser joins, it asks first, then takes the group's name; renaming on any of them renames them all. What was done before keeps the name it had.",
+      "A group has one name. When a browser joins with a different name, you choose which name to use, or type a new one; renaming on any of them renames them all. What was done before keeps the name it had.",
       "They share nothing else: each browser keeps its own permissions. Anyone in the group can leave at any time.",
-      "The admin can also put browsers together from the Devices tab and chooses the name (you will see that on My devices, with a Leave button).",
+      "The admin can also put browsers together from the Devices tab and picks the name when theirs differ (you will see that on My devices, with a Leave button).",
     ],
   },
   {

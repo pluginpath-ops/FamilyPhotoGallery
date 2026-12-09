@@ -43,7 +43,7 @@ test("pairing: a code from one device joins another; the joiner takes the group'
   assert.match(code, /^[A-Z2-9]{3}-[A-Z2-9]{3}$/);
   // asking what it would be called does not use the code up
   const peek = await (await sync.joinWithCode(post({ code, check: true }), env, dev(env, "laptop"))).json();
-  assert.deepEqual(peek, { name: "Sam's phone" });
+  assert.deepEqual(peek, { name: "Sam's phone", mine: "Sam" }); // the screen asks which to use when they differ
   assert.equal(await group(env, "laptop"), null);
   assert.equal(names(env, "laptop")[0], "Sam");
   const g = (await (await join(env, "laptop", code.toLowerCase())).json()).group;
@@ -55,6 +55,21 @@ test("pairing: a code from one device joins another; the joiner takes the group'
   // members see the name, the kind of browser and last seen: no ids, status, upload rights
   assert.deepEqual(Object.keys(g.members[0]).sort(), ["device", "last_seen", "this"]);
   assert.deepEqual(rows(env, "SELECT via FROM device_sync_members ORDER BY via").map((r) => r.via), ["code", "first"]);
+});
+
+test("joining: the chosen name (the group's, the joiner's own, or a new one) applies to the whole group", async () => {
+  const join2 = (id, code, name) => sync.joinWithCode(post({ code, name }), env, dev(env, id));
+  const env = setup();
+  await start(env, "phone");
+  await join2("laptop", await start(env, "phone")); // no choice sent: the group's name
+  assert.deepEqual(names(env, "phone", "laptop"), ["Sam's phone", "Sam's phone"]);
+  await join2("tablet", await start(env, "phone"), "Sam"); // the joiner's own name wins for everybody
+  assert.deepEqual(names(env, "phone", "laptop", "tablet"), ["Sam", "Sam", "Sam"]);
+  assert.equal((await group(env, "phone")).name, "Sam");
+  await join2("other", await start(env, "phone"), "  Brand \u0002 New  "); // a new, cleaned name
+  assert.deepEqual(names(env, "phone", "laptop", "tablet", "other"), ["Brand New", "Brand New", "Brand New", "Brand New"]);
+  assert.equal((await (await sync.joinWithCode(post({ code: await start(env, "phone"), check: true }), env, dev(env, "adm"))).json()).mine, "Admin");
+  assert.equal(names(env, "adm")[0], "Admin"); // checking changes nothing
 });
 
 test("a code works once, and the stored row is a hash, not the code", async () => {

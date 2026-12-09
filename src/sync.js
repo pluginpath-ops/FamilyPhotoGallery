@@ -162,7 +162,7 @@ export async function joinWithCode(request, env, device) {
   // Over the limit even the right code is refused, so the limit can't be used to tell right from wrong.
   if ((await wrongCount(env, dKey, 3600)) >= WRONG_PER_DEVICE_HOUR) throw new HttpError(429, "Too many wrong codes from this browser. Try again in an hour.");
   if ((await wrongCount(env, aKey, 86400)) >= WRONG_PER_ADDRESS_DAY) throw new HttpError(429, "Too many wrong codes from here today. Try again tomorrow.");
-  const { code, check } = await body(request);
+  const { code, check, name: chosen } = await body(request);
   const clean = cleanCode(code);
   const fail = async () => { await Promise.all([note(env, dKey), note(env, aKey)]); throw new HttpError(400, BAD_CODE); };
   if (!clean) return fail();
@@ -173,21 +173,19 @@ export async function joinWithCode(request, env, device) {
   const mine = await membership(env, device.id);
   if (mine) throw new HttpError(409, mine.sync_id === row.sync_id ? "This browser is already in that group." : "This browser is already in a group of devices. Tap Leave first, then enter the code.");
   if ((await memberCount(env, row.sync_id)) >= MAX_MEMBERS) throw new HttpError(409, `That group already holds ${MAX_MEMBERS} devices.`);
-  const name = (await groupName(env, row.sync_id)) || cleanName(device.name);
-  // check: only say what this browser would be called (the screen asks first). The code is not used up.
-  if (check) return json({ name });
+  const current = (await groupName(env, row.sync_id)) || cleanName(device.name);
+  // check: only say what the group is called and what this browser is called now (the screen asks which to use). The code is not used up.
+  if (check) return json({ name: current, mine: cleanName(device.name) });
+  // The name the whole group will use: the one this person chose (the group's, their own, or a new one), else the group's.
+  const name = cleanName(chosen) || current;
   // Single use: whoever deletes the row owns the code.
   const used = await env.DB.prepare("DELETE FROM device_sync_codes WHERE code_hash = ? AND expires_at > datetime('now') RETURNING sync_id").bind(hash).first();
   if (!used) return fail();
   const joined = await env.DB.prepare(`INSERT INTO device_sync_members (device_id, sync_id, via)
     SELECT ?1, ?2, 'code' WHERE (SELECT COUNT(*) FROM device_sync_members WHERE sync_id = ?2) < ${MAX_MEMBERS} RETURNING device_id`).bind(device.id, used.sync_id).first();
   if (!joined) throw new HttpError(409, `That group already holds ${MAX_MEMBERS} devices.`);
-  // This browser takes the group's name from now on (what it did before stays under the name it was made with).
-  await env.DB.batch([
-    env.DB.prepare("UPDATE devices SET name = ? WHERE id = ?").bind(name, device.id),
-    env.DB.prepare("UPDATE device_syncs SET name = ? WHERE id = ?").bind(name, used.sync_id),
-    forgetBoard(env),
-  ]);
+  // Whichever name was chosen applies to the whole group; what was done before keeps the name it was made under.
+  await renameGroup(env, used.sync_id, name);
   device.name = name;
   return getSync(env, device);
 }
