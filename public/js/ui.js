@@ -72,6 +72,7 @@ export function icon(name) {
     star: "M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z",
     down: "M3 4h4v10H3zM7 13.5l4 7c1.4 0 2.4-1.1 2-2.6L12 15h6.1a2 2 0 0 0 2-2.4l-1.3-7A2 2 0 0 0 16.8 4H7",
     album: "M4 6h16v13H4zM7 3h10M9 10h6",
+    link: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
     share: "M12 15V4m0 0L8 8m4-4l4 4M7 10H5v10h14V10h-2",
     sort: "M7 4v16m0 0l-3-3m3 3l3-3M17 20V4m0 0l-3 3m3-3l3 3",
     shuffle: "M4 7h3c4 0 6 10 10 10h3m0 0l-3-3m3 3l-3 3M4 17h3c1.5 0 2.7-1.4 3.7-3.2M20 7h-3c-1.5 0-2.7 1.4-3.7 3.2M20 7l-3-3m3 3l-3 3",
@@ -127,14 +128,14 @@ function moreBubble(box) {
  * A modal dialog; resolves with the value of the button that closed it (null for Escape). `beforeClose(value)`, if
  * given, runs first for every way of closing it (a button, Escape) and keeps it open by resolving false.
  */
-/** The buttons at the foot of a dialog: one line, or (when some have `row: n`) one line per row; a row holding a `start` button puts it at the left and the rest at the right. */
+/** The buttons at the foot of a dialog: one line, or (when some have `row: n`) one line per row; a row holding a `start` button puts it at the left and the rest at the right, a row with a `center` button is centered; `icon` adds an icon name before the label. */
 function actions(buttons) {
-  const make = (b) => h(`button${b.primary ? ".primary" : ""}${b.danger ? ".danger" : ""}`, { value: String(b.value), type: b.submit === false ? "button" : "submit" }, b.label);
+  const make = (b) => h(`button${b.primary ? ".primary" : ""}${b.danger ? ".danger" : ""}`, { value: String(b.value), type: b.submit === false ? "button" : "submit" }, b.icon ? icon(b.icon) : null, b.icon ? h("span", b.label) : b.label);
   if (!buttons.some((b) => b.row !== undefined)) return h("div.dlg-actions", buttons.map(make));
   const rows = [...new Set(buttons.map((b) => b.row ?? 0))].sort((a, b) => a - b);
   return h("div.dlg-actions.dlg-rows", rows.map((n) => {
     const mine = buttons.filter((b) => (b.row ?? 0) === n);
-    return h(`div.dlg-row${mine.some((b) => b.start) ? ".split" : ""}`, mine.filter((b) => b.start).map(make), h("div.dlg-row-end", mine.filter((b) => !b.start).map(make)));
+    return h(`div.dlg-row${mine.some((b) => b.start) ? ".split" : mine.some((b) => b.center) ? ".center" : ""}`, mine.filter((b) => b.start).map(make), h("div.dlg-row-end", mine.filter((b) => !b.start).map(make)));
   }));
 }
 

@@ -1056,3 +1056,5 @@ small.also { color: var(--prov); }
 .dlg-row.split { justify-content: space-between; }
 .dlg-row-end { display: flex; gap: 0.5rem; flex-wrap: wrap; justify-content: flex-end; }
 .dlg-rows button.danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 55%, var(--line)); }
+.dlg-row.center { justify-content: center; }
+.dlg-rows button .icon { width: 1.125rem; height: 1.125rem; }
