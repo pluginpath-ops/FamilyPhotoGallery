@@ -5,7 +5,7 @@
 //             trust mode (in auto trust mode a new browser is ordinary news in the digest instead);
 //   access:   the first access request goes at once; more within 10 minutes wait for the hourly run, as one message.
 //
-// Limits: a recipient gets at most 5 quick messages a UTC day (a browser being given admin rights is never held back by this),
+// Limits: a recipient gets at most 10 quick messages a UTC day (a browser being given admin rights is never held back by this),
 // and after one message the next waits 10 minutes (so a burst becomes one message with a count). A site-wide breaker: more than
 // 20 quick events in an hour sends ONE summary and then silence until the clock hour ends (admin rights still go through).
 // Events that could not be sent are kept and retried by the hourly run; ones older than 24 hours are dropped from quick alerts
@@ -18,7 +18,7 @@ import { linkTokens, sampleTokens } from "./alertunsub.js";
 import { recordEvent, QUICK_KINDS, ALL_QUICK_KINDS, sqlTime, coarseDevice } from "./alertevents.js";
 import { recipients, addressOf, enabled as alertsEnabled, dryRun, siteOf, noteSent } from "./alertsend.js";
 
-export const QUICK = { perDay: 5, coalesceMinutes: 10, breakerPerHour: 20, staleHours: 24 };
+export const QUICK = { perDay: 10, coalesceMinutes: 10, breakerPerHour: 20, staleHours: 24 };
 const kindList = (kinds) => kinds.map((k) => `'${k}'`).join(","); // kinds are from the fixed lists above
 
 /** Record a quick event and send what is due, all after the response. Returns a promise only when there is no ctx (tests, old callers). */
