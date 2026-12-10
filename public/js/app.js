@@ -203,16 +203,20 @@ async function meMenu() {
   if (r === "devices") location.hash = "#/devices";
   if (r === "alerts") location.hash = "#/alerts";
   if (r === "share") shareDialog();
-  if (r === "out") {
-    if (!(await confirmDialog("Sign out?", "You'll need the family password to sign back in. Your edits stay.", "Sign out"))) return;
-    await flushAll(); // changes still counting down
-    await api("/api/logout", { method: "POST" });
-    await clearShared().catch(() => {}); // photos shared into the app and not uploaded yet
-    forgetLists(); // the saved people, counts and albums go with the sign-in
-    location.hash = "#/";
-    location.reload();
-  }
+  if (r === "out") signOut();
 }
+
+async function signOut() {
+  if (!(await confirmDialog("Sign out?", "You'll need the family password to sign back in. Your edits stay.", "Sign out"))) return;
+  await flushAll(); // changes still counting down
+  await api("/api/logout", { method: "POST" });
+  await clearShared().catch(() => {}); // photos shared into the app and not uploaded yet
+  forgetLists(); // the saved people, counts and albums go with the sign-in
+  location.hash = "#/";
+  location.reload();
+}
+// The More page (admin-page.js) holds the same things as this menu and asks for them with this event.
+window.addEventListener("user-action", (e) => { if (e.detail === "name") askName(true); if (e.detail === "out") signOut(); });
 
 // ---------- photos view ----------
 function listQuery(params) {

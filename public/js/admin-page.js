@@ -7,6 +7,7 @@ import { renderRequests } from "./requests.js";
 import { pickName } from "./devices-page.js";
 import { renderFamilyAdmin } from "./family-import.js";
 import { renderAlertsAdmin } from "./alerts-admin.js";
+import { shareDialog } from "./share.js";
 import { checkAll, onCheckProgress, isChecking, closeness, reasons, BACKFILL_SOURCES, backfillSource, setBackfillSource } from "./dupes.js";
 
 export async function renderAdminPage(root, tab = "devices") {
@@ -15,7 +16,7 @@ export async function renderAdminPage(root, tab = "devices") {
     if (tab === "requests" && state.me.can_upload) return renderRequestsPage(root);
     return renderElevate(root);
   }
-  const tabs = [["devices", "Devices"], ["access", "Access requests"], ["edits", "Edit log"], ["sharing", "Sharing"], ["requests", "Requests"], ["dupes", "Duplicates"], ["family", "Family tree"], ["alerts", "Alerts"], ["trash", "Trash"], ["settings", "Settings & export"]];
+  const tabs = [["devices", "Devices"], ["access", "Access requests"], ["edits", "Edit log"], ["sharing", "Sharing"], ["requests", "Requests"], ["dupes", "Duplicates"], ["family", "Family tree"], ["alerts", "Alerts"], ["trash", "Trash"], ["settings", "Settings & export"], ["me", "My settings"]];
   const body = h("div.admin-body", h("p.muted", "Loading…"));
   clear(root, h("div.page.wide",
     h("h1", "Admin"),
@@ -33,6 +34,7 @@ export async function renderAdminPage(root, tab = "devices") {
     else if (tab === "requests") await renderRequests(body);
     else if (tab === "family") await renderFamilyAdmin(body);
     else if (tab === "alerts") await renderAlertsAdmin(body);
+    else if (tab === "me") clear(body, ...myCards());
     else await settings(body);
   } catch (e) { clear(body, h("p.error", e.message)); }
 }
@@ -73,7 +75,7 @@ async function renderRequestsPage(root) {
 
 function renderElevate(root) {
   const pw = h("input", { type: "password", autocomplete: "current-password", placeholder: "Admin password" });
-  const form = h("form.card", {
+  const form = h("form", {
     onsubmit: async (e) => {
       e.preventDefault();
       try {
@@ -84,17 +86,37 @@ function renderElevate(root) {
       } catch (err) { toast(err.message, { error: true }); }
     },
   }, h("p", "Enter the admin password to make this browser an admin."), pw, h("button.primary", "Continue"));
-  clear(root, h("div.page", h("h1", "Admin"),
-    h("section.card", h("h2", "My devices"),
-      h("p.muted", "Use more than one phone or computer? Put them together so you count as one person on the leaderboard."),
-      h("a.button", { href: "#/devices" }, "My devices")),
+  clear(root, h("div.page", h("h1", "More"),
+    ...myCards(),
     state.me.can_upload ? h("section.card", h("h2", "Possible duplicates"),
       h("p.muted", "Anyone who can upload can sort out photos that may be the same picture."),
       h("a.button", { href: "#/admin/dupes" }, "Review possible duplicates")) : null,
     state.me.can_upload ? h("section.card", h("h2", "Requests"),
       h("p.muted", "Photos people would like a better copy of, or whose slide or print they'd like kept."),
       h("a.button", { href: "#/admin/requests" }, "See the requests")) : null,
-    form));
+    h("section.card", h("h2", "Admin"), form)));
+}
+
+/** What the menu under your initial holds, as cards: everything about you and this browser (also shown to admins as "My settings"). */
+function myCards() {
+  const act = (what) => window.dispatchEvent(new CustomEvent("user-action", { detail: what }));
+  const me = state.me;
+  return [
+    h("section.card", h("h2", me.name || "You"),
+      h("p.muted", `This browser: ${me.is_admin ? "admin" : me.status}${me.can_upload ? ", can upload" : ""}.`),
+      h("button", { type: "button", onclick: () => act("name") }, "Change name")),
+    h("section.card", h("h2", "Alerts and email"),
+      h("p.muted", "Add an email address (optional) and, in time, choose what to be told about. Everything is off until you turn it on."),
+      h("a.button", { href: "#/alerts" }, "Alerts")),
+    h("section.card", h("h2", "My devices"),
+      h("p.muted", "Use more than one phone or computer? Put them together so you count as one person on the leaderboard."),
+      h("a.button", { href: "#/devices" }, "My devices")),
+    h("section.card", h("h2", "Share a view-only link"),
+      h("p.muted", "Let someone look at the photos without the family password."),
+      h("button", { type: "button", onclick: () => shareDialog() }, "Share a view-only link…")),
+    h("section.card", h("h2", "Sign out"),
+      h("button.danger", { type: "button", onclick: () => act("out") }, "Sign out")),
+  ];
 }
 
 async function devices(body) {
