@@ -11,9 +11,8 @@ const junkNote = (sender) => h("div.junk-note", { role: "note" },
     ". Some mail systems, school and work ones especially, put a new sender in Junk or Spam. If you don't see it within a few minutes, look there, open it, choose ",
     h("strong", "Not junk"), " (or ", h("strong", "Mark as safe"), "), and add the sender to your contacts so later messages arrive in your inbox."));
 
-export async function renderAlerts(root) {
-  const body = h("div.alerts-body", h("p.muted", "Loading…"));
-  clear(root, h("div.page", h("h1", "Alerts"), body));
+/** Draws into `body` (the More page's Alerts tab). */
+export async function drawAlerts(body) {
   const redraw = () => draw(body);
   window.addEventListener("focus", redraw, { once: true }); // back from the mailbox: show the new state
   await draw(body);

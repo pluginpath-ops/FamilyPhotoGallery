@@ -9,7 +9,7 @@ export const CHANGELOG = [
       "Your address is kept encrypted. Nobody can see it, not other family and not the admin, and you can delete it any time.",
       "A new phone or computer can join your other devices by adding the same address and using the link. If someone with a confirmed address uses the same name as you, you're counted as them on the leaderboard (you'll see a note if you pick a name that's already taken that way).",
       "Choosing what to be alerted about comes in a later update. For now nothing is sent except the confirmation link.",
-      "The More page (the shield button) now says More instead of Admin, and holds everything in the menu under your initial: change name, Alerts, My devices, share a view-only link and sign out. Admins find the same things under Admin → My settings.",
+      "The More page (the shield button) now says More instead of Admin and has tabs: You (change name, sign out), Alerts, My devices, Share links, and Admin. Everything from the menu under your initial is there. Admins find the same page under Admin → My settings.",
     ],
   },
   {

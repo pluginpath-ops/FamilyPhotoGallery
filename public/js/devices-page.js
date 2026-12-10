@@ -19,11 +19,8 @@ export async function pickName(title, options, preselect, note, okLabel) {
   return (useText ? text.value : value).trim() || null;
 }
 
-export async function renderMyDevices(root) {
-  const body = h("div.sync-body", h("p.muted", "Loading…"));
-  clear(root, h("div.page", h("h1", "My devices"), body));
-  await draw(body);
-}
+/** Draws into `body` (the More page's My devices tab). */
+export const drawMyDevices = (body) => draw(body);
 
 async function draw(body) {
   let data;

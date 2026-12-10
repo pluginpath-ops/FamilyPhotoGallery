@@ -18,8 +18,8 @@ import { renderUploadPage, onUploaded } from "./upload.js";
 import { renderPeoplePage, leaderboardDialog, editPerson } from "./people-page.js";
 import { renderFamilyPage } from "./family-page.js";
 import { renderAdminPage } from "./admin-page.js";
-import { renderMyDevices } from "./devices-page.js";
-import { renderAlerts, renderEmailLink, nameTakenNotice } from "./alerts-page.js";
+import { renderMore } from "./more-page.js";
+import { renderEmailLink, nameTakenNotice } from "./alerts-page.js";
 import { requestAccessScreen, pendingRequest } from "./access.js";
 import { shareDialog } from "./share.js";
 import { clearShared } from "./lib/sharing.js";
@@ -616,7 +616,7 @@ function onRoute() {
   updateDots();
   document.querySelectorAll("[data-nav]").forEach((a) => a.classList.toggle("active",
     (a.dataset.nav === "photos" && path === "/" && !isAskedView(params)) || (a.dataset.nav === "needs" && path === "/" && isAskedView(params)) ||
-    (a.dataset.nav === "admin" && path === "/devices") || // My devices lives under More
+    (a.dataset.nav === "admin" && (path === "/devices" || path === "/alerts" || path.startsWith("/more"))) || // My devices lives under More
     (a.dataset.nav !== "photos" && a.dataset.nav !== "needs" && path.startsWith(`/${a.dataset.nav}`))));
   const lq = listQuery(params);
   // Coming back to the gallery from another page: ask once whether the counts, people or albums changed (a 304 if not).
@@ -646,8 +646,10 @@ function onRoute() {
       else if (familyView(path)) renderFamilyPage(view);
       else if (path === "/albums") renderAlbumsPage(view);
       else if (path === "/upload") renderUploadPage(view);
-      else if (path === "/devices") renderMyDevices(view);
-      else if (path === "/alerts") renderAlerts(view);
+      else if (path === "/devices") renderMore(view, "devices");
+      else if (path === "/alerts") renderMore(view, "alerts");
+      else if (path.startsWith("/more")) renderMore(view, path.split("/")[2] || "you");
+      else if (path.startsWith("/admin") && !state.me.is_admin) renderMore(view, ["dupes", "requests"].includes(path.split("/")[2]) ? path.split("/")[2] : "you");
       else if (emailLinkRoute(path)) renderEmailLink(view, path.split("/")[2], params, { signedIn: !state.me.viewer });
       else if (path.startsWith("/admin")) renderAdminPage(view, path.split("/")[2] || "devices");
       else clear(view, h("div.page", h("h1", "Not found"), h("a", { href: "#/" }, "Back to photos")));

@@ -7,20 +7,15 @@ import { renderRequests } from "./requests.js";
 import { pickName } from "./devices-page.js";
 import { renderFamilyAdmin } from "./family-import.js";
 import { renderAlertsAdmin } from "./alerts-admin.js";
-import { shareDialog } from "./share.js";
 import { checkAll, onCheckProgress, isChecking, closeness, reasons, BACKFILL_SOURCES, backfillSource, setBackfillSource } from "./dupes.js";
 
 export async function renderAdminPage(root, tab = "devices") {
-  if (!state.me.is_admin) {
-    if (tab === "dupes" && state.me.can_upload) return renderDupesPage(root);
-    if (tab === "requests" && state.me.can_upload) return renderRequestsPage(root);
-    return renderElevate(root);
-  }
+  if (!state.me.is_admin) return clear(root, h("div.page", h("h1", "Admin"), h("p.muted", "This browser isn't an admin."), h("a", { href: "#/more/admin" }, "Make it one")));
   const tabs = [["devices", "Devices"], ["access", "Access requests"], ["edits", "Edit log"], ["sharing", "Sharing"], ["requests", "Requests"], ["dupes", "Duplicates"], ["family", "Family tree"], ["alerts", "Alerts"], ["trash", "Trash"], ["settings", "Settings & export"], ["me", "My settings"]];
   const body = h("div.admin-body", h("p.muted", "Loading…"));
   clear(root, h("div.page.wide",
     h("h1", "Admin"),
-    h("nav.subtabs", tabs.map(([k, label]) => h(`a${k === tab ? ".active" : ""}`, { href: `#/admin/${k}`, "data-tab": k }, label, tabBadge(k)))),
+    h("nav.subtabs", tabs.map(([k, label]) => h(`a${k === tab ? ".active" : ""}`, { href: k === "me" ? "#/more" : `#/admin/${k}`, "data-tab": k }, label, tabBadge(k)))),
     body));
   root.querySelector(".subtabs a.active")?.scrollIntoView({ inline: "center", block: "nearest" }); // on a phone the open tab may be off to the side
   fetchWaiting(); // the counts may have changed since the page loaded (and the tab badges follow them)
@@ -34,7 +29,6 @@ export async function renderAdminPage(root, tab = "devices") {
     else if (tab === "requests") await renderRequests(body);
     else if (tab === "family") await renderFamilyAdmin(body);
     else if (tab === "alerts") await renderAlertsAdmin(body);
-    else if (tab === "me") clear(body, ...myCards());
     else await settings(body);
   } catch (e) { clear(body, h("p.error", e.message)); }
 }
@@ -60,22 +54,10 @@ async function fetchWaiting() {
 }
 
 /** Duplicates for browsers that can upload but aren't admins: the same page, without the other admin tabs. */
-async function renderDupesPage(root) {
-  const body = h("div.admin-body", h("p.muted", "Loading…"));
-  clear(root, h("div.page.wide", h("h1", "Possible duplicates"), body));
-  try { await duplicates(body); } catch (e) { clear(body, h("p.error", e.message)); }
-}
-
-/** Requests for browsers that can upload but aren't admins. */
-async function renderRequestsPage(root) {
-  const body = h("div.admin-body", h("p.muted", "Loading…"));
-  clear(root, h("div.page.wide", h("h1", "Requests"), body));
-  try { await renderRequests(body); } catch (e) { clear(body, h("p.error", e.message)); }
-}
-
-function renderElevate(root) {
+/** The form that makes this browser an admin (shown on the More page's Admin tab). */
+export function elevateForm() {
   const pw = h("input", { type: "password", autocomplete: "current-password", placeholder: "Admin password" });
-  const form = h("form", {
+  return h("form", {
     onsubmit: async (e) => {
       e.preventDefault();
       try {
@@ -86,38 +68,8 @@ function renderElevate(root) {
       } catch (err) { toast(err.message, { error: true }); }
     },
   }, h("p", "Enter the admin password to make this browser an admin."), pw, h("button.primary", "Continue"));
-  clear(root, h("div.page", h("h1", "More"),
-    ...myCards(),
-    state.me.can_upload ? h("section.card", h("h2", "Possible duplicates"),
-      h("p.muted", "Anyone who can upload can sort out photos that may be the same picture."),
-      h("a.button", { href: "#/admin/dupes" }, "Review possible duplicates")) : null,
-    state.me.can_upload ? h("section.card", h("h2", "Requests"),
-      h("p.muted", "Photos people would like a better copy of, or whose slide or print they'd like kept."),
-      h("a.button", { href: "#/admin/requests" }, "See the requests")) : null,
-    h("section.card", h("h2", "Admin"), form)));
 }
-
-/** What the menu under your initial holds, as cards: everything about you and this browser (also shown to admins as "My settings"). */
-function myCards() {
-  const act = (what) => window.dispatchEvent(new CustomEvent("user-action", { detail: what }));
-  const me = state.me;
-  return [
-    h("section.card", h("h2", me.name || "You"),
-      h("p.muted", `This browser: ${me.is_admin ? "admin" : me.status}${me.can_upload ? ", can upload" : ""}.`),
-      h("button", { type: "button", onclick: () => act("name") }, "Change name")),
-    h("section.card", h("h2", "Alerts and email"),
-      h("p.muted", "Add an email address (optional) and, in time, choose what to be told about. Everything is off until you turn it on."),
-      h("a.button", { href: "#/alerts" }, "Alerts")),
-    h("section.card", h("h2", "My devices"),
-      h("p.muted", "Use more than one phone or computer? Put them together so you count as one person on the leaderboard."),
-      h("a.button", { href: "#/devices" }, "My devices")),
-    h("section.card", h("h2", "Share a view-only link"),
-      h("p.muted", "Let someone look at the photos without the family password."),
-      h("button", { type: "button", onclick: () => shareDialog() }, "Share a view-only link…")),
-    h("section.card", h("h2", "Sign out"),
-      h("button.danger", { type: "button", onclick: () => act("out") }, "Sign out")),
-  ];
-}
+export { duplicates as drawDuplicates };
 
 async function devices(body) {
   const { devices, me } = await api("/api/admin/devices");
