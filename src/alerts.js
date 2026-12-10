@@ -4,6 +4,7 @@ import { HttpError, json, body } from "./util.js";
 import { requireAdmin, siteSetting, forgetSetting } from "./auth.js";
 import { mailConfig, mailStatus, sendMail, siteBase, testMessage, cleanAddress, MAIL_STATUS_TEXT } from "./mail.js";
 import { alertsKeyOk } from "./alertskey.js";
+import { emailCounts } from "./alertemail.js";
 
 export const alertsEnabled = async (env) => (await siteSetting(env, "alerts_enabled", "off")) === "on";
 
@@ -21,6 +22,7 @@ export async function getAlerts(env, device) {
     configured: cfg.configured,
     key_set: alertsKeyOk(env), // yes or no; the key itself never leaves the Worker
     status: await mailStatus(env),
+    counts: await emailCounts(env), // how many addresses are confirmed or waiting for their link: numbers only, never who
   });
 }
 

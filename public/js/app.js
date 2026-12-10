@@ -19,6 +19,7 @@ import { renderPeoplePage, leaderboardDialog, editPerson } from "./people-page.j
 import { renderFamilyPage } from "./family-page.js";
 import { renderAdminPage } from "./admin-page.js";
 import { renderMyDevices } from "./devices-page.js";
+import { renderAlerts, renderEmailLink, nameTakenNotice } from "./alerts-page.js";
 import { requestAccessScreen, pendingRequest } from "./access.js";
 import { shareDialog } from "./share.js";
 import { clearShared } from "./lib/sharing.js";
@@ -85,9 +86,10 @@ async function askName(force = false) {
     const name = input.value.trim();
     if (!name) continue;
     try {
-      await api("/api/me", { method: "POST", body: { name } });
+      const saved = await api("/api/me", { method: "POST", body: { name } });
       state.me.name = name;
       remember();
+      if (saved?.taken) setTimeout(() => nameTakenNotice(name), 300);
       const me = $(".me");
       if (me) me.textContent = name[0].toUpperCase();
       return;
@@ -195,9 +197,11 @@ async function meMenu() {
     h("p.muted", `This browser: ${state.me.is_admin ? "admin" : state.me.status}${state.me.can_upload ? ", can upload" : ""}${state.me.warmup ? " (warm-up mode is on, so everyone signed in can upload, find faces and merge people)" : ""}.`)),
     [{ label: "Share a view-only link…", value: "share", row: 0, center: true, icon: "link" },
       { label: "Change name", value: "name", row: 1, center: true }, { label: "My devices…", value: "devices", row: 1, center: true },
+      { label: "Alerts…", value: "alerts", row: 1, center: true },
       { label: "Sign out", value: "out", row: 2, start: true, danger: true }, { label: "Close", value: false, primary: true, row: 2 }]);
   if (r === "name") askName(true);
   if (r === "devices") location.hash = "#/devices";
+  if (r === "alerts") location.hash = "#/alerts";
   if (r === "share") shareDialog();
   if (r === "out") {
     if (!(await confirmDialog("Sign out?", "You'll need the family password to sign back in. Your edits stay.", "Sign out"))) return;
@@ -597,6 +601,8 @@ function ownSave(id, r, changes, before) {
 window.addEventListener("changed-here", () => { clearTimeout(pollTimer); pollTimer = setTimeout(poll, 1500); });
 
 // ---------- router ----------
+/** The two pages the confirmation message links to: they work signed in or not (the one-use link is the credential). */
+const emailLinkRoute = (path) => path === "/alerts/confirm" || path === "/alerts/never";
 let lastPath = null, lastListParams = null;
 function onRoute() {
   if (!state.me) return;
@@ -631,12 +637,14 @@ function onRoute() {
     // Map and Family view are one page that moves between them itself.
     const familyView = (p) => p === "/people/map" || p === "/people/family";
     if (path !== lastPath && !(familyView(path) && familyView(lastPath)) || path.startsWith("/admin")) {
-      if (state.me.viewer && !path.startsWith("/people") && path !== "/albums") { location.replace("#/"); return; }
+      if (state.me.viewer && !path.startsWith("/people") && path !== "/albums" && !emailLinkRoute(path)) { location.replace("#/"); return; }
       if (path === "/people") renderPeoplePage(view);
       else if (familyView(path)) renderFamilyPage(view);
       else if (path === "/albums") renderAlbumsPage(view);
       else if (path === "/upload") renderUploadPage(view);
       else if (path === "/devices") renderMyDevices(view);
+      else if (path === "/alerts") renderAlerts(view);
+      else if (emailLinkRoute(path)) renderEmailLink(view, path.split("/")[2], params, { signedIn: !state.me.viewer });
       else if (path.startsWith("/admin")) renderAdminPage(view, path.split("/")[2] || "devices");
       else clear(view, h("div.page", h("h1", "Not found"), h("a", { href: "#/" }, "Back to photos")));
       window.scrollTo(0, 0);
@@ -707,6 +715,7 @@ async function boot() {
     if (denied) { forgetLists(); state.me = null; }
     if (stored && !denied) return; // can't reach the server: what's drawn stays
     try { state.site = await api("/api/site"); document.title = state.site.title; setFavicons(state.site); } catch {}
+    if (e.status === 401 && emailLinkRoute(route().path)) return renderEmailLink(app, route().path.split("/")[2], route().params);
     if (e.status === 401) {
       const waiting = await pendingRequest(); // asked before: show where the request stands, even if requests have been turned off since
       if (waiting) return requestAccessScreen(app, state.site, { status: waiting, onApproved: boot, onBack: () => renderLogin() });
