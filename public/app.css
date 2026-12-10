@@ -1079,3 +1079,7 @@ small.also { color: var(--prov); }
 .waiting { margin: 0 0 0.25rem; }
 .emaillink { max-width: 36rem; margin: 0 auto; }
 .alerts-body .sync-row + .error, .alerts-body .error { margin: 0.5rem 0 0; }
+.switch-row { display: flex; gap: 0.75rem; align-items: flex-start; padding: 0.5rem 0; }
+.switch-row input { width: 1.4rem; height: 1.4rem; flex: none; margin-top: 0.1rem; }
+.switch-row span { display: flex; flex-direction: column; gap: 0.15rem; }
+.alert-preview pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.85rem; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 0.6rem; }

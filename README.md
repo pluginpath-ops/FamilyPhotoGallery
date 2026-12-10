@@ -94,7 +94,7 @@ You'll need a Cloudflare account (free) and Node.js 20 or newer.
 
 ## Email alerts: what to do by hand
 
-Email alerts (issue #6) are being built in small steps. So far the site has the sending code, an **Admin → Alerts** page with a mail status line and a "Send a test" button, and an **optional email address** each person can add and confirm (see below). **The only message a family member gets is the confirmation link**, and everything stays off until you set it up and turn it on. You can skip all of this and the site works as before.
+Email alerts (issue #6) are being built in small steps. So far the site has the sending code, an **Admin → Alerts** page with a mail status line and a "Send a test" button, and an **optional email address** each person can add and confirm (see below). The first messages family members can get are a **digest of new photos**, **admin news** and **quick admin alerts** (see *The hourly sweep* below); the earlier steps only ever sent the confirmation link. Everything stays off until you set it up and turn it on. You can skip all of this and the site works as before.
 
 Do this once per site (each site has its own sending address):
 
@@ -119,7 +119,30 @@ Do this once per site (each site has its own sending address):
 - **Never email this address**: the link at the bottom of the confirmation message adds the address's hash to `alert_suppressed`, deletes anything waiting or confirmed for it, and blocks any later link to it. Only the hash is kept.
 - **Joining by email**: a browser that asks for a link to an address already confirmed for another group is offered, on the confirm page, to join that group (it leaves its own and takes that group's name and settings; at most 8 browsers per group). An admin grouping browsers keeps a confirmed address only if just one of the groups has one; with two or more, none is kept and the people add theirs again.
 - **Verified names**: a group with a confirmed address "owns" its name on the leaderboard. An unpaired browser with the same name (same letters, capitals and end spaces ignored) counts as that person, unless two verified groups share the name (then everyone stays separate). Picking a name a verified person already uses shows a note; it never blocks.
-- Confirming turns the *email channel* on and nothing else: every "what to hear about" switch stays off, and no alert is sent yet (that is a later step).
+- Confirming turns the *email channel* on and nothing else: every "what to hear about" switch stays off until the person chooses (see below).
+
+### The hourly sweep, the digest and the quick alerts (PR 4)
+
+**One cron line per site:** `"triggers": { "crons": ["17 * * * *"] }` (hourly, at 17 past), replacing the old daily `17 3 * * *`. The 03:xx UTC run also does the daily clean-up, so nothing else changes. A site still on the old daily line keeps working but never sends alerts. The hourly run has no web request to take a host from, so **`SITE_URL`** (`"https://<your site's host>"`) must be set in `vars`; Admin → Alerts says so if it isn't.
+
+**What a person can choose** (*their initial → Alerts*, only after confirming an address; every switch starts off, and switching one on starts from *now*, never a backlog): **New photos**; for admins only, **Other admin news** and **Quick alerts**. *Send me a test* mails them one message (3 a day). **Email** is the master switch.
+
+**The digest** (New photos, Other admin news): the sweep looks at each person (their sync group) once an hour.
+- Only a **confirmed** address, with the email switch on, not on the do-not-send list, and at least one browser that can still use the site (admin news: a trusted admin browser). Nothing else is ever mailed.
+- **Quiet period:** photos uploaded in the last 30 minutes wait for the next run, so a long upload isn't announced half-way. 400 photos are one line, "400 new photos".
+- **A visit cancels what was seen:** anything before the latest visit (any of the person's browsers) isn't mailed. The person's own uploads aren't announced to them.
+- **Debounce:** after a message, no more until the person visits again or the days pass (**Admin → Alerts → Days between messages**, 1 to 30, default 7). News that arrives meanwhile is folded into the next message; cursors (`alert_state`) only move when a message was sent, and a failed send moves nothing.
+- **Stops after four:** after 4 messages in a row with no visit, the 4th says it is the last and nothing more is sent until the person visits.
+- **Admin news** (`a_admin`): photos newly flagged for deletion, access requests that passed 7 days waiting (said once), new family browsers while the site approves new browsers automatically (in manual mode a new browser is a quick alert instead). "Flagged" uses the photo's last-change time.
+- Limits: at most `alerts_max_per_run` (default 100) messages per run and `alerts_max_per_day` (default 300) a day site-wide (rows in the `settings` table).
+
+**Quick alerts for admins** (switch `a_urgent`, off by default, admins with a confirmed address only): sent right away, after the page has responded, for **a browser given admin rights**, **a burst of 5 wrong passwords from one address in 15 minutes** (counting wrong admin passwords), **a new browser signing in while the site is in manual trust mode**, and **the first access request** (more within 10 minutes are grouped into the next hourly run). Limits: **at most 5 quick messages a day per person** (a browser being given admin rights is never held back by this), the next one waits **10 minutes** after a message, and a **site-wide breaker**: over 20 quick events in an hour sends one summary and then nothing until the clock hour ends (admin rights still go through; the rest of that flood isn't replayed). A message that couldn't be sent is retried by the hourly run; ones older than 24 hours are dropped from quick alerts. The events (`alert_events`) hold only a kind and one fixed device word (`iPhone`, `Android phone`, `Windows computer`…): never an IP address, user agent, typed name or password. Sign-in never waits for mail or fails because of it.
+
+**Every message** has: a plain-text and a small HTML part, the site's icon, only fixed wording and the site's own links (a link goes straight to the photo when there is exactly one), the recipient's own name at most, and a footer with **Change email notifications**, **Unsubscribe from all email** (keeps the address), **Remove my details from the site** (deletes the address, switches and follows) and, per line, **Turn off this type**, plus `List-Unsubscribe` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click` headers. The links carry a signed token (HMAC under `ALERTS_KEY`, no address inside); opening a link only shows a button (a POST does the work), except the mail provider's one-click POST (`/api/alerts/public/one-click?t=…`, which can only turn email off). Changing or removing the address makes old links stop working.
+
+**Dry run and preview (use these on the test site first):** **Admin → Alerts → Preview the next run** works out right now what the next hourly run would send (counts, who is held back and why, and the first sample messages with placeholder links and no names or addresses) and changes nothing. The **Dry run** switch makes the hourly run itself send nothing and move nothing until you turn it off; quick alerts wait too (the events are kept). **To read every message's wording at once:** `npm run messages` (the wording is all in `src/messages.js`).
+
+Tables: migration `0026_alert_sweep.sql` adds one nullable column (`alert_state.since`); the rest were created in 0024.
 
 **Local development** can't send real mail. `.dev.vars.example` sets `MAIL_PROVIDER=fake`, which keeps messages in memory.
 

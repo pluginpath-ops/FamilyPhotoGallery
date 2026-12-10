@@ -39,7 +39,8 @@
   //   MAIL_FROM: the sending address, on a sending subdomain you onboarded in Cloudflare, e.g. "alerts@mail.example.com"
   //     (one subdomain per site, named mail.<the site's host>).
   //   MAIL_PROVIDER: "cloudflare" (the default: Cloudflare Email Service, the send_email binding below) or "resend" (fallback).
-  //   SITE_URL (optional): "https://photos.example.com", the address links in emails point to; without it the request's own host is used.
+  //   SITE_URL: "https://photos.example.com", the address links in emails point to. Required for the hourly alerts sweep (it has no
+  //     request to take a host from); other messages fall back to the request's own host.
   "vars": { "SITE_TITLE": "Family Photos", "ADMIN_NAME": "the admin", "UPLOAD_EXIF": "use", "MAIL_FROM": "alerts@mail.example.com" },
   // Cloudflare Email Service: the binding must be called EMAIL. Needs the Workers Paid plan to email anyone.
   // Uncomment (and add it to each extra site's block under "env" too):
@@ -62,10 +63,12 @@
   // Your own (sub)domain on a zone in the same Cloudflare account. Remove "routes" to use the free *.workers.dev address instead.
   "routes": [{ "pattern": "REPLACE_ME.example.com", "custom_domain": true }],
   "observability": { "enabled": true },
-  // Daily: delete photos shared from a phone that nobody took into the Upload page within a day (src/share.js).
-  // Without it they're deleted the next time anyone shares. Add it to each extra site's block under "env" too.
-  // scheduled() picks the job by this exact string (CRON_JOBS in src/index.js); keep it as written.
-  "triggers": { "crons": ["17 3 * * *"] }
+  // Hourly, at 17 past: the email-alerts sweep (src/sweep.js), and in the 03:xx UTC run the daily clean-up (delete photos shared
+  // from a phone that nobody took into the Upload page within a day; expired codes and links). One entry per site covers both.
+  // The sweep needs SITE_URL (above) to build the links in its messages, and does nothing until the admin turns Alerts on.
+  // scheduled() picks the job by this exact string (CRON_JOBS in src/index.js); keep it as written. A site still on the old
+  // "17 3 * * *" entry keeps working as before but never sends alerts. Add it to each extra site's block under "env" too.
+  "triggers": { "crons": ["17 * * * *"] }
 
   // A second, separate site. Uncomment, create its own database and bucket, and fill in its values.
   // ,"env": {
@@ -77,7 +80,7 @@
   //     "images": { "binding": "IMAGES" },
   //     "routes": [{ "pattern": "REPLACE_ME.example.com", "custom_domain": true }],
   //     "observability": { "enabled": true },
-  //     "triggers": { "crons": ["17 3 * * *"] }
+  //     "triggers": { "crons": ["17 * * * *"] }
   //   }
   // }
 }

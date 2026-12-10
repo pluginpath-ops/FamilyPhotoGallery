@@ -17,7 +17,8 @@
     "shortcut": "node scripts/build-shortcut.mjs",
     "icons": "node scripts/build-icons.mjs",
     "local-copy": "node scripts/local-copy.mjs",
-    "smoke": "node scripts/smoke-test.mjs"
+    "smoke": "node scripts/smoke-test.mjs",
+    "messages": "node scripts/print-messages.mjs"
   },
   "devDependencies": {
     "wrangler": "^4.170.0"

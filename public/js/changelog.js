@@ -2,6 +2,15 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 39, date: "2026-12-10", title: "Alerts: choose what to hear about",
+    items: [
+      "Once your email is confirmed, open Alerts (under your initial) and choose what you want: an email when new photos have been added. Everything is off until you turn it on, and Send me a test shows you what a message looks like.",
+      "You get at most one message, and then no more until you visit the site again or a week passes. If you haven't visited after four messages, the fourth says it's the last one.",
+      "Every message ends with links to change your choices, unsubscribe from all email, or delete your details, and your mail program's own Unsubscribe button works too.",
+      "For the admin: Other admin news and Quick alerts (a browser given admin rights, wrong passwords, a new browser waiting for you, an access request). On Admin → Alerts there's a Preview of what the next hourly run would send, a Dry run switch, and the days between messages.",
+    ],
+  },
+  {
     id: 38, date: "2026-12-10", title: "Alerts: add your email (optional)",
     items: [
       "If the admin has turned Alerts on, you can add an email address under your initial → Alerts. It's optional, and nothing is sent until you want it.",

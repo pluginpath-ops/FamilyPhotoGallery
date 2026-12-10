@@ -1,7 +1,6 @@
-// Alerts (your menu → Alerts): add an email address, confirm it with the link we send, delete it. For now that is all:
-// choosing what to hear about arrives in a later step, and nothing is sent besides the confirmation link. Everything is off
-// until you do something here, and the address is optional. Also the two pages the confirmation message links to
-// (#/alerts/confirm and #/alerts/never), which work without signing in.
+// Alerts (your menu → Alerts): add an email address, confirm it with the link we send, delete it, choose what to hear about
+// and send yourself a test. Everything is off until you do something here, and the address is optional. Also the pages the
+// messages link to (#/alerts/confirm, #/alerts/never and #/alerts/unsub), which work without signing in.
 import { api, state } from "./api.js";
 import { h, clear, toast, confirmDialog, dialog, timeAgo } from "./ui.js";
 
@@ -28,10 +27,34 @@ async function draw(body) {
     h("section.card.not-newsletter", h("h2", "This isn't a newsletter."),
       h("p", "Everything is off until you turn it on, and an email address is optional. Your address is kept encrypted and used only to send messages you chose and to check it's you when you add another device. Nobody can see it: not other family, and not the admin. You can delete it any time.")),
     emailCard(a, run, again),
-    h("section.card", h("h2", "What you'll hear about"),
-      h("p.muted", "Nothing yet. Choosing what to be told about (new photos, tags, answers to your questions) comes in a later update. Until then the only message that is ever sent is the one with the link to confirm your address.")),
+    whatCard(a, run),
     h("section.card", h("h2", "More than one device?"),
       h("p.muted", "Your email can also bring a new phone or computer together with your others: add the same address there and use the link. Or use a code from "), h("a", { href: "#/devices" }, "My devices"), "."));
+}
+
+// What to hear about. Every switch starts off, and none can be turned on until an address is confirmed.
+const SWITCHES = [
+  ["a_photos", "New photos", "One message when new photos have been added since you last visited."],
+  ["a_admin", "Other admin news", "Photos flagged for deletion, access requests waiting more than 7 days, and new browsers (when new browsers are trusted automatically). Admins only.", true],
+  ["a_urgent", "Quick alerts", "At once: a browser given admin rights, a burst of wrong passwords, a new browser waiting for you (when the site approves new browsers by hand), and the first access request. Admins only.", true],
+];
+function whatCard(a, run) {
+  const p = a.prefs || {};
+  const confirmed = a.email.state === "confirmed";
+  if (!a.available) return h("section.card", h("h2", "What you'll hear about"), h("p.muted", "Not available on this site right now."));
+  if (!confirmed) return h("section.card", h("h2", "What you'll hear about"), h("p.muted", "Add and confirm your email first. Nothing is sent until you choose something here."));
+  const save = (body) => run(() => api("/api/alerts/prefs", { method: "POST", body }));
+  const rows = SWITCHES.filter(([, , , adminOnly]) => !adminOnly || p.is_admin).map(([key, title, line]) =>
+    h("label.switch-row", h("input", { type: "checkbox", checked: !!p[key], disabled: !p.email_on, onchange: (e) => save({ [key]: e.target.checked }) }), h("span", h("strong", title), h("small.muted", line))));
+  const any = ["a_photos", "a_admin", "a_urgent"].some((k) => p[k]);
+  return h("section.card", h("h2", "What you'll hear about"),
+    h("label.switch-row", h("input", { type: "checkbox", checked: !!p.email_on, onchange: (e) => save({ email_on: e.target.checked }) }), h("span", h("strong", "Email"), h("small.muted", "The master switch. Off means nothing is emailed, and your choices below are kept."))),
+    ...rows,
+    p.email_on && !any ? h("p.muted", "Nothing selected yet: you won't get anything until you choose.") : null,
+    h("p.muted", `After a message you get no more until you visit again, or ${p.debounce_days || 7} days pass.`),
+    h("button", { type: "button", disabled: !p.email_on, onclick: async () => {
+      try { await api("/api/alerts/test", { method: "POST" }); toast("Test sent. Check your inbox, and your junk folder."); } catch (e) { toast(e.message, { error: true }); }
+    } }, "Send me a test"));
 }
 
 function emailCard(a, run, again) {
@@ -40,7 +63,7 @@ function emailCard(a, run, again) {
   if (e.state === "confirmed" && !e.pending) {
     return h("section.card", h("h2", "Email"),
       h("p.confirmed", h("span.tick", { "aria-hidden": "true" }, "✓"), " ", h("strong", "Confirmed"), ` ${e.hint || "your address"}`),
-      h("p.muted", "It's confirmed, but nothing is sent to it yet. To use a different address, delete this one and add the new one."),
+      h("p.muted", "To use a different address, delete this one and add the new one."),
       h("button.danger", { type: "button", onclick: async () => {
         if (!(await confirmDialog("Delete your email?", "Your address is removed from the site. It is shared by your other devices too. You can add it again later.", "Delete", true))) return;
         run(() => api("/api/alerts/email/delete", { method: "POST" }), "Your email was deleted");
@@ -84,6 +107,24 @@ export function renderEmailLink(root, kind, params, { signedIn = false } = {}) {
   const home = h("p", h("a", { href: signedIn ? "#/alerts" : "#/" }, signedIn ? "Go to Alerts" : "Open the site"));
   const wrap = (...kids) => clear(root, h("div.page.emaillink", h("h1", state.site?.title || "Family Photos"), ...kids));
   const fail = (msg) => wrap(h("section.card", h("h2", "That didn't work"), h("p.error", msg), home));
+  if (kind === "unsub") {
+    const go = async (what) => {
+      try {
+        const r = await api("/api/alerts/public/unsub", { method: "POST", body: { t } });
+        wrap(h("section.card", h("h2", "Done"), h("p", r.purpose === "remove" ? "Your email address and alert settings were deleted from the site." : r.purpose === "all" ? "We've stopped emailing you. Your address is still kept, and you can turn email back on from the Alerts page." : `Turned off: ${r.what}. You'll still get anything else you chose.`), home));
+      } catch (e) { fail(e.message); }
+    };
+    wrap(h("section.card", h("h2", "Checking the link…"), out));
+    api("/api/alerts/public/unsub", { method: "POST", body: { t, peek: true } }).then((r) => {
+      const [title, line, button] = r.purpose === "remove"
+        ? ["Remove your details?", "This deletes your email address and your alert settings from the site. Nothing else changes, and you can add an address again later.", "Delete my email and alert settings"]
+        : r.purpose === "all"
+          ? ["Unsubscribe from all email?", "We'll stop emailing you. Your address stays on the site (it helps you join another device), and you can turn email back on from the Alerts page.", "Unsubscribe from all email"]
+          : [`Turn off “${r.what}”?`, "You won't get this kind of message any more. Anything else you chose stays on.", "Turn this off"];
+      wrap(h("section.card", h("h2", title), h("p", line), h("button.primary", { type: "button", onclick: () => go() }, button), h("p", h("a", { href: signedIn ? "#/alerts" : "#/" }, "No, leave things as they are")), out));
+    }, (e) => fail(e.message));
+    return;
+  }
   if (kind === "never") {
     const go = async () => {
       try { await api("/api/alerts/public/never", { method: "POST", body: { t } }); wrap(h("section.card", h("h2", "Done"), h("p", "We won't email that address. If it was ever confirmed here, it's been removed."), home)); }

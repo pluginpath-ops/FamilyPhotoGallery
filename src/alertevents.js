@@ -1,0 +1,35 @@
+// "Facts, not recipients": the one-row events the sweep and the quick alerts read (table alert_events), and the coarse device
+// words an event may carry. An event holds no address, no IP, no user agent and no typed name: `detail` is one of DEVICE_WORDS.
+import { nowIso } from "./util.js";
+
+/** The only device descriptions that ever reach a row or a message. */
+export const DEVICE_WORDS = ["iPhone", "iPad", "Android phone", "Android tablet", "Windows computer", "Mac", "Linux computer", "device"];
+
+/** A user-agent string -> one of DEVICE_WORDS (the string itself is never kept). */
+export function coarseDevice(ua) {
+  const s = String(ua || "");
+  if (/iPhone/.test(s)) return "iPhone";
+  if (/iPad/.test(s)) return "iPad";
+  if (/Android/.test(s)) return /Mobile/.test(s) ? "Android phone" : "Android tablet";
+  if (/Windows/.test(s)) return "Windows computer";
+  if (/Macintosh|Mac OS X/.test(s)) return "Mac";
+  if (/Linux|X11|CrOS/.test(s)) return "Linux computer";
+  return "device";
+}
+
+/** Events the quick class reads, by class. Everything else (kind 'admin') is ordinary news for the digest. */
+export const QUICK_KINDS = { security: ["newdev", "elevate", "badlogin"], access: ["access"] };
+export const ALL_QUICK_KINDS = [...QUICK_KINDS.security, ...QUICK_KINDS.access];
+
+const toSql = (ms) => new Date(ms).toISOString().slice(0, 19).replace("T", " ");
+export const sqlTime = toSql;
+
+/** One cheap row. At most one per kind, detail and device per minute (a flood of the same thing is one fact). Returns the id, or null. */
+export async function recordEvent(env, kind, { detail = null, deviceId = null } = {}) {
+  const row = await env.DB.prepare(`INSERT INTO alert_events (kind, detail, device_id)
+      SELECT ?1, ?2, ?3 WHERE NOT EXISTS (SELECT 1 FROM alert_events WHERE kind = ?1 AND COALESCE(detail, '') = COALESCE(?2, '') AND COALESCE(device_id, '') = COALESCE(?3, '') AND created_at > ?4)
+      RETURNING id`).bind(kind, detail, deviceId, toSql(Date.now() - 60_000)).first();
+  return row?.id ?? null;
+}
+
+export { nowIso };

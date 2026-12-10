@@ -606,7 +606,7 @@ window.addEventListener("changed-here", () => { clearTimeout(pollTimer); pollTim
 
 // ---------- router ----------
 /** The two pages the confirmation message links to: they work signed in or not (the one-use link is the credential). */
-const emailLinkRoute = (path) => path === "/alerts/confirm" || path === "/alerts/never";
+const emailLinkRoute = (path) => path === "/alerts/confirm" || path === "/alerts/never" || path === "/alerts/unsub";
 let lastPath = null, lastListParams = null;
 function onRoute() {
   if (!state.me) return;
