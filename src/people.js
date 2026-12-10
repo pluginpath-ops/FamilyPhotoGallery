@@ -2,6 +2,7 @@ import { HttpError, json, rawJson, body, parseJson, cachedJson, cachedResponse, 
 import { createPerson, applyPersonEdit, applyPhotoEdits, bumpRev, editStatus } from "./edits.js";
 import { requireAdmin } from "./auth.js";
 import { editPersonFamily, moveLinks } from "./family.js";
+import { VERIFIED_NAMES } from "./sync.js";
 
 /** GET /api/people — everyone with photo counts and a cover thumbnail. */
 /**
@@ -143,15 +144,17 @@ export async function deletePerson(env, device, id) {
  */
 export async function leaderboard(env) {
   const value = await cachedJson(env, "leaderboard", 10 * 60_000, async () => {
-    // One person per sync group (src/sync.js: a person's own devices, joined with a code or by the admin); every other
+    // One person per sync group (src/sync.js: a person's own devices, joined with a code, by email or by the admin). An unpaired
+    // browser whose name is held by exactly one group with a confirmed email counts as that group (VERIFIED_NAMES); every other
     // browser counts under its typed name, as before (same letters, capitals and end spaces ignored).
     // A group shows as its chosen name, else the name of its most recently active member.
-    const who = "COALESCE('g:' || m.sync_id, 'n:' || lower(trim(d.name)))";
-    const shown = `CASE WHEN m.sync_id IS NULL THEN MAX(d.name) ELSE COALESCE(NULLIF(trim(s.name), ''),
-      (SELECT x.name FROM device_sync_members xm JOIN devices x ON x.id = xm.device_id WHERE xm.sync_id = m.sync_id AND trim(COALESCE(x.name, '')) != '' ORDER BY x.last_seen DESC LIMIT 1)) END`;
-    const top = (sql) => env.DB.prepare(`SELECT name, n FROM (SELECT ${shown} AS name, COUNT(*) AS n ${sql} AND (m.sync_id IS NOT NULL OR trim(COALESCE(d.name, '')) != '') GROUP BY ${who})
+    const eff = "COALESCE(m.sync_id, v.sync_id)";
+    const who = `COALESCE('g:' || ${eff}, 'n:' || lower(trim(d.name)))`;
+    const shown = `CASE WHEN ${eff} IS NULL THEN MAX(d.name) ELSE COALESCE(NULLIF(trim(s.name), ''),
+      (SELECT x.name FROM devices x WHERE trim(COALESCE(x.name, '')) != '' AND x.id IN (SELECT xm.device_id FROM device_sync_members xm WHERE xm.sync_id = ${eff}) ORDER BY x.last_seen DESC LIMIT 1)) END`;
+    const top = (sql) => env.DB.prepare(`WITH ${VERIFIED_NAMES} SELECT name, n FROM (SELECT ${shown} AS name, COUNT(*) AS n ${sql} AND (${eff} IS NOT NULL OR trim(COALESCE(d.name, '')) != '') GROUP BY ${who})
       WHERE trim(COALESCE(name, '')) != '' ORDER BY n DESC LIMIT 10`);
-    const PERSON = "LEFT JOIN device_sync_members m ON m.device_id = d.id LEFT JOIN device_syncs s ON s.id = m.sync_id";
+    const PERSON = `LEFT JOIN device_sync_members m ON m.device_id = d.id LEFT JOIN vname v ON m.sync_id IS NULL AND v.k = lower(trim(d.name)) LEFT JOIN device_syncs s ON s.id = ${eff}`;
     // A people edit counts as the face's when it came within seconds of naming a face on that photo, or (naming a face in
     // a photo's details leaves its people to be saved with the other waiting details, a countdown that waits while
     // dialogs are open, so that save can come minutes later) when it adds the person a face there was named as.

@@ -52,15 +52,33 @@ async function hashCode(env, code) {
 }
 
 /** Drop the cached leaderboard: who counts as whom just changed. */
-const forgetBoard = (env) => forgetCachedJson(env.DB, "leaderboard");
+export const forgetBoard = (env) => forgetCachedJson(env.DB, "leaderboard");
 
-async function membership(env, deviceId) {
+/**
+ * Groups with a confirmed email ("verified"), by their name (same letters, capitals and end spaces ignored). A name held by
+ * exactly one verified group is that person's: an unpaired browser with the same name counts as them. Where two verified
+ * groups (different emails) hold the same name they stay separate, and so does the unpaired browser. Used as a WITH clause;
+ * the leaderboard reads it, the email tables themselves stay in the alerts code.
+ */
+export const VERIFIED_NAMES = `vname AS (SELECT lower(trim(s.name)) AS k, MIN(s.id) AS sync_id FROM device_syncs s JOIN alert_email ae ON ae.sync_id = s.id
+  WHERE trim(COALESCE(s.name, '')) != '' GROUP BY lower(trim(s.name)) HAVING COUNT(*) = 1)`;
+
+/** Is this name held by a verified group other than the device's own? (Only said, never blocked: names are visible in the site already.) */
+export async function nameTaken(env, device, name) {
+  const k = cleanName(name).toLowerCase();
+  if (!k) return false;
+  const row = await env.DB.prepare(`SELECT COUNT(*) AS n FROM device_syncs s JOIN alert_email ae ON ae.sync_id = s.id
+    WHERE lower(trim(s.name)) = ?1 AND s.id NOT IN (SELECT sync_id FROM device_sync_members WHERE device_id = ?2)`).bind(k, device.id).first();
+  return row.n > 0;
+}
+
+export async function membership(env, deviceId) {
   return env.DB.prepare("SELECT m.sync_id, s.name, s.forced FROM device_sync_members m JOIN device_syncs s ON s.id = m.sync_id WHERE m.device_id = ?").bind(deviceId).first();
 }
 const memberCount = async (env, syncId) => (await env.DB.prepare("SELECT COUNT(*) AS n FROM device_sync_members WHERE sync_id = ?").bind(syncId).first()).n;
 
 /** The device's group, made if it has none (a group of one, so a code can be shown and a name kept). */
-async function ensureGroup(env, deviceId) {
+export async function ensureGroup(env, deviceId) {
   const have = await membership(env, deviceId);
   if (have) return have.sync_id;
   const id = randomId();
@@ -89,6 +107,24 @@ async function wrongCount(env, key, sinceSec) {
   return (await env.DB.prepare("SELECT COUNT(*) AS n FROM login_attempts WHERE ip = ? AND at > ?").bind(key, nowSec() - sinceSec).first()).n;
 }
 const note = (env, key) => env.DB.prepare("INSERT INTO login_attempts (ip, at) VALUES (?, ?)").bind(key, nowSec()).run();
+
+/**
+ * Join a group because the device proved it owns the group's confirmed email (alerts/email link). The device leaves the group it
+ * was in (its settings are replaced by this group's) and takes this group's one name. Same limits as every other way in.
+ */
+export async function joinGroupByEmail(env, deviceId, syncId) {
+  const dev = await env.DB.prepare("SELECT status FROM devices WHERE id = ?").bind(deviceId).first();
+  if (!dev || !["trusted", "untrusted"].includes(dev.status)) throw new HttpError(400, "That browser can't join a group any more.");
+  const have = await membership(env, deviceId);
+  if (have?.sync_id === syncId) return;
+  if ((await memberCount(env, syncId)) >= MAX_MEMBERS) throw new HttpError(409, `That group already holds ${MAX_MEMBERS} devices.`);
+  await removeMember(env, deviceId);
+  const joined = await env.DB.prepare(`INSERT INTO device_sync_members (device_id, sync_id, via)
+    SELECT ?1, ?2, 'email' WHERE (SELECT COUNT(*) FROM device_sync_members WHERE sync_id = ?2) < ${MAX_MEMBERS} RETURNING device_id`).bind(deviceId, syncId).first();
+  if (!joined) throw new HttpError(409, `That group already holds ${MAX_MEMBERS} devices.`);
+  const name = await groupName(env, syncId); // brings every member (the newcomer too) to the group's one name
+  if (name) await renameGroup(env, syncId, name);
+}
 
 /** Give the group, and every browser in it, one name. Past edits keep the name they were made under. */
 async function renameGroup(env, syncId, name) {
@@ -207,12 +243,12 @@ export async function renameMe(request, env, device) {
   const clean = cleanName(name);
   if (!clean) throw new HttpError(400, "Please enter your name");
   const m = await membership(env, device.id);
-  if (!m) { await env.DB.prepare("UPDATE devices SET name = ? WHERE id = ?").bind(clean, device.id).run(); return json({ ok: true }); }
+  if (!m) { await env.DB.prepare("UPDATE devices SET name = ? WHERE id = ?").bind(clean, device.id).run(); return json({ ok: true, taken: await nameTaken(env, device, clean) }); }
   const key = `syncname:${m.sync_id}`;
   if ((await wrongCount(env, key, 3600)) >= RENAMES_PER_HOUR) throw new HttpError(429, "That's a lot of name changes. Try again in an hour.");
   await note(env, key);
   await renameGroup(env, m.sync_id, clean);
-  return json({ ok: true });
+  return json({ ok: true, taken: await nameTaken(env, device, clean) });
 }
 
 // ---------- admin ----------
@@ -240,8 +276,17 @@ export async function adminGroup(request, env, admin) {
   const { results: members } = await env.DB.prepare(`SELECT device_id FROM device_sync_members WHERE sync_id IN (${all.map(() => "?").join(",")})`).bind(...all).all();
   const total = new Set([...ids, ...members.map((r) => r.device_id)]).size;
   if (total > MAX_MEMBERS) throw new HttpError(400, `That would make ${total} devices in one group; a group holds at most ${MAX_MEMBERS}.`);
+  // Email addresses: an admin's click never moves a mailbox into someone else's hands. If only one of the merged groups has a
+  // confirmed address it stays with the merged group; if two or more do, none is kept (the people add theirs again).
+  const { results: mails } = await env.DB.prepare(`SELECT sync_id FROM alert_email WHERE sync_id IN (${all.map(() => "?").join(",")})`).bind(...all).all();
+  const keepMail = mails.length === 1 ? mails[0].sync_id : null;
   const stmts = [];
   if (!groups.has(target)) stmts.push(env.DB.prepare("INSERT INTO device_syncs (id) VALUES (?)").bind(target));
+  if (mails.length > 1) stmts.push(env.DB.prepare(`DELETE FROM alert_email WHERE sync_id IN (${all.map(() => "?").join(",")})`).bind(...all));
+  stmts.push(env.DB.prepare(`DELETE FROM alert_email_pending WHERE sync_id IN (${all.map(() => "?").join(",")})`).bind(...all)); // a link asked for before the merge isn't good any more
+  if (keepMail && keepMail !== target) stmts.push(env.DB.prepare("UPDATE alert_email SET sync_id = ? WHERE sync_id = ?").bind(target, keepMail));
+  if (keepMail) stmts.push(env.DB.prepare("INSERT INTO alert_prefs (sync_id, email_on) VALUES (?, 1) ON CONFLICT(sync_id) DO UPDATE SET email_on = 1").bind(target));
+  if (mails.length > 1) stmts.push(env.DB.prepare("UPDATE alert_prefs SET email_on = 0 WHERE sync_id = ?").bind(target));
   for (const g of others) stmts.push(env.DB.prepare("UPDATE device_sync_members SET sync_id = ?, via = 'admin' WHERE sync_id = ?").bind(target, g));
   for (const d of found.filter((x) => !x.sync_id)) stmts.push(env.DB.prepare("INSERT INTO device_sync_members (device_id, sync_id, via) VALUES (?, ?, 'admin')").bind(d.id, target));
   for (const g of others) stmts.push(env.DB.prepare("DELETE FROM device_syncs WHERE id = ?").bind(g));
@@ -249,7 +294,7 @@ export async function adminGroup(request, env, admin) {
   stmts.push(env.DB.prepare("UPDATE device_syncs SET forced = 1 WHERE id = ?").bind(target));
   await env.DB.batch(stmts);
   await renameGroup(env, target, shared); // everyone in the merged group, the ones who were already in it too
-  return json({ ok: true });
+  return json({ ok: true, emails_removed: mails.length > 1 ? mails.length : 0 });
 }
 
 /** POST /api/admin/sync/separate { device_id } — take one browser out of its group. */
@@ -260,7 +305,10 @@ export async function adminSeparate(request, env, admin) {
   return json({ ok: true });
 }
 
-/** Daily: forget pairing codes that ran out. */
+/** Daily: forget pairing codes that ran out, and groups left with no browser at all (a removed device's row takes its membership with it; this takes the rest, address included). */
 export async function cleanup(env) {
-  await env.DB.prepare("DELETE FROM device_sync_codes WHERE expires_at <= datetime('now')").run();
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM device_sync_codes WHERE expires_at <= datetime('now')"),
+    env.DB.prepare("DELETE FROM device_syncs WHERE id NOT IN (SELECT sync_id FROM device_sync_members)"),
+  ]);
 }

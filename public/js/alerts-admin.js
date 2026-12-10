@@ -43,9 +43,10 @@ export async function renderAlertsAdmin(body) {
 
   clear(body,
     h("section.card", h("h2", "Alerts"),
-      h("p.muted", "Email and phone alerts for family members are being built in steps. This page is for setting up email and checking that it works. Nothing is sent to anyone but the test message below, and the switch has no effect yet."),
+      h("p.muted", "Email and phone alerts for family members are being built in steps. This page is for setting up email and checking that it works. With the switch on, family members can add an email address (Alerts, under their initial) and confirm it with a link. Nothing else is sent to them yet."),
       h("label.field", h("span.lbl", "Alerts"), toggle),
-      h("p.muted", a.enabled ? "On. Family members can't turn anything on yet." : "Off (the default).")),
+      h("p.muted", a.enabled ? "On. Family members can add and confirm an address. They can't choose any alerts yet." : "Off (the default). Nobody can add an address."),
+      h("p.muted", `Addresses: ${a.counts.confirmed} confirmed, ${a.counts.waiting} waiting for their link. (Only numbers: nobody, not even you, can see an address.)`)),
     h("section.card", h("h2", "Email"),
       status,
       h("dl.mail-facts",

@@ -2,6 +2,17 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 38, date: "2026-12-10", title: "Alerts: add your email (optional)",
+    items: [
+      "If the admin has turned Alerts on, you can add an email address under your initial → Alerts. It's optional, and nothing is sent until you want it.",
+      "We send one message with a link. Your address counts as confirmed only after you open the link and tap Confirm. If the message doesn't show up, look in your junk folder, and mark the sender “Not junk” so later ones arrive in your inbox.",
+      "Your address is kept encrypted. Nobody can see it, not other family and not the admin, and you can delete it any time.",
+      "A new phone or computer can join your other devices by adding the same address and using the link. If someone with a confirmed address uses the same name as you, you're counted as them on the leaderboard (you'll see a note if you pick a name that's already taken that way).",
+      "Choosing what to be alerted about comes in a later update. For now nothing is sent except the confirmation link.",
+      "The More page (the shield button) now says More instead of Admin and has tabs: You (change name, sign out), Alerts, My devices, Share links, and Admin. Everything from the menu under your initial is there. Admins find the same page under Admin → My settings.",
+    ],
+  },
+  {
     id: 37, date: "2026-12-09", title: "Admin: email setup and a test message",
     items: [
       "For the admin: a new Alerts tab under Admin. It shows whether the site can send email, says in plain words what is wrong if it can't, and has a Send a test button for an address you own.",

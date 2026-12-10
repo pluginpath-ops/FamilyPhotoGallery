@@ -17,6 +17,7 @@ import * as share from "./share.js";
 import * as access from "./access.js";
 import * as sync from "./sync.js";
 import * as alerts from "./alerts.js";
+import * as alertEmail from "./alertemail.js";
 import { manifestResponse, iconResponse } from "./webapp.js";
 import { boot, siteInfo, meInfo } from "./boot.js";
 
@@ -130,6 +131,10 @@ const routes = [
   ["POST", /^\/api\/sync\/pair\/start$/, ({ request, env, device }) => sync.startPairing(request, env, device)],
   ["POST", /^\/api\/sync\/pair\/join$/, ({ request, env, device }) => sync.joinWithCode(request, env, device)],
   ["POST", /^\/api\/sync\/leave$/, ({ env, device }) => sync.leave(env, device)],
+  ["GET", /^\/api\/alerts$/, ({ env, device }) => alertEmail.getAlerts(env, device)],
+  ["POST", /^\/api\/alerts\/email$/, ({ request, env, device }) => alertEmail.requestEmail(request, env, device)],
+  ["POST", /^\/api\/alerts\/email\/cancel$/, ({ env, device }) => alertEmail.cancelPending(env, device)],
+  ["POST", /^\/api\/alerts\/email\/delete$/, ({ env, device }) => alertEmail.deleteEmail(env, device)],
   ["POST", /^\/api\/admin\/sync\/group$/, ({ request, env, device }) => sync.adminGroup(request, env, device)],
   ["POST", /^\/api\/admin\/sync\/separate$/, ({ request, env, device }) => sync.adminSeparate(request, env, device)],
   ["GET", /^\/api\/admin\/devices$/, ({ env, device }) => admin.listDevices(env, device)],
@@ -166,6 +171,9 @@ async function handleApi(request, env, ctx, url) {
   if (url.pathname === "/api/access/request" && method === "POST") return access.requestAccessRoute(request, env);
   if (url.pathname === "/api/access/status" && method === "GET") return access.accessStatus(request, env);
   if (url.pathname === "/api/logout" && method === "POST") return logout(request);
+  // Public: the buttons on the pages the confirmation message links to (the one-use link is the credential, see src/alertemail.js).
+  if (url.pathname === "/api/alerts/public/confirm" && method === "POST") return alertEmail.confirmEmail(request, env);
+  if (url.pathname === "/api/alerts/public/never" && method === "POST") return alertEmail.neverEmail(request, env);
   // Public: the installable app's manifest and icons (browsers fetch them without the cookie), and the iPhone Shortcut.
   if (url.pathname === "/api/app/manifest.webmanifest" && method === "GET") return manifestResponse(env);
   const icon = /^\/api\/app\/icon-(\d+)\.png$/.exec(url.pathname);
@@ -189,8 +197,8 @@ function hsts(res) {
   return out;
 }
 
-/** Daily: delete shared photos nobody took in time, and pairing codes that ran out. */
-const dailyJob = (env) => Promise.all([share.cleanup(env, Date.now(), 500), sync.cleanup(env)]);
+/** Daily: delete shared photos nobody took in time, and pairing codes and email links that ran out. */
+const dailyJob = (env) => Promise.all([share.cleanup(env, Date.now(), 500), sync.cleanup(env), alertEmail.cleanup(env)]);
 /** cron expression (as written in the Wrangler config) -> job. An expression nobody listed runs the daily job, as before. */
 export const CRON_JOBS = { "17 3 * * *": dailyJob };
 export const runCron = (event, env) => (CRON_JOBS[event?.cron] || dailyJob)(env);

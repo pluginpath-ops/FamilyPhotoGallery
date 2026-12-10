@@ -194,8 +194,12 @@ export const ROUTES = {
   adminAccess: () => "/#/admin/access",
   adminDevices: () => "/#/admin/devices",
   adminRequests: () => "/#/admin/requests",
+  // One-use links in the address-confirmation message. The token is random letters and digits made by the server, checked here.
+  confirmEmail: (t) => `/#/alerts/confirm?t=${linkToken(t, /^[A-Za-z0-9_-]{43}$/)}`,
+  neverEmail: (t) => `/#/alerts/never?t=${linkToken(t, /^[0-9a-f]{64}\.[0-9a-f]{64}$/)}`,
   adminTrash: () => "/#/admin/trash",
 };
+const linkToken = (t, shape) => { if (typeof t !== "string" || !shape.test(t)) throw new Error("not a link token"); return t; };
 const intId = (n) => { const v = Number(n); if (!Number.isSafeInteger(v) || v < 1) throw new Error("not an id"); return String(v); };
 export function siteLink(base, route, id) {
   const make = ROUTES[route];

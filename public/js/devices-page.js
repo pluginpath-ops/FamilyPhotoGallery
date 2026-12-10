@@ -3,6 +3,7 @@
 // else: every browser keeps its own permissions.
 import { api, state } from "./api.js";
 import { h, clear, toast, confirmDialog, dialog, timeAgo, $ } from "./ui.js";
+import { nameTakenNotice } from "./alerts-page.js";
 
 /** Choose one of the names in play (the first is pre-selected) or type a new one. Resolves to the name, or null if cancelled. */
 export async function pickName(title, options, preselect, note, okLabel) {
@@ -18,11 +19,8 @@ export async function pickName(title, options, preselect, note, okLabel) {
   return (useText ? text.value : value).trim() || null;
 }
 
-export async function renderMyDevices(root) {
-  const body = h("div.sync-body", h("p.muted", "Loading…"));
-  clear(root, h("div.page", h("h1", "My devices"), body));
-  await draw(body);
-}
+/** Draws into `body` (the More page's My devices tab). */
+export const drawMyDevices = (body) => draw(body);
 
 async function draw(body) {
   let data;
@@ -69,10 +67,11 @@ function nameCard(g) {
       const name = input.value.trim();
       if (!name || name === g.name) return;
       try {
-        await api("/api/me", { method: "POST", body: { name } });
+        const saved = await api("/api/me", { method: "POST", body: { name } });
         state.me.name = name;
         const btn = $(".me"); if (btn) btn.textContent = name[0].toUpperCase();
         toast("Renamed on all of them");
+        if (saved?.taken) nameTakenNotice(name);
       } catch (ex) { toast(ex.message, { error: true }); }
     } }, input, h("button.primary", "Save")));
 }

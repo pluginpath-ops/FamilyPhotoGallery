@@ -34,6 +34,7 @@ Mark each item done or "not applicable, because…" in the PR or commit notes.
 - [ ] **No address anywhere it shouldn't be.** Addresses are never logged, never in `settings.alerts_mail_status` (code and time only), never returned by an API, and never in the edit log, export, archive or local-copy scripts. Don't add `alert_*` tables to any of those (`test/alerts-mail.test.mjs` fails if you do).
 - [ ] **Messages are fixed templates.** Only fixed wording plus the recipient's own display name (escaped), only the site's own links, no photos, no tracking links. A new message type gets a test like the existing ones.
 - [ ] **Sender health:** after onboarding a sending subdomain, SPF, DKIM and DMARC pass in a real inbox (Gmail "Show original"), the message isn't in spam, and the DMARC policy is set (README, "Email alerts: what to do by hand").
+- [ ] **Confirm links (PR 3).** Add an address on the test site: the message arrives (check junk too), says to check junk and mark the sender Not junk, and the Alerts screen says "Not confirmed yet" until the link's button is pressed, then "Confirmed". The same link a second time says it expired. A fourth link in a day, or a second to the same address within 30 minutes, is refused. "Never email this address" removes it. Deleting the address removes it. The address appears nowhere in Admin, the edit log or Settings & export.
 - [ ] **Cost:** Cloudflare Email Service sends are metered on Workers Paid (3,000 a month included). Look at the usage after the first week.
 
 ## 3. Before and after deploying
