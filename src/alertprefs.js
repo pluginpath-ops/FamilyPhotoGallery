@@ -77,3 +77,15 @@ export async function sendMyTest(request, env, device) {
   if (!r.ok) throw new HttpError(503, MAIL_UNAVAILABLE); // never the cause
   return json({ ok: true });
 }
+
+/**
+ * POST /api/visit — the page calls this when it is opened or its tab comes back to the front: a real visit, the only thing that
+ * cancels an alert about what the person already saw. (devices.last_seen can't be used: any request refreshes it, including a
+ * tab left open in the background.) At most one write every 5 minutes per browser. Viewers have no browser row, so they are refused.
+ */
+export async function noteVisit(env, device) {
+  requireMember(device);
+  await env.DB.prepare(`INSERT INTO device_visits (device_id, at) VALUES (?1, datetime('now'))
+      ON CONFLICT(device_id) DO UPDATE SET at = excluded.at WHERE device_visits.at <= datetime('now', '-5 minutes')`).bind(device.id).run();
+  return json({ ok: true });
+}

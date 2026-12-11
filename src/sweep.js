@@ -4,7 +4,8 @@
 // Per sync group (a person's browsers): eligible = email channel on, a CONFIRMED address, not on the do-not-send list, at least one
 // browser that can still use the site, and at least one "what" switch on. Then:
 //   - quiet period: photos uploaded in the last 30 minutes are left for the next run (a long upload isn't announced half-way);
-//   - a visit cancels what was seen: anything before the group's latest visit (any member browser's last_seen) is not mailed;
+//   - a visit cancels what was seen: anything before the group's latest REAL visit (device_visits: the page opened, or its tab
+//     brought to the front; never background polling, which only refreshes devices.last_seen) is not mailed;
 //   - debounce: nothing unless the group was never alerted, or visited since the last alert, or the debounce days (default 7) passed;
 //   - after 4 alerts in a row with no visit in between, the 4th says it is the last and nothing more is sent until a visit;
 //   - cursors (alert_state) only move when a message was sent, so held news is folded into the next one, never lost.
@@ -80,7 +81,7 @@ export async function sweep(env, { dry, site, now = Date.now(), record = true } 
   const seen = new Set();
 
   for (const g of groups) {
-    const lastSeenRow = await env.DB.prepare("SELECT MAX(d.last_seen) AS s FROM device_sync_members m JOIN devices d ON d.id = m.device_id WHERE m.sync_id = ?").bind(g.sync_id).first();
+    const lastSeenRow = await env.DB.prepare("SELECT MAX(v.at) AS s FROM device_sync_members m JOIN device_visits v ON v.device_id = m.device_id WHERE m.sync_id = ?").bind(g.sync_id).first();
     const lastSeen = lastSeenRow?.s || "0";
     let st = await env.DB.prepare("SELECT event_cursor, photo_cursor, last_alert_at, consecutive, since FROM alert_state WHERE sync_id = ?").bind(g.sync_id).first();
     if (!st) { // first time seen (switch turned on before this existed, or the row was lost): start from now, so no backlog is announced
