@@ -2,6 +2,15 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 40, date: "2026-12-11", title: "Alerts: tags, people you follow, questions and requests",
+    items: [
+      "More things to choose from under Alerts (each off until you turn it on): when you're newly tagged in a photo, when someone you follow is tagged, answers to your questions and requests, and questions and requests on photos you uploaded, photos you're in, or any photo.",
+      "Choose who you are (“This is me”) and who to follow: a person, a saved group, or a part of the family such as “Jill and descendants”. Children added to the family tree later are included.",
+      "A tag only counts when it's been added or accepted, never a guess or a suggestion. These all arrive in the same single message as new photos, and you still get no more until you visit again or a week passes.",
+      "For the admin: Preview the next run now shows who would hear each kind of line.",
+    ],
+  },
+  {
     id: 39, date: "2026-12-10", title: "Alerts: choose what to hear about",
     items: [
       "Once your email is confirmed, open Alerts (under your initial) and choose what you want: an email when new photos have been added. Everything is off until you turn it on, and Send me a test shows you what a message looks like.",

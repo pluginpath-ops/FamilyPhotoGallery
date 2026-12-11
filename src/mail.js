@@ -191,6 +191,7 @@ export const ROUTES = {
   home: () => "/",
   alerts: () => "/#/alerts",
   photo: (id) => `/#/?photo=${intId(id)}`,
+  person: (id) => `/#/?person=${intId(id)}`, // the gallery filtered to one person
   adminAccess: () => "/#/admin/access",
   adminDevices: () => "/#/admin/devices",
   adminRequests: () => "/#/admin/requests",

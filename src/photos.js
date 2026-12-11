@@ -818,7 +818,7 @@ export async function replacePhoto(request, env, device, id) {
     setFile(db, id, { ...fileColumns(next),
       replaced_at: new Date().toISOString().slice(0, 19).replace("T", " "), replaced_by: device.id }),
     ...faces.stmts,
-    ...betterCopyDone(db, id, device.name),
+    ...betterCopyDone(db, id, device.name, device),
   ]);
   if (faces.crops.length) await env.BUCKET.delete(faces.crops).catch(() => {});
   return json({ ok: true, id });

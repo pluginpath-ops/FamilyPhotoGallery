@@ -1,7 +1,7 @@
 // Alerts (your menu → Alerts): add an email address, confirm it with the link we send, delete it, choose what to hear about
 // and send yourself a test. Everything is off until you do something here, and the address is optional. Also the pages the
 // messages link to (#/alerts/confirm, #/alerts/never and #/alerts/unsub), which work without signing in.
-import { api, state } from "./api.js";
+import { api, state, loadPeople, loadCollections } from "./api.js";
 import { h, clear, toast, confirmDialog, dialog, timeAgo } from "./ui.js";
 
 const junkNote = (sender) => h("div.junk-note", { role: "note" },
@@ -20,7 +20,7 @@ export async function drawAlerts(body) {
 async function draw(body) {
   if (!body.isConnected) return;
   let a;
-  try { a = await api("/api/alerts"); } catch (e) { clear(body, h("p.error", e.message)); return; }
+  try { a = await api("/api/alerts"); await Promise.all([loadPeople(), loadCollections()]); } catch (e) { clear(body, h("p.error", e.message)); return; }
   const again = () => draw(body);
   const run = async (fn, done) => { try { await fn(); if (done) toast(done); again(); } catch (e) { toast(e.message, { error: true }); } };
   clear(body,
@@ -28,15 +28,23 @@ async function draw(body) {
       h("p", "Everything is off until you turn it on, and an email address is optional. Your address is kept encrypted and used only to send messages you chose and to check it's you when you add another device. Nobody can see it: not other family, and not the admin. You can delete it any time.")),
     emailCard(a, run, again),
     whatCard(a, run),
+    aboutCard(a, run),
     h("section.card", h("h2", "More than one device?"),
       h("p.muted", "Your email can also bring a new phone or computer together with your others: add the same address there and use the link. Or use a code from "), h("a", { href: "#/devices" }, "My devices"), "."));
 }
 
 // What to hear about. Every switch starts off, and none can be turned on until an address is confirmed.
+// [key, title, one plain line, group]: group "admin" = admins only; "me" = needs "this is me".
 const SWITCHES = [
   ["a_photos", "New photos", "One message when new photos have been added since you last visited."],
-  ["a_admin", "Other admin news", "Photos flagged for deletion, access requests waiting more than 7 days, and new browsers (when new browsers are trusted automatically). Admins only.", true],
-  ["a_urgent", "Quick alerts", "At once: a browser given admin rights, a burst of wrong passwords, a new browser waiting for you (when the site approves new browsers by hand), and the first access request. Admins only.", true],
+  ["a_me_tagged", "I'm newly tagged in a photo", "When someone tags you in a photo (not a guess or a suggestion: only a tag that has been added or accepted).", "me"],
+  ["a_tags", "Someone I follow is tagged", "When someone you follow (below) is tagged in a photo. Nothing is sent for a person who was already tagged before you followed them."],
+  ["a_answers", "Answers to my questions and requests", "When a question you asked has been answered, or a request you made is done."],
+  ["a_mine", "Questions and requests on photos I uploaded", "When someone asks for help with a detail of a photo you put on the site, or asks for a better copy."],
+  ["a_about_me", "Questions and requests on photos I'm in", "The same, for photos you're tagged in.", "me"],
+  ["a_all_asks", "Every new question and request", "Any question or request on any photo. It can be a lot in a busy family."],
+  ["a_admin", "Other admin news", "Photos flagged for deletion, access requests waiting more than 7 days, and new browsers (when new browsers are trusted automatically). Admins only.", "admin"],
+  ["a_urgent", "Quick alerts", "At once: a browser given admin rights, a burst of wrong passwords, a new browser waiting for you (when the site approves new browsers by hand), and the first access request. Admins only.", "admin"],
 ];
 function whatCard(a, run) {
   const p = a.prefs || {};
@@ -44,9 +52,10 @@ function whatCard(a, run) {
   if (!a.available) return h("section.card", h("h2", "What you'll hear about"), h("p.muted", "Not available on this site right now."));
   if (!confirmed) return h("section.card", h("h2", "What you'll hear about"), h("p.muted", "Add and confirm your email first. Nothing is sent until you choose something here."));
   const save = (body) => run(() => api("/api/alerts/prefs", { method: "POST", body }));
-  const rows = SWITCHES.filter(([, , , adminOnly]) => !adminOnly || p.is_admin).map(([key, title, line]) =>
-    h("label.switch-row", h("input", { type: "checkbox", checked: !!p[key], disabled: !p.email_on, onchange: (e) => save({ [key]: e.target.checked }) }), h("span", h("strong", title), h("small.muted", line))));
-  const any = ["a_photos", "a_admin", "a_urgent"].some((k) => p[k]);
+  const rows = SWITCHES.filter(([, , , g]) => g !== "admin" || p.is_admin).map(([key, title, line, g]) =>
+    h("label.switch-row", h("input", { type: "checkbox", checked: !!p[key], disabled: !p.email_on || (g === "me" && !p.me), onchange: (e) => save({ [key]: e.target.checked }) }),
+      h("span", h("strong", title), h("small.muted", line), g === "me" && !p.me ? h("small.muted", "Choose who you are below first.") : null)));
+  const any = SWITCHES.some(([k]) => p[k]);
   return h("section.card", h("h2", "What you'll hear about"),
     h("label.switch-row", h("input", { type: "checkbox", checked: !!p.email_on, onchange: (e) => save({ email_on: e.target.checked }) }), h("span", h("strong", "Email"), h("small.muted", "The master switch. Off means nothing is emailed, and your choices below are kept."))),
     ...rows,
@@ -55,6 +64,39 @@ function whatCard(a, run) {
     h("button", { type: "button", disabled: !p.email_on, onclick: async () => {
       try { await api("/api/alerts/test", { method: "POST" }); toast("Test sent. Check your inbox, and your junk folder."); } catch (e) { toast(e.message, { error: true }); }
     } }, "Send me a test"));
+}
+
+const sortedPeople = () => [...state.people].sort((x, y) => x.name.localeCompare(y.name));
+const pick = (label, options) => h("select", { "aria-label": label }, h("option", { value: "" }, label), options);
+const personOptions = () => sortedPeople().map((x) => h("option", { value: x.id }, x.name));
+
+/** "This is me" (one person; needs a confirmed address) and who to follow. */
+function aboutCard(a, run) {
+  const p = a.prefs || {};
+  if (!a.available || a.email.state !== "confirmed") return null;
+  const post = (path, body, done) => run(() => api(path, { method: "POST", body }), done);
+  const me = pick("Choose who you are…", personOptions());
+  if (p.me) me.value = String(p.me.id);
+  me.addEventListener("change", () => post("/api/alerts/me", { person_id: me.value ? Number(me.value) : null }, "Saved"));
+
+  const chips = (p.follows || []).map((f) => h("li.chip", h("span", f.label), " ",
+    h("button.link", { type: "button", "aria-label": `Stop following ${f.label}`, onclick: () => post("/api/alerts/follows", { remove: f.id }) }, "✕")));
+  const person = pick("Add a person…", personOptions());
+  person.addEventListener("change", () => person.value && post("/api/alerts/follows", { add: { kind: "person", id: Number(person.value) } }));
+  const groups = state.collections.groups || [];
+  const group = pick("Add a saved group…", groups.map((g) => h("option", { value: g.id }, g.name)));
+  group.addEventListener("change", () => group.value && post("/api/alerts/follows", { add: { kind: "group", id: Number(group.value) } }));
+  const branch = pick("Add a branch…", personOptions());
+  const kind = h("select", { "aria-label": "Which part of the family" }, [["descendants", "and descendants"], ["tree", "and their whole family"], ["siblings", "and brothers and sisters"], ["ancestors", "and ancestors"]].map(([v, t]) => h("option", { value: v }, t)));
+  branch.addEventListener("change", () => branch.value && post("/api/alerts/follows", { add: { kind: "rule", rule: { branches: [{ k: kind.value, of: Number(branch.value) }] } } }));
+  return h("section.card", h("h2", "About you and who you follow"),
+    h("label.field", h("span.lbl", "This is me"), me),
+    h("p.muted", "Needed for “I'm newly tagged” and “photos I'm in”. Only you see this choice."),
+    h("h3", "Who you follow"),
+    chips.length ? h("ul.chips", chips) : h("p.muted", "No one yet. “Someone I follow is tagged” stays quiet until you add someone."),
+    h("div.sync-row", person, group),
+    h("div.sync-row", kind, branch),
+    h("p.muted", `A group follows the people in it now and later: “and descendants” includes children added to the family tree afterwards. Up to ${p.max_follows || 20}.`));
 }
 
 function emailCard(a, run, again) {

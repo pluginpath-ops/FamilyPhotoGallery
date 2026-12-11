@@ -32,4 +32,16 @@ export async function recordEvent(env, kind, { detail = null, deviceId = null } 
   return row?.id ?? null;
 }
 
+/**
+ * A fact about a photo, for the digest's tag and question classes: one statement to put INSIDE the batch of the action that caused
+ * it (a tag, a question, a request, an answer). It writes nothing while Alerts are off (the setting is read in the same statement),
+ * holds only ids and one fixed word in `detail` ('q:<field>' for a question, 'r:better' / 'r:keep' for a request), and can't
+ * fail the action: the table always exists once the migrations ran.
+ *   tag:    person_id = who was tagged, device_id = the browser that tagged them
+ *   ask:    device_id = the asker           answer: device_id = the asker (the one who is told)
+ */
+export const photoEvent = (db, kind, { photoId, personId = null, detail = null, deviceId = null }) =>
+  db.prepare(`INSERT INTO alert_events (kind, photo_id, person_id, detail, device_id)
+      SELECT ?1, ?2, ?3, ?4, ?5 WHERE (SELECT value FROM settings WHERE key = 'alerts_enabled') = 'on'`).bind(kind, photoId, personId, detail, deviceId);
+
 export { nowIso };

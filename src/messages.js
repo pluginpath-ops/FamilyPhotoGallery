@@ -15,6 +15,26 @@ export const WORDING = {
   digest: {
     subject: (title) => `${title}: something new`,
     heading: (title) => `Here is what's new on ${title} since you last visited:`,
+    // Tag, question and request lines (PR 5). Every piece is fixed text; nothing about the photo, the people or the asker is ever put in.
+    // `field` is one of the five fixed question fields (src/../public/js/lib/questions.js), never stored text.
+    tagged: {
+      me: { one: "You were newly tagged in a photo", many: (n) => `You were newly tagged in ${n} photos` },
+      follow: { one: "Someone you follow was tagged in a photo", many: (n) => `People you follow were tagged in ${n} photos` },
+    },
+    answers: {
+      question: "Your question about a photo was answered",
+      request: "Your request about a photo was done",
+      many: (n) => `${n} of your questions or requests were answered`,
+    },
+    // Who a question or request is about: "mine" = a photo the recipient put on the site, "aboutme" = a photo they're tagged in, "all" = any photo.
+    asks: {
+      tail: { mine: "you uploaded", aboutme: "you're in", all: "" },
+      // Needing help: a person asked for help with one specific detail.
+      helpField: { date: "the date of", people: "the people in", place: "the place of", caption: "the caption of", tags: "the tags of" },
+      help: { fields: "Someone asked for help with some details of a photo", many: "Someone asked for help with" },
+      copy: { one: "Someone asked for a better copy of a photo", many: "Someone asked for a better copy of" },
+      keep: { one: "Someone asked to find and keep the original of a photo", many: "Someone asked to find and keep the original of" },
+    },
     reasons: {
       photos: { one: "1 new photo", many: (n) => `${n} new photos` },
       flagged: { one: "1 photo is flagged for deletion", many: (n) => `${n} photos are flagged for deletion` },
@@ -50,25 +70,58 @@ export const WORDING = {
   switches: {
     email_on: "all email",
     a_photos: "New photos",
+    a_tags: "Someone I follow is tagged",
+    a_me_tagged: "I'm newly tagged in a photo",
+    a_answers: "Answers to my questions and requests",
+    a_about_me: "Questions and requests on photos I'm in",
+    a_mine: "Questions and requests on photos I uploaded",
+    a_all_asks: "Every new question and request",
     a_admin: "Other admin news",
     a_urgent: "Quick alerts (security events and access requests)",
   },
 };
 
-/** { key, n, photoId? } -> the one reason line. */
-export function reasonText(key, n) {
-  const r = WORDING.digest.reasons[key];
-  return n === 1 ? r.one : r.many(n);
+/** The three audiences of the question and request switches, with the switch each one belongs to. */
+export const ASK_AUDIENCES = { mine: "a_mine", aboutme: "a_about_me", all: "a_all_asks" };
+const ASK_KINDS = ["help", "copy", "keep"];
+
+/** The key of a question/request reason: help_mine, copy_aboutme, keep_all … */
+export const askKey = (kind, aud) => `${kind}_${aud}`;
+
+/** { key, n, photoId?, field?, what? } -> the one reason line. */
+export function reasonText(key, n, extra = {}) {
+  const W = WORDING.digest;
+  const r = W.reasons[key];
+  if (r) return n === 1 ? r.one : r.many(n);
+  if (key === "tagged_me") return n === 1 ? W.tagged.me.one : W.tagged.me.many(n);
+  if (key === "tagged_follow") return n === 1 ? W.tagged.follow.one : W.tagged.follow.many(n);
+  if (key === "answers") return n === 1 ? W.answers[extra.what === "r" ? "request" : "question"] : W.answers.many(n);
+  const [kind, aud] = key.split("_");
+  if (!ASK_KINDS.includes(kind) || !(aud in W.asks.tail)) throw new Error(`no such reason: ${key}`);
+  const tail = W.asks.tail[aud] ? ` ${W.asks.tail[aud]}` : "";
+  const A = W.asks[kind];
+  if (kind === "help") {
+    if (n === 1 && W.asks.helpField[extra.field]) return `Someone asked for help with ${W.asks.helpField[extra.field]} a photo${tail}`;
+    return n === 1 ? `${A.fields}${tail}` : `${A.many} ${n} photos${tail}`;
+  }
+  return n === 1 ? `${A.one}${tail}` : `${A.many} ${n} photos${tail}`;
 }
 
 /** Which switch a digest reason belongs to (the "Turn off this type" link at the end of its line). */
-export const REASON_SWITCH = { photos: "a_photos", flagged: "a_admin", overdue: "a_admin", newbrowsers: "a_admin" };
+export const REASON_SWITCH = {
+  photos: "a_photos", flagged: "a_admin", overdue: "a_admin", newbrowsers: "a_admin",
+  answers: "a_answers", tagged_me: "a_me_tagged", tagged_follow: "a_tags",
+  ...Object.fromEntries(ASK_KINDS.flatMap((k) => Object.entries(ASK_AUDIENCES).map(([aud, sw]) => [askKey(k, aud), sw]))),
+};
 /** Where a reason's line links to. */
 function reasonHref(base, r) {
-  if (r.key === "photos") return r.n === 1 && r.photoId ? siteLink(base, "photo", r.photoId) : siteLink(base, "home");
   if (r.key === "flagged") return siteLink(base, "adminTrash");
   if (r.key === "overdue") return siteLink(base, "adminAccess");
-  return siteLink(base, "adminDevices"); // newbrowsers
+  if (r.key === "newbrowsers") return siteLink(base, "adminDevices");
+  // Everything else is about photos: straight to the photo when it is exactly one, else the gallery (for "me", filtered to me).
+  if ((r.n === 1 || r.key === "answers") && r.photoId) return siteLink(base, "photo", r.photoId); // answers only carries photoId when it is one photo
+  if (r.key === "tagged_me" && r.personId) return siteLink(base, "person", r.personId);
+  return siteLink(base, "home");
 }
 
 const footerFor = (base, links) => [
@@ -86,7 +139,7 @@ export function digestMessage({ site, name, reasons, last = false, links }) {
   const m = renderEmail({
     site, name,
     heading: WORDING.digest.heading(title),
-    lines: reasons.map((r) => ({ text: reasonText(r.key, r.n), href: reasonHref(site.base, r), offHref: siteLink(site.base, "unsub", links.type[REASON_SWITCH[r.key]]) })),
+    lines: reasons.map((r) => ({ text: reasonText(r.key, r.n, r), href: reasonHref(site.base, r), offHref: siteLink(site.base, "unsub", links.type[REASON_SWITCH[r.key]]) })),
     notes: [WORDING.digest.why, ...(last ? [WORDING.digest.lastOne] : [])],
     footer: footerFor(site.base, links),
     unsubscribe: siteLink(site.base, "oneClick", links.all),

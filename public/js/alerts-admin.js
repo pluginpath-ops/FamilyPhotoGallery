@@ -2,6 +2,10 @@
 import { api } from "./api.js";
 import { h, clear, toast, timeAgo } from "./ui.js";
 
+// For the preview line "who would hear what": a plain name per kind of line (numbers are people, never names).
+const REASON_NAMES = { photos: "new photos", flagged: "flagged for deletion", overdue: "overdue requests", newbrowsers: "new browsers", answers: "answers", tagged_me: "tagged me", tagged_follow: "followed tagged",
+  help_mine: "help on my uploads", help_aboutme: "help on photos I'm in", help_all: "help anywhere", copy_mine: "copy requests on my uploads", copy_aboutme: "copy requests on photos I'm in", copy_all: "copy requests anywhere",
+  keep_mine: "keep requests on my uploads", keep_aboutme: "keep requests on photos I'm in", keep_all: "keep requests anywhere" };
 const SAVED_KEY = "alerts-test-address"; // the admin's own address, remembered in this browser only (never sent anywhere but the test)
 const remembered = () => { try { return localStorage.getItem(SAVED_KEY) || ""; } catch { return ""; } };
 const remember = (v) => { try { localStorage.setItem(SAVED_KEY, v); } catch { /* private mode: fine */ } };
@@ -61,6 +65,7 @@ export async function renderAlertsAdmin(body) {
       else clear(previewOut,
         r.problem === "no_site_url" ? h("p.error", "SITE_URL isn't set, so the hourly run can't build links and sends nothing. Add it to the Wrangler vars.") : null,
         h("p", h("strong", `${r.would_send} digest${r.would_send === 1 ? "" : "s"}`), ` and ${r.quick.would_send} quick alert${r.quick.would_send === 1 ? "" : "s"} would go out now.`),
+        Object.keys(r.reasons || {}).length ? h("p.muted", "Who would hear what: " + Object.entries(r.reasons).map(([k, n]) => `${REASON_NAMES[k] || k} ${n}`).join(", ") + ".") : null,
         h("p.muted", `Held back: ${r.held.debounce} waiting out the days between messages, ${r.held.nothing} with nothing new, ${r.held.gave_up} that stopped after four unread messages, ${r.held.capped} over the limits. Nothing was sent or changed.`),
         ...r.samples.map((s) => h("div", h("strong", s.subject), h("pre", s.text))));
     } catch (e) { clear(previewOut, h("p.error", e.message)); }

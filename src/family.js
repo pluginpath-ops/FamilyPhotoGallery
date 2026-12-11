@@ -346,10 +346,10 @@ export async function linkIndex(env) {
   return indexLinks(results.map((r) => [r.id, r.kind, r.a, r.b]));
 }
 
-/** Everyone a rule stands for right now: a Set of person ids (resolveRule, with the links read from the database). */
-export async function peopleInRule(env, rule) {
+/** Everyone a rule stands for right now: a Set of person ids (resolveRule, with the links read from the database, or from `ix` when the caller already has them: the alerts sweep reads them once per run). */
+export async function peopleInRule(env, rule, ix) {
   const r = cleanRule(rule);
-  return r ? resolveRule(r.branches.length || r.partners ? await linkIndex(env) : indexLinks([]), r) : new Set();
+  return r ? resolveRule(r.branches.length || r.partners ? ix || (await linkIndex(env)) : indexLinks([]), r) : new Set();
 }
 
 /** A rule as its separate parts (one Set per person and per branch), for "all together". */
@@ -359,9 +359,9 @@ export async function peopleClauses(env, rule) {
 }
 
 /** Everyone in a saved people group: its hand-picked people plus whatever its rule stands for. null if there is no such group. */
-export async function peopleInGroup(env, groupId) {
+export async function peopleInGroup(env, groupId, ix) {
   const g = await env.DB.prepare("SELECT rule FROM person_groups WHERE id = ?").bind(groupId).first();
   if (!g) return null;
   const { results } = await env.DB.prepare("SELECT person_id FROM person_group_members WHERE group_id = ?").bind(groupId).all();
-  return peopleInRule(env, { ...parseJson(g.rule, {}), people: results.map((r) => r.person_id) });
+  return peopleInRule(env, { ...parseJson(g.rule, {}), people: results.map((r) => r.person_id) }, ix);
 }

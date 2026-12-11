@@ -39,6 +39,24 @@ export async function recipients(env, flag, { adminOnly = false } = {}) {
   return results;
 }
 
+/** Every "what" switch the hourly digest reads (the quick one, a_urgent, has its own path in src/urgent.js). */
+export const DIGEST_FLAGS = ["a_photos", "a_tags", "a_me_tagged", "a_answers", "a_about_me", "a_mine", "a_all_asks", "a_admin"];
+
+/**
+ * Groups that may get the ordinary digest, one row each: { sync_id, name, email_enc, email_hash, me_person_id, <every flag>, has_admin }.
+ * Same rules as recipients(): the channel on, a CONFIRMED address, not on the do-not-send list, a browser that is still a member
+ * (not blocked, not view-only). The admin-only and "about me" switches are checked by the caller against has_admin / me_person_id.
+ */
+export async function digestRecipients(env) {
+  const { results } = await env.DB.prepare(`SELECT p.sync_id, s.name, ae.email_enc, ae.email_hash, p.me_person_id, ${DIGEST_FLAGS.map((f) => `p.${f}`).join(", ")},
+        EXISTS (SELECT 1 FROM device_sync_members m JOIN devices d ON d.id = m.device_id WHERE m.sync_id = p.sync_id AND d.is_admin = 1 AND d.status = 'trusted') AS has_admin
+      FROM alert_prefs p JOIN device_syncs s ON s.id = p.sync_id JOIN alert_email ae ON ae.sync_id = p.sync_id
+      WHERE p.email_on = 1 AND (${DIGEST_FLAGS.map((f) => `p.${f} = 1`).join(" OR ")})
+        AND NOT EXISTS (SELECT 1 FROM alert_suppressed x WHERE x.email_hash = ae.email_hash)
+        AND EXISTS (SELECT 1 FROM device_sync_members m JOIN devices d ON d.id = m.device_id WHERE m.sync_id = p.sync_id AND d.status IN ('trusted', 'untrusted'))`).all();
+  return results;
+}
+
 /** The address, only inside the sender. A key problem or a damaged value returns null (that group is skipped, nothing is logged). */
 export async function addressOf(env, row) {
   try { return await decryptText(env, row.email_enc); } catch { return null; }

@@ -16,7 +16,8 @@ import { digestMessage } from "./messages.js";
 import { linkTokens, sampleTokens } from "./alertunsub.js";
 import { sqlTime } from "./alertevents.js";
 import { sendQuick } from "./urgent.js";
-import { enabled, dryRun, debounceDays, intSetting, recipients, addressOf, noteSent, sentToday, readSetting, writeSetting, siteOf } from "./alertsend.js";
+import { tagNews, askNews } from "./alertnews.js";
+import { enabled, dryRun, debounceDays, intSetting, digestRecipients, addressOf, noteSent, sentToday, readSetting, writeSetting, siteOf } from "./alertsend.js";
 
 export const QUIET_MINUTES = 30;
 export const GIVE_UP_AFTER = 4;
@@ -24,22 +25,25 @@ const OVERDUE_DAYS = 7;
 const DAY = 86400_000;
 const maxOf = (...v) => v.filter(Boolean).reduce((a, b) => (a > b ? a : b), "");
 
-/** The groups to look at: one row per group with its prefs, state and latest visit. (addresses stay encrypted until a send.) */
+/** The groups to look at: one row each with its prefs. (Addresses stay encrypted until a send.) A switch counts only when it can work: admin news needs an admin browser, "about me" needs a chosen person. */
 async function eligible(env) {
-  const photoGroups = await recipients(env, "a_photos");
-  const adminGroups = await recipients(env, "a_admin", { adminOnly: true });
-  const byId = new Map();
-  for (const r of photoGroups) byId.set(r.sync_id, { ...r, photos: true, admin: false });
-  for (const r of adminGroups) byId.set(r.sync_id, { ...(byId.get(r.sync_id) || r), photos: byId.get(r.sync_id)?.photos || false, admin: true });
-  return [...byId.values()];
+  return (await digestRecipients(env)).map((r) => ({
+    ...r,
+    photos: !!r.a_photos,
+    admin: !!(r.a_admin && r.has_admin),
+    a_me_tagged: !!(r.a_me_tagged && r.me_person_id), a_about_me: !!(r.a_about_me && r.me_person_id),
+  })).filter((g) => g.photos || g.admin || g.a_tags || g.a_me_tagged || g.a_answers || g.a_about_me || g.a_mine || g.a_all_asks);
 }
 
 /** What is new for one group: [{ key, n, photoId? }] plus the cursors to move to if a message goes out. */
-async function newsFor(env, g, st, lastSeen, now) {
+async function newsFor(env, g, st, lastSeen, now, ctx) {
   const reasons = [];
   const quiet = sqlTime(now - QUIET_MINUTES * 60_000);
   const maxEvent = (await env.DB.prepare("SELECT COALESCE(MAX(id), 0) AS m FROM alert_events").first()).m;
   const examined = (await env.DB.prepare("SELECT COALESCE(MAX(id), 0) AS m FROM photos WHERE uploaded_at <= ?").bind(quiet).first()).m;
+  // Tags and questions come first (answers, then tags, then asks, then photos): what concerns this person most.
+  const asks = await askNews(env, g, st, lastSeen, maxEvent);
+  const lead = [...asks.filter((r) => r.key === "answers"), ...(await tagNews(env, g, st, lastSeen, maxEvent, ctx)), ...asks.filter((r) => r.key !== "answers")];
   if (g.photos) {
     const row = await env.DB.prepare(`SELECT COUNT(*) AS n, MIN(id) AS first FROM photos
         WHERE id > ? AND deleted_at IS NULL AND uploaded_at <= ? AND uploaded_at > ?
@@ -57,7 +61,7 @@ async function newsFor(env, g, st, lastSeen, now) {
     if (flagged) reasons.push({ key: "flagged", n: flagged });
     if (nb) reasons.push({ key: "newbrowsers", n: nb });
   }
-  return { reasons, photo_cursor: Math.max(st.photo_cursor, examined), event_cursor: Math.max(st.event_cursor, maxEvent) };
+  return { reasons: [...lead, ...reasons], photo_cursor: Math.max(st.photo_cursor, examined), event_cursor: Math.max(st.event_cursor, maxEvent) };
 }
 
 /**
@@ -65,7 +69,7 @@ async function newsFor(env, g, st, lastSeen, now) {
  * → { dry, sent, would_send, held: { debounce, nothing, gave_up, capped }, groups, samples: [{ subject, text }] } (numbers and fixed wording only).
  */
 export async function sweep(env, { dry, site, now = Date.now(), record = true } = {}) {
-  const out = { dry: false, sent: 0, would_send: 0, held: { debounce: 0, nothing: 0, gave_up: 0, capped: 0 }, groups: 0, quick: { sent: 0, would_send: 0 }, samples: [] };
+  const out = { dry: false, sent: 0, would_send: 0, held: { debounce: 0, nothing: 0, gave_up: 0, capped: 0 }, groups: 0, quick: { sent: 0, would_send: 0 }, reasons: {}, samples: [] };
   if (!(await enabled(env)) || !mailConfig(env).configured || !alertsKeyOk(env)) return out;
   dry = dry ?? (await dryRun(env));
   out.dry = dry;
@@ -78,14 +82,15 @@ export async function sweep(env, { dry, site, now = Date.now(), record = true } 
   const groups = await eligible(env);
   out.groups = groups.length;
   const seen = new Set();
+  const ctx = {}; // the family links, read once per run (follows resolve with them)
 
   for (const g of groups) {
     const lastSeenRow = await env.DB.prepare("SELECT MAX(d.last_seen) AS s FROM device_sync_members m JOIN devices d ON d.id = m.device_id WHERE m.sync_id = ?").bind(g.sync_id).first();
     const lastSeen = lastSeenRow?.s || "0";
-    let st = await env.DB.prepare("SELECT event_cursor, photo_cursor, last_alert_at, consecutive, since FROM alert_state WHERE sync_id = ?").bind(g.sync_id).first();
+    let st = await env.DB.prepare("SELECT event_cursor, photo_cursor, last_alert_at, consecutive, since, tags_since, asks_since FROM alert_state WHERE sync_id = ?").bind(g.sync_id).first();
     if (!st) { // first time seen (switch turned on before this existed, or the row was lost): start from now, so no backlog is announced
-      st = { event_cursor: (await env.DB.prepare("SELECT COALESCE(MAX(id), 0) AS m FROM alert_events").first()).m, photo_cursor: (await env.DB.prepare("SELECT COALESCE(MAX(id), 0) AS m FROM photos").first()).m, last_alert_at: null, consecutive: 0, since: sqlTime(now) };
-      if (!dry) await env.DB.prepare("INSERT OR IGNORE INTO alert_state (sync_id, event_cursor, photo_cursor, since) VALUES (?, ?, ?, ?)").bind(g.sync_id, st.event_cursor, st.photo_cursor, st.since).run();
+      st = { event_cursor: (await env.DB.prepare("SELECT COALESCE(MAX(id), 0) AS m FROM alert_events").first()).m, photo_cursor: (await env.DB.prepare("SELECT COALESCE(MAX(id), 0) AS m FROM photos").first()).m, last_alert_at: null, consecutive: 0, since: sqlTime(now), tags_since: sqlTime(now), asks_since: sqlTime(now) };
+      if (!dry) await env.DB.prepare("INSERT OR IGNORE INTO alert_state (sync_id, event_cursor, photo_cursor, since, tags_since, asks_since) VALUES (?, ?, ?, ?, ?, ?)").bind(g.sync_id, st.event_cursor, st.photo_cursor, st.since, st.tags_since, st.asks_since).run();
     }
     const visited = !!st.last_alert_at && lastSeen > st.last_alert_at;
     const consecutive = visited ? 0 : st.consecutive;
@@ -93,7 +98,7 @@ export async function sweep(env, { dry, site, now = Date.now(), record = true } 
     if (!(visited || dueByTime || !st.last_alert_at)) { out.held.debounce++; continue; }
     if (consecutive >= GIVE_UP_AFTER) { out.held.gave_up++; continue; }
 
-    const news = await newsFor(env, g, st, lastSeen, now);
+    const news = await newsFor(env, g, st, lastSeen, now, ctx);
     if (!news.reasons.length) { out.held.nothing++; continue; }
     if (out.sent + out.would_send >= perRun || todays + out.sent >= perDay) { out.held.capped++; if (out.held.capped === 1) console.error("alerts: send limit reached, the rest waits for the next run"); continue; }
 
@@ -102,6 +107,7 @@ export async function sweep(env, { dry, site, now = Date.now(), record = true } 
     const m = digestMessage({ site, name: dry ? null : g.name, reasons: news.reasons, last, links });
     if (dry) {
       out.would_send++;
+      for (const r of news.reasons) out.reasons[r.key] = (out.reasons[r.key] || 0) + 1; // how many people would hear each kind of line
       if (!seen.has(m.text) && out.samples.length < 5) { seen.add(m.text); out.samples.push({ subject: m.subject, text: m.text }); }
       continue;
     }

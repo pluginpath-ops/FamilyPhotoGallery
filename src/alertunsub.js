@@ -13,7 +13,7 @@ import { UNSUB_TOKEN } from "./mail.js";
 import { WORDING } from "./messages.js";
 
 /** The switches a link or a person may turn off. (Later steps add theirs here.) */
-export const SWITCHES = ["a_photos", "a_admin", "a_urgent"];
+export const SWITCHES = ["a_photos", "a_tags", "a_me_tagged", "a_answers", "a_about_me", "a_mine", "a_all_asks", "a_admin", "a_urgent"];
 const WRONG_PER_IP_HOUR = 20;
 const nowSec = () => Math.floor(Date.now() / 1000);
 const clientIp = (request) => request.headers.get("cf-connecting-ip") || "local";
