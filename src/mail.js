@@ -187,11 +187,21 @@ export function siteBase(env, request) {
 }
 
 /** The only places a message may link to. Anything variable is an integer or one of a fixed list of words. */
+const GALLERY_PARAMS = ["person", "group", "descendants_of", "ancestors_of", "siblings_of", "tree_of", "partners", "pmode", "asked", "requests"];
+const GALLERY_WORDS = ["open", "answered", "any"];
 export const ROUTES = {
   home: () => "/",
   alerts: () => "/#/alerts",
   photo: (id) => `/#/?photo=${intId(id)}`,
   person: (id) => `/#/?person=${intId(id)}`, // the gallery filtered to one person
+  // The gallery with filters: [[name, value]] from a fixed list of names, values whole numbers or fixed words. Never stored text.
+  gallery: (pairs) => {
+    if (!Array.isArray(pairs) || !pairs.length || pairs.length > 16) throw new Error("not a gallery filter");
+    return `/#/?${pairs.map(([k, v]) => {
+      if (!GALLERY_PARAMS.includes(k) || !(/^[0-9]{1,9}$/.test(String(v)) || GALLERY_WORDS.includes(v))) throw new Error("not a gallery filter");
+      return `${k}=${v}`;
+    }).join("&")}`;
+  },
   adminAccess: () => "/#/admin/access",
   adminDevices: () => "/#/admin/devices",
   adminRequests: () => "/#/admin/requests",

@@ -19,9 +19,9 @@ show("Digest: tags, several photos", digestMessage({ site, name: "Sam", reasons:
 show("Digest: answers", digestMessage({ site, name: "Sam", reasons: [{ key: "answers", n: 1, photoId: 9, what: "q" }, { key: "answers", n: 3 }], links }));
 for (const [aud, label] of [["mine", "photos I uploaded"], ["aboutme", "photos I'm in"], ["all", "every photo"]]) {
   show(`Digest: questions and requests on ${label} (one photo, one detail each)`, digestMessage({ site, name: "Sam", reasons: [
-    { key: `help_${aud}`, n: 1, photoId: 11, field: "date" }, { key: `copy_${aud}`, n: 1, photoId: 12 }, { key: `keep_${aud}`, n: 1, photoId: 13 }], links }));
+    { key: `help_${aud}`, n: 1, photoId: 11, field: "date" }, { key: `copy_${aud}`, n: 1, photoId: 12 }], links }));
   show(`Digest: questions and requests on ${label} (several photos)`, digestMessage({ site, name: "Sam", reasons: [
-    { key: `help_${aud}`, n: 3, photoId: 11 }, { key: `copy_${aud}`, n: 2, photoId: 12 }, { key: `keep_${aud}`, n: 5, photoId: 13 }], links }));
+    { key: `help_${aud}`, n: 3, photoId: 11 }, { key: `copy_${aud}`, n: 2, photoId: 12 }], links }));
 }
 for (const field of ["date", "people", "place", "caption", "tags"]) console.log(`Help with ${field}: ${reasonText("help_mine", 1, { field })}`);
 show("Digest: the fourth in a row", digestMessage({ site, name: "Sam", reasons: [{ key: "photos", n: 5 }], last: true, links }));

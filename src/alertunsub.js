@@ -62,6 +62,7 @@ async function act(env, { purpose, syncId, sw }) {
       env.DB.prepare("DELETE FROM alert_email WHERE sync_id = ?").bind(syncId),
       env.DB.prepare("DELETE FROM alert_email_pending WHERE sync_id = ?").bind(syncId),
       env.DB.prepare("DELETE FROM alert_follows WHERE sync_id = ?").bind(syncId),
+      env.DB.prepare("DELETE FROM alert_me_requests WHERE sync_id = ?").bind(syncId),
       env.DB.prepare("DELETE FROM alert_prefs WHERE sync_id = ?").bind(syncId),
       env.DB.prepare("DELETE FROM alert_state WHERE sync_id = ?").bind(syncId),
       env.DB.prepare("DELETE FROM alert_urgent_state WHERE sync_id = ?").bind(syncId),

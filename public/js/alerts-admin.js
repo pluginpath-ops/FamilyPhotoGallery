@@ -4,8 +4,7 @@ import { h, clear, toast, timeAgo } from "./ui.js";
 
 // For the preview line "who would hear what": a plain name per kind of line (numbers are people, never names).
 const REASON_NAMES = { photos: "new photos", flagged: "flagged for deletion", overdue: "overdue requests", newbrowsers: "new browsers", answers: "answers", tagged_me: "tagged me", tagged_follow: "followed tagged",
-  help_mine: "help on my uploads", help_aboutme: "help on photos I'm in", help_all: "help anywhere", copy_mine: "copy requests on my uploads", copy_aboutme: "copy requests on photos I'm in", copy_all: "copy requests anywhere",
-  keep_mine: "keep requests on my uploads", keep_aboutme: "keep requests on photos I'm in", keep_all: "keep requests anywhere" };
+  help_mine: "help on my uploads", help_aboutme: "help on photos I'm in", help_all: "help anywhere", copy_mine: "requests on my uploads", copy_aboutme: "requests on photos I'm in", copy_all: "requests anywhere" };
 const SAVED_KEY = "alerts-test-address"; // the admin's own address, remembered in this browser only (never sent anywhere but the test)
 const remembered = () => { try { return localStorage.getItem(SAVED_KEY) || ""; } catch { return ""; } };
 const remember = (v) => { try { localStorage.setItem(SAVED_KEY, v); } catch { /* private mode: fine */ } };
@@ -73,7 +72,9 @@ export async function renderAlertsAdmin(body) {
   });
   const lr = a.last_run;
 
+  const links = await linkRequests(again);
   clear(body,
+    links,
     h("section.card", h("h2", "Alerts"),
       h("p.muted", "Email alerts for family members, always off until each person turns them on. With the switch on, people can add an email address (Alerts, under their initial), confirm it with a link, and choose what to hear about: new photos, and for admins, other admin news and quick alerts."),
       h("label.field", h("span.lbl", "Alerts"), toggle),
@@ -108,3 +109,16 @@ function statusBox(st) {
 }
 
 const providerLabel = (p) => ({ cloudflare: "Cloudflare Email Service", resend: "Resend", fake: "Nothing (local development: messages are kept in memory)", unknown: "an unknown provider (check MAIL_PROVIDER)" }[p] || p);
+
+/** People without a confirmed email who asked to be linked to a person ("this is me"): approve or deny. Nothing here is an address. */
+async function linkRequests(again) {
+  const { requests } = await api("/api/admin/alerts/links");
+  if (!requests.length) return null;
+  const decide = async (r, action) => { try { await api(`/api/admin/alerts/links/${r.id}`, { method: "POST", body: { action } }); toast(action === "approve" ? "Linked" : "Denied"); again(); } catch (e) { toast(e.message, { error: true }); } };
+  return h("section.card", h("h2", `Waiting to be linked to a person (${requests.length})`),
+    h("p.muted", "These people have no confirmed email, so they can't choose who they are themselves. Approving sets “This is me” for all their browsers, which lets them be told when that person is tagged or asked about."),
+    h("ul.access-list", requests.map((r) => h("li.access-card",
+      h("div.access-head", h("strong", r.who || "A browser"), h("small.muted", ` asks to be ${r.person}`), h("small.muted", ` · ${timeAgo(r.created_at.replace(" ", "T") + "Z")}`)),
+      r.taken ? h("p.muted", "Someone else is already linked to this person.") : null,
+      h("div.access-actions", h("button.primary", { type: "button", onclick: () => decide(r, "approve") }, "Link them"), h("button", { type: "button", onclick: () => decide(r, "deny") }, "Deny"))))));
+}

@@ -11,6 +11,7 @@ import { sqlTime } from "./alertevents.js";
 import { MAX_FOLLOWS } from "./alertnews.js";
 import { cleanRule, branchLabel } from "../public/js/lib/group.js";
 import { parseJson } from "./util.js";
+import { pendingLink } from "./alertme.js";
 
 const ADMIN_SWITCHES = ["a_admin", "a_urgent"];
 const NEEDS_ME = ["a_me_tagged", "a_about_me"]; // "I'm newly tagged" and "on photos I'm in" need a chosen person
@@ -36,6 +37,7 @@ export async function readPrefs(env, syncId) {
   const me = p?.me_person_id ? await env.DB.prepare("SELECT id, name FROM people WHERE id = ? AND hidden = 0").bind(p.me_person_id).first() : null;
   out.me = me ? { id: me.id, name: me.name } : null;
   out.follows = await readFollows(env, syncId);
+  out.me_request = await pendingLink(env, syncId); // { person_id, name } while an admin has yet to answer, else null
   return out;
 }
 
@@ -104,13 +106,17 @@ export async function putMe(request, env, device) {
   requireMember(device);
   const { person_id } = await body(request);
   const syncId = await ensureGroup(env, device.id);
-  if (!(await env.DB.prepare("SELECT 1 AS x FROM alert_email WHERE sync_id = ?").bind(syncId).first())) throw new HttpError(409, "Add and confirm your email address first.");
+  // With a confirmed address you choose for yourself; without one you ask an admin (src/alertme.js). Clearing is always allowed.
+  if (person_id !== null && !(await env.DB.prepare("SELECT 1 AS x FROM alert_email WHERE sync_id = ?").bind(syncId).first())) throw new HttpError(409, "Without a confirmed email, ask an admin to link you to a person instead.");
   await env.DB.prepare("INSERT OR IGNORE INTO alert_prefs (sync_id) VALUES (?)").bind(syncId).run();
   if (person_id === null) {
     await env.DB.prepare("UPDATE alert_prefs SET me_person_id = NULL, a_me_tagged = 0, a_about_me = 0, updated_at = datetime('now') WHERE sync_id = ?").bind(syncId).run();
   } else {
     if (!Number.isInteger(person_id) || !(await env.DB.prepare("SELECT 1 AS x FROM people WHERE id = ? AND hidden = 0").bind(person_id).first())) throw new HttpError(400, "That person isn't in the family list.");
-    await env.DB.prepare("UPDATE alert_prefs SET me_person_id = ?, updated_at = datetime('now') WHERE sync_id = ?").bind(person_id, syncId).run();
+    await env.DB.batch([
+      env.DB.prepare("UPDATE alert_prefs SET me_person_id = ?, updated_at = datetime('now') WHERE sync_id = ?").bind(person_id, syncId),
+      env.DB.prepare("DELETE FROM alert_me_requests WHERE sync_id = ?").bind(syncId), // a waiting request is settled
+    ]);
   }
   return json({ ok: true, prefs: await readPrefs(env, syncId) });
 }

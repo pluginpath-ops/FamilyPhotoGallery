@@ -32,8 +32,8 @@ export const WORDING = {
       // Needing help: a person asked for help with one specific detail.
       helpField: { date: "the date of", people: "the people in", place: "the place of", caption: "the caption of", tags: "the tags of" },
       help: { fields: "Someone asked for help with some details of a photo", many: "Someone asked for help with" },
-      copy: { one: "Someone asked for a better copy of a photo", many: "Someone asked for a better copy of" },
-      keep: { one: "Someone asked to find and keep the original of a photo", many: "Someone asked to find and keep the original of" },
+      // A request: a better copy, or keep the original (one line for both).
+      copy: { one: "Someone asked for a better copy or to keep the original of a photo", many: "Someone asked for a better copy or to keep the original of" },
     },
     reasons: {
       photos: { one: "1 new photo", many: (n) => `${n} new photos` },
@@ -83,10 +83,26 @@ export const WORDING = {
 
 /** The three audiences of the question and request switches, with the switch each one belongs to. */
 export const ASK_AUDIENCES = { mine: "a_mine", aboutme: "a_about_me", all: "a_all_asks" };
-const ASK_KINDS = ["help", "copy", "keep"];
+const ASK_KINDS = ["help", "copy"];
 
 /** The key of a question/request reason: help_mine, copy_aboutme, keep_all … */
 export const askKey = (kind, aud) => `${kind}_${aud}`;
+
+/**
+ * The gallery filter a multi-photo line links to (pairs of fixed names and whole numbers / fixed words), or null for the home page.
+ * Follows bring their own (`r.query`, worked out from the follow). Questions: photos with open questions; requests: photos with open
+ * requests; for "photos I'm in" also filtered to me. (There is no "uploaded by me" filter in the gallery, so those lines show every open one.)
+ */
+function galleryQuery(r) {
+  if (r.query) return r.query;
+  const [kind, aud] = r.key.split("_");
+  const me = r.personId ? [["person", r.personId]] : [];
+  if (r.key === "tagged_me") return me.length ? me : null;
+  if (r.key === "answers") return [["asked", "answered"]];
+  if (kind === "help") return [...(aud === "aboutme" ? me : []), ["asked", "open"]];
+  if (kind === "copy") return [...(aud === "aboutme" ? me : []), ["requests", "open"]];
+  return null;
+}
 
 /** { key, n, photoId?, field?, what? } -> the one reason line. */
 export function reasonText(key, n, extra = {}) {
@@ -120,8 +136,8 @@ function reasonHref(base, r) {
   if (r.key === "newbrowsers") return siteLink(base, "adminDevices");
   // Everything else is about photos: straight to the photo when it is exactly one, else the gallery (for "me", filtered to me).
   if ((r.n === 1 || r.key === "answers") && r.photoId) return siteLink(base, "photo", r.photoId); // answers only carries photoId when it is one photo
-  if (r.key === "tagged_me" && r.personId) return siteLink(base, "person", r.personId);
-  return siteLink(base, "home");
+  const q = galleryQuery(r);
+  return q ? siteLink(base, "gallery", q) : siteLink(base, "home");
 }
 
 const footerFor = (base, links) => [

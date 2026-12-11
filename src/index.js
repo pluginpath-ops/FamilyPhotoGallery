@@ -19,6 +19,7 @@ import * as sync from "./sync.js";
 import * as alerts from "./alerts.js";
 import * as alertEmail from "./alertemail.js";
 import * as alertPrefs from "./alertprefs.js";
+import * as alertMe from "./alertme.js";
 import * as alertUnsub from "./alertunsub.js";
 import * as sweepJob from "./sweep.js";
 import { manifestResponse, iconResponse } from "./webapp.js";
@@ -140,6 +141,10 @@ const routes = [
   ["POST", /^\/api\/alerts\/email\/delete$/, ({ env, device }) => alertEmail.deleteEmail(env, device)],
   ["POST", /^\/api\/visit$/, ({ env, device }) => alertPrefs.noteVisit(env, device)],
   ["POST", /^\/api\/alerts\/prefs$/, ({ request, env, device }) => alertPrefs.putPrefs(request, env, device)],
+  ["POST", /^\/api\/alerts\/me\/request$/, ({ request, env, device }) => alertMe.requestLink(request, env, device)],
+  ["POST", /^\/api\/alerts\/me\/request\/cancel$/, ({ env, device }) => alertMe.cancelLink(env, device)],
+  ["GET", /^\/api\/admin\/alerts\/links$/, ({ env, device }) => alertMe.listLinks(env, device)],
+  ["POST", /^\/api\/admin\/alerts\/links\/([0-9]+)$/, ({ request, env, device }, id) => alertMe.decideLink(request, env, device, id)],
   ["POST", /^\/api\/alerts\/me$/, ({ request, env, device }) => alertPrefs.putMe(request, env, device)],
   ["POST", /^\/api\/alerts\/follows$/, ({ request, env, device }) => alertPrefs.putFollows(request, env, device)],
   ["POST", /^\/api\/alerts\/test$/, ({ request, env, device }) => alertPrefs.sendMyTest(request, env, device)],

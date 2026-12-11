@@ -14,7 +14,7 @@
 //     then every one. (So a photo I uploaded and I'm in is one line, not two.)
 import { peopleInRule, peopleInGroup, linkIndex } from "./family.js";
 import { parseJson, placeholders } from "./util.js";
-import { cleanRule } from "../public/js/lib/group.js";
+import { cleanRule, ruleToParams } from "../public/js/lib/group.js";
 import { ASK_AUDIENCES, askKey } from "./messages.js";
 
 export const MAX_FOLLOWS = 20; // per sync group
@@ -43,6 +43,29 @@ export async function followedPeople(env, syncId, ctx = {}) {
     }
   }
   return out;
+}
+
+/**
+ * The gallery filter that shows what a group follows (for a line about several photos): one saved group, or the persons and branches
+ * of all its follows as one rule ("any part"). null (the home page) when it can't be said in one link: a mix with groups, a mix of
+ * "and partners" settings, or more than 12 parts.
+ */
+export async function followQuery(env, syncId) {
+  const { results } = await env.DB.prepare("SELECT kind, ref FROM alert_follows WHERE sync_id = ? ORDER BY id").bind(syncId).all();
+  if (!results.length) return null;
+  if (results.length === 1 && results[0].kind === "group") return [["group", Number(results[0].ref)]];
+  if (results.some((f) => f.kind === "group")) return null;
+  const merged = { people: [], branches: [], partners: false, any: true };
+  const flags = new Set();
+  for (const f of results) {
+    if (f.kind === "person") { merged.people.push(Number(f.ref)); flags.add(false); continue; }
+    const r = cleanRule(parseJson(f.ref, null));
+    if (!r) continue;
+    merged.people.push(...r.people); merged.branches.push(...r.branches); flags.add(r.partners);
+  }
+  if (flags.size > 1 || merged.people.length + merged.branches.length > 12 || !(merged.people.length + merged.branches.length)) return null;
+  merged.partners = [...flags][0];
+  return ruleToParams(merged);
 }
 
 /** The photos (of these ids) that are live and, per photo, the people still on it with no pending tag edit: Set of "photo:person". */
@@ -75,7 +98,7 @@ export async function tagNews(env, g, st, lastSeen, maxEvent, ctx) {
     const photos = [...new Set(list.filter((e) => ok.has(`${e.photo_id}:${e.person_id}`)).map((e) => e.photo_id))].sort((a, b) => a - b);
     return photos.length ? [{ key, n: photos.length, photoId: photos[0], ...extra }] : [];
   };
-  return [...line("tagged_me", mine, { personId: g.me_person_id }), ...line("tagged_follow", followed)];
+  return [...line("tagged_me", mine, { personId: g.me_person_id }), ...line("tagged_follow", followed, { query: followed.length ? await followQuery(env, g.sync_id) : null })];
 }
 
 const WHERE_OPEN = `((substr(e.detail, 1, 2) = 'q:' AND EXISTS (SELECT 1 FROM photo_questions q WHERE q.photo_id = e.photo_id AND q.device_id = e.device_id AND q.field = substr(e.detail, 3) AND q.state = 'open'))
@@ -111,12 +134,12 @@ export async function askNews(env, g, st, lastSeen, maxEvent) {
       .bind(st.event_cursor, maxEvent, lastSeen, since, g.sync_id, ...(A.arg(g) === null ? [] : [A.arg(g)])).all();
     const fresh = results.filter((e) => !claimed.has(`${e.photo_id}:${e.detail}`));
     for (const e of fresh) claimed.add(`${e.photo_id}:${e.detail}`);
-    for (const [kind, test] of [["help", (d) => d.startsWith("q:")], ["copy", (d) => d === "r:better"], ["keep", (d) => d === "r:keep"]]) {
+    for (const [kind, test] of [["help", (d) => d.startsWith("q:")], ["copy", (d) => d.startsWith("r:")]]) {
       const list = fresh.filter((e) => test(e.detail));
       if (!list.length) continue;
       const photos = [...new Set(list.map((e) => e.photo_id))].sort((a, b) => a - b);
       const fields = [...new Set(list.map((e) => e.detail.slice(2)))];
-      out.push({ key: askKey(kind, aud), n: photos.length, photoId: photos[0], ...(kind === "help" && fields.length === 1 ? { field: fields[0] } : {}) });
+      out.push({ key: askKey(kind, aud), n: photos.length, photoId: photos[0], ...(aud === "aboutme" ? { personId: g.me_person_id } : {}), ...(kind === "help" && fields.length === 1 ? { field: fields[0] } : {}) });
     }
   }
   return out;

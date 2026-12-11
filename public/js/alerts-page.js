@@ -70,11 +70,27 @@ const sortedPeople = () => [...state.people].sort((x, y) => x.name.localeCompare
 const pick = (label, options) => h("select", { "aria-label": label }, h("option", { value: "" }, label), options);
 const personOptions = () => sortedPeople().map((x) => h("option", { value: x.id }, x.name));
 
+/** Without a confirmed email nobody can pick who they are themselves: they ask an admin to link them to a person. */
+function linkCard(p, post) {
+  if (p.me) return h("section.card", h("h2", "About you"), h("p", `You're linked to ${p.me.name}.`), h("button", { type: "button", onclick: () => post("/api/alerts/me", { person_id: null }, "Link removed") }, "Remove the link"));
+  if (p.me_request) {
+    return h("section.card", h("h2", "About you"),
+      h("p.waiting", `Waiting for an admin to link you to ${p.me_request.name}.`),
+      h("button", { type: "button", onclick: () => post("/api/alerts/me/request/cancel", {}, "Request cancelled") }, "Cancel the request"));
+  }
+  const who = pick("Choose who you are…", personOptions());
+  const go = h("button", { type: "button", onclick: () => who.value && post("/api/alerts/me/request", { person_id: Number(who.value) }, "Asked. An admin will answer.") }, "Ask an admin to link me to this person");
+  return h("section.card", h("h2", "About you"),
+    h("p.muted", "With a confirmed email you can choose who you are yourself. Without one, ask an admin to link you to a person in the family list. Until they approve it, nothing about “me” is set."),
+    h("div.sync-row", who, go));
+}
+
 /** "This is me" (one person; needs a confirmed address) and who to follow. */
 function aboutCard(a, run) {
   const p = a.prefs || {};
-  if (!a.available || a.email.state !== "confirmed") return null;
+  if (!a.available) return null;
   const post = (path, body, done) => run(() => api(path, { method: "POST", body }), done);
+  if (a.email.state !== "confirmed") return linkCard(p, post); // no confirmed email: ask an admin instead
   const me = pick("Choose who you are…", personOptions());
   if (p.me) me.value = String(p.me.id);
   me.addEventListener("change", () => post("/api/alerts/me", { person_id: me.value ? Number(me.value) : null }, "Saved"));

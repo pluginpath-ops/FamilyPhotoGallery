@@ -264,7 +264,7 @@ test("asks: (c) uploaded by me, (b) a photo I'm in, (d) every one, each reaches 
   assert.doesNotMatch(to(inn.addr), /uploaded/);
   const everyone = to(all.addr);
   assert.match(everyone, /Someone asked for help with 2 photos\n/); // two photos with questions: counted, not described
-  assert.match(everyone, /Someone asked for a better copy of a photo\n/);
+  assert.match(everyone, /Someone asked for a better copy or to keep the original of a photo\n/);
   assert.equal(to(none.addr), "");
   assert.equal(to(asker.addr), "", "nothing about the asker's own actions");
   assert.equal(r.sent, 3);
@@ -460,8 +460,8 @@ test("messages: every new line is fixed wording; none of the stored text appears
   const everything = [m.subject, m.text, m.html, JSON.stringify(m.headers)].join("\n");
   for (const marker of MARKERS) assert.ok(!everything.includes(marker), `${marker} leaked`);
   assert.match(m.text, /Someone asked for help with the date of a photo you uploaded/);
-  assert.match(m.text, /Someone asked for a better copy of a photo you uploaded/);
-  assert.match(m.text, /Someone asked to find and keep the original of a photo you're in/);
+  assert.match(m.text, /Someone asked for a better copy or to keep the original of a photo you uploaded/);
+  assert.match(m.text, /Someone asked for a better copy or to keep the original of a photo you're in/);
   assert.match(m.text, /You were newly tagged in a photo/);
   // every link in the message is the site's own
   for (const url of m.text.match(/https?:\/\/\S+/g)) assert.ok(url.startsWith(`${BASE}/`), url);
@@ -469,7 +469,7 @@ test("messages: every new line is fixed wording; none of the stored text appears
 
 test("messages: every reason key has a switch, every switch is a valid 'turn off' target with a name, and the wording builds for 1, 2 and many", () => {
   const keys = ["photos", "flagged", "overdue", "newbrowsers", "answers", "tagged_me", "tagged_follow",
-    ...["help", "copy", "keep"].flatMap((k) => Object.keys(ASK_AUDIENCES).map((a) => `${k}_${a}`))];
+    ...["help", "copy"].flatMap((k) => Object.keys(ASK_AUDIENCES).map((a) => `${k}_${a}`))];
   for (const key of keys) {
     assert.ok(REASON_SWITCH[key], key);
     assert.ok(SWITCHES.includes(REASON_SWITCH[key]), key);
@@ -551,4 +551,158 @@ test("no real names or addresses: follows keep ids only, and no alert table hold
   for (const t of ["alert_follows", "alert_events", "alert_state", "alert_prefs"]) {
     assert.ok(!JSON.stringify(db(env).prepare(`SELECT * FROM ${t}`).all()).includes("ZZ-Person-ZZ"), t);
   }
+});
+
+// ---------- one line for better-copy and keep-original requests ----------
+test("requests: a better-copy and a keep-original request on different photos are ONE line", async () => {
+  const env = setup();
+  await member(env, "uploader", { flags: { a_mine: 1 } });
+  const asker = await member(env, "asker");
+  const [a, b] = [photo(env, { by: "uploader" }), photo(env, { by: "uploader" })];
+  await addRequest(post({ kind: "better" }), env, asker.device, a);
+  await addRequest(post({ kind: "keep" }), env, asker.device, b);
+  await run(env, FAR());
+  const t = texts(env)[0];
+  assert.equal((t.match(/better copy or to keep the original/g) || []).length, 1);
+  assert.match(t, /Someone asked for a better copy or to keep the original of 2 photos you uploaded\n  https:\/\/photos\.example\.com\/#\/\?requests=open\n/);
+  assert.doesNotMatch(t, /find and keep/);
+});
+
+// ---------- filtered gallery links ----------
+test("links: several photos link to a gallery filter (follows, questions, requests, answers, me); one photo links to the photo", async () => {
+  const env = setup();
+  const [jill, bea] = [person(env, "Jill"), person(env, "Bea")];
+  const g = db(env).prepare("INSERT INTO person_groups (name) VALUES ('G') RETURNING id").get().id;
+  const ann = await member(env, "ann", { flags: { a_tags: 1, a_answers: 1, a_about_me: 1, a_all_asks: 1 }, me: jill });
+  const m = await member(env, "maker");
+  await putFollows(post({ add: { kind: "person", id: jill } }), env, ann.device);
+  await putFollows(post({ add: { kind: "rule", rule: { branches: [{ k: "descendants", of: bea }] } } }), env, ann.device);
+  await new Promise((r) => setTimeout(r, 1100));
+  const ps = [photo(env), photo(env), photo(env)];
+  for (const p of ps.slice(0, 2)) await applyPhotoEdits(env, m.device, [p], { people: { add: [bea] } });
+  for (const p of ps) { await ask(post({ fields: ["date"] }), env, m.device, p); await addRequest(post({ kind: "better" }), env, m.device, p); }
+  await run(env, FAR());
+  const t = texts(env)[0];
+  assert.match(t, /People you follow were tagged in 2 photos\n  https:\/\/photos\.example\.com\/#\/\?person=\d+&descendants_of=\d+&pmode=any\n/);
+  assert.match(t, /Someone asked for help with 3 photos\n  https:\/\/photos\.example\.com\/#\/\?asked=open\n/);
+  assert.match(t, /Someone asked for a better copy or to keep the original of 3 photos\n  https:\/\/photos\.example\.com\/#\/\?requests=open\n/);
+  // a single saved group links to the group
+  const env2 = setup();
+  const a2 = person(env2, "A");
+  const g2 = db(env2).prepare("INSERT INTO person_groups (name) VALUES ('G') RETURNING id").get().id;
+  db(env2).prepare("INSERT INTO person_group_members (group_id, person_id) VALUES (?, ?)").run(g2, a2);
+  const x = await member(env2, "xena", { flags: { a_tags: 1 } });
+  const mk = await member(env2, "maker");
+  await putFollows(post({ add: { kind: "group", id: g2 } }), env2, x.device);
+  await new Promise((r) => setTimeout(r, 1100));
+  for (let i = 0; i < 2; i++) await applyPhotoEdits(env2, mk.device, [photo(env2)], { people: { add: [a2] } });
+  await run(env2, FAR());
+  assert.match(texts(env2)[0], new RegExp(`tagged in 2 photos\\n  https://photos\\.example\\.com/#/\\?group=${g2}\\n`));
+});
+
+test("links: the gallery route accepts only known names with whole numbers or fixed words", async () => {
+  const { siteLink } = await import("../src/mail.js");
+  assert.equal(siteLink(BASE, "gallery", [["person", 3], ["asked", "open"]]), `${BASE}/#/?person=3&asked=open`);
+  for (const bad of [[["q", "x"]], [["person", "3;x"]], [["person", "<b>"]], [["asked", "evil"]], [], "person=3", [["person", 3]].concat(Array(20).fill(["person", 1]))]) {
+    assert.throws(() => siteLink(BASE, "gallery", bad), /not a gallery filter/);
+  }
+});
+
+// ---------- "Ask an admin to link me to this person" (no confirmed email) ----------
+const { requestLink, cancelLink, listLinks, decideLink, LINK_PER_DAY, LINK_MAX_WAITING } = await import("../src/alertme.js");
+const admin = (id = "adm") => ({ id, name: id, status: "trusted", is_admin: 1, can_upload: 1 });
+async function noEmail(env, id) {
+  db(env).prepare("INSERT INTO devices (id, name, status, can_upload) VALUES (?, ?, 'trusted', 1)").run(id, id);
+  return { id, name: id, status: "trusted", can_upload: 1 };
+}
+
+test("link request: no confirmed email -> ask; 'this is me' stays unset until an admin approves; the group then has it", async () => {
+  const env = setup();
+  const me = person(env, "Ann");
+  const d = await noEmail(env, "ann1");
+  assert.equal(await err(putMe(post({ person_id: me }), env, d)), 409, "can't choose for yourself without a confirmed email");
+  await requestLink(post({ person_id: me }), env, d);
+  let prefs = await readPrefs(env, db(env).prepare("SELECT sync_id FROM device_sync_members WHERE device_id = 'ann1'").get().sync_id);
+  assert.equal(prefs.me, null);
+  assert.deepEqual(prefs.me_request, { person_id: me, name: "Ann" });
+  const list = await (await listLinks(env, admin())).json();
+  assert.equal(list.requests.length, 1);
+  assert.equal(list.requests[0].person, "Ann");
+  assert.equal(list.requests[0].who, "ann1");
+  assert.ok(!JSON.stringify(list).includes("@"), "no address");
+  await decideLink(post({ action: "approve" }), env, admin(), list.requests[0].id);
+  const sync = db(env).prepare("SELECT sync_id FROM device_sync_members WHERE device_id = 'ann1'").get().sync_id;
+  prefs = await readPrefs(env, sync);
+  assert.deepEqual(prefs.me, { id: me, name: "Ann" });
+  assert.equal(prefs.me_request, null);
+  assert.equal((await (await listLinks(env, admin())).json()).requests.length, 0);
+});
+
+test("link request: deny and cancel remove it and set nothing; asking again replaces the pending one (one per group)", async () => {
+  const env = setup();
+  const [a, b] = [person(env, "Ann"), person(env, "Bea")];
+  const d = await noEmail(env, "ann1");
+  await requestLink(post({ person_id: a }), env, d);
+  await requestLink(post({ person_id: b }), env, d);
+  assert.equal(db(env).prepare("SELECT COUNT(*) AS n FROM alert_me_requests").get().n, 1);
+  const id = db(env).prepare("SELECT id FROM alert_me_requests").get().id;
+  await decideLink(post({ action: "deny" }), env, admin(), id);
+  assert.equal(db(env).prepare("SELECT COUNT(*) AS n FROM alert_me_requests").get().n, 0);
+  assert.equal(db(env).prepare("SELECT COUNT(*) AS n FROM alert_prefs WHERE me_person_id IS NOT NULL").get().n, 0);
+  await requestLink(post({ person_id: a }), env, d);
+  await cancelLink(env, d);
+  assert.equal(db(env).prepare("SELECT COUNT(*) AS n FROM alert_me_requests").get().n, 0);
+  assert.equal(await err(decideLink(post({ action: "approve" }), env, admin(), id)), 404);
+  assert.equal(await err(decideLink(post({ action: "bogus" }), env, admin(), id)), 404);
+});
+
+test("link request: only members without a confirmed email may ask; only admins list or decide; bad people and limits are refused", async () => {
+  const env = setup();
+  const me = person(env, "Ann");
+  const withEmail = await member(env, "emailed");
+  assert.equal(await err(requestLink(post({ person_id: me }), env, withEmail.device)), 409);
+  assert.equal(await err(requestLink(post({ person_id: me }), env, { id: null, viewer: true })), 403);
+  const d = await noEmail(env, "ann1");
+  assert.equal(await err(requestLink(post({ person_id: 9999 }), env, d)), 400);
+  assert.equal(await err(requestLink(post({ person_id: "1" }), env, d)), 400);
+  for (let i = 0; i < LINK_PER_DAY; i++) await requestLink(post({ person_id: me }), env, d);
+  assert.equal(await err(requestLink(post({ person_id: me }), env, d)), 429, "3 a day per browser");
+  await requestLink(post({ person_id: me }), env, await noEmail(env, "other")); // another browser is fine
+  const id = db(env).prepare("SELECT id FROM alert_me_requests").get().id;
+  for (const who of [d, withEmail.device, { id: null, viewer: true }]) {
+    assert.equal(await err(listLinks(env, who)), 403);
+    assert.equal(await err(decideLink(post({ action: "approve" }), env, who, id)), 403);
+  }
+  // the cap on requests waiting at once
+  const env2 = setup();
+  const p2 = person(env2, "P");
+  for (let i = 0; i < LINK_MAX_WAITING; i++) { const dd = await noEmail(env2, `d${i}`); await requestLink(post({ person_id: p2 }), env2, dd); }
+  assert.equal(await err(requestLink(post({ person_id: p2 }), env2, await noEmail(env2, "late"))), 429);
+});
+
+test("link request: a person who confirms an email can choose for themselves, which settles a waiting request; the admin sees if the person is already linked", async () => {
+  const env = setup();
+  const me = person(env, "Ann");
+  const other = await member(env, "other", { me });
+  const d = await noEmail(env, "ann1");
+  await requestLink(post({ person_id: me }), env, d);
+  const list = await (await listLinks(env, admin())).json();
+  assert.equal(list.requests[0].taken, true);
+  // she later gets an address and chooses herself
+  const sync = db(env).prepare("SELECT sync_id FROM device_sync_members WHERE device_id = 'ann1'").get().sync_id;
+  db(env).prepare("INSERT INTO alert_email (sync_id, email_enc, email_hash) VALUES (?, 'x', 'h')").run(sync);
+  await putMe(post({ person_id: me }), env, d);
+  assert.equal(db(env).prepare("SELECT COUNT(*) AS n FROM alert_me_requests").get().n, 0);
+  void other;
+});
+
+test("link request: 'Remove my details' and removing the group delete a waiting request; nothing about it holds an address or a name", async () => {
+  const env = setup();
+  const me = person(env, "ZZ-Person-ZZ");
+  const d = await noEmail(env, "ann1");
+  await requestLink(post({ person_id: me }), env, d);
+  assert.ok(!JSON.stringify(db(env).prepare("SELECT * FROM alert_me_requests").all()).includes("ZZ-Person-ZZ"));
+  db(env).exec("PRAGMA foreign_keys = ON");
+  db(env).prepare("DELETE FROM device_syncs").run();
+  assert.equal(db(env).prepare("SELECT COUNT(*) AS n FROM alert_me_requests").get().n, 0);
 });
