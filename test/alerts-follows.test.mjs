@@ -370,9 +370,10 @@ test("a visit cancels tags and questions as it does photos; held news is folded 
   const p = photo(env, { when: T0 - 5 * DAY });
   await applyPhotoEdits(env, m.device, [p], { people: { add: [me] } });
   await ask(post({ fields: ["date"] }), env, m.device, p);
-  db(env).prepare("UPDATE devices SET last_seen = ? WHERE id = 'ann'").run(at(Date.now() + HOUR)); // she visits after both happened
+  const visit = (ms) => db(env).prepare("INSERT INTO device_visits (device_id, at) VALUES ('ann', ?) ON CONFLICT(device_id) DO UPDATE SET at = excluded.at").run(at(ms));
+  visit(Date.now() + HOUR); // she visits after both happened (a real visit, device_visits; devices.last_seen would not count)
   assert.equal((await run(env, Date.now() + 3 * HOUR)).sent, 0, "seen: not mailed");
-  db(env).prepare("UPDATE devices SET last_seen = ? WHERE id = 'ann'").run(at(Date.now() - 5 * DAY));
+  visit(Date.now() - 5 * DAY);
   assert.equal((await run(env, Date.now() + 3 * HOUR)).sent, 1);
   const text = texts(env)[0];
   assert.match(text, /You were newly tagged/);
