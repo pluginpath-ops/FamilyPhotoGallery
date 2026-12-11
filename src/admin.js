@@ -1,5 +1,6 @@
 // Admin: devices, the edit log, trust and revert, trash, settings, search index.
-import { HttpError, json, body, placeholders } from "./util.js";
+import { HttpError, json, body, placeholders, parseJson } from "./util.js";
+import { photoEvent } from "./alertevents.js";
 import { requireAdmin, forgetSetting, viewMode, uploadMode, uploadExif, warmup, requestAccess, midSpec, MID_EDGES, MID_QUALITIES } from "./auth.js";
 import { recomputePhotos, recomputePeople, applyPhotoEdits, ftsStatements, bumpRev } from "./edits.js";
 import { recomputeFaces } from "./faces.js";
@@ -47,6 +48,15 @@ async function processDeviceEdits(env, deviceId, action) {
     db.prepare(`SELECT DISTINCT entity_id AS id FROM edits WHERE device_id = ? AND entity = 'relation' AND ${statusFilter} LIMIT ${CHUNK * 4}`).bind(deviceId),
   ]);
   const photoIds = photos.map((r) => r.id), personIds = people.map((r) => r.id), faceIds = faces.map((r) => r.id), pointIds = points.map((r) => r.id), relationIds = relations.map((r) => r.id);
+  // Alerts: a tag the admin accepts NOW is news (it was provisional until now). Read before the statuses change; written after.
+  const accepted = [];
+  if (action === "accept" && photoIds.length) {
+    const { results } = await db.prepare(`SELECT entity_id, old_value, new_value FROM edits WHERE device_id = ? AND entity = 'photo' AND field = 'people' AND status = 'provisional' AND entity_id IN (${placeholders(photoIds.length)})`).bind(deviceId, ...photoIds).all();
+    for (const e of results) {
+      const before = new Set(parseJson(e.old_value, []));
+      for (const personId of parseJson(e.new_value, [])) if (!before.has(personId)) accepted.push(photoEvent(db, "tag", { photoId: e.entity_id, personId, deviceId }));
+    }
+  }
   const stmts = [];
   if (faceIds.length) stmts.push(db.prepare(`UPDATE edits SET status = ? WHERE device_id = ? AND entity = 'face' AND ${statusFilter} AND entity_id IN (${placeholders(faceIds.length)})`).bind(newStatus, deviceId, ...faceIds));
   if (relationIds.length) stmts.push(db.prepare(`UPDATE edits SET status = ? WHERE device_id = ? AND entity = 'relation' AND ${statusFilter} AND entity_id IN (${placeholders(relationIds.length)})`).bind(newStatus, deviceId, ...relationIds));
@@ -56,6 +66,7 @@ async function processDeviceEdits(env, deviceId, action) {
   if (stmts.length) await db.batch(stmts);
   await recomputePeople(env, personIds);
   await recomputePhotos(env, photoIds);
+  for (let i = 0; i < accepted.length; i += 80) await db.batch(accepted.slice(i, i + 80));
   if (action === "revert") await recomputeFaces(env, faceIds);
   if (action === "revert") await recomputePoints(env, pointIds);
   if (action === "revert") await recomputeRelations(env, relationIds);

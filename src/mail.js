@@ -179,7 +179,7 @@ export async function mailStatus(env) {
 // ---------- the site's own links ----------
 /** https://<site host>, from the SITE_URL var, else the request's own host (https, or http when ALLOW_HTTP=1 for local dev). Never from stored data. */
 export function siteBase(env, request) {
-  const candidate = env.SITE_URL || new URL(request.url).origin;
+  const candidate = env.SITE_URL || (request ? new URL(request.url).origin : "");
   let u;
   try { u = new URL(candidate); } catch { throw new HttpError(500, "SITE_URL is not a web address"); }
   if (u.protocol !== "https:" && !(u.protocol === "http:" && env.ALLOW_HTTP === "1")) throw new HttpError(500, "The site address must be https");
@@ -187,10 +187,21 @@ export function siteBase(env, request) {
 }
 
 /** The only places a message may link to. Anything variable is an integer or one of a fixed list of words. */
+const GALLERY_PARAMS = ["person", "group", "descendants_of", "ancestors_of", "siblings_of", "tree_of", "partners", "pmode", "asked", "requests"];
+const GALLERY_WORDS = ["open", "answered", "any"];
 export const ROUTES = {
   home: () => "/",
   alerts: () => "/#/alerts",
   photo: (id) => `/#/?photo=${intId(id)}`,
+  person: (id) => `/#/?person=${intId(id)}`, // the gallery filtered to one person
+  // The gallery with filters: [[name, value]] from a fixed list of names, values whole numbers or fixed words. Never stored text.
+  gallery: (pairs) => {
+    if (!Array.isArray(pairs) || !pairs.length || pairs.length > 16) throw new Error("not a gallery filter");
+    return `/#/?${pairs.map(([k, v]) => {
+      if (!GALLERY_PARAMS.includes(k) || !(/^[0-9]{1,9}$/.test(String(v)) || GALLERY_WORDS.includes(v))) throw new Error("not a gallery filter");
+      return `${k}=${v}`;
+    }).join("&")}`;
+  },
   adminAccess: () => "/#/admin/access",
   adminDevices: () => "/#/admin/devices",
   adminRequests: () => "/#/admin/requests",
@@ -198,7 +209,12 @@ export const ROUTES = {
   confirmEmail: (t) => `/#/alerts/confirm?t=${linkToken(t, /^[A-Za-z0-9_-]{43}$/)}`,
   neverEmail: (t) => `/#/alerts/never?t=${linkToken(t, /^[0-9a-f]{64}\.[0-9a-f]{64}$/)}`,
   adminTrash: () => "/#/admin/trash",
+  // The footer links of every alert message. The token is made by the server (src/alertunsub.js) and its shape is checked here.
+  unsub: (t) => `/#/alerts/unsub?t=${linkToken(t, UNSUB_TOKEN)}`,
+  oneClick: (t) => `/api/alerts/public/one-click?t=${linkToken(t, UNSUB_TOKEN)}`,
 };
+/** purpose.sync group.switch (or x).keyed signature — no address and nothing readable inside. */
+export const UNSUB_TOKEN = /^(all|type|remove)\.[0-9a-f]{32}\.(x|a_[a-z_]{1,20})\.[0-9a-f]{64}$/;
 const linkToken = (t, shape) => { if (typeof t !== "string" || !shape.test(t)) throw new Error("not a link token"); return t; };
 const intId = (n) => { const v = Number(n); if (!Number.isSafeInteger(v) || v < 1) throw new Error("not an id"); return String(v); };
 export function siteLink(base, route, id) {

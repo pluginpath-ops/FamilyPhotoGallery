@@ -17,6 +17,7 @@ import { encryptText, decryptText, hmacHex, addressHash, alertsKeyOk } from "./a
 import { alertsEnabled } from "./alerts.js";
 import { mailConfig, sendMail, siteBase, siteLink, renderEmail, cleanAddress, cleanText, MAIL_UNAVAILABLE } from "./mail.js";
 import { ensureGroup, membership, joinGroupByEmail, shortUa, forgetBoard } from "./sync.js";
+import { readPrefs } from "./alertprefs.js";
 
 export const TOKEN_HOURS = 24;
 // Sending a link to a stranger's address is the abuse to guard against (someone types another person's address), so the
@@ -73,7 +74,9 @@ export async function getAlerts(env, device) {
     if (ok) email = { state: "confirmed", hint: await hintOf(env, ok.email_enc) };
     if (wait) email = { ...email, state: ok ? "confirmed" : "waiting", pending: { hint: await hintOf(env, wait.email_enc), expires_at: wait.expires_at } };
   }
-  return json({ available: !why, why, email, sender: mailConfig(env).from, hours: TOKEN_HOURS });
+  const prefs = await readPrefs(env, m ? m.sync_id : "none");
+  if (device.is_admin) prefs.is_admin = true; // an admin without a group yet still sees the admin switches
+  return json({ available: !why, why, email, prefs, sender: mailConfig(env).from, hours: TOKEN_HOURS });
 }
 
 // ---------- asking for the link ----------

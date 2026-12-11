@@ -8,6 +8,7 @@
 import { HttpError, json, body, randomId } from "./util.js";
 import { adminWaiting } from "./nudge.js";
 import { readSession, sign, cookieHeader, requireAdmin, requestAccess, siteSetting } from "./auth.js";
+import { signal } from "./urgent.js";
 
 /** The levels an admin can approve a request at. Admin is deliberately not one of them. */
 export const LEVELS = {
@@ -35,7 +36,7 @@ const clientIp = (request) => request.headers.get("cf-connecting-ip") || "local"
 const clean = (s, max) => String(s ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().replace(/\s+/g, " ").slice(0, max);
 
 /** POST /api/access/request { name?, note? }: public. Idempotent for a browser that already asked. */
-export async function requestAccessRoute(request, env) {
+export async function requestAccessRoute(request, env, ctx) {
   if ((await requestAccess(env)) !== "on") throw new HttpError(403, "Requesting access isn't turned on for this site.");
   const b = await body(request);
   const name = clean(b.name, 60) || null, note = clean(b.note, 200) || null;
@@ -63,6 +64,7 @@ export async function requestAccessRoute(request, env) {
     env.DB.prepare("INSERT INTO devices (id, status, can_upload, is_admin, ua, name, note) VALUES (?, 'requested', 0, 0, ?, ?, ?)").bind(id, ua, name, note),
     env.DB.prepare("INSERT INTO login_attempts (ip, at) VALUES (?, ?)").bind(ip, now),
   ]);
+  await signal(env, ctx, request, "access", { deviceId: id }); // the admin's quick alert, after the response
   const cookie = await sign(env, { r: id, ...(Number.isInteger(session?.v) ? { v: session.v } : {}), t: now }); // keeps a view-only link working meanwhile
   return json({ status: "requested" }, { headers: { "set-cookie": cookieHeader(cookie, request) } });
 }

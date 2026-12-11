@@ -5,6 +5,7 @@ import { HttpError, json, body, parseJson, placeholders, forgetCachedJson } from
 import { requireUploader } from "./auth.js";
 import { bumpRev } from "./edits.js";
 import { whoKey } from "./collections.js";
+import { photoEvent } from "./alertevents.js";
 
 export const KINDS = ["better", "keep"];
 const LIST_MAX = 300; // open and ignored photos shown on the Requests page
@@ -39,8 +40,10 @@ export async function addRequest(request, env, device, id) {
   const photo = await env.DB.prepare("SELECT id, deleted_at FROM photos WHERE id = ?").bind(id).first();
   if (!photo || photo.deleted_at) throw new HttpError(404, "No such photo");
   const who = whoKey(device), db = env.DB;
-  const mine = await db.prepare("SELECT id FROM photo_requests WHERE photo_id = ? AND kind = ? AND who = ? AND state != 'done'").bind(id, b.kind, who).first();
+  const mine = await db.prepare("SELECT id, state FROM photo_requests WHERE photo_id = ? AND kind = ? AND who = ? AND state != 'done'").bind(id, b.kind, who).first();
   await db.batch([
+    // Alerts: a new request (or an ignored one asked for again) is news; changing your note isn't.
+    ...(!mine || mine.state !== "open" ? [photoEvent(db, "ask", { photoId: id, detail: `r:${b.kind}`, deviceId: device.id })] : []),
     mine
       ? db.prepare("UPDATE photo_requests SET note = ?, state = 'open', state_at = NULL, state_by = NULL, author_name = ? WHERE id = ?").bind(note, device.name, mine.id)
       : db.prepare("INSERT INTO photo_requests (photo_id, kind, note, who, device_id, author_name) VALUES (?, ?, ?, ?, ?, ?)").bind(id, b.kind, note, who, device.id, device.name),
@@ -70,17 +73,26 @@ export async function setRequestState(request, env, device, id) {
   const db = env.DB;
   const kinds = KINDS.includes(b.kind) ? [b.kind] : KINDS;
   const which = `photo_id = ? AND kind IN (${placeholders(kinds.length)})`;
-  let stmt;
+  let stmt, told = null;
   if (b.action === "ignore") stmt = db.prepare(`UPDATE photo_requests SET state = 'ignored', state_at = datetime('now'), state_by = ? WHERE ${which} AND state = 'open'`).bind(device.name, id, ...kinds);
   else if (b.action === "reopen") stmt = db.prepare(`UPDATE photo_requests SET state = 'open', state_at = NULL, state_by = NULL WHERE ${which} AND state = 'ignored'`).bind(id, ...kinds);
-  else if (b.action === "done") stmt = db.prepare(`UPDATE photo_requests SET state = 'done', state_at = datetime('now'), state_by = ? WHERE ${which} AND state != 'done'`).bind(device.name, id, ...kinds);
+  else if (b.action === "done") {
+    told = requestAnswered(db, `photo_id = ? AND kind IN (${placeholders(kinds.length)})`, [id, ...kinds], device);
+    stmt = db.prepare(`UPDATE photo_requests SET state = 'done', state_at = datetime('now'), state_by = ? WHERE ${which} AND state != 'done'`).bind(device.name, id, ...kinds);
+  }
   else throw new HttpError(400, "Unknown action");
-  await db.batch([stmt, ...recount(db, id)]);
+  await db.batch([...(told ? [told] : []), stmt, ...recount(db, id)]);
   return json({ ok: true });
 }
 
+/** Alerts: one "answer" event per request about to be marked done, for the browser that asked (not for whoever marks it). Run BEFORE the update. */
+const requestAnswered = (db, where, binds, device) => db.prepare(`INSERT INTO alert_events (kind, photo_id, detail, device_id)
+    SELECT 'answer', photo_id, 'r:' || kind, device_id FROM photo_requests WHERE ${where} AND state != 'done' AND who != ? AND device_id IS NOT NULL
+      AND (SELECT value FROM settings WHERE key = 'alerts_enabled') = 'on'`).bind(...binds, whoKey(device));
+
 /** Statements that mark a photo's "better copy" requests done (it has just been replaced). */
-export const betterCopyDone = (db, id, by) => [
+export const betterCopyDone = (db, id, by, device = null) => [
+  ...(device ? [requestAnswered(db, "photo_id = ? AND kind = 'better'", [id], device)] : []),
   db.prepare("UPDATE photo_requests SET state = 'done', state_at = datetime('now'), state_by = ? WHERE photo_id = ? AND kind = 'better' AND state != 'done'").bind(by, id),
   ...recount(db, id),
 ];

@@ -73,7 +73,7 @@ export async function mergePeople(request, env, device) {
   if (!a || !b) throw new HttpError(404, "No such person");
   const { results } = await env.DB.prepare("SELECT photo_id FROM photo_people WHERE person_id = ? LIMIT 40").bind(from).all();
   if (results.length) {
-    await applyPhotoEdits(env, device, results.map((r) => r.photo_id), { people: { remove: [from], add: [into] } });
+    await applyPhotoEdits(env, device, results.map((r) => r.photo_id), { people: { remove: [from], add: [into] } }, { alerts: false }); // a merge moves existing tags: not news
     const left = await env.DB.prepare("SELECT COUNT(*) AS n FROM photo_people WHERE person_id = ?").bind(from).first();
     return json({ remaining: left.n });
   }

@@ -4,6 +4,7 @@
 // can ask again if the answer isn't right. Like requests, they aren't logged in `edits`; they bump `rev` so lists update.
 import { HttpError, json, body, forgetCachedJson, placeholders } from "./util.js";
 import { whoKey } from "./collections.js";
+import { photoEvent } from "./alertevents.js";
 import { Q_FIELDS, questionFor, isAnswer, parseAsked } from "../public/js/lib/questions.js";
 
 const ORDER = `instr(',${Q_FIELDS.join(",")},', ',' || field || ',')`;
@@ -28,7 +29,13 @@ export function answerStatements(db, device, p, saved) {
   if (!open.size) return [];
   const answered = [...new Set(Object.entries(saved).filter(([f, v]) => isAnswer(v)).map(([f]) => questionFor(f)))].filter((q) => q && open.has(q));
   if (!answered.length) return [];
+  // Alerts: tell each asker (not the one answering their own question) which kind of detail was answered; written BEFORE the questions close.
+  const told = db.prepare(`INSERT INTO alert_events (kind, photo_id, detail, device_id)
+      SELECT 'answer', q.photo_id, 'q:' || q.field, q.device_id FROM photo_questions q
+      WHERE q.photo_id = ? AND q.state = 'open' AND q.who != ? AND q.device_id IS NOT NULL AND q.field IN (${placeholders(answered.length)})
+        AND (SELECT value FROM settings WHERE key = 'alerts_enabled') = 'on'`).bind(p.id, whoKey(device), ...answered);
   return [
+    told,
     db.prepare(`UPDATE photo_questions SET state = 'answered', answered_at = datetime('now'), answered_by = ?,
         seen_at = CASE WHEN who = ? THEN datetime('now') ELSE NULL END
       WHERE photo_id = ? AND state = 'open' AND field IN (${placeholders(answered.length)})`).bind(device.name, whoKey(device), p.id, ...answered),
@@ -73,6 +80,8 @@ export async function ask(request, env, device, id) {
   const { results: mine } = await db.prepare("SELECT id, field FROM photo_questions WHERE photo_id = ? AND who = ? AND state = 'open'").bind(id, who).all();
   const byField = new Map(mine.map((q) => [q.field, q.id]));
   await db.batch([
+    // Alerts: only a NEW question is news (changing your note isn't).
+    ...fields.filter((f) => !byField.has(f)).map((f) => photoEvent(db, "ask", { photoId: id, detail: `q:${f}`, deviceId: device.id })),
     ...fields.map((f) => byField.has(f)
       ? db.prepare("UPDATE photo_questions SET note = ?, author_name = ? WHERE id = ?").bind(note, device.name, byField.get(f))
       : db.prepare("INSERT INTO photo_questions (photo_id, field, note, who, device_id, author_name) VALUES (?, ?, ?, ?, ?, ?)").bind(id, f, note, who, device.id, device.name)),

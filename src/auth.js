@@ -1,5 +1,7 @@
 // Password sign-in, signed device cookies and per-request device checks.
 import { HttpError, json, body, randomId, nowIso } from "./util.js";
+import { signal } from "./urgent.js";
+import { coarseDevice } from "./alertevents.js";
 
 const COOKIE = "ph";
 const MAX_AGE = 400 * 24 * 3600; // browsers cap cookies at 400 days
@@ -73,7 +75,7 @@ async function checkLoginRate(env, ip) {
 }
 
 /** POST /api/login { password } — family or admin password. Reuses the device if the browser already has one. */
-export async function login(request, env) {
+export async function login(request, env, ctx) {
   requireConfigured(env);
   const { password } = await body(request);
   const ip = clientIp(request);
@@ -85,10 +87,12 @@ export async function login(request, env) {
       env.DB.prepare("INSERT INTO login_attempts (ip, at) VALUES (?, ?)").bind(ip, Math.floor(Date.now() / 1000)),
       env.DB.prepare("DELETE FROM login_attempts WHERE at < ?").bind(Math.floor(Date.now() / 1000) - 86400),
     ]);
+    await noteWrongPasswords(env, ctx, request, ip);
     throw new HttpError(401, "Wrong password");
   }
   const existing = await readSession(request, env);
   const deviceId = existing?.d || existing?.r;
+  let news = null; // what this sign-in means for the admin's alerts (told after the response, see signal)
   let device = deviceId && (await env.DB.prepare("SELECT * FROM devices WHERE id = ?").bind(deviceId).first());
   if (device?.status === "blocked") throw new HttpError(403, "This browser has been blocked by the admin.");
   // A browser that asked for access (waiting, denied or approved for viewing only) and now has the password is a family browser.
@@ -98,17 +102,37 @@ export async function login(request, env) {
     const status = isAdmin || mode?.value !== "manual" ? "trusted" : "untrusted";
     if (asked) {
       await env.DB.prepare("UPDATE devices SET status = ?, can_upload = ?, is_admin = ? WHERE id = ?").bind(status, isAdmin ? 1 : 0, isAdmin ? 1 : 0, device.id).run();
+      news = { status, isAdmin, ua: device.ua };
     } else {
       const id = randomId();
       const ua = (request.headers.get("user-agent") || "").slice(0, 200);
       await env.DB.prepare("INSERT INTO devices (id, status, can_upload, is_admin, ua) VALUES (?, ?, ?, ?, ?)").bind(id, status, isAdmin ? 1 : 0, isAdmin ? 1 : 0, ua).run();
       device = { id };
+      news = { status, isAdmin, ua };
     }
   } else if (isAdmin) {
     await env.DB.prepare("UPDATE devices SET is_admin = 1, can_upload = 1, status = 'trusted' WHERE id = ?").bind(device.id).run();
+    if (!device.is_admin) news = { status: "trusted", isAdmin: true, ua: device.ua };
   }
   const cookie = await sign(env, { d: device.id, t: Math.floor(Date.now() / 1000) });
+  if (news) await tellAdmins(env, ctx, request, device.id, news);
   return json({ ok: true }, { headers: { "set-cookie": cookieHeader(cookie, request) } });
+}
+
+/** Alerts for admins about this sign-in. Never throws and never waits for mail: signal() works after the response, inside a try/catch. */
+async function tellAdmins(env, ctx, request, deviceId, { status, isAdmin, ua }) {
+  const detail = coarseDevice(ua);
+  if (isAdmin) return signal(env, ctx, request, "elevate", { detail, deviceId });
+  // A new family browser: in manual trust mode it waits for the admin (quick alert); in auto mode it is ordinary news for the digest.
+  return status === "untrusted" ? signal(env, ctx, request, "newdev", { detail, deviceId }) : signal(env, ctx, request, "admin", { detail: "newbrowser", deviceId });
+}
+
+/** Five wrong passwords from one address in 15 minutes is one "burst" event (counted at exactly five, so it fires once). */
+async function noteWrongPasswords(env, ctx, request, ip) {
+  try {
+    const n = (await env.DB.prepare("SELECT COUNT(*) AS n FROM login_attempts WHERE ip = ? AND at > ?").bind(ip, Math.floor(Date.now() / 1000) - 15 * 60).first()).n;
+    if (n === 5) await signal(env, ctx, request, "badlogin");
+  } catch { console.error("alerts: could not count wrong passwords"); }
 }
 
 export function logout(request) {
@@ -116,15 +140,17 @@ export function logout(request) {
 }
 
 /** POST /api/elevate { password } — turn this device into an admin device. */
-export async function elevate(request, env, device) {
+export async function elevate(request, env, device, ctx) {
   const { password } = await body(request);
   const ip = clientIp(request);
   await checkLoginRate(env, ip);
   if (!(await passwordMatches(password, env.ADMIN_PASSWORD))) {
     await env.DB.prepare("INSERT INTO login_attempts (ip, at) VALUES (?, ?)").bind(ip, Math.floor(Date.now() / 1000)).run();
+    await noteWrongPasswords(env, ctx, request, ip);
     throw new HttpError(401, "Wrong admin password");
   }
   await env.DB.prepare("UPDATE devices SET is_admin = 1, can_upload = 1, status = 'trusted' WHERE id = ?").bind(device.id).run();
+  if (!device.is_admin) await tellAdmins(env, ctx, request, device.id, { status: "trusted", isAdmin: true, ua: device.ua });
   return json({ ok: true });
 }
 

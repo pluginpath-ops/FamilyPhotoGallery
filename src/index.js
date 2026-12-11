@@ -18,6 +18,10 @@ import * as access from "./access.js";
 import * as sync from "./sync.js";
 import * as alerts from "./alerts.js";
 import * as alertEmail from "./alertemail.js";
+import * as alertPrefs from "./alertprefs.js";
+import * as alertMe from "./alertme.js";
+import * as alertUnsub from "./alertunsub.js";
+import * as sweepJob from "./sweep.js";
 import { manifestResponse, iconResponse } from "./webapp.js";
 import { boot, siteInfo, meInfo } from "./boot.js";
 
@@ -34,7 +38,7 @@ const routes = [
   }, VIEW],
   ["GET", /^\/api\/boot$/, ({ env, device, url }) => boot(env, device, url), VIEW],
   ["POST", /^\/api\/me$/, ({ request, env, device }) => sync.renameMe(request, env, device)],
-  ["POST", /^\/api\/elevate$/, ({ request, env, device }) => elevate(request, env, device)],
+  ["POST", /^\/api\/elevate$/, ({ request, env, device, ctx }) => elevate(request, env, device, ctx)],
 
   ["GET", /^\/api\/photos$/, ({ request, env, device, url }) => photos.listPhotos(request, env, device, url), VIEW],
   ["GET", /^\/api\/photos\/count$/, ({ env, device, url }) => photos.countPhotos(env, device, url), VIEW],
@@ -135,6 +139,15 @@ const routes = [
   ["POST", /^\/api\/alerts\/email$/, ({ request, env, device }) => alertEmail.requestEmail(request, env, device)],
   ["POST", /^\/api\/alerts\/email\/cancel$/, ({ env, device }) => alertEmail.cancelPending(env, device)],
   ["POST", /^\/api\/alerts\/email\/delete$/, ({ env, device }) => alertEmail.deleteEmail(env, device)],
+  ["POST", /^\/api\/visit$/, ({ env, device }) => alertPrefs.noteVisit(env, device)],
+  ["POST", /^\/api\/alerts\/prefs$/, ({ request, env, device }) => alertPrefs.putPrefs(request, env, device)],
+  ["POST", /^\/api\/alerts\/me\/request$/, ({ request, env, device }) => alertMe.requestLink(request, env, device)],
+  ["POST", /^\/api\/alerts\/me\/request\/cancel$/, ({ env, device }) => alertMe.cancelLink(env, device)],
+  ["GET", /^\/api\/admin\/alerts\/links$/, ({ env, device }) => alertMe.listLinks(env, device)],
+  ["POST", /^\/api\/admin\/alerts\/links\/([0-9]+)$/, ({ request, env, device }, id) => alertMe.decideLink(request, env, device, id)],
+  ["POST", /^\/api\/alerts\/me$/, ({ request, env, device }) => alertPrefs.putMe(request, env, device)],
+  ["POST", /^\/api\/alerts\/follows$/, ({ request, env, device }) => alertPrefs.putFollows(request, env, device)],
+  ["POST", /^\/api\/alerts\/test$/, ({ request, env, device }) => alertPrefs.sendMyTest(request, env, device)],
   ["POST", /^\/api\/admin\/sync\/group$/, ({ request, env, device }) => sync.adminGroup(request, env, device)],
   ["POST", /^\/api\/admin\/sync\/separate$/, ({ request, env, device }) => sync.adminSeparate(request, env, device)],
   ["GET", /^\/api\/admin\/devices$/, ({ env, device }) => admin.listDevices(env, device)],
@@ -147,6 +160,7 @@ const routes = [
   ["GET", /^\/api\/admin\/alerts$/, ({ env, device }) => alerts.getAlerts(env, device)],
   ["POST", /^\/api\/admin\/alerts$/, ({ request, env, device }) => alerts.putAlerts(request, env, device)],
   ["POST", /^\/api\/admin\/alerts\/test$/, ({ request, env, device }) => alerts.sendTest(request, env, device)],
+  ["GET", /^\/api\/admin\/alerts\/preview$/, ({ request, env, device }) => alerts.preview(request, env, device)],
   ["GET", /^\/api\/admin\/settings$/, ({ env, device }) => admin.getSettings(env, device)],
   ["POST", /^\/api\/admin\/settings$/, ({ request, env, device }) => admin.putSettings(request, env, device)],
   ["POST", /^\/api\/admin\/photos\/(\d+)\/restore$/, ({ env, device }, id) => admin.restorePhoto(env, device, Number(id))],
@@ -159,6 +173,12 @@ async function handleApi(request, env, ctx, url) {
   // Photos shared from a phone (Android's Share Sheet, or the iPhone Shortcut): a plain form post that can't carry the
   // header below, so it makes its own checks (see sharer in src/share.js).
   if (url.pathname === "/api/share-upload" && method === "POST") return share.shareUpload(request, env, ctx);
+  // The mail provider's one-click unsubscribe (List-Unsubscribe-Post) is a plain POST that can't carry the header below; the signed
+  // token in its address is the credential and can only turn email off (see src/alertunsub.js). A GET just opens the page with the button.
+  if (url.pathname === "/api/alerts/public/one-click") {
+    if (method === "POST") return alertUnsub.oneClickRoute(request, env, url);
+    if (method === "GET") return alertUnsub.oneClickPage(url);
+  }
   // Simple CSRF guard on top of SameSite=Lax: state-changing requests must come from our own scripts.
   if (method !== "GET" && method !== "HEAD" && request.headers.get("x-requested-with") !== "photos") {
     throw new HttpError(403, "Missing X-Requested-With header");
@@ -166,14 +186,15 @@ async function handleApi(request, env, ctx, url) {
   // Public: the site's name for the sign-in page (set per site with `vars` in wrangler.jsonc).
   // Public (no sign-in): what the sign-in page and "How this site works" need. upload_exif: whether uploads keep the camera's date and location.
   if (url.pathname === "/api/site" && method === "GET") return json(await siteInfo(env));
-  if (url.pathname === "/api/login" && method === "POST") return login(request, env);
+  if (url.pathname === "/api/login" && method === "POST") return login(request, env, ctx);
   // Public: ask to be let in without the password (when the admin has turned that on), and check how the request stands.
-  if (url.pathname === "/api/access/request" && method === "POST") return access.requestAccessRoute(request, env);
+  if (url.pathname === "/api/access/request" && method === "POST") return access.requestAccessRoute(request, env, ctx);
   if (url.pathname === "/api/access/status" && method === "GET") return access.accessStatus(request, env);
   if (url.pathname === "/api/logout" && method === "POST") return logout(request);
   // Public: the buttons on the pages the confirmation message links to (the one-use link is the credential, see src/alertemail.js).
   if (url.pathname === "/api/alerts/public/confirm" && method === "POST") return alertEmail.confirmEmail(request, env);
   if (url.pathname === "/api/alerts/public/never" && method === "POST") return alertEmail.neverEmail(request, env);
+  if (url.pathname === "/api/alerts/public/unsub" && method === "POST") return alertUnsub.unsubRoute(request, env);
   // Public: the installable app's manifest and icons (browsers fetch them without the cookie), and the iPhone Shortcut.
   if (url.pathname === "/api/app/manifest.webmanifest" && method === "GET") return manifestResponse(env);
   const icon = /^\/api\/app\/icon-(\d+)\.png$/.exec(url.pathname);
@@ -198,10 +219,20 @@ function hsts(res) {
 }
 
 /** Daily: delete shared photos nobody took in time, and pairing codes and email links that ran out. */
-const dailyJob = (env) => Promise.all([share.cleanup(env, Date.now(), 500), sync.cleanup(env), alertEmail.cleanup(env)]);
-/** cron expression (as written in the Wrangler config) -> job. An expression nobody listed runs the daily job, as before. */
-export const CRON_JOBS = { "17 3 * * *": dailyJob };
-export const runCron = (event, env) => (CRON_JOBS[event?.cron] || dailyJob)(env);
+const dailyJob = (env) => Promise.all([share.cleanup(env, Date.now(), 500), sync.cleanup(env), alertEmail.cleanup(env), sweepJob.cleanup(env)]);
+/**
+ * Hourly (the entry `17 * * * *`): the alerts sweep, and at 03:xx UTC the daily jobs too (so one trigger per site covers both).
+ * A failed sweep never stops the daily jobs, and the other way round.
+ */
+const hourlyJob = async (env, event) => {
+  const hour = new Date(event?.scheduledTime ?? Date.now()).getUTCHours();
+  const jobs = [sweepJob.sweep(env).catch(() => console.error("alerts: sweep failed"))];
+  if (hour === 3) jobs.push(dailyJob(env));
+  await Promise.all(jobs);
+};
+/** cron expression (as written in the Wrangler config) -> job. An expression nobody listed runs the daily job, as before (a site still on the old daily line has no alerts sweep). */
+export const CRON_JOBS = { "17 3 * * *": dailyJob, "17 * * * *": hourlyJob };
+export const runCron = (event, env) => (CRON_JOBS[event?.cron] || dailyJob)(env, event);
 
 export default {
   async fetch(request, env, ctx) {

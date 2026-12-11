@@ -2,6 +2,25 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 40, date: "2026-12-11", title: "Alerts: tags, people you follow, questions and requests",
+    items: [
+      "More things to choose from under Alerts (each off until you turn it on): when you're newly tagged in a photo, when someone you follow is tagged, answers to your questions and requests, and questions and requests on photos you uploaded, photos you're in, or any photo.",
+      "Choose who you are (“This is me”) and who to follow: a person, a saved group, or a part of the family such as “Jill and descendants”. Children added to the family tree later are included.",
+      "A tag only counts when it's been added or accepted, never a guess or a suggestion. These all arrive in the same single message as new photos, and you still get no more until you visit again or a week passes.",
+      "If you have no confirmed email, you can ask an admin to link you to a person (Alerts, then Ask an admin to link me). Lines about several photos now open the gallery filtered to what they are about.",
+      "For the admin: Preview the next run now shows who would hear each kind of line, and requests to be linked to a person wait at the top of Admin → Alerts.",
+    ],
+  },
+  {
+    id: 39, date: "2026-12-10", title: "Alerts: choose what to hear about",
+    items: [
+      "Once your email is confirmed, open Alerts (under your initial) and choose what you want: an email when new photos have been added. Everything is off until you turn it on, and Send me a test shows you what a message looks like.",
+      "You get at most one message, and then no more until you visit the site again or a week passes. If you haven't visited after four messages, the fourth says it's the last one.",
+      "Every message ends with links to change your choices, unsubscribe from all email, or delete your details, and your mail program's own Unsubscribe button works too.",
+      "For the admin: Other admin news and Quick alerts (a browser given admin rights, wrong passwords, a new browser waiting for you, an access request). On Admin → Alerts there's a Preview of what the next hourly run would send, a Dry run switch, and the days between messages.",
+    ],
+  },
+  {
     id: 38, date: "2026-12-10", title: "Alerts: add your email (optional)",
     items: [
       "If the admin has turned Alerts on, you can add an email address under your initial → Alerts. It's optional, and nothing is sent until you want it.",

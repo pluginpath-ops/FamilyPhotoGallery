@@ -4,6 +4,7 @@
 import { parseDate, dateSearchTerms } from "../public/js/lib/dates.js";
 import { HttpError, parseJson, placeholders, cleanMidSpec, forgetCachedJson } from "./util.js";
 import { answerStatements } from "./questions.js";
+import { photoEvent } from "./alertevents.js";
 import { lifeDate } from "../public/js/lib/family.js";
 
 export const FIELDS = {
@@ -219,7 +220,7 @@ export async function createPerson(env, device, rawName) {
  * Apply `changes` ({ field: { value } | { add, remove } }) to each photo in `ids`.
  * Returns the number of edits recorded.
  */
-export async function applyPhotoEdits(env, device, ids, changes, { rateLimit = true } = {}) {
+export async function applyPhotoEdits(env, device, ids, changes, { rateLimit = true, alerts = true } = {}) {
   const fields = Object.keys(changes);
   if (!fields.length) return 0;
   for (const f of fields) {
@@ -249,7 +250,12 @@ export async function applyPhotoEdits(env, device, ids, changes, { rateLimit = t
     if (!stmts.length) continue;
     // Filling in a detail someone asked about answers their question.
     const saved = Object.fromEntries(Object.entries(states).map(([f, s]) => [f, s.value]));
-    groups.push([bumpRev(env.DB), ...stmts, ...materialize(env.DB, p, states, parseJson(p.provisional_json, {})), ...answerStatements(env.DB, device, p, saved)]);
+    // Alerts: "someone was tagged" fires only for a tag that is ACCEPTED now (a trusted browser, or a person created as the tag), never for a
+    // provisional edit (the admin's accept fires it later, see admin.js) and never when `alerts` is false (a merge moves existing tags).
+    const tagged = alerts && states.people?.status === "accepted"
+      ? (states.people.value || []).filter((id) => !parseJson(p.people_json, []).includes(id)).map((personId) => photoEvent(env.DB, "tag", { photoId: p.id, personId, deviceId: device.id }))
+      : [];
+    groups.push([bumpRev(env.DB), ...stmts, ...materialize(env.DB, p, states, parseJson(p.provisional_json, {})), ...answerStatements(env.DB, device, p, saved), ...tagged]);
   }
   await runGroups(env.DB, groups);
   // The search chips' counts (needs info, questions…) are kept exact, not just cached for a few minutes.
