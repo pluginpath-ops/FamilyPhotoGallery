@@ -130,7 +130,7 @@ Do this once per site (each site has its own sending address):
 **The digest** (New photos, Other admin news): the sweep looks at each person (their sync group) once an hour.
 - Only a **confirmed** address, with the email switch on, not on the do-not-send list, and at least one browser that can still use the site (admin news: a trusted admin browser). Nothing else is ever mailed.
 - **Quiet period:** photos uploaded in the last 30 minutes wait for the next run, so a long upload isn't announced half-way. 400 photos are one line, "400 new photos".
-- **A visit cancels what was seen:** anything before the latest visit (any of the person's browsers) isn't mailed. The person's own uploads aren't announced to them.
+- **A visit cancels what was seen:** anything before the latest *real* visit (any of the person's browsers) isn't mailed. A real visit is the page being opened or its tab coming back to the front (`POST /api/visit`, kept in `device_visits`, at most one write per 5 minutes). Background requests from a tab left open don't count, so they can't silence the digest; a person who hasn't opened the site since this update counts as never having visited. The person's own uploads aren't announced to them.
 - **Debounce:** after a message, no more until the person visits again or the days pass (**Admin → Alerts → Days between messages**, 1 to 30, default 7). News that arrives meanwhile is folded into the next message; cursors (`alert_state`) only move when a message was sent, and a failed send moves nothing.
 - **Stops after four:** after 4 messages in a row with no visit, the 4th says it is the last and nothing more is sent until the person visits.
 - **Admin news** (`a_admin`): photos newly flagged for deletion, access requests that passed 7 days waiting (said once), new family browsers while the site approves new browsers automatically (in manual mode a new browser is a quick alert instead). "Flagged" uses the photo's last-change time.
@@ -165,7 +165,7 @@ Migration `0027_alert_follows.sql` adds two nullable columns to `alert_state` (`
 
 **Dry run and preview (use these on the test site first):** **Admin → Alerts → Preview the next run** works out right now what the next hourly run would send (counts, who is held back and why, and the first sample messages with placeholder links and no names or addresses) and changes nothing. The **Dry run** switch makes the hourly run itself send nothing and move nothing until you turn it off; quick alerts wait too (the events are kept). **To read every message's wording at once:** `npm run messages` (the wording is all in `src/messages.js`).
 
-Tables: migration `0026_alert_sweep.sql` adds one nullable column (`alert_state.since`); the rest were created in 0024.
+Tables: migration `0026_alert_sweep.sql` adds one nullable column (`alert_state.since`) and `0027_device_visits.sql` one table (`device_visits`); the rest were created in 0024.
 
 **Local development** can't send real mail. `.dev.vars.example` sets `MAIL_PROVIDER=fake`, which keeps messages in memory.
 

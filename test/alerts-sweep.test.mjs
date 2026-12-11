@@ -41,6 +41,7 @@ const setSetting = (env, k, v) => db(env).prepare("INSERT INTO settings (key, va
 /** A person: a browser, a sync group, a confirmed address (<id>@example.com), prefs. */
 async function person(env, id, { admin = false, status = "trusted", seen = at(T0 - 30 * DAY), flags = {}, confirmed = true, name = null } = {}) {
   db(env).prepare("INSERT INTO devices (id, name, status, can_upload, is_admin, last_seen, ua) VALUES (?, ?, ?, 1, ?, ?, 'UA-UNIQUE-STRING')").run(id, name || id, status, admin ? 1 : 0, seen);
+  db(env).prepare("INSERT INTO device_visits (device_id, at) VALUES (?, ?)").run(id, seen); // a real visit at that time
   const sync = `${id}`.padEnd(32, "0").slice(0, 32).replace(/[^0-9a-f]/g, "a");
   db(env).prepare("INSERT INTO device_syncs (id, name) VALUES (?, ?)").run(sync, name || id);
   db(env).prepare("INSERT INTO device_sync_members (device_id, sync_id, via) VALUES (?, ?, 'first')").run(id, sync);
@@ -58,6 +59,7 @@ const photo = (env, whenMs, extra = {}) => {
   return db(env).prepare("SELECT MAX(id) AS m FROM photos").get().m;
 };
 const photos = (env, n, whenMs) => Array.from({ length: n }, () => photo(env, whenMs));
+const visit = (env, id, when) => db(env).prepare("INSERT INTO device_visits (device_id, at) VALUES (?, ?) ON CONFLICT(device_id) DO UPDATE SET at = excluded.at").run(id, when);
 const state = (env, sync) => db(env).prepare("SELECT * FROM alert_state WHERE sync_id = ?").get(sync);
 const mail = (env) => env.sent.map((m) => ({ to: m.to, subject: m.subject, text: m.text, html: m.html, headers: m.headers }));
 const run = (env, now = T0, extra = {}) => sweep(env, { now, ...extra });
@@ -182,7 +184,7 @@ test("debounce: held until she visits or the days pass; held news is folded into
   assert.match(mail(env)[1].text, /4 new photos/);
   // a visit opens it early
   photos(env, 2, after(7) + 2 * HOUR);
-  db(env).prepare("UPDATE devices SET last_seen = ? WHERE id = 'ann'").run(at(after(7) + 3 * HOUR));
+  visit(env, "ann", at(after(7) + 3 * HOUR));
   photos(env, 2, after(7) + 4 * HOUR);
   assert.equal((await run(env, after(7) + 6 * HOUR)).sent, 1);
   assert.match(mail(env)[2].text, /2 new photos/); // only what came after the visit
@@ -216,7 +218,7 @@ test("the 4th message in a row says it is the last, and the 5th is never sent wi
   assert.doesNotMatch(mail(env)[2].text, /last one/);
   assert.match(mail(env)[3].text, /this is the last one for now/);
   assert.equal(state(env, ann.sync).consecutive, 4);
-  db(env).prepare("UPDATE devices SET last_seen = ? WHERE id = 'ann'").run(at(now - HOUR));
+  visit(env, "ann", at(now - HOUR));
   photo(env, now - 30 * 60_000 - 1000);
   assert.equal((await run(env, now)).sent, 1); // a visit starts it over
   assert.doesNotMatch(mail(env)[4].text, /last one/);
@@ -725,4 +727,43 @@ test("old events and send counters are cleaned daily", async () => {
   const { cleanup } = await import("../src/sweep.js");
   await cleanup(env);
   assert.equal(db(env).prepare("SELECT COUNT(*) AS n FROM alert_events").get().n, 1);
+});
+
+// ---------- only a real visit cancels ----------
+import { noteVisit } from "../src/alertprefs.js";
+import { loadDevice } from "../src/auth.js";
+
+test("background polling doesn't cancel a digest; a real visit does", async () => {
+  const env = setup();
+  await person(env, "ann", { flags: { a_photos: 1 } });
+  photos(env, 3, T0 - 3 * HOUR);
+  // a tab left open keeps asking the server things (last_seen refreshed now, after the upload)
+  db(env).prepare("UPDATE devices SET last_seen = ? WHERE id = 'ann'").run(at(T0 - HOUR));
+  db(env).prepare("UPDATE devices SET last_seen = datetime('now', '-11 minutes') WHERE id = 'ann'").run();
+  await loadDevice(env, "ann"); // any request: last_seen is bumped
+  assert.ok(db(env).prepare("SELECT last_seen FROM devices WHERE id = 'ann'").get().last_seen > at(T0 - HOUR));
+  assert.equal((await run(env, Date.now() + HOUR)).sent, 1); // still mailed: nothing but a visit counts
+  assert.match(mail(env)[0].text, /3 new photos/);
+  // a real visit after an upload cancels it
+  const env2 = setup();
+  await person(env2, "ann", { flags: { a_photos: 1 } });
+  photos(env2, 3, Date.now() - 3 * HOUR);
+  await noteVisit(env2, { id: "ann" });
+  assert.equal((await run(env2, Date.now() + HOUR)).sent, 0);
+  assert.equal(env2.sent.length, 0);
+});
+
+test("the visit route: members only, one write per 5 minutes", async () => {
+  const env = setup();
+  await person(env, "ann", { flags: {} });
+  db(env).prepare("DELETE FROM device_visits").run();
+  assert.equal(await err(noteVisit(env, { viewer: true })), 403);
+  await noteVisit(env, { id: "ann" });
+  db(env).prepare("UPDATE device_visits SET at = datetime('now', '-2 minutes')").run();
+  const recent = db(env).prepare("SELECT at FROM device_visits").get().at;
+  await noteVisit(env, { id: "ann" });
+  assert.equal(db(env).prepare("SELECT at FROM device_visits").get().at, recent); // within 5 minutes: no write
+  db(env).prepare("UPDATE device_visits SET at = datetime('now', '-6 minutes')").run();
+  await noteVisit(env, { id: "ann" });
+  assert.ok(db(env).prepare("SELECT at FROM device_visits").get().at > recent);
 });

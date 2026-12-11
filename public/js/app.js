@@ -547,6 +547,16 @@ function renderSelBar(selected) {
     } }, icon("trash"), h("span", "Delete")));
 }
 
+// A real visit (the page opened, or its tab brought back to the front) is told to the server, which alone cancels email alerts
+// about what you already saw. Background requests never count. At most one every 5 minutes.
+let lastVisitPing = 0;
+function visitPing() {
+  if (!state.me || state.me.viewer || document.visibilityState !== "visible" || Date.now() - lastVisitPing < 300_000) return;
+  lastVisitPing = Date.now();
+  api("/api/visit", { method: "POST", quiet: true }).catch(() => {});
+}
+document.addEventListener("visibilitychange", visitPing);
+
 // ---------- updates ----------
 // No background polling: a tab picks up changes when the page loads, and right after it changes something itself
 // (saving, rotating, deleting, uploading, naming faces...). Changes made elsewhere show on the next page load.
@@ -736,6 +746,7 @@ async function boot() {
   else listsChanged();
   setWaiting(state.me.admin_waiting); // a page drawn from the saved copy shows last visit's count until now
   poll();
+  visitPing();
   if (!state.me.viewer && !state.me.name) askName();
   sendLeftovers(); // changes a previous visit didn't get to save
   // Face crops of photos rotated since their faces were found are re-cut quietly (browsers that can upload).

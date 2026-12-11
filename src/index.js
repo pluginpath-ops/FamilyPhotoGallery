@@ -138,6 +138,7 @@ const routes = [
   ["POST", /^\/api\/alerts\/email$/, ({ request, env, device }) => alertEmail.requestEmail(request, env, device)],
   ["POST", /^\/api\/alerts\/email\/cancel$/, ({ env, device }) => alertEmail.cancelPending(env, device)],
   ["POST", /^\/api\/alerts\/email\/delete$/, ({ env, device }) => alertEmail.deleteEmail(env, device)],
+  ["POST", /^\/api\/visit$/, ({ env, device }) => alertPrefs.noteVisit(env, device)],
   ["POST", /^\/api\/alerts\/prefs$/, ({ request, env, device }) => alertPrefs.putPrefs(request, env, device)],
   ["POST", /^\/api\/alerts\/me$/, ({ request, env, device }) => alertPrefs.putMe(request, env, device)],
   ["POST", /^\/api\/alerts\/follows$/, ({ request, env, device }) => alertPrefs.putFollows(request, env, device)],
