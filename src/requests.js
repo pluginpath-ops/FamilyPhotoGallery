@@ -22,11 +22,11 @@ export const recount = (db, id) => [
 /** A photo's open requests, for its info panel: [{ id, kind, note, author_name, created_at, mine }]. */
 export async function openRequests(env, device, id) {
   if (device.viewer) return [];
-  const { results } = await env.DB.prepare("SELECT id, kind, note, author_name, created_at, who FROM photo_requests WHERE photo_id = ? AND state != 'done' ORDER BY id")
-    .bind(id).all();
-  const me = whoKey(device);
-  return results.map(({ who, ...r }) => ({ ...r, mine: who === me }));
+  return shapeRequests(device, (await openRequestsStatement(env.DB, id).all()).results);
 }
+/** The statement and the shaping of its rows, so a photo's details can send all their queries in one db.batch. */
+export const openRequestsStatement = (db, id) => db.prepare("SELECT id, kind, note, author_name, created_at, who FROM photo_requests WHERE photo_id = ? AND state != 'done' ORDER BY id").bind(id);
+export const shapeRequests = (device, rows) => { const me = whoKey(device); return rows.map(({ who, ...r }) => ({ ...r, mine: who === me })); };
 
 /**
  * POST /api/photos/:id/requests { kind: 'better' | 'keep', note } — ask. Asking again for the same thing changes your

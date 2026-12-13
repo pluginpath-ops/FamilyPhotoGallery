@@ -348,10 +348,11 @@ export class Lightbox {
     // Preload neighbours.
     const ids = this.o.getIds();
     const i = ids.indexOf(id);
-    for (const n of [ids[i + 1], ids[i - 1]]) {
-      if (n === undefined) continue;
-      this.load(n).then((q) => { const im = new Image(); im.src = this.srcFor(q); }).catch(() => {});
-    }
+    // Only their pictures, from one light call (the details of a neighbour load when you get there).
+    const near = [ids[i + 1], ids[i - 1]].filter((n) => n !== undefined);
+    if (near.length) api(`/api/photos/copies?ids=${near.join(",")}`).then((c) => {
+      for (const n of near) if (c?.[n]) { const im = new Image(); im.src = this.srcFor({ id: n, display_key: c[n].d, mid_key: c[n].m }); }
+    }).catch(() => {});
   }
 
   /**

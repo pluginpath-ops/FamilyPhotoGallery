@@ -31,7 +31,7 @@ import { watchViewport } from "./viewport.js";
 
 const app = $("#app");
 watchViewport(); // on-screen keyboard: keep the viewer and dialogs inside what is visible (see app.css, html.kb-up)
-const LIST_PARAMS = ["q", "newer", "near", "dnear", "when", "person", "pmode", "descendants_of", "ancestors_of", "siblings_of", "tree_of", "partners", "group", "album", "starred", "down", "requests", "asked", "with", "added", "tag", "place", "decade", "needs", "batch", "sort", "trash"];
+const LIST_PARAMS = ["q", "newer", "near", "dnear", "when", "person", "pmode", "descendants_of", "ancestors_of", "siblings_of", "tree_of", "partners", "group", "album", "starred", "down", "uploaded", "requests", "asked", "with", "added", "tag", "place", "decade", "needs", "batch", "sort", "trash"];
 let listSince = null; // where the "uploaded since" filter starts, as the server worked it out
 let grid, lightbox, view, listKey = null, listRows = [], pollTimer, searchInput, selBar, chipsBar, jumpBar, countEl, toolsEl;
 
@@ -324,6 +324,7 @@ function renderChips(params) {
   }
   if (params.get("starred") === "me") chip("★ My stars", "starred");
   if (params.get("starred") === "any") chip("★ Starred by anyone", "starred");
+  if (params.get("uploaded") === "me") chip("📤 Uploaded by me", "uploaded");
   if (params.get("down") === "any") chip("👎 Voted down", "down");
   if (params.get("down") === "me") chip("👎 My thumbs down", "down");
   if (params.get("down") === "hide") chip("Hiding thumbs down", "down");
@@ -399,6 +400,7 @@ async function filtersDialog() {
   const albumSel = sel([["", "Any album or none"], ...state.collections.albums.map((a) => [String(a.id), `${a.name} (${a.n})`])], params.get("album"));
   const starSel = sel([["", "Starred or not"], ["me", "My stars"], ["any", "Starred by anyone"]], params.get("starred"));
   const downSel = sel([["", "Show them"], ["hide", "Hide them"], ["any", "Only those (anyone's)"], ["me", "Only my thumbs down"]], params.get("down"));
+  const upSel = sel([["", "Anyone"], ["me", "Me (on any of my browsers)"]], params.get("uploaded"));
   const whenHint = h("small.muted.when-hint");
   const showWhen = () => { const w = parseWhen(whenIn.value); whenHint.textContent = !whenIn.value.trim() ? "" : w ? `→ ${w.label}` : "Not a date I understand"; };
   const whenIn = h("input", { type: "text", value: params.get("when") || "", placeholder: "June, summer, August 1993, Christmas in the 80s…", autocomplete: "off", oninput: showWhen });
@@ -414,12 +416,13 @@ async function filtersDialog() {
     state.me.viewer ? null : h("label.field", h("span.lbl", "Stars"), starSel),
     state.me.viewer ? null : h("label.field", h("span.lbl", "Thumbs down"), downSel),
     h("label.field", h("span.lbl", "Uploaded"), addedSel),
+    state.me.viewer || !(state.me.is_admin || state.me.can_upload) ? null : h("label.field", h("span.lbl", "Uploaded by"), upSel),
     h("p.muted", "“Since my last edits” counts from your last edit made more than a day ago, on any browser signed in with your name.")),
   [{ label: "Clear all", value: "clear" }, { label: "Cancel", value: false }, { label: "Show photos", value: true, primary: true }]);
-  if (r === "clear") return setParams({ person: null, pmode: null, descendants_of: null, ancestors_of: null, siblings_of: null, tree_of: null, partners: null, group: null, album: null, starred: null, down: null, requests: null, asked: null, with: null, place: null, when: null, dnear: null, added: null, tag: null, decade: null, needs: null, q: null });
+  if (r === "clear") return setParams({ person: null, pmode: null, descendants_of: null, ancestors_of: null, siblings_of: null, tree_of: null, partners: null, group: null, album: null, starred: null, down: null, uploaded: null, requests: null, asked: null, with: null, place: null, when: null, dnear: null, added: null, tag: null, decade: null, needs: null, q: null });
   if (r !== true) return;
   setParams({ person: people.map((p) => p.id), pmode: people.length + BRANCHES.reduce((n, k) => n + params.getAll(PARAM[k]).length, 0) > 1 ? modeSel.value || null : null, group: groupSel.value || null, album: albumSel.value || null,
-    starred: starSel.value || null, down: downSel.value || null, with: withSel.value || null, place: placeSel.value || null,
+    starred: starSel.value || null, down: downSel.value || null, uploaded: upSel.value || null, with: withSel.value || null, place: placeSel.value || null,
     when: parseWhen(whenIn.value) ? whenIn.value.trim() : null, added: addedSel.value || null });
 }
 
