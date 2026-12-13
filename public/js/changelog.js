@@ -2,6 +2,13 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 49, date: "2026-12-13", title: "Admin: Library tools, and Site settings on its own",
+    items: [
+      "Admins: the long “Settings & export” page is now two tabs. Site settings holds only the settings. Library tools gathers the jobs for the whole library: Duplicates, Trash, phone-size copies, re-checking faces, export and the search index, with a count on each folded line and jump links at the top.",
+      "Old links still work: Duplicates and Trash open the matching part of Library tools, and the red number for photos flagged for deletion is now on Library tools.",
+    ],
+  },
+  {
     id: 48, date: "2026-12-13", title: "Re-check faces, and bring back faces set aside",
     items: [
       "A photo that was turned after its faces were found now says so in its details, with a “Re-check faces” button. The People page shows how many photos need it. It only runs when you tap it, and the first time takes about a minute while the face finder loads.",

@@ -181,7 +181,7 @@ export const requestAccess = (env) => siteSetting(env, "request_access", "off");
 /** 'use' copies the camera's date and location into new uploads; 'ignore' (for scans) doesn't. Default per site from UPLOAD_EXIF. */
 export const uploadExif = (env) => siteSetting(env, "upload_exif", env.UPLOAD_EXIF === "use" ? "use" : "ignore");
 
-/** Phone-size copy settings (Admin → Settings): the choices offered, and the current { edge, quality }. */
+/** Phone-size copy settings (Admin → Library tools → Phone-size copies): the choices offered, and the current { edge, quality }. */
 export const MID_EDGES = ["768", "1024", "1280", "1600"];
 export const MID_QUALITIES = ["0.6", "0.65", "0.7", "0.75", "0.8", "0.85", "0.9"];
 export const midSpec = async (env) => ({

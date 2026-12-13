@@ -63,8 +63,8 @@ export async function conflictView({ file, preview, matches, inBatch }) {
     : (look ? "This looks like another file in this upload" : "Another file in this upload has this name");
   const body = h("div.look-dups",
     h("p.muted", look
-      ? "It may be the same picture edited, cropped, re-exported or scanned again. Skip it, or upload it anyway: it will be marked as a possible duplicate, so it can be sorted out later (Admin → Duplicates)."
-      : "Usually that means it's already uploaded, but cameras reuse names like IMG_0001, so compare the pictures. Skip it, or upload it anyway; unless they plainly look different, it's marked as a possible duplicate (Admin → Duplicates).",
+      ? "It may be the same picture edited, cropped, re-exported or scanned again. Skip it, or upload it anyway: it will be marked as a possible duplicate, so it can be sorted out later (Admin → Library tools → Duplicates)."
+      : "Usually that means it's already uploaded, but cameras reuse names like IMG_0001, so compare the pictures. Skip it, or upload it anyway; unless they plainly look different, it's marked as a possible duplicate (Admin → Library tools → Duplicates).",
       matches.length ? ` Or replace ${matches.length === 1 ? "the one" : "the ones"} here with the new file: date, people, place, caption and tags are copied over to it, and the old ${matches.length === 1 ? "one goes" : "ones go"} to the trash.` : ""),
     h("div.look-dup",
       h("div.look-dup-new", blobImg(preview), h("small", h("strong", file.name), h("br"), "New")),
@@ -74,7 +74,7 @@ export async function conflictView({ file, preview, matches, inBatch }) {
 
 // ---------- fingerprinting older photos ----------
 // Which copy older photos are fingerprinted from. Either matches uploads well; the choice is about download size,
-// so it's remembered per browser (Admin → Duplicates).
+// so it's remembered per browser (Admin → Library tools → Duplicates).
 export const BACKFILL_SOURCES = {
   display: { label: "2048 px copies (sharper)", kb: 400 },
   thumb: { label: "Thumbnails (for slow connections)", kb: 45 },
