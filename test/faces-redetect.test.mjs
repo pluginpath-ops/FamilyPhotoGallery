@@ -184,3 +184,37 @@ test("recheck list pages with after/limit so a run can carry on from what is sti
   assert.deepEqual((await get("limit=2&after=3")).ids, [4, 5]);
   assert.deepEqual((await get("limit=10&after=5")).ids, [6]);
 });
+
+test("a photo claimed by one scan can't be scanned by another at the same time; a deleted photo can't be looked at again", async () => {
+  const env = setup();
+  const a = save(env, 1, { source: "a", faces: [face(0.1, 0.1)] });
+  const b = save(env, 1, { source: "b", faces: [face(0.1, 0.1, 0.2, 0.2, 0.1, 2)] });
+  assert.deepEqual((await Promise.all([a, b])).map((r) => r.status).sort(), [200, 409]);
+  assert.equal(env.DB.raw.prepare("SELECT COUNT(*) AS n FROM faces").get().n, 1);
+  env.DB.raw.prepare("UPDATE photos SET deleted_at = datetime('now')").run();
+  await assert.rejects(save(env, 1, { source: "c", again: true, faces: [face(0.5, 0.5, 0.1, 0.1, 0.3, 3)] }), /No such photo/);
+  assert.equal(env.DB.raw.prepare("SELECT COUNT(*) AS n FROM faces").get().n, 1);
+  assert.deepEqual(await (await setAsideFaces(env, dev, 1)).json(), []); // a deleted photo lists nothing
+});
+
+test("looking again clears the cached people list; a made-up group id starts a new group instead of pointing anywhere", async () => {
+  const env = setup();
+  await save(env, 1, { source: "s", faces: [face(0.1, 0.1)] });
+  env.DB.raw.prepare("INSERT INTO cached (key, at, value) VALUES ('people', 1, '[]')").run();
+  const cached = () => env.DB.raw.prepare("SELECT COUNT(*) AS n FROM cached WHERE key = 'people'").get().n;
+  const r = await (await save(env, 1, { source: "s2", again: true, faces: [{ ...face(0.6, 0.6, 0.2, 0.2, 0.4, 2), cluster: 99999 }] })).json();
+  assert.notEqual(r.clusters[0], 99999);
+  assert.ok(env.DB.raw.prepare("SELECT 1 FROM face_clusters WHERE id = ?").get(r.clusters[0]));
+  assert.equal(cached(), 0);
+});
+
+test("restore only touches faces still set aside: one named meanwhile is left alone", async () => {
+  const env = setup();
+  await save(env, 1, { source: "s", faces: [face(0.1, 0.1), face(0.6, 0.6, 0.2, 0.2, 0.5, 2)] });
+  await rejectFaces(post({ faces: [1, 2] }), env, dev);
+  env.DB.raw.prepare("INSERT INTO people (name) VALUES ('Ann')").run();
+  env.DB.raw.prepare("UPDATE faces SET status = 'named', person_id = 1 WHERE id = 1").run();
+  const r = await (await restoreFaces(post({ faces: [1, 2] }), env, dev)).json();
+  assert.equal(r.changed, 1);
+  assert.deepEqual(rows(env).map((f) => f.status), ["named", "detected"]);
+});

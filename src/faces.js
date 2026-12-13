@@ -58,9 +58,10 @@ export async function saveFaces(request, env, device, photoId) {
   const b = await body(request);
   const source = String(b.source || "").slice(0, 60);
   if (!source) throw new HttpError(400, "source required");
-  const photo = await env.DB.prepare("SELECT id, faces_scanned, orientation FROM photos WHERE id = ?").bind(photoId).first();
+  const photo = await env.DB.prepare("SELECT id, faces_scanned, faces_scan_o, orientation, deleted_at FROM photos WHERE id = ?").bind(photoId).first();
   if (!photo) throw new HttpError(404, "No such photo");
   const again = b.again === true;
+  if (again && photo.deleted_at) throw new HttpError(404, "No such photo");
   if (photo.faces_scanned && !again) return json({ already: true, clusters: [] }, { status: 409 });
 
   const sent = (Array.isArray(b.faces) ? b.faces : []).slice(0, MAX_FACES_PER_PHOTO).map((f) => {
@@ -69,13 +70,23 @@ export async function saveFaces(request, env, device, photoId) {
     if (!CROP_RE.test(f.crop_key)) throw new HttpError(400, "Bad crop key");
     return { x: n(f.x), y: n(f.y), w: n(f.w), h: n(f.h), score: n(f.score), emb: hexToF32(f.emb), crop_key: f.crop_key, cluster: Number.isInteger(f.cluster) ? f.cluster : null, old: null };
   });
+  // The orientation the crops were cut at (the browser's copy of the photo); if it's since been rotated, they're re-cut.
+  const cropO = Number.isInteger(b.orientation) && b.orientation >= 1 && b.orientation <= 8 ? b.orientation : photo.orientation;
+  // Claim the photo first: the marker moves only if nobody has changed it since it was read, so two scans of the same photo
+  // (a double tap, two browsers, an "again" during a first scan) can't both go on to add faces.
+  const claim = await env.DB.prepare(`UPDATE photos SET faces_scanned = ?, faces_scan_o = ? WHERE id = ? AND faces_scanned IS ? AND faces_scan_o IS ?${again ? " AND deleted_at IS NULL" : ""}`)
+    .bind(source, cropO, photoId, photo.faces_scanned, photo.faces_scan_o).run();
+  if (!claim.meta?.changes) return json({ already: true, clusters: [] }, { status: 409 });
+  const unclaim = () => env.DB.prepare("UPDATE photos SET faces_scanned = ?, faces_scan_o = ? WHERE id = ?").bind(photo.faces_scanned, photo.faces_scan_o, photoId).run().catch(() => {});
+  let faces = [];
+  try {
   // Looking again: which existing face each one is (old), and which are left out.
   let existing = [];
   if (again && sent.length) {
     ({ results: existing } = await env.DB.prepare("SELECT id, x, y, w, h, status, cluster_id, embedding, crop_key FROM faces WHERE photo_id = ?").bind(photoId).all());
     matchFaces(sent, existing).forEach((m, i) => { sent[i].skip = m === -1 || (m !== null && existing[m].status === "rejected"); sent[i].old = m !== null && m >= 0 ? existing[m] : null; });
   }
-  const faces = sent.filter((f) => !f.skip);
+  faces = sent.filter((f) => !f.skip);
 
   // Update the matched groups' averages in memory (several faces may join the same group).
   const wanted = [...new Set([...faces.map((f) => f.cluster), ...faces.map((f) => f.old?.cluster_id)].filter((c) => c !== null && c !== undefined))];
@@ -104,8 +115,6 @@ export async function saveFaces(request, env, device, photoId) {
     const made = await env.DB.batch(fresh.map((f) => env.DB.prepare("INSERT INTO face_clusters (centroid, count) VALUES (?, 1) RETURNING id").bind(blob(f.emb))));
     fresh.forEach((f, i) => (f.cluster = made[i].results[0].id));
   }
-  // The orientation the crops were cut at (the browser's copy of the photo); if it's since been rotated, they're re-cut.
-  const cropO = Number.isInteger(b.orientation) && b.orientation >= 1 && b.orientation <= 8 ? b.orientation : photo.orientation;
   const stmts = faces.map((f) => (f.old
     ? env.DB.prepare("UPDATE faces SET x = ?, y = ?, w = ?, h = ?, embedding = ?, source = ?, score = ?, crop_key = ?, crop_o = ?, cluster_id = ? WHERE id = ?")
       .bind(f.x, f.y, f.w, f.h, blob(f.emb), source, f.score, f.crop_key, cropO, f.cluster, f.old.id)
@@ -118,8 +127,10 @@ export async function saveFaces(request, env, device, photoId) {
   }
   if (empty.length) stmts.push(env.DB.prepare(`DELETE FROM face_clusters WHERE id IN (${placeholders(empty.length)}) AND NOT EXISTS (SELECT 1 FROM faces f WHERE f.cluster_id = face_clusters.id)`).bind(...empty));
   stmts.push(bumpRev(env.DB), bumpFaces(env.DB));
-  stmts.push(env.DB.prepare("UPDATE photos SET faces_scanned = ?, faces_scan_o = ?, rev = (SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'rev') WHERE id = ?").bind(source, cropO, photoId));
+  stmts.push(env.DB.prepare("UPDATE photos SET rev = (SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'rev') WHERE id = ?").bind(photoId));
+  if (again) stmts.push(forgetCachedJson(env.DB, "people")); // crops are replaced: a person's picture may have been one
   await env.DB.batch(stmts);
+  } catch (e) { await unclaim(); throw e; }
   // Crops that were replaced are no longer used (unless another face has the very same picture).
   for (const f of faces) {
     const k = f.old?.crop_key;
@@ -163,7 +174,7 @@ export async function recheckList(env, device, url) {
 /** GET /api/photos/:id/set-aside — the faces set aside with "Not a face" on a photo: [[id, crop_key]]. */
 export async function setAsideFaces(env, device, photoId) {
   requireUploader(device);
-  const { results } = await env.DB.prepare("SELECT id, crop_key FROM faces WHERE photo_id = ? AND status = 'rejected' ORDER BY x").bind(photoId).all();
+  const { results } = await env.DB.prepare("SELECT f.id, f.crop_key FROM faces f JOIN photos p ON p.id = f.photo_id AND p.deleted_at IS NULL WHERE f.photo_id = ? AND f.status = 'rejected' ORDER BY f.x").bind(photoId).all();
   return json(results.map((r) => [r.id, r.crop_key]));
 }
 
@@ -189,7 +200,7 @@ export async function restoreFaces(request, env, device) {
   }
   const all = [...found].slice(0, 2000);
   let n = 0;
-  for (let i = 0; i < all.length; i += 90) n += (await setFaces(env, device, all.slice(i, i + 90), null, "detected")).n;
+  for (let i = 0; i < all.length; i += 90) n += (await setFaces(env, device, all.slice(i, i + 90), null, "detected", false, "rejected")).n;
   return json({ ok: true, changed: n });
 }
 
@@ -285,7 +296,7 @@ export async function clusterFaces(env, id) {
  * { photoId: { add, remove } } in `people`, for the browser to save along with the photo's other waiting details
  * (so naming several faces is one change to the photo's people, not one each). Returns { n, people }.
  */
-async function setFaces(env, device, ids, pid, status, defer = false) {
+async function setFaces(env, device, ids, pid, status, defer = false, only = null) {
   const people = {};
   const need = (photoIds, change) => {
     if (defer) for (const ph of photoIds) for (const [k, v] of Object.entries(change)) ((people[ph] ||= {})[k] ||= []).push(...v);
@@ -294,7 +305,7 @@ async function setFaces(env, device, ids, pid, status, defer = false) {
   if (!ids.length) return { n: 0, people };
   const db = env.DB;
   const { results: faces } = await db.prepare(`SELECT id, photo_id, person_id, status, cluster_id FROM faces WHERE id IN (${placeholders(ids.length)})`).bind(...ids).all();
-  const changed = faces.filter((f) => f.person_id !== pid || f.status !== status);
+  const changed = faces.filter((f) => (only === null || f.status === only) && (f.person_id !== pid || f.status !== status));
   if (!changed.length) return { n: 0, people };
   await checkRate(env, device, changed.length);
   const st = editStatus(device);
