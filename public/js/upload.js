@@ -38,8 +38,8 @@ let keepCamera = false;
 let cameraChosen = false;
 let resetCamera = () => {}; // back to the site default (set by the Upload page while it's shown)
 let batchFaces = null; // { batch, el, ready }: the "who's in this upload" section for the last finished batch
-const listeners = new Set();
-export const onUploaded = (fn) => listeners.add(fn);
+import { listeners, onUploaded } from "./uploadnotify.js";
+export { onUploaded };
 
 /** A time as local wall-clock ISO (like camera dates), so a file changed late in the evening keeps its own day. */
 const localIso = (ms) => new Date(ms - new Date(ms).getTimezoneOffset() * 60000).toISOString().slice(0, 19);

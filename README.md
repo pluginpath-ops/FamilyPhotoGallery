@@ -303,6 +303,10 @@ npm run dev                      # http://localhost:8787 with its own throwaway 
 npm test                         # unit tests; the metadata tests use exiftool if it's installed
 ```
 
+### How the page's JavaScript is cached
+
+The app shell (`/`) is revalidated on every visit, but the ~36 modules it needs are served from `/api/v/<version>/js/…` with a one-year `immutable` cache (`src/assets.js`). `<version>` is a short hash of every file in `public/js`, worked out by the Worker from the deployed files the first time it needs it (no build step, nothing to run before `wrangler deploy`). The shell lists the import chain as `modulepreload` hints, so a first visit fetches the modules in parallel, and a repeat visit makes no module requests. Pages the first screen doesn't need (Upload, People, Family, Admin, More, Alerts) are fetched with `import()` when first opened. Any edit to any module changes the version, so a deploy is picked up on the next load and old and new files are never mixed. Rules for module code: import siblings with relative paths (`./x.js`), never `/js/x.js`, and keep new modules reachable from `app.js` (a test checks this).
+
 ### Checks
 
 Every pull request and every push to `main` runs [`.github/workflows/ci.yml`](.github/workflows/ci.yml), one job called **Checks**, with no Cloudflare account or secrets (nothing deploys, nothing touches a site):
