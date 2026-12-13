@@ -31,6 +31,20 @@ export const toUpright = (box, o = 1) => mapBox(box, o || 1);
 /** Upright box (e.g. found on the upright display copy) → stored-frame box. */
 export const fromUpright = (box, o = 1) => mapBox(box, INVERSE[o] || o || 1);
 
+/**
+ * Is `box` the same face as one already on the photo? Both are in the same frame. Counts when the boxes overlap a lot
+ * (IoU of 0.3 or more), or when one mostly sits inside the other (half of the smaller one), as a tile-edge box does.
+ */
+export function sameFace(a, b) {
+  const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x), h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+  if (!(w > 0 && h > 0)) return false;
+  const inter = w * h, aa = a.w * a.h, ab = b.w * b.h;
+  return inter / (aa + ab - inter) >= 0.3 || inter / Math.min(aa, ab) >= 0.5;
+}
+
+/** The boxes in `found` that aren't any of the `existing` ones (named, unnamed and set-aside alike); order kept. */
+export const newFaces = (found, existing) => found.filter((f) => !existing.some((e) => sameFace(f, e)));
+
 // ---------- points: where someone is when no face was found for them ----------
 // Stored like face boxes (normalised, in the original's stored frame), so they turn with the photo.
 

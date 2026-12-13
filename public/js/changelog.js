@@ -2,6 +2,14 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 48, date: "2026-12-13", title: "Look for faces again, and bring back faces set aside",
+    items: [
+      "On a photo's details, “Look for faces again” finds faces that were missed (handy after turning a photo that was sideways). Only new faces are added: names, confirmed faces and faces you set aside stay exactly as they are.",
+      "Select photos and tap Faces to do the same for many at once, including photos that were never checked for faces.",
+      "“Set-aside faces…” on a photo, or Faces → Bring back set-aside faces on a selection, undoes “Not a face / ignore”.",
+    ],
+  },
+  {
     id: 47, date: "2026-12-13", title: "Alerts: tidier badges and fewer pointless clears",
     items: [
       "Admins: when someone asks to be linked to a person, the red number on Admin (More on a phone) and the Alerts tab now count it, and tapping it takes you straight there.",

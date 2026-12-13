@@ -7,7 +7,7 @@ import { queueEdit, dropField, flush, pendingFor, fieldStatus, isSending, onSave
 import { rotateOrientation } from "./lib/jpeg.js";
 import { renderTurned } from "./imaging.js";
 import { downloadOne } from "./download.js";
-import { nameFace, acceptSuggestion, rejectFace, faceLabel, scanAll, fixCrops } from "./faces.js";
+import { nameFace, acceptSuggestion, rejectFace, faceLabel, scanAll, fixCrops, redetect, setAsideDialog } from "./faces.js";
 import { addToAlbumDialog } from "./collections.js";
 import { requestsField } from "./requests.js";
 import { askable, noteAnswersSeen } from "./questions.js";
@@ -293,6 +293,10 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
     : !photo.faces_scanned && canScan
       ? h("p.hint", h("button.link", { type: "button", onclick: () => scanAll() }, "Find faces"), " in this and other new photos")
       : null;
+  // Look again (after turning the photo, or when faces were missed) and bring back faces set aside with "Not a face".
+  const facesAgain = canScan && !me.viewer ? h("p.hint",
+    h("button.link", { type: "button", title: "Adds faces that were missed. Names and everything else stay as they are.", onclick: async () => { if (await redetect([id])) onChange(); } }, "Look for faces again"),
+    " · ", h("button.link", { type: "button", onclick: async () => { if (await setAsideDialog(id)) onChange(); } }, "Set-aside faces…")) : null;
 
   const placeList = `places-${id}`;
   // Coordinates are only saved once they look like coordinates.
@@ -363,7 +367,7 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
 
   const dupes = photo.dupes?.length ? h("p.hint.dupe-hint", "Possibly the same photo as ",
     photo.dupes.map((d, i) => [i ? ", " : "", h("a", { href: `#/?photo=${d.id}` }, `#${d.id}`)]), me.is_admin || me.can_upload ? [" (", h("a", { href: "#/admin/dupes" }, "sort it out"), ")"] : null) : null;
-  return h("div.info", banner, dateField, peopleField, facesRow, placeField, caption, tagsField, albumsField, requestsField(photo, onChange), nearbyStrip(photo), actions, dupes, hist, meta);
+  return h("div.info", banner, dateField, peopleField, facesRow, facesAgain, placeField, caption, tagsField, albumsField, requestsField(photo, onChange), nearbyStrip(photo), actions, dupes, hist, meta);
 }
 
 const namedFace = (photo, pid) => photo.faces.some((f) => f.status === "named" && f.person_id === pid);
