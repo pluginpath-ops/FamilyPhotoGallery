@@ -116,7 +116,7 @@ export async function seen(env, device, id) {
 export function askedFilter(value, device) {
   if (value === "open") return { sql: "p.asked IS NOT NULL", binds: [] };
   if (value === "answered" && !device.viewer) {
-    return { sql: "EXISTS (SELECT 1 FROM photo_questions q WHERE q.photo_id = p.id AND q.who = ? AND q.state = 'answered' AND q.seen_at IS NULL)", binds: [whoKey(device)] };
+    return { sql: "p.id IN (SELECT photo_id FROM photo_questions WHERE who = ? AND state = 'answered' AND seen_at IS NULL)", binds: [whoKey(device)] };
   }
   return null;
 }

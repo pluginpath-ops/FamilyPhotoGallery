@@ -196,6 +196,7 @@ async function setFaces(env, device, ids, pid, status, defer = false) {
   if (pid && groupIds.length) stmts.push(db.prepare(`UPDATE face_clusters SET person_id = ? WHERE person_id IS NULL AND id IN (${placeholders(groupIds.length)})`).bind(pid, ...groupIds));
   stmts.push(bumpRev(db), bumpFaces(db));
   stmts.push(setPhotoRev(db, [...new Set(changed.map((f) => f.photo_id))]));
+  stmts.push(forgetCachedJson(db, "people")); // a named face can be a person's picture
   for (let i = 0; i < stmts.length; i += 80) await db.batch(stmts.slice(i, i + 80));
 
   if (pid) await need([...new Set(changed.map((f) => f.photo_id))], { add: [pid] });
@@ -354,5 +355,6 @@ export async function recomputeFaces(env, ids) {
   for (const r of ph) photoIds.add(r.photo_id);
   stmts.push(bumpRev(db));
   if (photoIds.size) stmts.push(setPhotoRev(db, [...photoIds]));
+  stmts.push(forgetCachedJson(db, "people"));
   await db.batch(stmts);
 }

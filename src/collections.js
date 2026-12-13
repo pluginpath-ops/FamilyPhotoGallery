@@ -43,7 +43,7 @@ export async function vote(request, env, device, kind) {
 // ---------- the lists (albums and groups, for menus and the Albums page) ----------
 /** GET /api/collections — { albums: [{ id, name, n, cover }], groups: [{ id, name, members: [person ids] }] }, cached. */
 export const collections = (request, env) => cachedResponse(request, env, "collections", COLLECTIONS_MS, () => computeCollections(env));
-export const COLLECTIONS_MS = 10 * 60_000;
+export const COLLECTIONS_MS = 6 * 60 * 60_000; // a safety net only: album, group, person and photo edits clear it
 export async function computeCollections(env) {
   const [albums, groups] = await env.DB.batch([
     env.DB.prepare(`SELECT json_group_array(json_object('id', id, 'name', name, 'n', n, 'cover', cover)) AS j FROM (

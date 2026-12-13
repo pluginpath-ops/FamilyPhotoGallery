@@ -6,15 +6,15 @@ import { VERIFIED_NAMES } from "./sync.js";
 
 /** GET /api/people — everyone with photo counts and a cover thumbnail. */
 /**
- * GET /api/people[?fresh=1] — everyone with photo counts and a cover. Cached for up to 5 minutes (it scans every
- * photo's people); adding, renaming, merging or removing a person clears it, and ?fresh=1 (the People page after
- * naming faces) recomputes it.
+ * GET /api/people[?fresh=1] — everyone with photo counts and a cover. Kept until something changes it (it scans every
+ * photo's people; a safety net expires it after 6 hours). Adding, renaming, merging or removing a person, any photo edit
+ * and naming faces clear it, and ?fresh=1 recomputes it.
  */
 export async function listPeople(request, env, url) {
   const fresh = url?.searchParams.get("fresh") === "1";
   return cachedResponse(request, env, "people", fresh ? 0 : PEOPLE_MS, () => computePeople(env));
 }
-export const PEOPLE_MS = 5 * 60_000;
+export const PEOPLE_MS = 6 * 60 * 60_000; // a safety net only: the edits that change the list clear it (see forgetPhotoLists in util.js)
 export async function computePeople(env) {
   const { results } = await env.DB.prepare(`
     SELECT pe.id, pe.name, pe.aliases, COUNT(p.id) AS n,

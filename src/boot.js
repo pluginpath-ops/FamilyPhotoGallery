@@ -4,7 +4,7 @@
 // says so (?people=<tag>&facets=<tag>&collections=<tag>, the ETag it was given), and that list then comes back as null
 // instead of being sent again.
 import { appShortName, shortcutName, iconTag } from "./webapp.js";
-import { rawJson, cacheTag, storeCached, placeholders } from "./util.js";
+import { rawJson, cacheTag, computeCached, placeholders } from "./util.js";
 import { uploadExif, viewMode, midSpec, requestAccess } from "./auth.js";
 import { adminWaiting } from "./nudge.js";
 import { answeredStatement } from "./questions.js";
@@ -57,7 +57,7 @@ export async function boot(env, device, url) {
   const [mode, answered] = device.viewer ? [null, 0] : [rest[0].results[0]?.value, rest[1].results[0]?.n || 0];
   const lists = await Promise.all(LISTS.map(async ({ name, max, compute }) => {
     let row = held.get(name);
-    if (!row || Date.now() - row.at >= max) row = await storeCached(env, name, await compute(env));
+    if (!row || Date.now() - row.at >= max) row = await computeCached(env, name, () => compute(env));
     return { name, tag: cacheTag(name, row.at), value: row.value };
   }));
   const have = Object.fromEntries(names.map((n) => [n, url.searchParams.get(n)]));

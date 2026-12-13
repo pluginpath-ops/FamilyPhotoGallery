@@ -2,6 +2,13 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 42, date: "2026-12-13", title: "Quicker filters and counts, and counts that are always right",
+    items: [
+      "Showing the photos of one person, tag, album, group, branch of the family or your stars no longer looks through every photo first, so it opens faster on a big archive, and the Family page counts its branches much sooner.",
+      "The list of people, the search suggestions and the album counts are now brought up to date the moment a photo is tagged, changed, trashed or restored, instead of every few minutes, and are otherwise left alone, so the numbers next to names are never out of date.",
+    ],
+  },
+  {
     id: 40, date: "2026-12-11", title: "Alerts: tags, people you follow, questions and requests",
     items: [
       "More things to choose from under Alerts (each off until you turn it on): when you're newly tagged in a photo, when someone you follow is tagged, answers to your questions and requests, and questions and requests on photos you uploaded, photos you're in, or any photo.",

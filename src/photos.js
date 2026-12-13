@@ -63,7 +63,13 @@ async function visiblePeople(env) {
   return results;
 }
 
-/** WHERE clause for list filters. Returns { where, binds }. */
+/**
+ * WHERE clause for list filters. Returns { where, binds }.
+ * Filters that look photos up in another table (people, tags, albums, groups, stars) are written `p.id IN (SELECT photo_id
+ * FROM … WHERE <indexed column> = ?)`, which walks that table's own index. The "EXISTS (… WHERE x.photo_id = p.id AND …)" form
+ * made SQLite read every photo and probe the table once per photo (and, with a branch's list of people in json_each, re-read
+ * that list for every probe).
+ */
 async function filters(env, device, sp) {
   const where = [], binds = [];
   if (sp.get("trash") === "1") {
@@ -84,33 +90,33 @@ async function filters(env, device, sp) {
   if (hasBranches(rule)) {
     const parts = rule.any ? [await peopleInRule(env, rule)] : await peopleClauses(env, rule);
     for (const set of parts) {
-      where.push(`EXISTS (SELECT 1 FROM photo_people pp WHERE pp.photo_id = p.id AND pp.person_id IN (SELECT value FROM json_each(?)))`);
+      where.push(`p.id IN (SELECT photo_id FROM photo_people WHERE person_id IN (SELECT value FROM json_each(?)))`);
       binds.push(JSON.stringify([...set]));
     }
   } else if (persons.length && sp.get("pmode") === "any") {
-    where.push(`EXISTS (SELECT 1 FROM photo_people pp WHERE pp.photo_id = p.id AND pp.person_id IN (${placeholders(persons.length)}))`); binds.push(...persons);
-  } else for (const id of persons) { where.push("EXISTS (SELECT 1 FROM photo_people pp WHERE pp.photo_id = p.id AND pp.person_id = ?)"); binds.push(id); }
+    where.push(`p.id IN (SELECT photo_id FROM photo_people WHERE person_id IN (${placeholders(persons.length)}))`); binds.push(...persons);
+  } else for (const id of persons) { where.push("p.id IN (SELECT photo_id FROM photo_people WHERE person_id = ?)"); binds.push(id); }
   // group=<id>: anyone in that people group.
   for (const g of sp.getAll("group")) {
     const ruled = await env.DB.prepare("SELECT 1 AS x FROM person_groups WHERE id = ? AND rule IS NOT NULL").bind(Number(g)).first();
     if (ruled) { // a group with a rule: its hand-picked people and whatever the rule stands for now
-      where.push("EXISTS (SELECT 1 FROM photo_people pp WHERE pp.photo_id = p.id AND pp.person_id IN (SELECT value FROM json_each(?)))");
+      where.push("p.id IN (SELECT photo_id FROM photo_people WHERE person_id IN (SELECT value FROM json_each(?)))");
       binds.push(JSON.stringify([...(await peopleInGroup(env, Number(g)))]));
       continue;
     }
-    where.push("EXISTS (SELECT 1 FROM photo_people pp JOIN person_group_members gm ON gm.person_id = pp.person_id WHERE pp.photo_id = p.id AND gm.group_id = ?)"); binds.push(Number(g));
+    where.push("p.id IN (SELECT pp.photo_id FROM person_group_members gm JOIN photo_people pp ON pp.person_id = gm.person_id WHERE gm.group_id = ?)"); binds.push(Number(g));
   }
   // newer=<id>: photos added after that one (the "new since your last visit" shortcut).
   if (sp.get("newer")) { where.push("p.id > ?"); binds.push(Number(sp.get("newer")) || 0); }
   // near=<id>: uploaded around the same time as that photo (ids are in upload order).
   if (sp.get("near")) { const n = Number(sp.get("near")) || 0; where.push("p.id BETWEEN ? AND ?"); binds.push(n - NEAR_RANGE, n + NEAR_RANGE); }
-  if (sp.get("album")) { where.push("EXISTS (SELECT 1 FROM album_photos ap WHERE ap.photo_id = p.id AND ap.album_id = ?)"); binds.push(Number(sp.get("album"))); }
+  if (sp.get("album")) { where.push("p.id IN (SELECT photo_id FROM album_photos WHERE album_id = ?)"); binds.push(Number(sp.get("album"))); }
   if (sp.get("starred") === "any") where.push("p.stars > 0");
-  if (sp.get("starred") === "me" && !device.viewer) { where.push("EXISTS (SELECT 1 FROM stars s WHERE s.photo_id = p.id AND s.who = ?)"); binds.push(whoKey(device)); }
+  if (sp.get("starred") === "me" && !device.viewer) { where.push("p.id IN (SELECT photo_id FROM stars WHERE who = ?)"); binds.push(whoKey(device)); }
   // down=any / me: photos voted down (by anyone, or by you); down=hide leaves them out.
   if (sp.get("down") === "any") where.push("p.downs > 0");
   if (sp.get("down") === "hide") where.push("p.downs = 0");
-  if (sp.get("down") === "me" && !device.viewer) { where.push("EXISTS (SELECT 1 FROM downs d WHERE d.photo_id = p.id AND d.who = ?)"); binds.push(whoKey(device)); }
+  if (sp.get("down") === "me" && !device.viewer) { where.push("p.id IN (SELECT photo_id FROM downs WHERE who = ?)"); binds.push(whoKey(device)); }
   // when=<text>: dated within a span ("August 1993", "the 1970s"), and/or in given months of any year ("June", "summer",
   // "Christmas"): the photo's whole date range has to fall in those months, and span no more than a season.
   const when = parseWhen(sp.get("when"));
@@ -130,7 +136,7 @@ async function filters(env, device, sp) {
   // asked=open: photos with questions about their details; asked=answered: yours that were answered since you looked.
   const asked = askedFilter(sp.get("asked"), device);
   if (asked) { where.push(asked.sql); binds.push(...asked.binds); }
-  for (const t of sp.getAll("tag")) { where.push("EXISTS (SELECT 1 FROM photo_tags pt WHERE pt.photo_id = p.id AND pt.tag = ?)"); binds.push(t); }
+  for (const t of sp.getAll("tag")) { where.push("p.id IN (SELECT photo_id FROM photo_tags WHERE tag = ?)"); binds.push(t); }
   if (sp.get("place")) { where.push("p.place = ? COLLATE NOCASE"); binds.push(sp.get("place")); }
   if (sp.get("decade")) {
     const d = Number(sp.get("decade"));
@@ -240,9 +246,9 @@ export async function changes(env, url) {
   return rawJson(`{"rev":${rev},"photos":${row.j}}`);
 }
 
-/** GET /api/facets — search chips and suggestions. Cached for up to 5 minutes (each computation scans every photo). */
+/** GET /api/facets — search chips and suggestions. Kept until a photo changes (each computation scans every photo; a safety net expires it after 6 hours). */
 export const facets = (request, env) => cachedResponse(request, env, "facets", FACETS_MS, () => computeFacets(env));
-export const FACETS_MS = 5 * 60_000;
+export const FACETS_MS = 6 * 60 * 60_000; // a safety net only: photo edits, uploads, questions and requests clear it
 export async function computeFacets(env) {
   const [places, tags, decades, counts] = await env.DB.batch([
     env.DB.prepare("SELECT place AS v, COUNT(*) AS n FROM photos WHERE deleted_at IS NULL AND place IS NOT NULL GROUP BY place COLLATE NOCASE ORDER BY n DESC LIMIT 300"),

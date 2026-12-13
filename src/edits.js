@@ -2,7 +2,7 @@
 // The current value of a field is its latest non-reverted edit (or, if every edit was reverted,
 // the value from before the first edit). Current values are kept on the photos row for speed.
 import { parseDate, dateSearchTerms } from "../public/js/lib/dates.js";
-import { HttpError, parseJson, placeholders, cleanMidSpec, forgetCachedJson } from "./util.js";
+import { HttpError, parseJson, placeholders, cleanMidSpec, forgetCachedJson, forgetPhotoLists } from "./util.js";
 import { answerStatements } from "./questions.js";
 import { photoEvent } from "./alertevents.js";
 import { lifeDate } from "../public/js/lib/family.js";
@@ -258,9 +258,9 @@ export async function applyPhotoEdits(env, device, ids, changes, { rateLimit = t
     groups.push([bumpRev(env.DB), ...stmts, ...materialize(env.DB, p, states, parseJson(p.provisional_json, {})), ...answerStatements(env.DB, device, p, saved), ...tagged]);
   }
   await runGroups(env.DB, groups);
-  // The search chips' counts (needs info, questions…) are kept exact, not just cached for a few minutes.
-  // The admin's "flagged for deletion" count (nudge.js) is kept for a minute; an edit may have flagged or cleared one.
-  if (groups.length) await env.DB.batch([forgetCachedJson(env.DB, "facets"), forgetCachedJson(env.DB, "flagged")]);
+  // The lists built from photos (search chips and their counts, people and their photo counts, albums, the admin's "flagged for
+  // deletion" count) are cleared here and rebuilt by the next visit, so they stay exact while being kept for hours otherwise.
+  if (groups.length) await env.DB.batch(forgetPhotoLists(env.DB));
   return count;
 }
 
@@ -294,7 +294,7 @@ export async function recomputePhotos(env, ids) {
     groups.push([bumpRev(db), ...materialize(db, p, states, {})]);
   }
   await runGroups(db, groups);
-  if (groups.length) await db.batch([forgetCachedJson(db, "facets"), forgetCachedJson(db, "flagged")]);
+  if (groups.length) await db.batch(forgetPhotoLists(db));
 }
 
 export async function recomputePeople(env, ids) {
