@@ -1,6 +1,7 @@
 // People → Map (#/people/map): the overview map of every tree, friends' families and everyone not placed yet; and
 // People → Family view (#/people/family?focus=<id>): one person's family around them. Layouts come from lib/tree.js; this file draws them as SVG, pans and
 // zooms, and shows the selected person beside the drawing.
+import { wantsPicture } from "./lib/avatars.js";
 import { state, loadPeople, loadFamily, loadCollections, api, imgUrl, personName } from "./api.js";
 import { h, clear, toast } from "./ui.js";
 import { indexLinks, parentsOf, childrenOf, partnersOf, siblingsOf, lifeDate, lifeYear } from "./lib/family.js";
@@ -98,7 +99,21 @@ export async function renderFamilyPage(view) {
 
   // ---- pan and zoom ----
   let k = 1, tx = 0, ty = 0;
-  const apply = () => world.setAttribute("transform", `translate(${tx},${ty}) scale(${k})`);
+  const apply = () => { world.setAttribute("transform", `translate(${tx},${ty}) scale(${k})`); wantPictures(); };
+  // ---- pictures: only the ones on screen, and only when big enough to see ----
+  // An SVG <image> can't be lazy-loaded by the browser, so each starts with no source (data-src) and is given one
+  // when it is in view and large enough (lib/avatars.js); below that the initials do the job.
+  let picTimer = 0;
+  function wantPictures() { clearTimeout(picTimer); picTimer = setTimeout(loadPictures, 120); }
+  function loadPictures() {
+    const r = svg.getBoundingClientRect();
+    const todo = [];
+    for (const im of svg.querySelectorAll("image[data-src]")) {
+      const b = im.getBoundingClientRect(); // all reads first, then the writes
+      if (wantsPicture(im.dataset.src, b, r)) todo.push(im);
+    }
+    for (const im of todo) { im.setAttribute("href", im.dataset.src); delete im.dataset.src; }
+  }
   function fit(b = box) {
     if (!b) return;
     const r = svg.getBoundingClientRect();
@@ -155,7 +170,7 @@ export async function renderFamilyPage(view) {
       s("text", { x: x + size / 2, y: y + size / 2 + 5, class: "av-t", "text-anchor": "middle" }, photos(id) ? initials : "?")];
     if (!p?.cover) return plain;
     // The picture over the initials; if it can't load, it goes and the initials show.
-    return [plain, s("clipPath", { id: clip }, shape), s("image", { href: imgUrl(p.cover), x, y, width: size, height: size, preserveAspectRatio: "xMidYMid slice", "clip-path": `url(#${clip})`, onerror: (e) => e.target.remove() })];
+    return [plain, s("clipPath", { id: clip }, shape), s("image", { "data-src": imgUrl(p.cover), x, y, width: size, height: size, preserveAspectRatio: "xMidYMid slice", "clip-path": `url(#${clip})`, onerror: (e) => e.target.remove() })];
   }
   /** In Select mode, a mark on everyone picked: a tick, or "0" when they have no photos (so "Show photos" can't find them). */
   const badge = (id, x, y, r) => pick.on && chosen.has(id)
@@ -264,7 +279,7 @@ export async function renderFamilyPage(view) {
       if (!cover) return [];
       const clip = `dc-${id}-${Math.round(x)}-${Math.round(y)}`;
       return [s("clipPath", { id: clip }, s("circle", { cx: x, cy: y, r: r - 0.6 })),
-        s("image", { href: imgUrl(cover), x: x - r, y: y - r, width: 2 * r, height: 2 * r, preserveAspectRatio: "xMidYMid slice", "clip-path": `url(#${clip})`, loading: "lazy", onerror: (e) => e.target.remove() }),
+        s("image", { "data-src": imgUrl(cover), x: x - r, y: y - r, width: 2 * r, height: 2 * r, preserveAspectRatio: "xMidYMid slice", "clip-path": `url(#${clip})`, onerror: (e) => e.target.remove() }),
         s("circle", { class: "ring", cx: x, cy: y, r })];
     };
     const short = (n) => (n.length > 15 ? `${n.slice(0, 14)}…` : n);
@@ -470,6 +485,7 @@ export async function renderFamilyPage(view) {
     views.set(focus ? "family" : "map");
     if (focus) state.familyLast = focus;
     if (refit) refitView();
+    wantPictures();
   }
   function refitView() {
     fit();

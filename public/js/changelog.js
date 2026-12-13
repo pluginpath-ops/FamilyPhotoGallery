@@ -2,6 +2,13 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 46, date: "2026-12-13", title: "Opening a photo and the People map use much less data",
+    items: [
+      "Opening a photo now asks for that photo's details once, not three times, and only starts loading the pictures of the next and previous photos in the background.",
+      "On the People map and the Family view, the little pictures now load only for the people on screen, and only once they are big enough to see, so a big family opens quickly without downloading hundreds of pictures first.",
+    ],
+  },
+  {
     id: 45, date: "2026-12-13", title: "Find the photos you uploaded",
     items: [
       "The filters now have “Uploaded by” so you can see just the photos you added, including those you added from your other browsers or your phone if they're linked to this one.",

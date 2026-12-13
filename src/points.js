@@ -56,11 +56,14 @@ export async function setPoint(request, env, device, photoId) {
 
 /** Points on a photo for the people on it: [{ person_id, x, y }] in the stored frame. */
 export async function photoPoints(env, photoId, peopleIds) {
-  if (!peopleIds.length) return [];
-  const { results } = await env.DB.prepare(`SELECT person_id, x, y FROM photo_points WHERE photo_id = ? AND x IS NOT NULL AND y IS NOT NULL
-    AND person_id IN (${placeholders(peopleIds.length)})`).bind(photoId, ...peopleIds).all();
-  return results;
+  const st = photoPointsStatement(env.DB, photoId, peopleIds);
+  return st ? (await st.all()).results : [];
 }
+/** The same as a statement (null when nobody is on the photo), for one db.batch. */
+export const photoPointsStatement = (db, photoId, peopleIds) => peopleIds.length
+  ? db.prepare(`SELECT person_id, x, y FROM photo_points WHERE photo_id = ? AND x IS NOT NULL AND y IS NOT NULL
+    AND person_id IN (${placeholders(peopleIds.length)})`).bind(photoId, ...peopleIds)
+  : null;
 
 /** Recompute points from their edit history (after a revert): the latest edit not reverted, else the first one's old value. */
 export async function recomputePoints(env, ids) {
