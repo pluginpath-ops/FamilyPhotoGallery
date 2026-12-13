@@ -7,6 +7,7 @@ import { renderRequests } from "./requests.js";
 import { pickName } from "./devices-page.js";
 import { renderFamilyAdmin } from "./family-import.js";
 import { renderAlertsAdmin } from "./alerts-admin.js";
+import { recheckAll, recheckCount, onScanProgress, isScanning } from "./faces.js";
 import { checkAll, onCheckProgress, isChecking, closeness, reasons, BACKFILL_SOURCES, backfillSource, setBackfillSource } from "./dupes.js";
 
 export async function renderAdminPage(root, tab = "devices") {
@@ -391,6 +392,28 @@ async function trash(body) {
     })) : h("p.muted", "The trash is empty."));
 }
 
+// Photos turned since their faces were found: look for faces again in all of them, a few at a time, in this browser.
+async function recheckCard() {
+  let n;
+  try { n = await recheckCount(); } catch { return null; }
+  const note = h("p.muted");
+  const btn = h("button.primary", { type: "button", onclick: async () => { await recheckAll(); redraw(); } });
+  const redraw = async (s = null) => {
+    if (!s) { try { n = await recheckCount(); } catch {} }
+    const running = s ? s.running : isScanning();
+    btn.disabled = running || !n;
+    btn.textContent = running ? "Re-checking…" : n ? `Re-check ${n} photo${n === 1 ? "" : "s"}` : "Nothing to re-check";
+    note.textContent = running && s ? `${s.done} of ${s.total} done${s.stop ? " (stopping…)" : ""}. Press Stop on the pill at the bottom to pause.` : "";
+  };
+  const off = onScanProgress((s) => { if (!btn.isConnected && s.running) return off(); redraw(s); }); // the page was left: stop listening
+  await redraw();
+  return h("section.card",
+    h("h2", `Re-check faces in turned photos (${n})`),
+    h("p.muted", "These photos were turned after their faces were found, which can miss faces and weaken matching. Re-checking adds missed faces and refreshes how each face is matched. Names and faces set aside stay as they are."),
+    h("p.muted", "It runs in this browser, a few photos at a time, and only while this page is open. The face finder (about 13 MB) loads once when you start, so the first photo takes about a minute. Stop any time and start again later: it carries on with the photos still flagged."),
+    h("div.row-buttons", btn), note);
+}
+
 async function settings(body) {
   const s = await api("/api/admin/settings");
   const mode = h("select", h("option", { value: "auto", selected: s.trust_mode === "auto" }, "Trust every browser that signs in"),
@@ -447,5 +470,6 @@ async function settings(body) {
       h("p.muted", "Every photo's metadata (not the image files). For a full archive with the files, run the archive script on the Mac (see README)."),
       h("div.row-buttons", h("button", { onclick: () => downloadAllMetadata("json") }, "Download JSON"), h("button", { onclick: () => downloadAllMetadata("csv") }, "Download CSV"))),
     await phoneCopiesCard(),
+    await recheckCard(),
     h("section.card", h("h2", "Search"), h("p.muted", "Only needed after restoring the database from a backup."), reindexBtn));
 }

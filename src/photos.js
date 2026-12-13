@@ -309,7 +309,7 @@ function coreFields(p, people) {
     caption: p.caption, date_text: p.date_text, date_from: p.date_from, date_to: p.date_to, date_precision: p.date_precision, date_iso: p.date_iso,
     place: p.place, city: p.city, state: p.state, country: p.country, lat: p.lat, lng: p.lng,
     people, tags: parseJson(p.tags_json, []), provisional: parseJson(p.provisional_json, {}),
-    deleted_at: p.deleted_at, delete_flagged_by: p.delete_flagged_by, uploaded_at: p.uploaded_at, batch_id: p.batch_id, faces_scanned: p.faces_scanned,
+    deleted_at: p.deleted_at, delete_flagged_by: p.delete_flagged_by, uploaded_at: p.uploaded_at, batch_id: p.batch_id, faces_scanned: p.faces_scanned, faces_scan_o: p.faces_scan_o,
     stars: p.stars || 0, downs: p.downs || 0, replaced_at: p.replaced_at,
   };
   // What the photo's own file is (the copies the site shows are always JPEG), and the HEIC it was made from, if any.
@@ -823,7 +823,7 @@ const fileColumns = (s) => ({ sha256: s.sha, orig_key: s.orig, source_key: s.sk 
 /** Statements that set the photo's file columns (plus `extra`) and mark it for face finding again. */
 function setFile(db, id, cols) {
   const keys = Object.keys(cols);
-  return db.prepare(`UPDATE photos SET ${keys.map((k) => `${k} = ?`).join(", ")}, faces_scanned = NULL, updated_at = datetime('now'),
+  return db.prepare(`UPDATE photos SET ${keys.map((k) => `${k} = ?`).join(", ")}, faces_scanned = NULL, faces_scan_o = NULL, updated_at = datetime('now'),
     rev = (SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'rev') WHERE id = ?`).bind(...keys.map((k) => cols[k]), id);
 }
 
