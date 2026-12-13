@@ -117,6 +117,11 @@ async function filters(env, device, sp) {
   if (sp.get("down") === "any") where.push("p.downs > 0");
   if (sp.get("down") === "hide") where.push("p.downs = 0");
   if (sp.get("down") === "me" && !device.viewer) { where.push("p.id IN (SELECT photo_id FROM downs WHERE who = ?)"); binds.push(whoKey(device)); }
+  // uploaded=me: photos uploaded from this browser or any browser in the same sync group (one person, as on the leaderboard).
+  if (sp.get("uploaded") === "me" && !device.viewer) {
+    where.push(`p.uploaded_by IN (SELECT ? UNION SELECT device_id FROM device_sync_members WHERE sync_id = (SELECT sync_id FROM device_sync_members WHERE device_id = ?))`);
+    binds.push(device.id, device.id);
+  }
   // when=<text>: dated within a span ("August 1993", "the 1970s"), and/or in given months of any year ("June", "summer",
   // "Christmas"): the photo's whole date range has to fall in those months, and span no more than a season.
   const when = parseWhen(sp.get("when"));
