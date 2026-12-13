@@ -1,4 +1,4 @@
-// Phone-size copies: the smaller JPEG the viewer shows first (Admin → Settings → Phone-size copies).
+// Phone-size copies: the smaller JPEG the viewer shows first (Admin → Library tools → Phone-size copies).
 // - Making them for photos that have none, or remaking ones made at an older setting: this browser downloads each
 //   display copy (2048 px, about 350 KB), shrinks it and uploads the result. Resumable; carries on while you use other pages.
 // - Trying settings out: random photos, the display copy beside a copy made at the chosen size and quality, with sizes.

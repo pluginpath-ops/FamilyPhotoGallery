@@ -208,7 +208,7 @@ export const ROUTES = {
   // One-use links in the address-confirmation message. The token is random letters and digits made by the server, checked here.
   confirmEmail: (t) => `/#/alerts/confirm?t=${linkToken(t, /^[A-Za-z0-9_-]{43}$/)}`,
   neverEmail: (t) => `/#/alerts/never?t=${linkToken(t, /^[0-9a-f]{64}\.[0-9a-f]{64}$/)}`,
-  adminTrash: () => "/#/admin/trash",
+  adminTrash: () => "/#/admin/tools?open=trash",
   // The footer links of every alert message. The token is made by the server (src/alertunsub.js) and its shape is checked here.
   unsub: (t) => `/#/alerts/unsub?t=${linkToken(t, UNSUB_TOKEN)}`,
   oneClick: (t) => `/api/alerts/public/one-click?t=${linkToken(t, UNSUB_TOKEN)}`,

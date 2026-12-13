@@ -133,7 +133,7 @@ export async function sweep(env, { dry, site, now = Date.now(), record = true } 
   return out;
 }
 
-/** The last run, as numbers (for Admin → Alerts). */
+/** The last run, as numbers (for Admin → Site settings → Alerts). */
 export async function lastRun(env) {
   try { return JSON.parse(await readSetting(env, "alerts_last_run", "null")); } catch { return null; }
 }

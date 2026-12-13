@@ -39,7 +39,7 @@ test("counts what needs the admin, and opens the most urgent tab first", async (
   env.DB.raw.prepare("UPDATE devices SET status = 'trusted' WHERE status = 'requested'").run();
   assert.equal((await adminWaiting(env)).tab, "devices");
   env.DB.raw.prepare("UPDATE devices SET status = 'trusted' WHERE id = 'u1'").run();
-  assert.deepEqual(await adminWaiting(env), { access: 0, untrusted: 0, links: 0, flagged: 2, total: 2, tab: "trash" });
+  assert.deepEqual(await adminWaiting(env), { access: 0, untrusted: 0, links: 0, flagged: 2, total: 2, tab: "tools" });
 });
 
 test("browsers waiting for trust only count when trust is manual", async () => {
@@ -90,7 +90,7 @@ test("the count route gives the full summary, admins only", async () => {
 test("summarize: the sum, and the tab order access > devices > trash", () => {
   assert.deepEqual(summarize({}), { access: 0, untrusted: 0, links: 0, flagged: 0, total: 0, tab: null });
   assert.equal(summarize({ untrusted: 1, flagged: 4 }).tab, "devices");
-  assert.equal(summarize({ flagged: 4 }).tab, "trash");
+  assert.equal(summarize({ flagged: 4 }).tab, "tools");
   assert.equal(summarize({ access: 1, untrusted: 1, flagged: 1 }).total, 3);
 });
 
@@ -116,11 +116,11 @@ test("link-me requests are counted, open the Alerts tab, and ignore hidden peopl
   const ann = d.prepare("INSERT INTO people (name) VALUES ('Ann') RETURNING id").get().id;
   const gone = d.prepare("INSERT INTO people (name, hidden) VALUES ('Gone', 1) RETURNING id").get().id;
   d.prepare("INSERT INTO alert_me_requests (sync_id, person_id) VALUES ('s1', ?), ('s2', ?)").run(ann, gone);
-  assert.deepEqual(await adminWaiting(env), { access: 0, untrusted: 0, links: 1, flagged: 0, total: 1, tab: "alerts" });
+  assert.deepEqual(await adminWaiting(env), { access: 0, untrusted: 0, links: 1, flagged: 0, total: 1, tab: "settings" });
   addPhoto(env, "a", "Pat");
-  assert.equal((await adminWaiting(env)).tab, "alerts", "ahead of the trash");
+  assert.equal((await adminWaiting(env)).tab, "settings", "ahead of the trash");
   addDevice(env, "r1", "requested");
   assert.equal((await adminWaiting(env)).tab, "access", "an access request is still first");
   assert.equal((await meInfo(env, dev(env, "adm"))).admin_waiting.links, 1);
-  assert.deepEqual(summarize({ links: 2 }), { access: 0, untrusted: 0, links: 2, flagged: 0, total: 2, tab: "alerts" });
+  assert.deepEqual(summarize({ links: 2 }), { access: 0, untrusted: 0, links: 2, flagged: 0, total: 2, tab: "settings" });
 });
