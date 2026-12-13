@@ -109,6 +109,12 @@ export function hexToF32(hex) {
   for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(hex.substr(i * 2, 2), 16);
   return new Float32Array(bytes.buffer);
 }
+/** Base64 of little-endian float32 (what /api/faces/learn sends: a third smaller than hex). */
+export function b64ToF32(b64) {
+  const bin = atob(b64), bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bytes.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Float32Array(bytes.buffer);
+}
 export function bytesToF32(bytes) {
   const u = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   return new Float32Array(u.slice().buffer);

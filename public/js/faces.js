@@ -3,7 +3,7 @@
 // boxes, 128-number descriptors and small crops. face-api and its models (~13 MB) load only when scanning.
 import { api, state, loadPeople, imgUrl, matchPeople, ApiError } from "./api.js";
 import { h, clear, toast, dialog, chipInput } from "./ui.js";
-import { fromUpright, toUpright, nearestCluster, addToCentroid, f32ToHex, hexToF32, nms, regroup } from "./lib/faces.js";
+import { fromUpright, toUpright, nearestCluster, addToCentroid, f32ToHex, hexToF32, b64ToF32, nms, regroup } from "./lib/faces.js";
 import { cropJpeg } from "./imaging.js";
 import { queueEdit } from "./saving.js";
 
@@ -240,12 +240,19 @@ export const canRegroup = () => !!(state.me?.is_admin || state.me?.status === "t
 
 export function regroupNow() {
   regrouping ||= (async () => {
-    const data = await api(`/api/faces/learn?after=${embeddingsUpTo}`);
+    // Pages by face id: no single response grows with the archive. n, the "not" pairs and the groups come with the first page.
+    let data = null, cursor = 0;
     const faces = [];
-    for (const [id, photo, status, person, cluster, score, hex] of data.faces) {
-      if (hex) { embeddings.set(id, hexToF32(hex)); embeddingsUpTo = Math.max(embeddingsUpTo, id); }
-      const emb = embeddings.get(id);
-      if (emb) faces.push({ id, photo, status, person, cluster, score, emb });
+    for (let page = 0; page < 1000; page++) {
+      const r = await api(`/api/faces/learn?after=${embeddingsUpTo}&cursor=${cursor}`);
+      data ||= r;
+      for (const [id, photo, status, person, cluster, score, b64] of r.faces) {
+        if (b64) { embeddings.set(id, b64ToF32(b64)); embeddingsUpTo = Math.max(embeddingsUpTo, id); }
+        const emb = embeddings.get(id);
+        if (emb) faces.push({ id, photo, status, person, cluster, score, emb });
+      }
+      if (!r.next) break;
+      cursor = r.next;
     }
     const not = new Map();
     for (const [f, p] of data.not) (not.get(f) || not.set(f, new Set()).get(f)).add(p);
