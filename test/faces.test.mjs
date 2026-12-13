@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { toUpright, fromUpright, nearestCluster, addToCentroid, removeFromCentroid, f32ToHex, hexToF32, nms, suggestPerson, regroup } from "../public/js/lib/faces.js";
+import { toUpright, fromUpright, nearestCluster, addToCentroid, removeFromCentroid, f32ToHex, hexToF32, b64ToF32, nms, suggestPerson, regroup } from "../public/js/lib/faces.js";
 import { orientationParts } from "../public/js/lib/jpeg.js";
 
 // Where does stored pixel (px, py) of a W×H image land after drawing it upright the way imaging.js does
@@ -96,4 +96,11 @@ test("regroup puts look-alikes with the named person, groups the rest, and keeps
   for (const g of r.groups) if (g.id === null) { g.id = next++; for (const f of assigned) if (g.faces.includes(f.id)) f.cluster = g.id; }
   const again = regroup(assigned, new Map(), new Map(r.groups.map((g) => [g.id, { person: g.person }])));
   assert.equal(again.groups.filter((g) => g.dirty).length, 0);
+});
+
+test("base64 descriptors decode to the same floats as hex", () => {
+  const v = Float32Array.from({ length: 128 }, (_, i) => Math.sin(i) * 0.7);
+  const b64 = btoa(String.fromCharCode(...new Uint8Array(v.buffer)));
+  assert.deepEqual([...b64ToF32(b64)], [...v]);
+  assert.deepEqual([...b64ToF32(b64)], [...hexToF32(f32ToHex(v))]);
 });

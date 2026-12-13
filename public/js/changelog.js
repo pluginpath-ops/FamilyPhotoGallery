@@ -2,6 +2,13 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 41, date: "2026-12-13", title: "Faster, safer face matching on big libraries",
+    items: [
+      "Learning from names now loads in small pages instead of one huge download, so it keeps working however many faces the library holds, and it sends about a third less.",
+      "The quiet check that straightens face pictures after a photo is turned no longer looks through every face each time you visit; it only looks again after something has actually been turned.",
+    ],
+  },
+  {
     id: 40, date: "2026-12-11", title: "Alerts: tags, people you follow, questions and requests",
     items: [
       "More things to choose from under Alerts (each off until you turn it on): when you're newly tagged in a photo, when someone you follow is tagged, answers to your questions and requests, and questions and requests on photos you uploaded, photos you're in, or any photo.",
