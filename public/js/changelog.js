@@ -2,6 +2,12 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 45, date: "2026-12-13", title: "Find the photos you uploaded",
+    items: [
+      "The filters now have “Uploaded by” so you can see just the photos you added, including those you added from your other browsers or your phone if they're linked to this one.",
+    ],
+  },
+  {
     id: 44, date: "2026-12-13", title: "Big galleries scroll smoothly",
     items: [
       "The gallery now only draws the photos near the screen instead of every photo in the archive, so it opens sooner, uses much less memory and stays smooth on a phone even with tens of thousands of photos.",
