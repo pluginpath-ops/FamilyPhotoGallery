@@ -91,7 +91,7 @@ const routes = [
   ["GET", /^\/api\/dupes$/, ({ env, device }) => dupes.listPairs(env, device)],
   ["POST", /^\/api\/dupes\/keep$/, ({ request, env, device }) => dupes.keepBoth(request, env, device)],
 
-  ["GET", /^\/api\/people$/, ({ request, env, url }) => people.listPeople(request, env, url), VIEW],
+  ["GET", /^\/api\/people$/, ({ request, env, url, device }) => people.listPeople(request, env, url, device), VIEW],
   ["GET", /^\/api\/people\/(\d+)\/faces$/, ({ env }, id) => people.personFaces(env, Number(id))],
   ["GET", /^\/api\/leaderboard$/, ({ env }) => people.leaderboard(env)],
   ["GET", /^\/api\/collections$/, ({ request, env }) => coll.collections(request, env), VIEW],

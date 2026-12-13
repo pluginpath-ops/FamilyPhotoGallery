@@ -8,7 +8,7 @@ import { rawJson, cacheTag, computeCached, placeholders } from "./util.js";
 import { uploadExif, viewMode, midSpec, requestAccess } from "./auth.js";
 import { adminWaiting } from "./nudge.js";
 import { answeredStatement } from "./questions.js";
-import { computePeople, PEOPLE_MS } from "./people.js";
+import { computePeople, peopleForViewers, viewerPeopleTag, PEOPLE_MS } from "./people.js";
 import { computeFacets, FACETS_MS, LIST_FORMAT } from "./photos.js";
 import { computeCollections, COLLECTIONS_MS } from "./collections.js";
 
@@ -59,6 +59,8 @@ export async function boot(env, device, url) {
   const lists = await Promise.all(LISTS.map(async ({ name, max, compute }) => {
     let row = held.get(name);
     if (!row || Date.now() - row.at >= max) row = await computeCached(env, name, () => compute(env));
+    // View-only visitors get the people list without face crops, so it has its own version tag.
+    if (device.viewer && name === "people") return { name, tag: viewerPeopleTag(row.at), value: peopleForViewers(row.value) };
     return { name, tag: cacheTag(name, row.at), value: row.value };
   }));
   const have = Object.fromEntries(names.map((n) => [n, url.searchParams.get(n)]));

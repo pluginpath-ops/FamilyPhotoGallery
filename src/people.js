@@ -1,4 +1,4 @@
-import { HttpError, json, rawJson, body, parseJson, cachedJson, cachedResponse, forgetCachedJson } from "./util.js";
+import { HttpError, json, rawJson, body, parseJson, cachedJson, cachedRow, cacheTag, tagMatches, cachedResponse, forgetCachedJson } from "./util.js";
 import { createPerson, applyPersonEdit, applyPhotoEdits, bumpRev, editStatus } from "./edits.js";
 import { requireAdmin } from "./auth.js";
 import { editPersonFamily, moveLinks } from "./family.js";
@@ -10,9 +10,24 @@ import { VERIFIED_NAMES } from "./sync.js";
  * photo's people; a safety net expires it after 6 hours). Adding, renaming, merging or removing a person, any photo edit
  * and naming faces clear it, and ?fresh=1 recomputes it.
  */
-export async function listPeople(request, env, url) {
+export async function listPeople(request, env, url, device) {
   const fresh = url?.searchParams.get("fresh") === "1";
+  if (device?.viewer) { // view-only visitors get the list without face-crop pictures (see forViewers), under a tag of their own
+    const { at, value } = await cachedRow(env, "people", fresh ? 0 : PEOPLE_MS, () => computePeople(env));
+    const tag = viewerPeopleTag(at);
+    if (tagMatches(request?.headers.get("if-none-match"), tag)) return new Response(null, { status: 304, headers: { etag: tag, "cache-control": "no-store" } });
+    return rawJson(peopleForViewers(value), { etag: tag });
+  }
   return cachedResponse(request, env, "people", fresh ? 0 : PEOPLE_MS, () => computePeople(env));
+}
+export const viewerPeopleTag = (at) => cacheTag("people-view", at);
+/**
+ * The people list as view-only visitors get it: the same, but a person's picture is never a face crop (`f/…`, part of the
+ * face tools), only a photo's normal thumbnail (`thumb`) or nothing (their initial is shown), and `thumb` itself is left out.
+ */
+export function peopleForViewers(value) {
+  const rows = parseJson(value, []);
+  return JSON.stringify(rows.map(({ thumb, cover, ...rest }) => ({ ...rest, cover: cover && !cover.startsWith("f/") ? cover : thumb || null })));
 }
 export const PEOPLE_MS = 6 * 60 * 60_000; // a safety net only: the edits that change the list clear it (see forgetPhotoLists in util.js)
 export async function computePeople(env) {
@@ -24,7 +39,9 @@ export async function computePeople(env) {
         (SELECT f.crop_key FROM faces f JOIN photos p3 ON p3.id = f.photo_id AND p3.deleted_at IS NULL
           WHERE f.person_id = pe.id AND f.status = 'named' ORDER BY f.score DESC LIMIT 1),
         (SELECT p2.thumb_key FROM photo_people pp2 JOIN photos p2 ON p2.id = pp2.photo_id
-          WHERE pp2.person_id = pe.id AND p2.deleted_at IS NULL ORDER BY pp2.pos, p2.date_from LIMIT 1)) AS cover
+          WHERE pp2.person_id = pe.id AND p2.deleted_at IS NULL ORDER BY pp2.pos, p2.date_from LIMIT 1)) AS cover,
+      (SELECT p2.thumb_key FROM photo_people pp2 JOIN photos p2 ON p2.id = pp2.photo_id
+        WHERE pp2.person_id = pe.id AND p2.deleted_at IS NULL ORDER BY pp2.pos, p2.date_from LIMIT 1) AS thumb
     FROM people pe
     LEFT JOIN photo_people pp ON pp.person_id = pe.id
     LEFT JOIN photos p ON p.id = pp.photo_id AND p.deleted_at IS NULL
