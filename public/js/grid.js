@@ -5,6 +5,7 @@ import { thumbUrl } from "./api.js";
 import { decadeOf } from "./lib/dates.js";
 import { shuffleSeed } from "./news.js";
 import { uploadSection } from "./lib/uploadbatches.js";
+import { clampAspect, justifyRows, stack, entryAt, visibleRange, bufferFor } from "./lib/windowing.js";
 
 // Compact row from the API: [id, thumbHash, thumbW, thumbH, dateFrom, dateTo, uploadedDay, flags, sortKey, place, peopleCount, asked, batchId]
 // (asked: the details someone asked about, "date,people", or null)
@@ -96,10 +97,17 @@ export class Grid {
     this.anchor = null; // the last photo picked, for shift-click ranges
     this.drag = null;
     this.dragJustEnded = false;
-    this.rowEls = new Map(); // photo id -> row element
-    this.io = new IntersectionObserver((entries) => {
-      for (const e of entries) if (e.isIntersecting) { this.fill(e.target); this.io.unobserve(e.target); }
-    }, { rootMargin: "1200px 0px" });
+    // Windowed: the layout of every row is worked out up front (cheap, pure maths), but only the headings and rows near
+    // the viewport are real elements. `entries` is the whole stack (headings and rows); `mounted` maps entry index -> element.
+    this.entries = [];
+    this.tops = [];
+    this.heights = [];
+    this.entryOf = new Map(); // photo id -> index of its row entry
+    this.secEntry = new Map(); // section key -> index of its heading entry (or first row)
+    this.mounted = new Map();
+    this.raf = 0;
+    this.onScroll = () => { if (!this.raf) this.raf = requestAnimationFrame(() => { this.raf = 0; this.update(); }); };
+    window.addEventListener("scroll", this.onScroll, { passive: true });
     let w = 0;
     this.ro = new ResizeObserver(() => {
       const nw = this.el.clientWidth;
@@ -108,7 +116,7 @@ export class Grid {
     this.ro.observe(this.el);
   }
 
-  destroy() { this.io.disconnect(); this.ro.disconnect(); }
+  destroy() { window.removeEventListener("scroll", this.onScroll); cancelAnimationFrame(this.raf); this.endDrag(); this.ro.disconnect(); }
 
   setData(rows, sort) {
     this.sort = sort;
@@ -137,47 +145,134 @@ export class Grid {
     return out;
   }
 
+  /** Viewport y of the top of the grid. */
+  gridTop() { return this.el.getBoundingClientRect().top; }
+
+  /** Heights of the section headings (they depend on the fonts and the theme, so measure real ones, not guess). */
+  measureHeads(sections) {
+    const probe = (sec, first) => {
+      const el = this.head(sec, first);
+      el.style.cssText = "position:absolute;visibility:hidden;left:0;right:0;top:0";
+      this.el.append(el);
+      const hgt = Math.ceil(el.getBoundingClientRect().height + (parseFloat(getComputedStyle(el).marginTop) || 0));
+      el.remove();
+      return hgt;
+    };
+    const cache = {};
+    return (sec, first) => {
+      const k = (sec.label === null ? "n" : this.sort === "upload" || this.sort === "added" ? "u" : "d") + (first ? "1" : "0");
+      return (cache[k] ??= probe({ ...sec, label: sec.label === null ? null : "Xy", rows: [] }, first));
+    };
+  }
+
+  /** A section heading element. */
+  head(sec, first) {
+    // Shuffled: one section with no heading (just "Select all" while selecting).
+    return sec.label === null
+      ? h("div.sec-head", { "data-key": sec.key }, h("span.spacer"), h("button.link", { type: "button", onclick: () => this.selectAll(sec.rows) }, "Select all"))
+      : h(`${this.sort === "upload" || this.sort === "added" ? "div.sec-head.upload-div" : "div.sec-head"}${first ? ".first" : ""}`, { "data-key": sec.key },
+        h("h2", sec.label), h("span.count", `${sec.rows.length}`),
+        this.selecting ? h("button.link", { type: "button", onclick: () => this.selectAll(sec.rows) }, "Select all") : null);
+  }
+
   /** Re-render; with keepAnchor, keep the photo at the top of the viewport in place. */
   render(keepAnchor = true) {
     let anchor = null, offset = 0;
-    if (keepAnchor) {
-      const top = [...this.el.querySelectorAll(".row")].find((r) => r.getBoundingClientRect().bottom > 60);
-      if (top) { anchor = Number(top.dataset.first); offset = top.getBoundingClientRect().top; }
+    if (keepAnchor && this.entries.length) {
+      const g = this.gridTop();
+      for (let i = entryAt(this.tops, this.heights, 60 - g); i < this.entries.length; i++) {
+        if (this.entries[i].rows) { anchor = this.entries[i].rows[0][R.id]; offset = g + this.tops[i]; break; }
+      }
     }
-    this.io.disconnect();
-    this.rowEls.clear();
+    for (const el of this.mounted.values()) el.remove();
+    this.mounted.clear();
     const W = this.el.clientWidth || window.innerWidth;
     // Phones: rows about half the screen width tall, so a row holds at most two landscape photos or three portrait ones.
     const target = W < 600 ? W * 0.52 : W < 1100 ? 170 : 210;
-    const frag = document.createDocumentFragment();
-    for (const sec of this.sections()) {
-      // Shuffled: one section with no heading (just "Select all" while selecting).
-      const header = sec.label === null
-        ? (this.selecting ? h("div.sec-head", { "data-key": sec.key }, h("span.spacer"), h("button.link", { type: "button", onclick: () => this.selectAll(sec.rows) }, "Select all")) : null)
-        : h(this.sort === "upload" || this.sort === "added" ? "div.sec-head.upload-div" : "div.sec-head", { "data-key": sec.key },
-          h("h2", sec.label), h("span.count", `${sec.rows.length}`),
-          this.selecting ? h("button.link", { type: "button", onclick: () => this.selectAll(sec.rows) }, "Select all") : null);
-      const body = h("div.sec-body");
-      for (const line of layout(sec.rows, W, target)) {
-        const row = h("div.row", { style: { height: `${line.height}px` } });
-        row.items = line.items;
-        row.dataset.first = line.items[0].row[R.id];
-        for (const it of line.items) this.rowEls.set(it.row[R.id], row);
-        body.append(row);
-        this.io.observe(row);
+    const sections = this.sections();
+    const headH = this.measureHeads(sections);
+    const entries = [];
+    this.entryOf.clear();
+    this.secEntry.clear();
+    sections.forEach((sec, si) => {
+      const first = si === 0;
+      const hasHead = sec.label !== null || this.selecting;
+      this.secEntry.set(sec.key, entries.length);
+      if (hasHead) entries.push({ head: sec, first, height: headH(sec, first), measured: false });
+      const lines = justifyRows(sec.rows.map((r) => clampAspect(r[R.w], r[R.h])), W, target, GAP);
+      for (const line of lines) {
+        const rows = sec.rows.slice(line.start, line.end);
+        for (const r of rows) this.entryOf.set(r[R.id], entries.length);
+        entries.push({ rows, widths: line.widths, height: line.height + GAP, rowHeight: line.height });
       }
-      frag.append(h("section.sec", { id: `sec-${sec.key}` }, header, body));
+    });
+    this.entries = entries;
+    this.heights = entries.map((e) => e.height);
+    this.restack();
+    this.empty?.remove();
+    this.empty = null;
+    if (!this.rows.length) { this.empty = h("p.empty", this.emptyText); this.el.append(this.empty); }
+    if (anchor !== null && this.entryOf.has(anchor)) {
+      window.scrollBy(0, this.gridTop() + this.tops[this.entryOf.get(anchor)] - offset);
     }
-    clear(this.el, frag);
-    if (!this.rows.length) this.el.append(h("p.empty", this.emptyText));
-    if (anchor !== null && this.rowEls.has(anchor)) {
-      const r = this.rowEls.get(anchor);
-      window.scrollBy(0, r.getBoundingClientRect().top - offset);
+    this.update();
+  }
+
+  restack() {
+    const { tops, total } = stack(this.heights);
+    this.tops = tops;
+    this.el.style.height = total ? `${total}px` : "";
+  }
+
+  /** Mount the entries near the viewport and release the rest (a tile and its image are dropped once well off-screen). */
+  update() {
+    const n = this.entries.length;
+    if (!n) return;
+    const g = this.gridTop();
+    const buf = bufferFor(window.innerHeight);
+    const [a, b] = visibleRange(this.tops, this.heights, -g - buf, -g + window.innerHeight + buf);
+    // A touch drag keeps listening on the tile it started on, so while one runs nothing is released.
+    if (!this.drag?.touch) for (const [i, el] of this.mounted) if (i < a || i >= b) { el.remove(); this.mounted.delete(i); }
+    let low = Infinity;
+    for (const i of this.mounted.keys()) if (i < low) low = i;
+    const before = document.createDocumentFragment(), after = document.createDocumentFragment();
+    for (let i = a; i < b; i++) {
+      if (this.mounted.has(i)) continue;
+      const el = this.build(i);
+      this.mounted.set(i, el);
+      (i < low ? before : after).append(el);
+    }
+    this.el.prepend(before);
+    this.el.append(after);
+    // A heading that wrapped onto more lines than the sample: use its real height and shift everything below.
+    let moved = false;
+    for (const [i, el] of this.mounted) {
+      const e = this.entries[i];
+      if (!e.head || e.measured) continue;
+      e.measured = true;
+      const real = Math.ceil(el.getBoundingClientRect().height + (parseFloat(getComputedStyle(el).marginTop) || 0));
+      if (real !== e.height) { e.height = real; this.heights[i] = real; moved = true; }
+    }
+    if (moved) {
+      const at = entryAt(this.tops, this.heights, 60 - g), was = this.tops[at];
+      this.restack();
+      for (const [i, el] of this.mounted) el.style.top = `${this.tops[i]}px`;
+      window.scrollBy(0, this.tops[at] - was);
+      this.update();
     }
   }
 
-  fill(row) {
-    clear(row, row.items.map(({ row: r, width }) => this.tile(r, width)));
+  build(i) {
+    const e = this.entries[i];
+    if (e.head) {
+      const el = this.head(e.head, e.first);
+      el.style.top = `${this.tops[i]}px`;
+      el.id = `sec-${e.head.key}`;
+      return el;
+    }
+    const el = h("div.row", { style: { top: `${this.tops[i]}px`, height: `${e.rowHeight}px` } });
+    e.rows.forEach((r, k) => el.append(this.tile(r, e.widths[k])));
+    return el;
   }
 
   tile(r, width) {
@@ -292,7 +387,9 @@ export class Grid {
     if (!this.drag) return;
     cancelAnimationFrame(this.drag.raf);
     this.anchor = this.drag.cur;
+    const touch = this.drag.touch;
     this.drag = null;
+    if (touch) this.update(); // release the tiles kept for the drag
   }
 
   /** Set every photo from `fromId` to `toId` (in grid order) to `on`, on top of the selection `base`. */
@@ -352,44 +449,17 @@ export class Grid {
   /** Scroll to a photo, outlining `mark` (e.g. the one a "near" list is centred on). */
   scrollToPhoto(id, mark = id) {
     this.mark = mark;
-    const row = this.rowEls.get(id);
-    if (!row) return;
-    this.fill(row);
-    window.scrollTo({ top: row.getBoundingClientRect().top + window.scrollY - window.innerHeight / 3 });
+    const i = this.entryOf.get(id);
+    if (i === undefined) return;
+    for (const el of this.mounted.values()) el.remove(); // so the outline shows on a tile that is already up
+    this.mounted.clear();
+    window.scrollTo({ top: this.gridTop() + window.scrollY + this.tops[i] - window.innerHeight / 3 });
+    this.update();
   }
 
   scrollToSection(key) {
-    const el = this.el.querySelector(`#sec-${CSS.escape(key)}`);
-    if (el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 110, behavior: "smooth" });
+    const i = this.secEntry.get(key);
+    if (i === undefined) return;
+    window.scrollTo({ top: this.gridTop() + window.scrollY + this.tops[i] - 110, behavior: "smooth" });
   }
-}
-
-/** Greedy justified layout: fill rows to the container width at roughly the target height. */
-function layout(rows, W, target) {
-  const lines = [];
-  let cur = [], sum = 0;
-  for (const r of rows) {
-    const aspect = Math.min(Math.max(r[R.w] / r[R.h], 0.4), 3.5);
-    cur.push({ row: r, aspect });
-    sum += aspect;
-    const width = sum * target + GAP * (cur.length - 1);
-    if (width >= W) {
-      const height = (W - GAP * (cur.length - 1)) / sum;
-      lines.push(finish(cur, height, W));
-      cur = []; sum = 0;
-    }
-  }
-  if (cur.length) lines.push(finish(cur, target, null));
-  return lines;
-}
-
-function finish(items, height, W) {
-  let used = 0;
-  const out = items.map((it, i) => {
-    let width = Math.floor(it.aspect * height);
-    if (W && i === items.length - 1) width = W - used - GAP * i; // absorb rounding in the last tile
-    used += width;
-    return { row: it.row, width };
-  });
-  return { height: Math.round(height), items: out };
 }
