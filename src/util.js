@@ -55,15 +55,29 @@ export function cleanMidSpec(edge, quality) {
 export async function cachedRow(env, key, maxAgeMs, compute) {
   const row = await env.DB.prepare("SELECT at, value FROM cached WHERE key = ?").bind(key).first().catch(() => null);
   if (row && Date.now() - row.at < maxAgeMs) return row;
-  return storeCached(env, key, await compute());
+  return computeCached(env, key, compute);
 }
-/** Keep a freshly computed answer (see cachedRow); gives { at, value }. */
-export async function storeCached(env, key, value) {
+/**
+ * Compute an answer and keep it (see cachedRow); gives { at, value }. Answers are cleared by the edits that change them
+ * and otherwise kept for hours, so one that was being worked out while an edit landed must not be kept: the site's
+ * revision (bumped by every edit, in the same batch as the change) is read first, and the answer is only stored if it
+ * is still the same afterwards. It is still returned to the caller; the next request just works it out again.
+ */
+export async function computeCached(env, key, compute) {
+  const rev = await env.DB.prepare("SELECT value FROM settings WHERE key = 'rev'").first().catch(() => null);
+  return storeCached(env, key, await compute(), rev?.value ?? null);
+}
+/** Keep a freshly computed answer (see cachedRow); gives { at, value }. With `rev`, only if the site's revision is still that. */
+export async function storeCached(env, key, value, rev) {
   const at = Date.now();
-  await env.DB.prepare("INSERT INTO cached (key, at, value) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET at = excluded.at, value = excluded.value")
-    .bind(key, at, value).run().catch(() => {});
+  const guarded = rev !== undefined && rev !== null;
+  const guard = guarded ? "(SELECT value FROM settings WHERE key = 'rev') = ?4" : "true"; // (a WHERE is needed before ON CONFLICT)
+  await env.DB.prepare(`INSERT INTO cached (key, at, value) SELECT ?1, ?2, ?3 WHERE ${guard} ON CONFLICT(key) DO UPDATE SET at = excluded.at, value = excluded.value`)
+    .bind(...(guarded ? [key, at, value, rev] : [key, at, value])).run().catch(() => {});
   return { at, value };
 }
+/** Statements that drop the cached lists built from photos: search chips, the admin's flagged count, people and their photo counts, albums. */
+export const forgetPhotoLists = (db) => ["facets", "flagged", "people", "collections"].map((k) => forgetCachedJson(db, k));
 export const cachedJson = async (env, key, maxAgeMs, compute) => (await cachedRow(env, key, maxAgeMs, compute)).value;
 
 /** The version of a cached answer, as an ETag: it changes when the answer is recomputed or cleared. */
