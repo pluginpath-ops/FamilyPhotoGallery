@@ -403,7 +403,7 @@ export async function getPhoto(env, device, id) {
   };
   if (device.is_admin) Object.assign(out, { original_filename: p.original_filename, raw_filename: p.raw_filename, source: parseJson(p.source_json, null), scanned_at: p.scanned_at });
   // View-only visitors don't see who edited what, or unconfirmed suggestions.
-  if (device.viewer) Object.assign(out, { history: [], provisional: {}, dupes: [], faces: faceOutlines(out.faces), faces_scanned: undefined });
+  if (device.viewer) Object.assign(out, { history: [], provisional: {}, dupes: [], faces: faceOutlines(out.faces), faces_scanned: undefined, faces_scan_o: undefined });
   return json(out);
 }
 

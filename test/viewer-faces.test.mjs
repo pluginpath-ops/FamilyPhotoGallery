@@ -73,7 +73,7 @@ test("a photo gives a viewer only the named faces, with just where, who and a nu
   for (const f of photo.faces) assert.deepEqual(Object.keys(f).sort(), [...FACE_KEYS].sort());
   assert.deepEqual(photo.faces.map((f) => f.name), ["Ann", "Bo"]);
   assert.ok(photo.faces.every((f) => !/^\d+$/.test(String(f.id)))); // not the database id
-  assert.ok(!("faces_scanned" in photo));
+  assert.ok(!("faces_scanned" in photo) && !("faces_scan_o" in photo));
   assert.deepEqual(photo.people.map((x) => x.name), ["Ann", "Bo"]);
   assert.equal(photo.place, "Paris");
   // a signed-in member still gets the full picture
@@ -86,7 +86,7 @@ test("a signed-in member still gets the full face rows", async () => {
   const photo = await (await get(env, "/api/photos/1", { cookie })).json();
   assert.equal(photo.faces.length, 3);
   assert.ok(photo.faces.every((f) => f.crop_key && f.status));
-  assert.ok("faces_scanned" in photo);
+  assert.ok("faces_scanned" in photo && "faces_scan_o" in photo);
 });
 
 test("people: viewers get an allow-listed row and a photo thumbnail instead of a face crop, in /api/people and in boot", async () => {
