@@ -94,17 +94,27 @@ export async function saveFaces(request, env, device, photoId) {
 // ---------- re-cutting face crops after a rotation ----------
 const STALE = "f.crop_key IS NOT NULL AND f.crop_o IS NOT p.orientation AND p.deleted_at IS NULL";
 
-/** GET /api/faces/recrop — photos whose face crops show it the way it stood before a rotation: { remaining, photos: [[id, display_key, orientation, [[face, x, y, w, h]]]] }. */
+/**
+ * GET /api/faces/recrop — photos whose face crops show it the way it stood before a rotation: { remaining, photos: [[id, display_key, orientation, [[face, x, y, w, h]]]] }.
+ * Triggers (migration 0030) bump settings.recrop_n whenever something could make a crop stale; recrop_clean_n is the value at
+ * which a full look last found nothing. While they match, this answers from two settings rows and reads no faces.
+ */
 export async function recropTodo(env, device) {
   requireUploader(device);
-  const [list, n] = await env.DB.batch([
-    env.DB.prepare(`SELECT json_group_array(json_array(p.id, p.display_key, p.orientation,
+  const st = await env.DB.prepare("SELECT (SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'recrop_n') AS n, (SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'recrop_clean_n') AS clean").first();
+  if (st.n === st.clean) return json({ remaining: 0, photos: [] });
+  const list = await env.DB.prepare(`SELECT json_group_array(json_array(p.id, p.display_key, p.orientation,
         (SELECT json_group_array(json_array(f.id, f.x, f.y, f.w, f.h)) FROM faces f WHERE f.photo_id = p.id AND ${STALE}))) AS j
-      FROM (SELECT DISTINCT f.photo_id AS id FROM faces f JOIN photos p ON p.id = f.photo_id WHERE ${STALE} LIMIT 20) t JOIN photos p ON p.id = t.id`),
-    env.DB.prepare(`SELECT COUNT(DISTINCT f.photo_id) AS n FROM faces f JOIN photos p ON p.id = f.photo_id WHERE ${STALE}`),
-  ]);
-  const photos = JSON.parse(list.results[0].j).map(([id, d, o, faces]) => [id, d, o, typeof faces === "string" ? JSON.parse(faces) : faces]);
-  return json({ remaining: n.results[0].n, photos });
+      FROM (SELECT DISTINCT f.photo_id AS id FROM faces f JOIN photos p ON p.id = f.photo_id WHERE ${STALE} LIMIT 20) t JOIN photos p ON p.id = t.id`).first();
+  const photos = JSON.parse(list.j).map(([id, d, o, faces]) => [id, d, o, typeof faces === "string" ? JSON.parse(faces) : faces]);
+  if (!photos.length) {
+    // Nothing to fix as of recrop_n = st.n; anything that bumped it since keeps the next check honest (MAX: never go back).
+    await env.DB.prepare("UPDATE settings SET value = CAST(MAX(CAST(value AS INTEGER), ?) AS TEXT) WHERE key = 'recrop_clean_n'").bind(st.n).run();
+    return json({ remaining: 0, photos });
+  }
+  let remaining = photos.length;
+  if (photos.length === 20) remaining = (await env.DB.prepare(`SELECT COUNT(DISTINCT f.photo_id) AS n FROM faces f JOIN photos p ON p.id = f.photo_id WHERE ${STALE}`).first()).n;
+  return json({ remaining, photos });
 }
 
 /**
@@ -280,21 +290,32 @@ export async function splitFaces(request, env, device) {
   return json({ ok: true });
 }
 
+const LEARN_PAGE = 2000;
+const b64 = (u8) => { let s = ""; for (let i = 0; i < u8.length; i += 0x2000) s += String.fromCharCode(...u8.subarray(i, i + 0x2000)); return btoa(s); };
+
 /**
- * GET /api/faces/learn?after=N — what a browser needs to regroup the faces: every face on a live photo as
- * [id, photo, status, person, group, score, descriptor hex (only for ids above `after`; descriptors never change)],
- * the "not this person" pairs, and the current groups' names.
+ * GET /api/faces/learn?after=N&cursor=C&limit=L — what a browser needs to regroup the faces, one page at a time (by face id,
+ * so no response grows with the archive). Each page: { faces: [[id, photo, status, person, group, score, descriptor base64
+ * (only for ids above `after`; descriptors never change)]], next } where `next` is the cursor for the following page, or null
+ * after the last. The first page (no cursor) also carries n, the "not this person" pairs and the current groups, so the
+ * numbers a client works from are read once, before any face is.
  */
 export async function learnData(env, url) {
   const after = Number(url.searchParams.get("after")) || 0;
+  const cursor = Number(url.searchParams.get("cursor")) || 0;
+  const limit = Math.min(Math.max(Number(url.searchParams.get("limit")) || LEARN_PAGE, 1), LEARN_PAGE);
+  const first = cursor === 0;
   const [f, nots, cl, n] = await env.DB.batch([
-    env.DB.prepare(`SELECT json_group_array(json_array(f.id, f.photo_id, f.status, f.person_id, f.cluster_id, round(f.score, 3),
-      CASE WHEN f.id > ? THEN lower(hex(f.embedding)) END)) AS j FROM faces f JOIN photos p ON p.id = f.photo_id AND p.deleted_at IS NULL`).bind(after),
-    env.DB.prepare("SELECT json_group_array(json_array(face_id, person_id)) AS j FROM face_not"),
-    env.DB.prepare("SELECT json_group_array(json_array(id, person_id)) AS j FROM face_clusters"),
+    env.DB.prepare(`SELECT f.id, f.photo_id, f.status, f.person_id, f.cluster_id, round(f.score, 3) AS score, CASE WHEN f.id > ? THEN f.embedding END AS emb
+      FROM faces f JOIN photos p ON p.id = f.photo_id AND p.deleted_at IS NULL WHERE f.id > ? ORDER BY f.id LIMIT ?`).bind(after, cursor, limit + 1),
+    env.DB.prepare(first ? "SELECT json_group_array(json_array(face_id, person_id)) AS j FROM face_not" : "SELECT '[]' AS j"),
+    env.DB.prepare(first ? "SELECT json_group_array(json_array(id, person_id)) AS j FROM face_clusters" : "SELECT '[]' AS j"),
     env.DB.prepare("SELECT value FROM settings WHERE key = 'faces_n'"),
   ]);
-  return rawJson(`{"n":${Number(n.results[0].value)},"faces":${f.results[0].j},"not":${nots.results[0].j},"clusters":${cl.results[0].j}}`);
+  const rows = f.results, more = rows.length > limit;
+  if (more) rows.length = limit;
+  const faces = rows.map((r) => `[${r.id},${r.photo_id},${JSON.stringify(r.status)},${r.person_id ?? "null"},${r.cluster_id ?? "null"},${r.score ?? "null"},${r.emb ? `"${b64(new Uint8Array(r.emb))}"` : "null"}]`);
+  return rawJson(`{"n":${Number(n.results[0].value)},"faces":[${faces.join(",")}],"next":${more ? rows[rows.length - 1].id : "null"},"not":${nots.results[0].j},"clusters":${cl.results[0].j}}`);
 }
 
 /**

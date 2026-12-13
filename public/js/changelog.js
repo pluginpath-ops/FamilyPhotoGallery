@@ -2,10 +2,17 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
-    id: 41, date: "2026-12-13", title: "The gallery opens faster",
+    id: 42, date: "2026-12-13", title: "The gallery opens faster",
     items: [
       "The photo list is now kept on your phone or computer, so opening the gallery no longer downloads every photo's details again. Only what changed since your last visit is fetched, which matters most as the archive grows.",
       "Signing out removes it, and it is never shared between people or devices.",
+    ],
+  },
+  {
+    id: 41, date: "2026-12-13", title: "Faster, safer face matching on big libraries",
+    items: [
+      "Learning from names now loads in small pages instead of one huge download, so it keeps working however many faces the library holds, and it sends about a third less.",
+      "The quiet check that straightens face pictures after a photo is turned no longer looks through every face each time you visit; it only looks again after something has actually been turned.",
     ],
   },
   {
