@@ -349,7 +349,7 @@ npm run local-copy -- ~/Downloads/copy.sql
 npm run dev:copy
 ```
 
-Keep the export out of the repository: it's the family's data (`*.ged` files are git-ignored too). The copy lives in `.wrangler/test-copy`, apart from `npm run dev`'s data; its search index starts empty (Admin → Settings & export → Rebuild search index).
+Keep the export out of the repository: it's the family's data (`*.ged` files are git-ignored too). The copy lives in `.wrangler/test-copy`, apart from `npm run dev`'s data; its search index starts empty (Admin → Library tools → Rebuild search index).
 
 How it's built:
 
