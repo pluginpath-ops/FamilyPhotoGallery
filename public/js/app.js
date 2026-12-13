@@ -26,6 +26,7 @@ import { shareDialog } from "./share.js";
 import { clearShared } from "./lib/sharing.js";
 import { savedSort, saveSort } from "./lib/sortpref.js";
 import { NONE, withTotal, waitingHref, waitingLabel, waitingTitle } from "./lib/waiting.js";
+import { shouldPing } from "./lib/visits.js";
 import { watchViewport } from "./viewport.js";
 
 const app = $("#app");
@@ -612,11 +613,12 @@ function renderSelBar(selected) {
     } }, icon("trash"), h("span", "Delete")));
 }
 
-// A real visit (the page opened, or its tab brought back to the front) is told to the server, which alone cancels email alerts
-// about what you already saw. Background requests never count. At most one every 5 minutes.
+// A real visit is told to the server, which alone cancels email alerts about what you already saw: a visible tab that is opened,
+// brought to the front, or navigated to the gallery, People, Albums, Alerts or Admin (lib/visits.js). Background requests and an
+// idle tab never count, and neither does passing through Upload or My devices. At most one every 5 minutes.
 let lastVisitPing = 0;
 function visitPing() {
-  if (!state.me || state.me.viewer || document.visibilityState !== "visible" || Date.now() - lastVisitPing < 300_000) return;
+  if (!state.me || !shouldPing({ visible: document.visibilityState === "visible", viewer: state.me.viewer, path: route().path, now: Date.now(), last: lastVisitPing })) return;
   lastVisitPing = Date.now();
   api("/api/visit", { method: "POST", quiet: true }).catch(() => {});
 }
@@ -696,6 +698,7 @@ function onRoute() {
   if (!state.me) return;
   const { path, params } = route();
   noteNewest(state.facets.latest_id); // keeps this visit going
+  visitPing(); // going to Alerts or the gallery is a real visit (only when this tab is showing)
   if (path === "/" && params.get("newer")) caughtUp(state.facets.latest_id); // looking at the new ones
   updateDots();
   document.querySelectorAll("[data-nav]").forEach((a) => a.classList.toggle("active",

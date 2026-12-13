@@ -33,9 +33,9 @@ export async function renderAdminPage(root, tab = "devices") {
   } catch (e) { clear(body, h("p.error", e.message)); }
 }
 
-// The red numbers on the tabs that hold something waiting: Access requests (people asking in), Devices (browsers
+// The red numbers on the tabs that hold something waiting: Access requests (people asking in), Alerts (people asking to be linked to a person), Devices (browsers
 // waiting for trust, when trust is manual) and Trash (photos flagged for deletion). Kept in step with the Admin button.
-const WAITING_TABS = { access: ["access", "Waiting for an answer"], devices: ["untrusted", "Waiting for you to trust them"], trash: ["flagged", "Flagged for deletion"] };
+const WAITING_TABS = { access: ["access", "Waiting for an answer"], devices: ["untrusted", "Waiting for you to trust them"], alerts: ["links", "Asking to be linked to a person"], trash: ["flagged", "Flagged for deletion"] };
 function tabBadge(k) {
   const [key, title] = WAITING_TABS[k] || [];
   const n = key && state.me.admin_waiting?.[key];
@@ -50,7 +50,7 @@ window.addEventListener("admin-waiting-changed", () => {
 });
 /** Ask the server what is waiting for the admin now, and let the Admin button and tab badges follow. */
 async function fetchWaiting() {
-  try { const { waiting } = await api("/api/admin/access/count", { quiet: true }); window.dispatchEvent(new CustomEvent("admin-waiting", { detail: { access: waiting.access, untrusted: waiting.untrusted, flagged: waiting.flagged } })); } catch {}
+  try { const { waiting } = await api("/api/admin/access/count", { quiet: true }); window.dispatchEvent(new CustomEvent("admin-waiting", { detail: { access: waiting.access, untrusted: waiting.untrusted, flagged: waiting.flagged, links: waiting.links } })); } catch {}
 }
 
 /** Duplicates for browsers that can upload but aren't admins: the same page, without the other admin tabs. */

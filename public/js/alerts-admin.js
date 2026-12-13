@@ -113,6 +113,7 @@ const providerLabel = (p) => ({ cloudflare: "Cloudflare Email Service", resend: 
 /** People without a confirmed email who asked to be linked to a person ("this is me"): approve or deny. Nothing here is an address. */
 async function linkRequests(again) {
   const { requests } = await api("/api/admin/alerts/links");
+  window.dispatchEvent(new CustomEvent("admin-waiting", { detail: { links: requests.length } })); // the red badge and the Alerts tab follow this list
   if (!requests.length) return null;
   const decide = async (r, action) => { try { await api(`/api/admin/alerts/links/${r.id}`, { method: "POST", body: { action } }); toast(action === "approve" ? "Linked" : "Denied"); again(); } catch (e) { toast(e.message, { error: true }); } };
   return h("section.card", h("h2", `Waiting to be linked to a person (${requests.length})`),

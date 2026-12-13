@@ -2,6 +2,13 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 45, date: "2026-12-13", title: "Alerts: tidier badges and fewer pointless clears",
+    items: [
+      "Admins: when someone asks to be linked to a person, the red number on Admin (More on a phone) and the Alerts tab now count it, and tapping it takes you straight there.",
+      "An email alert is now only cancelled when you open the gallery, People, Albums, Alerts or an Admin page. A tab left open in the background, or a quick look at Upload, no longer counts as a visit.",
+    ],
+  },
+  {
     id: 44, date: "2026-12-13", title: "Big galleries scroll smoothly",
     items: [
       "The gallery now only draws the photos near the screen instead of every photo in the archive, so it opens sooner, uses much less memory and stays smooth on a phone even with tens of thousands of photos.",
