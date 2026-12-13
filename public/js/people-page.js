@@ -5,7 +5,7 @@ import { peopleViews } from "./family-page.js";
 import { indexLinks, parentsOf, childrenOf, siblingsOf } from "./lib/family.js";
 import { h, clear, dialog, toast, confirmDialog, chipInput } from "./ui.js";
 import { nameLikeness, possibleDuplicates } from "./lib/names.js";
-import { reviewGroup, scanAll, onScanProgress, regroupNow, canRegroup, choosePicture } from "./faces.js";
+import { reviewGroup, scanAll, onScanProgress, regroupNow, canRegroup, choosePicture, recheckAll } from "./faces.js";
 import { groupsSection, groupDialog } from "./collections.js";
 
 export async function renderPeoplePage(root) {
@@ -76,7 +76,12 @@ export async function drawFaces(el, onNamed, { batch = null } = {}) {
     ? h("p.muted", `${data.unscanned} photo${data.unscanned === 1 ? " hasn't" : "s haven't"} been checked for faces yet. `,
         h("button.link", { type: "button", onclick: () => scanAll() }, "Find faces now"), " (runs in this browser; keep the tab open)")
     : null;
-  if (!data.groups.length) { clear(el, scanNote, batch ? h("p.muted", "No faces left to name in this upload.") : null); return; }
+  const recheckNote = data.recheck && canScan && !batch
+    ? h("p.muted", `${data.recheck} photo${data.recheck === 1 ? " was" : "s were"} turned since faces were found in them. `,
+        h("button.link", { type: "button", onclick: async () => { if (await recheckAll()) { await loadPeople({ fresh: true }); onNamed(); drawFaces(el, onNamed, { batch }); } } }, "Re-check faces"),
+        " (about a minute the first time; keep the tab open)")
+    : null;
+  if (!data.groups.length) { clear(el, scanNote, recheckNote, batch ? h("p.muted", "No faces left to name in this upload.") : null); return; }
   let all = false;
   const list = h("div.group-grid");
   const more = h("button.link", { type: "button", onclick: () => { all = true; render(); } });
@@ -96,7 +101,7 @@ export async function drawFaces(el, onNamed, { batch = null } = {}) {
   render();
   clear(el, h("div.sec-title", h("h2", batch ? "Who's in this upload?" : "Faces to name"),
     h("small.muted", batch ? "Faces found in these photos, grouped by likeness. Name a group once and the person is added to every photo in it (and to earlier photos with the same unnamed face)."
-      : "Similar faces are grouped. Name a group once and the person is added to all those photos.")), scanNote, list, more);
+      : "Similar faces are grouped. Name a group once and the person is added to all those photos.")), scanNote, recheckNote, list, more);
 }
 
 /** Who has helped most (every browser signed in under one name counts together). */

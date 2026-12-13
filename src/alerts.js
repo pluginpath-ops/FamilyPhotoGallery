@@ -1,4 +1,4 @@
-// Admin → Alerts: the site-wide switch, the mail status, and "Send a test". Nothing here sends to a family member:
+// Admin → Site settings → Alerts: the site-wide switch, the mail status, and "Send a test". Nothing here sends to a family member:
 // the only message is the admin's own test, to an address the admin types (never stored, never logged, never returned).
 import { HttpError, json, body } from "./util.js";
 import { requireAdmin, siteSetting, forgetSetting } from "./auth.js";

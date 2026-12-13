@@ -268,7 +268,7 @@ test("admin news: flagged photos, requests waiting over 7 days, new browsers in 
   assert.match(text, /1 photo is flagged for deletion/);
   assert.match(text, /1 new browser signed in/);
   assert.match(text, /1 access request has been waiting more than 7 days/);
-  assert.match(text, new RegExp(`${BASE}/#/admin/trash`));
+  assert.match(text, new RegExp(`${BASE}/#/admin/tools\\?open=trash`));
   assert.match(text, new RegExp(`${BASE}/#/admin/access`));
   assert.equal(db(env).prepare("SELECT last_alert_at FROM alert_state WHERE sync_id = ?").get(notAdmin.sync).last_alert_at, null); // not an admin: nothing
   assert.equal(db(env).prepare("SELECT COUNT(*) AS n FROM alert_state WHERE last_alert_at IS NOT NULL").get().n, 1);

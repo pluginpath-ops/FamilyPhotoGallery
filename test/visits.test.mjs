@@ -7,7 +7,7 @@ import { withTotal, waitingHref } from "../public/js/lib/waiting.js";
 const base = { visible: true, viewer: false, path: "/alerts", now: 1_000_000, last: 0 };
 
 test("a visible tab on Alerts or the gallery counts as a visit", () => {
-  for (const path of ["/", "/alerts", "/people", "/people/map", "/albums", "/admin/access", "/admin/alerts"]) assert.equal(shouldPing({ ...base, path }), true, path);
+  for (const path of ["/", "/alerts", "/people", "/people/map", "/albums", "/admin/access", "/admin/settings"]) assert.equal(shouldPing({ ...base, path }), true, path);
 });
 
 test("an idle background tab never clears anything", () => {
@@ -26,10 +26,10 @@ test("at most one ask every 5 minutes", () => {
   assert.equal(shouldPing({ ...base, last: base.now - 300_000 }), true);
 });
 
-test("the page's waiting sum includes link requests and points at the Alerts tab", () => {
+test("the page's waiting sum includes link requests and points at the Alerts section of Site settings", () => {
   const w = withTotal({ links: 2, flagged: 1 });
-  assert.deepEqual(w, { access: 0, untrusted: 0, links: 2, flagged: 1, total: 3, tab: "alerts" });
-  assert.equal(waitingHref(w), "#/admin/alerts");
+  assert.deepEqual(w, { access: 0, untrusted: 0, links: 2, flagged: 1, total: 3, tab: "settings" });
+  assert.equal(waitingHref(w), "#/admin/settings?open=alerts");
   assert.equal(withTotal({ access: 1, links: 2 }).tab, "access");
-  assert.equal(withTotal({ flagged: 1 }).tab, "trash");
+  assert.equal(withTotal({ flagged: 1 }).tab, "tools");
 });

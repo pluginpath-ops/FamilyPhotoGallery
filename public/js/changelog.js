@@ -2,6 +2,23 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 49, date: "2026-12-13", title: "Admin: Library tools, and Site settings on its own",
+    items: [
+      "Admins: the long “Settings & export” page is now two tabs. Site settings holds the settings, with Sharing and Alerts folded inside it (the red number for people asking to be linked to a person now sits on Site settings and opens Alerts). Library tools gathers the jobs for the whole library: Duplicates, Trash, phone-size copies, re-checking faces, export and the search index, with a count on each folded line and jump links at the top.",
+      "The red number for photos flagged for deletion is now on Library tools and opens Trash. Old Admin addresses for Duplicates, Trash, Sharing and Alerts no longer work: use the new tabs.",
+    ],
+  },
+  {
+    id: 48, date: "2026-12-13", title: "Re-check faces, and bring back faces set aside",
+    items: [
+      "A photo that was turned after its faces were found now says so in its details, with a “Re-check faces” button. The People page shows how many photos need it. It only runs when you tap it, and the first time takes about a minute while the face finder loads.",
+      "Re-checking finds faces that were missed and refreshes how each face is matched, since a sideways photo gives a worse result. Names and faces you set aside stay exactly as they are.",
+      "Admins: Settings & export has a tool to re-check every turned photo, a few at a time, with a count first. Stop it any time and start again later: it carries on with the photos still to do.",
+      "Select photos and tap Faces to re-check many at once, including photos never checked for faces.",
+      "“Set-aside faces…” on a photo, or Faces → Bring back set-aside faces on a selection, undoes “Not a face / ignore”.",
+    ],
+  },
+  {
     id: 47, date: "2026-12-13", title: "Alerts: tidier badges and fewer pointless clears",
     items: [
       "Admins: when someone asks to be linked to a person, the red number on Admin (More on a phone) and the Alerts tab now count it, and tapping it takes you straight there.",

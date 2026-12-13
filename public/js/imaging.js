@@ -9,7 +9,7 @@ const QUALITY = 0.82;        // display copy (and face crops)
 const THUMB_QUALITY = 0.7;   // grid thumbnails: about 52 KB instead of 69 KB at 0.82, no visible difference at grid size.
                              // Appearance fingerprints are taken from the thumbnail before it's compressed, so this doesn't touch them.
 // Phone-size copy (what the viewer shows first): a site setting, 1024 px at quality 0.75 (about 100 KB) unless the
-// admin changed it in Admin → Settings → Phone-size copies.
+// admin changed it in Admin → Library tools → Phone-size copies.
 export const midSpec = () => ({ edge: 1024, quality: 0.75, ...(state.me?.mid || {}) });
 
 export async function sha256Hex(data) {

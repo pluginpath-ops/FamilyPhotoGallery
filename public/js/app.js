@@ -11,7 +11,7 @@ import { Grid, R } from "./grid.js";
 import { parseWhen } from "./lib/dates.js";
 import { Lightbox } from "./lightbox.js";
 import { bulkEdit, rotateMany } from "./editor.js";
-import { fixCrops } from "./faces.js";
+import { fixCrops, redetect, restoreFacesNow } from "./faces.js";
 import { flushAll, sendLeftovers } from "./saving.js";
 import { rowFacts, photoFacts, countsDelta } from "./lib/pending.js";
 import { downloadZip, downloadFiles } from "./download.js";
@@ -563,6 +563,16 @@ async function rotateSelected(list) {
   } finally { rotating = false; poll(); }
 }
 
+/** Faces for the selected photos: look again (adds missed faces, keeps names) or bring back faces set aside. */
+async function facesSelected(list) {
+  const n = list.length;
+  const how = await dialog(`Faces in ${n} photo${n === 1 ? "" : "s"}`,
+    h("p.muted", "Looking again only adds faces that were missed (for example in a photo that was sideways). Names, confirmed faces and faces set aside stay as they are."),
+    [{ label: "Cancel", value: false }, { label: "Bring back set-aside faces", value: "restore" }, { label: "Look for faces again", value: "again", primary: true }]);
+  if (how === "again") { if (await redetect(list)) poll(); }
+  if (how === "restore") { if (await restoreFacesNow({ photos: list })) poll(); }
+}
+
 function renderSelBar(selected) {
   if (!grid?.selecting) { selBar.hidden = true; if (toolsEl) toolsEl.hidden = false; document.body.classList.remove("has-selbar"); return; }
   selBar.hidden = false;
@@ -585,6 +595,7 @@ function renderSelBar(selected) {
     } }, icon("down"), h("span", "Nobody needs")),
     state.me.viewer ? null : h("button", { type: "button", disabled: none, onclick: async () => { if (await addToAlbumDialog(ids())) { grid.setSelecting(false); poll(); } } }, icon("album"), h("span", "Album")),
     state.me.can_upload || state.me.is_admin ? h("button", { type: "button", disabled: none, title: "Rotate these", onclick: () => rotateSelected(ids()) }, icon("rotr"), h("span", "Rotate")) : null,
+    state.me.can_upload || state.me.is_admin ? h("button", { type: "button", disabled: none, title: "Look for faces again, or bring back faces set aside", onclick: () => facesSelected(ids()) }, icon("people"), h("span", "Faces")) : null,
     !state.me.viewer && route().params.get("album") ? h("button", { type: "button", disabled: none, onclick: async () => {
       const n = selected.size;
       try {

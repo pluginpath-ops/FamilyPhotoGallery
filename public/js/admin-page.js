@@ -1,4 +1,4 @@
-// Admin: devices (trust, revert, block, uploads), edit log, possible duplicates, trash, settings and exports.
+// Admin: devices (trust, revert, block, uploads), edit log, sharing, site settings, and Library tools (duplicates, trash, copies, face re-check, export).
 import { api, state, thumbUrl, imgUrl, untilDone } from "./api.js";
 import { h, clear, toast, confirmDialog, dialog, timeAgo, fmtBytes } from "./ui.js";
 import { downloadAllMetadata } from "./download.js";
@@ -7,15 +7,18 @@ import { renderRequests } from "./requests.js";
 import { pickName } from "./devices-page.js";
 import { renderFamilyAdmin } from "./family-import.js";
 import { renderAlertsAdmin } from "./alerts-admin.js";
+import { recheckAll, recheckCount, onScanProgress, isScanning } from "./faces.js";
+import { ADMIN_TABS, adminRoute, adminHref } from "./lib/admin-tabs.js";
 import { checkAll, onCheckProgress, isChecking, closeness, reasons, BACKFILL_SOURCES, backfillSource, setBackfillSource } from "./dupes.js";
 
-export async function renderAdminPage(root, tab = "devices") {
+export async function renderAdminPage(root, name = "devices") {
+  const { tab, open } = adminRoute(name, new URLSearchParams(location.hash.split("?")[1] || "").get("open"));
   if (!state.me.is_admin) return clear(root, h("div.page", h("h1", "Admin"), h("p.muted", "This browser isn't an admin."), h("a", { href: "#/more/admin" }, "Make it one")));
-  const tabs = [["devices", "Devices"], ["access", "Access requests"], ["edits", "Edit log"], ["sharing", "Sharing"], ["requests", "Requests"], ["dupes", "Duplicates"], ["family", "Family tree"], ["alerts", "Alerts"], ["trash", "Trash"], ["settings", "Settings & export"], ["me", "My settings"]];
+  const tabs = ADMIN_TABS;
   const body = h("div.admin-body", h("p.muted", "Loading…"));
   clear(root, h("div.page.wide",
     h("h1", "Admin"),
-    h("nav.subtabs", tabs.map(([k, label]) => h(`a${k === tab ? ".active" : ""}`, { href: k === "me" ? "#/more" : `#/admin/${k}`, "data-tab": k }, label, tabBadge(k)))),
+    h("nav.subtabs", tabs.map(([k, label]) => h(`a${k === tab ? ".active" : ""}`, { href: adminHref(k), "data-tab": k }, label, tabBadge(k)))),
     body));
   root.querySelector(".subtabs a.active")?.scrollIntoView({ inline: "center", block: "nearest" }); // on a phone the open tab may be off to the side
   fetchWaiting(); // the counts may have changed since the page loaded (and the tab badges follow them)
@@ -23,19 +26,16 @@ export async function renderAdminPage(root, tab = "devices") {
     if (tab === "devices") await devices(body);
     else if (tab === "access") await accessRequests(body);
     else if (tab === "edits") await edits(body);
-    else if (tab === "trash") await trash(body);
-    else if (tab === "sharing") await sharing(body);
-    else if (tab === "dupes") await duplicates(body);
     else if (tab === "requests") await renderRequests(body);
     else if (tab === "family") await renderFamilyAdmin(body);
-    else if (tab === "alerts") await renderAlertsAdmin(body);
-    else await settings(body);
+    else if (tab === "tools") await tools(body, open);
+    else await settings(body, open);
   } catch (e) { clear(body, h("p.error", e.message)); }
 }
 
 // The red numbers on the tabs that hold something waiting: Access requests (people asking in), Alerts (people asking to be linked to a person), Devices (browsers
-// waiting for trust, when trust is manual) and Trash (photos flagged for deletion). Kept in step with the Admin button.
-const WAITING_TABS = { access: ["access", "Waiting for an answer"], devices: ["untrusted", "Waiting for you to trust them"], alerts: ["links", "Asking to be linked to a person"], trash: ["flagged", "Flagged for deletion"] };
+// waiting for trust, when trust is manual) and Library tools (photos flagged for deletion, in its Trash). Kept in step with the Admin button.
+const WAITING_TABS = { access: ["access", "Waiting for an answer"], devices: ["untrusted", "Waiting for you to trust them"], settings: ["links", "Asking to be linked to a person (Alerts)"], tools: ["flagged", "Photos flagged for deletion (see Trash)"] };
 function tabBadge(k) {
   const [key, title] = WAITING_TABS[k] || [];
   const n = key && state.me.admin_waiting?.[key];
@@ -250,7 +250,7 @@ async function edits(body) {
       }, "Revert") : null)])) : h("p.muted", "No edits yet."));
 }
 
-async function sharing(body) {
+async function sharing(body, onData) {
   const [s, links] = await Promise.all([api("/api/admin/settings"), api("/api/admin/shares")]);
   const mode = h("select",
     h("option", { value: "link", selected: s.view_mode !== "public" }, "Only people with the family password or a share link"),
@@ -272,9 +272,10 @@ async function sharing(body) {
     } catch (e) { toast(e.message, { error: true }); }
   });
   const active = links.filter((l) => !l.revoked_at);
+  onData?.(active.length);
   const revoke = async (l) => {
     if (!(await confirmDialog("Turn off this link?", `Made by ${l.author_name || l.device_name || "someone"}${l.label ? ` for “${l.label}”` : ""}. Anyone using it loses access within a minute.`, "Turn off", true))) return;
-    try { await api(`/api/shares/${l.id}/revoke`, { method: "POST" }); toast("Link turned off"); sharing(body); } catch (e) { toast(e.message, { error: true }); }
+    try { await api(`/api/shares/${l.id}/revoke`, { method: "POST" }); toast("Link turned off"); sharing(body, onData); } catch (e) { toast(e.message, { error: true }); }
   };
   clear(body,
     h("section.card", h("h2", "Who can view the photos"), mode, note),
@@ -294,9 +295,10 @@ async function sharing(body) {
 }
 
 // Pairs of photos that look alike (lib/phash.js): keep both, or delete one (an ordinary delete: it goes to the trash).
-async function duplicates(body) {
+async function duplicates(body, onData) {
   const r = await api("/api/dupes");
-  const again = () => duplicates(body).catch((e) => clear(body, h("p.error", e.message)));
+  onData?.(r);
+  const again = () => duplicates(body, onData).catch((e) => clear(body, h("p.error", e.message)));
   let off = null;
   const watch = () => { off?.(); off = onCheckProgress((s) => { if (!s.running) { off(); again(); } }); };
   if (isChecking()) watch();
@@ -367,8 +369,9 @@ async function duplicates(body) {
     r.kept ? h("p.muted", `${r.kept} pair${r.kept === 1 ? "" : "s"} marked “keep both”.`) : null);
 }
 
-async function trash(body) {
+async function trash(body, onData) {
   const { photos } = await api("/api/photos?trash=1&sort=added");
+  onData?.(photos);
   fetchWaiting();
   clear(body,
     h("p.muted", "Photos people deleted (hidden) or flagged (still visible). Restore them, or delete them permanently."),
@@ -378,20 +381,42 @@ async function trash(body) {
         h("a", { href: `#/?photo=${id}&trash=1` }, h("img", { src: thumbUrl(hash), alt: "", loading: "lazy" })),
         h("small", flags & 4 ? "In trash" : "Flagged"),
         h("div",
-          h("button", { onclick: async () => { await api(`/api/admin/photos/${id}/restore`, { method: "POST" }); toast("Restored"); trash(body); } }, flags & 4 ? "Restore" : "Keep"),
+          h("button", { onclick: async () => { await api(`/api/admin/photos/${id}/restore`, { method: "POST" }); toast("Restored"); trash(body, onData); } }, flags & 4 ? "Restore" : "Keep"),
           flags & 4 ? h("button.danger", {
             onclick: async () => {
               if (!(await confirmDialog("Delete permanently?", "The photo and its files are erased from storage. This can't be undone.", "Delete forever", true))) return;
-              try { await api(`/api/admin/photos/${id}/purge`, { method: "POST", body: { confirm: true } }); toast("Deleted permanently"); trash(body); }
+              try { await api(`/api/admin/photos/${id}/purge`, { method: "POST", body: { confirm: true } }); toast("Deleted permanently"); trash(body, onData); }
               catch (e) { toast(e.message, { error: true }); }
             },
           }, "Delete forever") : h("button.danger", {
-            onclick: async () => { await api(`/api/photos/${id}/edit`, { method: "POST", body: { deleted: { value: true } } }); toast("Moved to trash"); trash(body); },
+            onclick: async () => { await api(`/api/photos/${id}/edit`, { method: "POST", body: { deleted: { value: true } } }); toast("Moved to trash"); trash(body, onData); },
           }, "Move to trash")));
     })) : h("p.muted", "The trash is empty."));
 }
 
-async function settings(body) {
+// Photos turned since their faces were found: look for faces again in all of them, a few at a time, in this browser.
+async function recheckCard() {
+  let n;
+  try { n = await recheckCount(); } catch { return null; }
+  const note = h("p.muted");
+  const btn = h("button.primary", { type: "button", onclick: async () => { await recheckAll(); redraw(); } });
+  const redraw = async (s = null) => {
+    if (!s) { try { n = await recheckCount(); } catch {} }
+    const running = s ? s.running : isScanning();
+    btn.disabled = running || !n;
+    btn.textContent = running ? "Re-checking…" : n ? `Re-check ${n} photo${n === 1 ? "" : "s"}` : "Nothing to re-check";
+    note.textContent = running && s ? `${s.done} of ${s.total} done${s.stop ? " (stopping…)" : ""}. Press Stop on the pill at the bottom to pause.` : "";
+  };
+  const off = onScanProgress((s) => { if (!btn.isConnected && s.running) return off(); redraw(s); }); // the page was left: stop listening
+  await redraw();
+  return h("section.card",
+    h("h2", `Re-check faces in turned photos (${n})`),
+    h("p.muted", "These photos were turned after their faces were found, which can miss faces and weaken matching. Re-checking adds missed faces and refreshes how each face is matched. Names and faces set aside stay as they are."),
+    h("p.muted", "It runs in this browser, a few photos at a time, and only while this page is open. The face finder (about 13 MB) loads once when you start, so the first photo takes about a minute. Stop any time and start again later: it carries on with the photos still flagged."),
+    h("div.row-buttons", btn), note);
+}
+
+async function settings(body, open) {
   const s = await api("/api/admin/settings");
   const mode = h("select", h("option", { value: "auto", selected: s.trust_mode === "auto" }, "Trust every browser that signs in"),
     h("option", { value: "manual", selected: s.trust_mode === "manual" }, "New browsers' edits are provisional until I trust them"));
@@ -425,6 +450,28 @@ async function settings(body) {
     : "For scanned prints and slides: the camera's date and location are ignored, because they describe the scan, not the photo.");
   const uploadExif = choice("upload_exif", [["use", "Fill in date and place from the camera"], ["ignore", "Ignore the camera's date and location (scans)"]], (v) => { state.me.upload_exif = v; explainExif(v); });
   explainExif(s.upload_exif);
+  const sharingS = section(open, "sharing", "Sharing", "Who can view the photos, and the view-only links.");
+  const alertsS = section(open, "alerts", "Alerts", "Email alerts: the switch, mail status, previews, and requests to be linked.");
+  clear(body,
+    h("section.card", h("h2", "Warm-up mode"), warm, warmNote,
+      h("p.muted", "Either way, this Admin page (devices, settings, trash, sharing, undoing edits) still needs the admin password.")),
+    h("section.card", h("h2", "New browsers"), mode),
+    h("section.card", h("h2", "Who can upload"), uploadMode, h("p.muted", "Admin browsers can always upload. Anyone who can upload can also rotate photos and run face finding.")),
+    h("section.card", h("h2", "Camera date and location on upload"), uploadExif, exifNote),
+    h("nav.tool-jump", jump("settings", "sharing", "Sharing", sharingS.d), jump("settings", "alerts", "Alerts", alertsS.d)),
+    sharingS.d, alertsS.d);
+  if (open) body.querySelector(`[data-section="${open}"]`)?.scrollIntoView({ block: "start" });
+  const asking = state.me.admin_waiting?.links;
+  if (asking) alertsS.count.append(h("span.count-badge", { title: "Asking to be linked to a person" }, asking));
+  await Promise.all([
+    sharing(sharingS.inner, (n) => { sharingS.count.textContent = `· ${n} active link${n === 1 ? "" : "s"}`; }).catch((e) => clear(sharingS.inner, h("p.error", e.message))),
+    renderAlertsAdmin(alertsS.inner).catch((e) => clear(alertsS.inner, h("p.error", e.message))),
+  ]);
+}
+
+// Library tools: the batch and maintenance jobs, together. Each shows what it does, how much there is to do, and its button.
+// Duplicates and Trash are long lists, so they fold away (their count stays on the line); the jump links at the top open them.
+async function tools(body, open) {
   const reindexBtn = h("button", {
     onclick: async () => {
       let after = 0, n = 0;
@@ -437,15 +484,32 @@ async function settings(body) {
       reindexBtn.textContent = `Rebuilt ${n} search entries`;
     },
   }, "Rebuild search index");
-  clear(body,
-    h("section.card", h("h2", "Warm-up mode"), warm, warmNote,
-      h("p.muted", "Either way, this Admin page (devices, settings, trash, sharing, undoing edits) still needs the admin password.")),
-    h("section.card", h("h2", "New browsers"), mode),
-    h("section.card", h("h2", "Who can upload"), uploadMode, h("p.muted", "Admin browsers can always upload. Anyone who can upload can also rotate photos and run face finding.")),
-    h("section.card", h("h2", "Camera date and location on upload"), uploadExif, exifNote),
-    h("section.card", h("h2", "Export all metadata"),
+  const exportCard = h("section.card", h("h2", "Export all metadata"),
       h("p.muted", "Every photo's metadata (not the image files). For a full archive with the files, run the archive script on the Mac (see README)."),
-      h("div.row-buttons", h("button", { onclick: () => downloadAllMetadata("json") }, "Download JSON"), h("button", { onclick: () => downloadAllMetadata("csv") }, "Download CSV"))),
-    await phoneCopiesCard(),
-    h("section.card", h("h2", "Search"), h("p.muted", "Only needed after restoring the database from a backup."), reindexBtn));
+      h("div.row-buttons", h("button", { onclick: () => downloadAllMetadata("json") }, "Download JSON"), h("button", { onclick: () => downloadAllMetadata("csv") }, "Download CSV")));
+  const searchCard = h("section.card", h("h2", "Search"), h("p.muted", "Only needed after restoring the database from a backup."), reindexBtn);
+  const dupes = section(open, "dupes", "Duplicates", "Photos that look alike: keep both, or delete one.");
+  const trashS = section(open, "trash", "Trash", "Photos people deleted or flagged: restore, or delete for good.");
+  const phone = await phoneCopiesCard(), faces = await recheckCard();
+  const cards = [["copies", "Phone-size copies", phone], ["faces", "Re-check faces", faces], ["export", "Export", exportCard], ["search", "Search index", searchCard]];
+  clear(body,
+    h("p.muted", "Jobs for the whole library. Most run in this browser while the page is open."),
+    h("nav.tool-jump", jump("tools", "dupes", "Duplicates", dupes.d), jump("tools", "trash", "Trash", trashS.d), ...cards.filter((c) => c[2]).map(([k, label, el]) => jump("tools", k, label, el))),
+    dupes.d, trashS.d, ...cards.map((c) => c[2]).filter(Boolean));
+  if (open) body.querySelector(`[data-section="${open}"]`)?.scrollIntoView({ block: "start" });
+  await Promise.all([
+    duplicates(dupes.inner, (r) => { dupes.count.textContent = `· ${r.open ? `${r.open} pair${r.open === 1 ? "" : "s"} to look at` : "none"}${r.unchecked ? `, ${r.unchecked} not checked yet` : ""}`; }).catch((e) => clear(dupes.inner, h("p.error", e.message))),
+    trash(trashS.inner, (photos) => { trashS.count.textContent = `· ${photos.length ? `${photos.length} photo${photos.length === 1 ? "" : "s"}` : "empty"}`; }).catch((e) => clear(trashS.inner, h("p.error", e.message))),
+  ]);
 }
+
+
+// A folding section inside an admin tab (open when the address says ?open=<key>), and a jump link to one.
+function section(open, key, title, blurb) {
+  const count = h("span.tool-count");
+  const inner = h("div.tool-body", h("p.muted", "Loading…"));
+  const d = h("details.tool-section", { "data-section": key }, h("summary", h("strong", title), " ", count, h("small.muted", blurb)), inner);
+  d.open = open === key;
+  return { d, inner, count };
+}
+function jump(tab, key, label, el) { return h("a", { href: adminHref(tab, key), onclick: (e) => { e.preventDefault(); if (el.matches("details")) el.open = true; el.scrollIntoView({ block: "start", behavior: "smooth" }); } }, label); }
