@@ -1,4 +1,4 @@
-import { HttpError, json, rawJson, body, parseJson, placeholders, randomId, cleanMidSpec, cachedResponse, forgetCachedJson } from "./util.js";
+import { HttpError, json, rawJson, body, parseJson, placeholders, randomId, cleanMidSpec, cachedResponse, cachedRow, computeCached, forgetCachedJson } from "./util.js";
 import { requireUploader, requireAdmin, canView, uploadExif, midSpec } from "./auth.js";
 import { buildFtsQuery, applyPhotoEdits, ftsStatements, bumpRev, currentValue } from "./edits.js";
 import { buildHeader, pointRegion } from "./metadata.js";
@@ -228,10 +228,17 @@ export async function uploadBatches(request, env, device) {
   const rev = await getRev(env);
   const etag = `W/"ub1-${rev}-${!!device.viewer}"`;
   if (request.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers: { etag } });
-  const { results } = await env.DB.prepare(`SELECT p.batch_id AS id, MIN(p.uploaded_at) AS at, MIN(d.name) AS who
-    FROM photos p LEFT JOIN devices d ON d.id = p.uploaded_by WHERE p.batch_id IS NOT NULL GROUP BY p.batch_id`).all();
+  // The grouped scan reads about two rows per photo, so it is kept (table `cached`) with the rev it was made at: the first browser
+  // after an edit works it out, the rest read one row. (Not cleared by any edit: a stale rev is simply not used.)
+  const compute = async () => {
+    const { results } = await env.DB.prepare(`SELECT p.batch_id AS id, MIN(p.uploaded_at) AS at, MIN(d.name) AS who
+      FROM photos p LEFT JOIN devices d ON d.id = p.uploaded_by WHERE p.batch_id IS NOT NULL GROUP BY p.batch_id`).all();
+    return JSON.stringify({ rev, rows: results.map((r) => [r.id, r.at, r.who || null]) });
+  };
+  let kept = JSON.parse((await cachedRow(env, "upload-batches", 6 * 3600_000, compute)).value);
+  if (String(kept.rev) !== String(rev)) kept = JSON.parse((await computeCached(env, "upload-batches", compute)).value);
   const batches = {};
-  for (const r of results) batches[r.id] = [r.at, device.viewer ? null : r.who || null];
+  for (const [id, at, who] of kept.rows) batches[id] = [at, device.viewer ? null : who];
   return json({ batches }, { headers: { etag, "cache-control": "private, no-cache" } });
 }
 
