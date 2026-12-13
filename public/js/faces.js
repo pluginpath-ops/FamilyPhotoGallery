@@ -3,7 +3,7 @@
 // boxes, 128-number descriptors and small crops. face-api and its models (~13 MB) load only when scanning.
 import { api, state, loadPeople, imgUrl, matchPeople, ApiError } from "./api.js";
 import { h, clear, toast, dialog, chipInput } from "./ui.js";
-import { fromUpright, toUpright, nearestCluster, addToCentroid, f32ToHex, hexToF32, b64ToF32, nms, regroup, newFaces } from "./lib/faces.js";
+import { fromUpright, toUpright, nearestCluster, addToCentroid, f32ToHex, hexToF32, b64ToF32, nms, regroup, matchFaces } from "./lib/faces.js";
 import { cropJpeg } from "./imaging.js";
 import { queueEdit } from "./saving.js";
 
@@ -76,9 +76,9 @@ export function findFacesIn(id, displayBytes, orientation) {
 }
 
 /**
- * Scan one photo ([id, display_key, orientation]); returns the number of faces found. With `existing` (the boxes already on
- * the photo, in the stored frame) it is looking again: faces on top of one already there are left out, so nothing the family
- * did is touched, and only new ones are added.
+ * Scan one photo ([id, display_key, orientation]); returns the number of new faces found. With `existing` (the faces already on
+ * the photo: boxes in the stored frame, with their status) it is looking again: faces set aside stay out, and the server
+ * keeps names and refreshes the descriptor and crop of the faces it recognises (see saveFaces in src/faces.js).
  */
 async function scanPhoto(faceapi, clusters, [id, displayKey, orientation], existing = null) {
   const again = !!existing;
@@ -93,8 +93,8 @@ async function scanPhoto(faceapi, clusters, [id, displayKey, orientation], exist
     let found = await detect(faceapi, bmp);
     if (again) {
       const stored = found.map((f) => ({ f, ...fromUpright({ x: f.x / bmp.width, y: f.y / bmp.height, w: f.w / bmp.width, h: f.h / bmp.height }, orientation) }));
-      const keep = new Set(newFaces(stored, existing));
-      found = stored.filter((s) => keep.has(s)).map((s) => s.f);
+      const m = matchFaces(stored, existing); // null: new; -1: a duplicate; else the face it is
+      found = stored.filter((_, i) => m[i] === null || (m[i] >= 0 && existing[m[i]].status !== "rejected")).map((s) => s.f);
     }
     const faces = [];
     for (const f of found) {
@@ -113,12 +113,13 @@ async function scanPhoto(faceapi, clusters, [id, displayKey, orientation], exist
     }
     // Keep the local groups in step so later photos in this run match faces found earlier.
     r.clusters.forEach((cid, i) => {
-      if (cid === null) return; // looking again: already there
+      if (cid === null) return; // looking again: left out
       const c = clusters.find((x) => x.id === cid);
       if (c) { c.centroid = addToCentroid(c.centroid, c.count, faces[i].desc); c.count++; }
       else clusters.push({ id: cid, count: 1, person: null, centroid: Float32Array.from(faces[i].desc) });
     });
-    return faces.length;
+    if (again) scan.updated += r.updated || 0;
+    return again ? r.added : faces.length;
   } finally { bmp.close?.(); if (!again) fresh.delete(id); }
 }
 
@@ -170,7 +171,7 @@ export function fixCrops() {
 export const freshLeft = () => fresh.size;
 
 // ---------- the scan queue (one per tab) ----------
-const scan = { running: false, stop: false, done: 0, total: 0, faces: 0, failed: 0 };
+const scan = { running: false, stop: false, done: 0, total: 0, faces: 0, updated: 0, failed: 0 };
 const scanListeners = new Set();
 export const onScanProgress = (fn) => (scanListeners.add(fn), () => scanListeners.delete(fn));
 let pill = null;
@@ -193,7 +194,7 @@ export const isScanning = () => scan.running;
 export async function scanAll() {
   if (scan.running) { scan.again = true; return; }
   if (!(state.me?.can_upload || state.me?.is_admin)) return;
-  Object.assign(scan, { running: true, stop: false, again: false, done: 0, total: 0, faces: 0, failed: 0 });
+  Object.assign(scan, { running: true, stop: false, again: false, done: 0, total: 0, faces: 0, updated: 0, failed: 0 });
   emit();
   try {
     const faceapi = await loadFaceApi();
@@ -242,13 +243,14 @@ export async function scanAll() {
 
 /**
  * Look for faces again in these photos (also ones never scanned): the scan runs on the photo as it stands now (turned the
- * way it is shown), and only faces not already on it are added. Named, confirmed and set-aside faces are left as they
- * are. New faces join the groups like a first scan. Resolves { photos, added } or null if the finder is busy.
+ * way it is shown). New faces are added and join the groups like a first scan; faces already there get a fresh descriptor
+ * and crop (the old ones may come from a sideways scan) but keep their names; set-aside faces stay set aside.
+ * Only runs when asked (the face finder is ~13 MB). Resolves { photos, added, updated } or null if the finder is busy.
  */
 export async function redetect(ids) {
   if (!(state.me?.can_upload || state.me?.is_admin)) return null;
   if (scan.running) { toast("The face finder is busy. Try again when it has finished.", { error: true }); return null; }
-  Object.assign(scan, { running: true, stop: false, again: false, done: 0, total: ids.length, faces: 0, failed: 0 });
+  Object.assign(scan, { running: true, stop: false, again: false, done: 0, total: ids.length, faces: 0, updated: 0, failed: 0 });
   emit();
   try {
     const faceapi = await loadFaceApi();
@@ -258,15 +260,15 @@ export async function redetect(ids) {
       const rows = await api(`/api/faces/photos?ids=${ids.slice(i, i + 20).join(",")}`);
       for (const [id, displayKey, orientation, , boxes] of rows) {
         if (scan.stop) break;
-        try { scan.faces += await scanPhoto(faceapi, clusters, [id, displayKey, orientation], boxes.map(([x, y, w, h]) => ({ x, y, w, h }))); }
+        try { scan.faces += await scanPhoto(faceapi, clusters, [id, displayKey, orientation], boxes.map(([x, y, w, h, status]) => ({ x, y, w, h, status }))); }
         catch (e) { scan.failed++; console.warn(`Looking again failed for photo ${id}:`, e); }
         scan.done++;
         emit();
       }
     }
     const n = scan.faces, done = scan.done;
-    toast(`${scan.stop ? "Stopped" : "Looked again"} in ${done} photo${done === 1 ? "" : "s"}: ${n ? `${n} new face${n === 1 ? "" : "s"} found` : "no new faces"}${scan.failed ? `, ${scan.failed} failed` : ""}`);
-    return { photos: done, added: n };
+    toast(`${scan.stop ? "Stopped" : "Looked again"} in ${done} photo${done === 1 ? "" : "s"}: ${n ? `${n} new face${n === 1 ? "" : "s"} found` : "no new faces"}${scan.updated ? `, ${scan.updated} refreshed` : ""}${scan.failed ? `, ${scan.failed} failed` : ""}`);
+    return { photos: done, added: n, updated: scan.updated };
   } catch (e) {
     toast(`Face finder couldn't start: ${e.message}`, { error: true });
     return null;
@@ -275,6 +277,16 @@ export async function redetect(ids) {
     emit();
     scanAll(); // photos waiting from uploads carry on
   }
+}
+
+/** Has the photo been turned since its faces were found? (`photo` as GET /api/photos/:id gives it.) */
+export const needsRecheck = (photo) => !!(photo.faces_scanned && photo.faces_scan_o && photo.faces_scan_o !== photo.orientation);
+
+/** "Re-check faces" for every photo turned since its faces were found (People page). Resolves true if it ran. */
+export async function recheckAll() {
+  let r;
+  try { r = await api("/api/faces/recheck"); } catch (e) { toast(e.message, { error: true }); return false; }
+  return !!(r.ids.length && (await redetect(r.ids)));
 }
 
 /** Bring back faces set aside with "Not a face": `{ photos: [ids] }` or `{ faces: [ids] }`. Resolves how many came back (or null). */

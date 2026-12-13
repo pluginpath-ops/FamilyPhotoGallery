@@ -74,6 +74,7 @@ const routes = [
   ["POST", /^\/api\/faces\/recrop$/, ({ request, env, device }) => faces.saveRecrop(request, env, device)],
   ["GET", /^\/api\/faces\/groups$/, ({ env, url }) => faces.groups(env, url)],
   ["POST", /^\/api\/photos\/(\d+)\/faces$/, ({ request, env, device }, id) => faces.saveFaces(request, env, device, Number(id))],
+  ["GET", /^\/api\/faces\/recheck$/, ({ env, device }) => faces.recheckList(env, device)],
   ["GET", /^\/api\/faces\/photos$/, ({ env, device, url }) => faces.photosFaces(env, device, url)],
   ["GET", /^\/api\/photos\/(\d+)\/set-aside$/, ({ env, device }, id) => faces.setAsideFaces(env, device, Number(id))],
   ["POST", /^\/api\/faces\/restore$/, ({ request, env, device }) => faces.restoreFaces(request, env, device)],

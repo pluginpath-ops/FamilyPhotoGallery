@@ -31,19 +31,38 @@ export const toUpright = (box, o = 1) => mapBox(box, o || 1);
 /** Upright box (e.g. found on the upright display copy) → stored-frame box. */
 export const fromUpright = (box, o = 1) => mapBox(box, INVERSE[o] || o || 1);
 
-/**
- * Is `box` the same face as one already on the photo? Both are in the same frame. Counts when the boxes overlap a lot
- * (IoU of 0.3 or more), or when one mostly sits inside the other (half of the smaller one), as a tile-edge box does.
- */
-export function sameFace(a, b) {
+function overlap(a, b) {
   const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x), h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
-  if (!(w > 0 && h > 0)) return false;
+  if (!(w > 0 && h > 0)) return { iou: 0, cover: 0 };
   const inter = w * h, aa = a.w * a.h, ab = b.w * b.h;
-  return inter / (aa + ab - inter) >= 0.3 || inter / Math.min(aa, ab) >= 0.5;
+  return { iou: inter / (aa + ab - inter), cover: inter / Math.min(aa, ab) };
 }
 
-/** The boxes in `found` that aren't any of the `existing` ones (named, unnamed and set-aside alike); order kept. */
-export const newFaces = (found, existing) => found.filter((f) => !existing.some((e) => sameFace(f, e)));
+/**
+ * Is `a` the same face as `b`? Both are in the same frame. Counts when the boxes overlap a lot (IoU of 0.3 or more), or when
+ * one mostly sits inside the other (half of the smaller one), as a box cut at a tile edge does.
+ */
+export function sameFace(a, b) {
+  const o = overlap(a, b);
+  return o.iou >= 0.3 || o.cover >= 0.5;
+}
+
+/**
+ * Looking again at a photo: for each box in `found`, which of the faces already `existing` on it is the same one.
+ * Each is: the index of that existing face; null (a new face); or -1 (it overlaps an existing face a better-placed box in
+ * `found` already took, so it is a duplicate and is left out). Existing faces are matched at most once.
+ */
+export function matchFaces(found, existing) {
+  const taken = new Set();
+  return found.map((f) => {
+    let best = -1, bi = 0;
+    existing.forEach((e, k) => { const o = overlap(f, e); if ((o.iou >= 0.3 || o.cover >= 0.5) && o.iou + o.cover > bi) { best = k; bi = o.iou + o.cover; } });
+    if (best < 0) return null;
+    if (taken.has(best)) return -1;
+    taken.add(best);
+    return best;
+  });
+}
 
 // ---------- points: where someone is when no face was found for them ----------
 // Stored like face boxes (normalised, in the original's stored frame), so they turn with the photo.

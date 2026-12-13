@@ -7,7 +7,7 @@ import { queueEdit, dropField, flush, pendingFor, fieldStatus, isSending, onSave
 import { rotateOrientation } from "./lib/jpeg.js";
 import { renderTurned } from "./imaging.js";
 import { downloadOne } from "./download.js";
-import { nameFace, acceptSuggestion, rejectFace, faceLabel, scanAll, fixCrops, redetect, setAsideDialog } from "./faces.js";
+import { nameFace, acceptSuggestion, rejectFace, faceLabel, scanAll, fixCrops, redetect, setAsideDialog, needsRecheck } from "./faces.js";
 import { addToAlbumDialog } from "./collections.js";
 import { requestsField } from "./requests.js";
 import { askable, noteAnswersSeen } from "./questions.js";
@@ -294,8 +294,11 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
       ? h("p.hint", h("button.link", { type: "button", onclick: () => scanAll() }, "Find faces"), " in this and other new photos")
       : null;
   // Look again (after turning the photo, or when faces were missed) and bring back faces set aside with "Not a face".
+  const turned = needsRecheck(photo);
   const facesAgain = canScan && !me.viewer ? h("p.hint",
-    h("button.link", { type: "button", title: "Adds faces that were missed. Names and everything else stay as they are.", onclick: async () => { if (await redetect([id])) onChange(); } }, "Look for faces again"),
+    turned ? h("span", "Turned since faces were found, so checking again is a good idea. ") : null,
+    h("button.link", { type: "button", title: "Adds faces that were missed and refreshes the rest. Names stay as they are.", onclick: async () => { if (await redetect([id])) onChange(); } }, turned ? "Re-check faces" : "Look for faces again"),
+    turned ? h("small.muted", " (about a minute the first time)") : null,
     " · ", h("button.link", { type: "button", onclick: async () => { if (await setAsideDialog(id)) onChange(); } }, "Set-aside faces…")) : null;
 
   const placeList = `places-${id}`;

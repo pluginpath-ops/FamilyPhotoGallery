@@ -2,8 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { testDb } from "./d1.mjs";
-import { saveFaces, photosFaces, restoreFaces, rejectFaces, setAsideFaces } from "../src/faces.js";
-import { sameFace, newFaces } from "../public/js/lib/faces.js";
+import { saveFaces, photosFaces, restoreFaces, rejectFaces, setAsideFaces, recheckList, groups } from "../src/faces.js";
+import { sameFace, matchFaces } from "../public/js/lib/faces.js";
 
 const dev = { id: "d", name: "D", is_admin: false, can_upload: true, status: "trusted" };
 const hex = (v) => new Uint8Array(new Float32Array(128).fill(v).buffer).reduce((s, b) => s + b.toString(16).padStart(2, "0"), "");
@@ -27,14 +27,15 @@ test("sameFace: overlap, containment, and distinct boxes", () => {
   assert.ok(sameFace(a, { x: 0.1, y: 0.1, w: 0.1, h: 0.2 })); // half-cut at a tile edge
   assert.ok(!sameFace(a, { x: 0.5, y: 0.5, w: 0.2, h: 0.2 }));
   assert.ok(!sameFace(a, { x: 0.3, y: 0.1, w: 0.2, h: 0.2 })); // touching only
-  assert.deepEqual(newFaces([a, { x: 0.6, y: 0.6, w: 0.1, h: 0.1 }], [a]).length, 1);
+  // new (null), the existing face (index), and a second box on the same face (-1)
+  assert.deepEqual(matchFaces([a, { x: 0.11, y: 0.1, w: 0.2, h: 0.2 }, { x: 0.6, y: 0.6, w: 0.1, h: 0.1 }], [a]), [0, -1, null]);
 });
 
-test("a second scan still answers 409, but looking again adds only new faces and keeps everything else", async () => {
+const embOf = (env, id) => new Float32Array(env.DB.raw.prepare("SELECT embedding FROM faces WHERE id = ?").get(id).embedding.slice().buffer)[0];
+
+test("a second scan still answers 409; looking again adds new faces, refreshes known ones, keeps names and set-aside faces", async () => {
   const env = setup();
-  const first = await save(env, 1, { source: "old", faces: [face(0.1, 0.1, 0.2, 0.2, 0.1, 1), face(0.6, 0.6, 0.2, 0.2, 0.5, 2)] });
-  assert.equal(first.status, 200);
-  // The family names one, sets the other aside.
+  await save(env, 1, { source: "old", orientation: 6, faces: [face(0.1, 0.1, 0.2, 0.2, 0.1, 1), face(0.6, 0.6, 0.2, 0.2, 0.5, 2), face(0.1, 0.7, 0.2, 0.2, 0.3, 3)] });
   env.DB.raw.prepare("INSERT INTO people (name) VALUES ('Ann')").run();
   env.DB.raw.prepare("UPDATE faces SET status = 'named', person_id = 1 WHERE id = 1").run();
   await rejectFaces(post({ faces: [2] }), env, dev);
@@ -42,17 +43,57 @@ test("a second scan still answers 409, but looking again adds only new faces and
   assert.equal((await save(env, 1, { source: "new", faces: [] })).status, 409);
 
   const rev = setting(env, "rev"), fn = setting(env, "faces_n");
-  const r = await (await save(env, 1, { source: "new", again: true, orientation: 6,
-    faces: [face(0.11, 0.1, 0.2, 0.2, 0.1, 3), face(0.6, 0.61, 0.2, 0.2, 0.5, 4), face(0.3, 0.3, 0.1, 0.1, 0.9, 5)] })).json();
-  assert.deepEqual(r.clusters.map((c) => c === null), [true, true, false]);
-  assert.equal(r.skipped, 2);
+  const r = await (await save(env, 1, { source: "new", again: true, orientation: 1,
+    faces: [face(0.11, 0.1, 0.2, 0.2, 0.2, 4), face(0.6, 0.61, 0.2, 0.2, 0.5, 5), face(0.1, 0.71, 0.2, 0.2, 0.31, 6), face(0.4, 0.3, 0.1, 0.1, 0.9, 7)] })).json();
+  assert.deepEqual(r.clusters.map((c) => c === null), [false, true, false, false]);
+  assert.deepEqual([r.added, r.updated, r.skipped], [1, 2, 1]);
   const after = rows(env);
-  assert.equal(after.length, 3);
-  assert.deepEqual(after.slice(0, 2), before); // named and set-aside untouched
+  assert.equal(after.length, 4);
+  assert.deepEqual(after[0], before[0]); // named: same name, status and group
+  assert.equal(after[1].status, "rejected");
   assert.equal(after[2].status, "detected");
-  assert.ok(after[2].cluster_id);
-  assert.equal(env.DB.raw.prepare("SELECT faces_scanned FROM photos WHERE id = 1").get().faces_scanned, "new");
+  assert.ok(Math.abs(embOf(env, 1) - 0.2) < 1e-6, "named face's descriptor refreshed");
+  assert.ok(Math.abs(embOf(env, 3) - 0.31) < 1e-6, "unconfirmed face's descriptor replaced");
+  assert.ok(Math.abs(embOf(env, 2) - 0.5) < 1e-6, "set-aside face untouched");
+  assert.equal(env.DB.raw.prepare("SELECT crop_key FROM faces WHERE id = 1").get().crop_key, crop(4));
+  // the named face's group average followed its new descriptor, and no group lost count
+  const c = env.DB.raw.prepare("SELECT count, centroid FROM face_clusters WHERE id = ?").get(after[0].cluster_id);
+  assert.equal(c.count, 1);
+  assert.ok(Math.abs(new Float32Array(c.centroid.slice().buffer)[0] - 0.2) < 1e-6);
+  assert.equal(env.DB.raw.prepare("SELECT faces_scanned, faces_scan_o FROM photos WHERE id = 1").get().faces_scan_o, 1);
   assert.ok(setting(env, "rev") > rev && setting(env, "faces_n") > fn);
+  assert.equal(env.DB.raw.prepare("SELECT COUNT(*) AS n FROM face_clusters WHERE count > 0").get().n, env.DB.raw.prepare("SELECT COUNT(DISTINCT cluster_id) AS n FROM faces").get().n);
+});
+
+test("an unconfirmed face whose new descriptor matches another group moves there, and an emptied group is removed", async () => {
+  const env = setup();
+  await save(env, 1, { source: "s", faces: [face(0.1, 0.1, 0.2, 0.2, 0.1, 1), face(0.6, 0.6, 0.2, 0.2, 0.9, 2)] });
+  const [c1, c2] = env.DB.raw.prepare("SELECT cluster_id FROM faces ORDER BY id").all().map((r) => r.cluster_id);
+  assert.notEqual(c1, c2);
+  await save(env, 1, { source: "s2", again: true, faces: [{ ...face(0.1, 0.1, 0.2, 0.2, 0.9, 3), cluster: c2 }] });
+  assert.equal(env.DB.raw.prepare("SELECT cluster_id FROM faces WHERE id = 1").get().cluster_id, c2);
+  assert.equal(env.DB.raw.prepare("SELECT count FROM face_clusters WHERE id = ?").get(c2).count, 2);
+  assert.equal(env.DB.raw.prepare("SELECT 1 FROM face_clusters WHERE id = ?").get(c1), undefined);
+});
+
+test("photos turned since their faces were found are flagged, and looking again at the current orientation clears them", async () => {
+  const env = setup(); // the photo stands at orientation 6
+  await save(env, 1, { source: "s", orientation: 6, faces: [face(0.1, 0.1)] });
+  const list = async () => (await recheckList(env, dev)).json();
+  assert.deepEqual(await list(), { n: 0, ids: [] });
+  env.DB.raw.prepare("UPDATE photos SET orientation = 1").run(); // rotated
+  assert.deepEqual(await list(), { n: 1, ids: [1] });
+  assert.equal((await (await groups(env, new URL("https://x/"))).json()).recheck, 1);
+  env.DB.raw.prepare("UPDATE photos SET orientation = 6").run(); // turned back: no longer flagged
+  assert.equal((await list()).n, 0);
+  env.DB.raw.prepare("UPDATE photos SET orientation = 1").run();
+  await save(env, 1, { source: "s2", again: true, orientation: 1, faces: [face(0.1, 0.1)] });
+  assert.equal((await list()).n, 0);
+  // a rotation seen mid-scan (the browser worked on the old orientation) stays flagged
+  env.DB.raw.prepare("UPDATE photos SET orientation = 3").run();
+  await save(env, 1, { source: "s3", again: true, orientation: 1, faces: [] });
+  assert.equal((await list()).n, 1);
+  await assert.rejects(recheckList(env, { ...dev, can_upload: false }));
 });
 
 test("looking again works on a photo that was never scanned, and joins an existing group", async () => {
@@ -94,4 +135,20 @@ test("restore brings back set-aside faces (by face or by photo), logs edits, bum
   assert.deepEqual(rows(env).map((f) => f.status), ["named", "detected", "detected"]);
   assert.equal((await (await restoreFaces(post({ photos: [1] }), env, dev)).json()).changed, 0);
   await assert.rejects(restoreFaces(post({ faces: [2] }), env, { ...dev, can_upload: false }));
+});
+
+test("migration 0035 backfill: the orientation before the first rotation after the faces were found, else the current one", async () => {
+  const { readFileSync } = await import("node:fs");
+  const sql = readFileSync(new URL("../migrations/0035_faces_scan_orientation.sql", import.meta.url), "utf8");
+  const update = sql.slice(sql.indexOf("UPDATE photos"), sql.indexOf("CREATE INDEX"));
+  const env = setup();
+  const raw = env.DB.raw;
+  raw.prepare("INSERT INTO photos (sha256, orig_key, display_key, thumb_key, width, height, thumb_w, thumb_h, bytes, orientation, uploaded_by, faces_scanned) VALUES ('s2', 'o', 'd', 't', 10, 10, 10, 10, 1, 1, 'd', 'x')").run();
+  raw.prepare("UPDATE photos SET faces_scanned = 'x' WHERE id = 1").run();
+  for (const id of [1, 2]) raw.prepare("INSERT INTO faces (photo_id, x, y, w, h, embedding, created_at) VALUES (?, 0, 0, .1, .1, x'00', '2026-01-01 00:00:00')").run(id);
+  // photo 1 (now at 6) was turned from 8 after its faces were found; photo 2 never was
+  raw.prepare("INSERT INTO edits (entity, entity_id, field, old_value, new_value, device_id, author_name, status, created_at) VALUES ('photo', 1, 'rotation', '{\"o\":8}', '{\"o\":6}', 'd', 'D', 'applied', '2026-02-01 00:00:00')").run();
+  raw.prepare("UPDATE photos SET faces_scan_o = NULL").run();
+  raw.exec(update);
+  assert.deepEqual(raw.prepare("SELECT id, faces_scan_o AS o FROM photos ORDER BY id").all().map((r) => [r.id, r.o]), [[1, 8], [2, 1]]);
 });
