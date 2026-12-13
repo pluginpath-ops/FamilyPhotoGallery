@@ -16,12 +16,28 @@ import { peopleInRule, peopleInGroup, linkIndex } from "./family.js";
 import { parseJson, placeholders } from "./util.js";
 import { cleanRule, ruleToParams } from "../public/js/lib/group.js";
 import { ASK_AUDIENCES, askKey } from "./messages.js";
+import { sqlTime } from "./alertevents.js";
 
 export const MAX_FOLLOWS = 20; // per sync group
 const SCAN = 2000; // events looked at per group per run; the cursors catch up on the next run
 const maxOf = (...v) => v.filter(Boolean).reduce((a, b) => (a > b ? a : b), "");
+const SLACK_MS = 3600_000; // margin on the id floors below, so a little clock skew between rows can never hide one
 const MINE = "SELECT device_id FROM device_sync_members WHERE sync_id = ?";
 const NO_PENDING_TAGS = "json_extract(COALESCE(p.provisional_json, '{}'), '$.people') IS NULL";
+
+/**
+ * The highest row id (of alert_events, or photos) written before `time` minus an hour: every row after it still goes through the
+ * real time tests, so this only lets a query start there instead of at the group's cursor. Ids and timestamps grow together
+ * (both are set when the row is inserted), and the cursors only move when a message is sent, so a quiet group would otherwise
+ * re-read every event since its last message on every run. 0 when `time` is not a real time ("0" = never visited).
+ */
+export async function idFloor(env, table, time) {
+  const ms = Date.parse(String(time).replace(" ", "T") + "Z");
+  if (!(ms > 0)) return 0;
+  const col = table === "photos" ? "uploaded_at" : "created_at";
+  const row = await env.DB.prepare(`SELECT id FROM ${table} WHERE ${col} <= ? ORDER BY ${col} DESC, id DESC LIMIT 1`).bind(sqlTime(ms - SLACK_MS)).first();
+  return row?.id ?? 0;
+}
 
 /** Who a group follows right now: Map(person id -> the earliest moment a follow covering them was added, as SQL time). `ctx.ix` is the link index, read once per run. */
 export async function followedPeople(env, syncId, ctx = {}) {
@@ -87,9 +103,10 @@ export async function tagNews(env, g, st, lastSeen, maxEvent, ctx) {
   const follows = g.a_tags ? await followedPeople(env, g.sync_id, ctx) : new Map();
   if (!meOn && !follows.size) return [];
   const since = maxOf(st.tags_since, st.since);
+  const from = Math.max(st.event_cursor, await idFloor(env, "alert_events", maxOf(lastSeen, since)));
   const { results } = await env.DB.prepare(`SELECT id, photo_id, person_id, created_at FROM alert_events
       WHERE kind = 'tag' AND id > ? AND id <= ? AND created_at > ? AND created_at >= ? AND (device_id IS NULL OR device_id NOT IN (${MINE})) ORDER BY id LIMIT ${SCAN}`)
-    .bind(st.event_cursor, maxEvent, lastSeen, since, g.sync_id).all();
+    .bind(from, maxEvent, lastSeen, since, g.sync_id).all();
   const mine = results.filter((e) => meOn && e.person_id === g.me_person_id);
   // A tag of me is counted once, in the "me" line, even when a group I follow includes me.
   const followed = results.filter((e) => follows.has(e.person_id) && e.created_at >= follows.get(e.person_id) && !(meOn && e.person_id === g.me_person_id));
@@ -115,10 +132,11 @@ const AUDIENCE_SQL = {
 export async function askNews(env, g, st, lastSeen, maxEvent) {
   const out = [];
   const since = maxOf(st.asks_since, st.since); // a visit cancels what came before it (strictly after); a class floor is "from the moment it came on"
+  const from = Math.max(st.event_cursor, await idFloor(env, "alert_events", maxOf(lastSeen, since)));
   if (g.a_answers) {
     const { results } = await env.DB.prepare(`SELECT e.photo_id, e.detail FROM alert_events e JOIN photos p ON p.id = e.photo_id AND p.deleted_at IS NULL
         WHERE e.kind = 'answer' AND e.id > ? AND e.id <= ? AND e.created_at > ? AND e.created_at >= ? AND e.device_id IN (${MINE}) AND ${WHERE_DONE} ORDER BY e.id LIMIT ${SCAN}`)
-      .bind(st.event_cursor, maxEvent, lastSeen, since, g.sync_id).all();
+      .bind(from, maxEvent, lastSeen, since, g.sync_id).all();
     const distinct = new Set(results.map((e) => `${e.photo_id}:${e.detail}`));
     if (distinct.size) {
       const photos = [...new Set(results.map((e) => e.photo_id))].sort((a, b) => a - b);
@@ -131,7 +149,7 @@ export async function askNews(env, g, st, lastSeen, maxEvent) {
     const A = AUDIENCE_SQL[aud];
     const { results } = await env.DB.prepare(`SELECT e.id, e.photo_id, e.detail FROM alert_events e JOIN photos p ON p.id = e.photo_id AND p.deleted_at IS NULL
         WHERE e.kind = 'ask' AND e.id > ? AND e.id <= ? AND e.created_at > ? AND e.created_at >= ? AND e.device_id NOT IN (${MINE}) AND ${WHERE_OPEN} AND ${A.sql} ORDER BY e.id LIMIT ${SCAN}`)
-      .bind(st.event_cursor, maxEvent, lastSeen, since, g.sync_id, ...(A.arg(g) === null ? [] : [A.arg(g)])).all();
+      .bind(from, maxEvent, lastSeen, since, g.sync_id, ...(A.arg(g) === null ? [] : [A.arg(g)])).all();
     const fresh = results.filter((e) => !claimed.has(`${e.photo_id}:${e.detail}`));
     for (const e of fresh) claimed.add(`${e.photo_id}:${e.detail}`);
     for (const [kind, test] of [["help", (d) => d.startsWith("q:")], ["copy", (d) => d.startsWith("r:")]]) {

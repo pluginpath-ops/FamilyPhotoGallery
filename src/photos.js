@@ -1,4 +1,4 @@
-import { HttpError, json, rawJson, body, parseJson, placeholders, randomId, cleanMidSpec, cachedResponse, forgetCachedJson } from "./util.js";
+import { HttpError, json, rawJson, body, parseJson, placeholders, randomId, cleanMidSpec, cachedResponse, cachedRow, computeCached, forgetCachedJson } from "./util.js";
 import { requireUploader, requireAdmin, canView, uploadExif, midSpec } from "./auth.js";
 import { buildFtsQuery, applyPhotoEdits, ftsStatements, bumpRev, currentValue } from "./edits.js";
 import { buildHeader, pointRegion } from "./metadata.js";
@@ -117,6 +117,11 @@ async function filters(env, device, sp) {
   if (sp.get("down") === "any") where.push("p.downs > 0");
   if (sp.get("down") === "hide") where.push("p.downs = 0");
   if (sp.get("down") === "me" && !device.viewer) { where.push("p.id IN (SELECT photo_id FROM downs WHERE who = ?)"); binds.push(whoKey(device)); }
+  // uploaded=me: photos uploaded from this browser or any browser in the same sync group (one person, as on the leaderboard).
+  if (sp.get("uploaded") === "me" && !device.viewer) {
+    where.push(`p.uploaded_by IN (SELECT ? UNION SELECT device_id FROM device_sync_members WHERE sync_id = (SELECT sync_id FROM device_sync_members WHERE device_id = ?))`);
+    binds.push(device.id, device.id);
+  }
   // when=<text>: dated within a span ("August 1993", "the 1970s"), and/or in given months of any year ("June", "summer",
   // "Christmas"): the photo's whole date range has to fall in those months, and span no more than a season.
   const when = parseWhen(sp.get("when"));
@@ -228,10 +233,17 @@ export async function uploadBatches(request, env, device) {
   const rev = await getRev(env);
   const etag = `W/"ub1-${rev}-${!!device.viewer}"`;
   if (request.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers: { etag } });
-  const { results } = await env.DB.prepare(`SELECT p.batch_id AS id, MIN(p.uploaded_at) AS at, MIN(d.name) AS who
-    FROM photos p LEFT JOIN devices d ON d.id = p.uploaded_by WHERE p.batch_id IS NOT NULL GROUP BY p.batch_id`).all();
+  // The grouped scan reads about two rows per photo, so it is kept (table `cached`) with the rev it was made at: the first browser
+  // after an edit works it out, the rest read one row. (Not cleared by any edit: a stale rev is simply not used.)
+  const compute = async () => {
+    const { results } = await env.DB.prepare(`SELECT p.batch_id AS id, MIN(p.uploaded_at) AS at, MIN(d.name) AS who
+      FROM photos p LEFT JOIN devices d ON d.id = p.uploaded_by WHERE p.batch_id IS NOT NULL GROUP BY p.batch_id`).all();
+    return JSON.stringify({ rev, rows: results.map((r) => [r.id, r.at, r.who || null]) });
+  };
+  let kept = JSON.parse((await cachedRow(env, "upload-batches", 6 * 3600_000, compute)).value);
+  if (String(kept.rev) !== String(rev)) kept = JSON.parse((await computeCached(env, "upload-batches", compute)).value);
   const batches = {};
-  for (const r of results) batches[r.id] = [r.at, device.viewer ? null : r.who || null];
+  for (const [id, at, who] of kept.rows) batches[id] = [at, device.viewer ? null : who];
   return json({ batches }, { headers: { etag, "cache-control": "private, no-cache" } });
 }
 
