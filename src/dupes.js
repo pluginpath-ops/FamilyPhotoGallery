@@ -37,11 +37,13 @@ export function pairStatements(db, id, matches, source, deviceId) {
  */
 export async function fingerprints(request, env, device) {
   requireUploader(device);
-  const row = await env.DB.prepare(`SELECT json_group_array(json_array(id, phash)) AS j, COUNT(*) AS n, COALESCE(SUM(id), 0) AS s,
-    (SELECT value FROM settings WHERE key = 'rev') AS rev FROM photos WHERE phash IS NOT NULL AND phash != '' AND deleted_at IS NULL`).first();
-  const etag = `W/"fp-${row.rev}-${row.n}-${row.s}"`;
+  // The tag is two counters (every photo edit, upload, trash and purge bumps `rev`; saving a fingerprint bumps `fp_rev`), so a 304
+  // reads two settings rows instead of scanning every photo.
+  const tags = await env.DB.prepare("SELECT (SELECT value FROM settings WHERE key = 'rev') AS rev, (SELECT value FROM settings WHERE key = 'fp_rev') AS fp").first();
+  const etag = `W/"fp2-${tags.rev}-${tags.fp ?? 0}"`;
   const headers = { etag, "cache-control": "private, no-cache" };
   if (request.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers });
+  const row = await env.DB.prepare(`SELECT json_group_array(json_array(id, phash)) AS j, COUNT(*) AS n FROM photos WHERE phash IS NOT NULL AND phash != '' AND deleted_at IS NULL`).first();
   return rawJson(`{"n":${row.n},"fps":${row.j}}`, headers);
 }
 
@@ -72,7 +74,8 @@ export async function saveDupes(request, env, device, id) {
     const fp = b.phash === "" ? "" : cleanFingerprint(b.phash);
     if (fp === null) throw new HttpError(400, "Bad fingerprint");
     if (photo.phash !== null && photo.phash !== "") return json({ already: true }); // someone else got there first
-    stmts.push(env.DB.prepare("UPDATE photos SET phash = ? WHERE id = ?").bind(fp, id));
+    stmts.push(env.DB.prepare("UPDATE photos SET phash = ? WHERE id = ?").bind(fp, id),
+      env.DB.prepare("INSERT INTO settings (key, value) VALUES ('fp_rev', '1') ON CONFLICT(key) DO UPDATE SET value = CAST(value AS INTEGER) + 1")); // the fingerprint list's version (see fingerprints)
   }
   const matches = cleanMatches(b.matches, id);
   const pairs = pairStatements(env.DB, id, matches, source, device.id);
@@ -123,7 +126,8 @@ export async function keepBoth(request, env, device) {
 
 /** Open look-alikes of one photo (for its info panel): [{ id, dist }]. */
 export async function lookalikes(env, id) {
-  const { results } = await env.DB.prepare(`SELECT p.id, d.dist FROM dupe_pairs d JOIN photos p ON p.id = CASE WHEN d.a = ? THEN d.b ELSE d.a END
-    WHERE (d.a = ? OR d.b = ?) AND d.status = 'open' AND p.deleted_at IS NULL ORDER BY d.dist LIMIT 10`).bind(id, id, id).all();
-  return results;
+  return (await lookalikesStatement(env.DB, id).all()).results;
 }
+/** The same as a statement, so a photo's details can send all their queries in one db.batch. */
+export const lookalikesStatement = (db, id) => db.prepare(`SELECT p.id, d.dist FROM dupe_pairs d JOIN photos p ON p.id = CASE WHEN d.a = ? THEN d.b ELSE d.a END
+    WHERE (d.a = ? OR d.b = ?) AND d.status = 'open' AND p.deleted_at IS NULL ORDER BY d.dist LIMIT 10`).bind(id, id, id);

@@ -2,6 +2,26 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 47, date: "2026-12-13", title: "Alerts: tidier badges and fewer pointless clears",
+    items: [
+      "Admins: when someone asks to be linked to a person, the red number on Admin (More on a phone) and the Alerts tab now count it, and tapping it takes you straight there.",
+      "An email alert is now only cancelled when you open the gallery, People, Albums, Alerts or an Admin page. A tab left open in the background, or a quick look at Upload, no longer counts as a visit.",
+    ],
+  },
+  {
+    id: 46, date: "2026-12-13", title: "Opening a photo and the People map use much less data",
+    items: [
+      "Opening a photo now asks for that photo's details once, not three times, and only starts loading the pictures of the next and previous photos in the background.",
+      "On the People map and the Family view, the little pictures now load only for the people on screen, and only once they are big enough to see, so a big family opens quickly without downloading hundreds of pictures first.",
+    ],
+  },
+  {
+    id: 45, date: "2026-12-13", title: "Find the photos you uploaded",
+    items: [
+      "The filters now have “Uploaded by” so you can see just the photos you added, including those you added from your other browsers or your phone if they're linked to this one.",
+    ],
+  },
+  {
     id: 44, date: "2026-12-13", title: "Big galleries scroll smoothly",
     items: [
       "The gallery now only draws the photos near the screen instead of every photo in the archive, so it opens sooner, uses much less memory and stays smooth on a phone even with tens of thousands of photos.",

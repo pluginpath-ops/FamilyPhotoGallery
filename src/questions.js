@@ -49,12 +49,13 @@ export function answerStatements(db, device, p, saved) {
  */
 export async function photoQuestions(env, device, id) {
   if (device.viewer) return [];
-  const me = whoKey(device);
-  const { results } = await env.DB.prepare(`SELECT id, field, note, who, author_name, created_at, state, answered_by, answered_at, seen_at
-    FROM photo_questions WHERE photo_id = ?1 AND (state = 'open' OR (who = ?2 AND answered_at > datetime('now', '-${ANSWERED_DAYS} days')))
-    ORDER BY ${ORDER}, id`).bind(id, me).all();
-  return results.map(({ who, seen_at, ...q }) => ({ ...q, mine: who === me, unseen: q.state === "answered" && !seen_at }));
+  return shapeQuestions(device, (await photoQuestionsStatement(env.DB, device, id).all()).results);
 }
+/** The statement and the shaping of its rows, so a photo's details can send all their queries in one db.batch. */
+export const photoQuestionsStatement = (db, device, id) => db.prepare(`SELECT id, field, note, who, author_name, created_at, state, answered_by, answered_at, seen_at
+    FROM photo_questions WHERE photo_id = ?1 AND (state = 'open' OR (who = ?2 AND answered_at > datetime('now', '-${ANSWERED_DAYS} days')))
+    ORDER BY ${ORDER}, id`).bind(id, whoKey(device));
+export const shapeQuestions = (device, rows) => { const me = whoKey(device); return rows.map(({ who, seen_at, ...q }) => ({ ...q, mine: who === me, unseen: q.state === "answered" && !seen_at })); };
 
 /** How many of your questions have been answered since you last looked (for the "answered" note). */
 export async function answeredCount(env, device) {

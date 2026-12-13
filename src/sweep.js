@@ -17,7 +17,7 @@ import { digestMessage } from "./messages.js";
 import { linkTokens, sampleTokens } from "./alertunsub.js";
 import { sqlTime } from "./alertevents.js";
 import { sendQuick } from "./urgent.js";
-import { tagNews, askNews } from "./alertnews.js";
+import { tagNews, askNews, idFloor } from "./alertnews.js";
 import { enabled, dryRun, debounceDays, intSetting, digestRecipients, addressOf, noteSent, sentToday, readSetting, writeSetting, siteOf } from "./alertsend.js";
 
 export const QUIET_MINUTES = 30;
@@ -40,15 +40,17 @@ async function eligible(env) {
 async function newsFor(env, g, st, lastSeen, now, ctx) {
   const reasons = [];
   const quiet = sqlTime(now - QUIET_MINUTES * 60_000);
-  const maxEvent = (await env.DB.prepare("SELECT COALESCE(MAX(id), 0) AS m FROM alert_events").first()).m;
-  const examined = (await env.DB.prepare("SELECT COALESCE(MAX(id), 0) AS m FROM photos WHERE uploaded_at <= ?").bind(quiet).first()).m;
+  const { maxEvent, examined } = ctx.marks ||= { // the same for every group, so read once per run
+    maxEvent: (await env.DB.prepare("SELECT COALESCE(MAX(id), 0) AS m FROM alert_events").first()).m,
+    examined: (await env.DB.prepare("SELECT COALESCE(MAX(id), 0) AS m FROM photos WHERE uploaded_at <= ?").bind(quiet).first()).m,
+  };
   // Tags and questions come first (answers, then tags, then asks, then photos): what concerns this person most.
   const asks = await askNews(env, g, st, lastSeen, maxEvent);
   const lead = [...asks.filter((r) => r.key === "answers"), ...(await tagNews(env, g, st, lastSeen, maxEvent, ctx)), ...asks.filter((r) => r.key !== "answers")];
   if (g.photos) {
     const row = await env.DB.prepare(`SELECT COUNT(*) AS n, MIN(id) AS first FROM photos
         WHERE id > ? AND deleted_at IS NULL AND uploaded_at <= ? AND uploaded_at > ?
-          AND (uploaded_by IS NULL OR uploaded_by NOT IN (SELECT device_id FROM device_sync_members WHERE sync_id = ?))`).bind(st.photo_cursor, quiet, lastSeen, g.sync_id).first();
+          AND (uploaded_by IS NULL OR uploaded_by NOT IN (SELECT device_id FROM device_sync_members WHERE sync_id = ?))`).bind(Math.max(st.photo_cursor, await idFloor(env, "photos", lastSeen)), quiet, lastSeen, g.sync_id).first();
     if (row.n) reasons.push({ key: "photos", n: row.n, photoId: row.first });
   }
   if (g.admin) {

@@ -24,10 +24,11 @@ export const ALL_QUICK_KINDS = [...QUICK_KINDS.security, ...QUICK_KINDS.access];
 const toSql = (ms) => new Date(ms).toISOString().slice(0, 19).replace("T", " ");
 export const sqlTime = toSql;
 
+// (`+kind` and the created_at test make this look only at the last minute's rows through alert_events_created, not every event of that kind.)
 /** One cheap row. At most one per kind, detail and device per minute (a flood of the same thing is one fact). Returns the id, or null. */
 export async function recordEvent(env, kind, { detail = null, deviceId = null } = {}) {
   const row = await env.DB.prepare(`INSERT INTO alert_events (kind, detail, device_id)
-      SELECT ?1, ?2, ?3 WHERE NOT EXISTS (SELECT 1 FROM alert_events WHERE kind = ?1 AND COALESCE(detail, '') = COALESCE(?2, '') AND COALESCE(device_id, '') = COALESCE(?3, '') AND created_at > ?4)
+      SELECT ?1, ?2, ?3 WHERE NOT EXISTS (SELECT 1 FROM alert_events WHERE created_at > ?4 AND +kind = ?1 AND COALESCE(detail, '') = COALESCE(?2, '') AND COALESCE(device_id, '') = COALESCE(?3, ''))
       RETURNING id`).bind(kind, detail, deviceId, toSql(Date.now() - 60_000)).first();
   return row?.id ?? null;
 }

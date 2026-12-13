@@ -1,4 +1,4 @@
-import { HttpError, json, rawJson, body, parseJson, placeholders, randomId, cleanMidSpec, cachedResponse, forgetCachedJson } from "./util.js";
+import { HttpError, json, rawJson, body, parseJson, placeholders, randomId, cleanMidSpec, cachedResponse, cachedRow, computeCached, forgetCachedJson } from "./util.js";
 import { requireUploader, requireAdmin, canView, uploadExif, midSpec } from "./auth.js";
 import { buildFtsQuery, applyPhotoEdits, ftsStatements, bumpRev, currentValue } from "./edits.js";
 import { buildHeader, pointRegion } from "./metadata.js";
@@ -7,12 +7,12 @@ import { sniff, checkPhotoStripped, EXT, NATIVE } from "../public/js/lib/formats
 import { photoFilename, nameKey } from "../public/js/lib/names.js";
 import { parseWhen } from "../public/js/lib/dates.js";
 import { toUpright, pointToUpright } from "../public/js/lib/faces.js";
-import { photoPoints } from "./points.js";
-import { cleanFingerprint, cleanMatches, pairStatements, lookalikes } from "./dupes.js";
+import { photoPoints, photoPointsStatement } from "./points.js";
+import { cleanFingerprint, cleanMatches, pairStatements, lookalikesStatement } from "./dupes.js";
 import { whoKey } from "./collections.js";
 import { DATE_ORDER, datedAroundSql } from "./dateorder.js";
-import { betterCopyDone, openRequests } from "./requests.js";
-import { photoQuestions, askedFilter } from "./questions.js";
+import { betterCopyDone, openRequests, openRequestsStatement, shapeRequests } from "./requests.js";
+import { photoQuestions, photoQuestionsStatement, shapeQuestions, askedFilter } from "./questions.js";
 import { peopleInRule, peopleClauses, peopleInGroup } from "./family.js";
 import { ruleFromParams, hasBranches } from "../public/js/lib/group.js";
 
@@ -117,6 +117,11 @@ async function filters(env, device, sp) {
   if (sp.get("down") === "any") where.push("p.downs > 0");
   if (sp.get("down") === "hide") where.push("p.downs = 0");
   if (sp.get("down") === "me" && !device.viewer) { where.push("p.id IN (SELECT photo_id FROM downs WHERE who = ?)"); binds.push(whoKey(device)); }
+  // uploaded=me: photos uploaded from this browser or any browser in the same sync group (one person, as on the leaderboard).
+  if (sp.get("uploaded") === "me" && !device.viewer) {
+    where.push(`p.uploaded_by IN (SELECT ? UNION SELECT device_id FROM device_sync_members WHERE sync_id = (SELECT sync_id FROM device_sync_members WHERE device_id = ?))`);
+    binds.push(device.id, device.id);
+  }
   // when=<text>: dated within a span ("August 1993", "the 1970s"), and/or in given months of any year ("June", "summer",
   // "Christmas"): the photo's whole date range has to fall in those months, and span no more than a season.
   const when = parseWhen(sp.get("when"));
@@ -228,10 +233,17 @@ export async function uploadBatches(request, env, device) {
   const rev = await getRev(env);
   const etag = `W/"ub1-${rev}-${!!device.viewer}"`;
   if (request.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers: { etag } });
-  const { results } = await env.DB.prepare(`SELECT p.batch_id AS id, MIN(p.uploaded_at) AS at, MIN(d.name) AS who
-    FROM photos p LEFT JOIN devices d ON d.id = p.uploaded_by WHERE p.batch_id IS NOT NULL GROUP BY p.batch_id`).all();
+  // The grouped scan reads about two rows per photo, so it is kept (table `cached`) with the rev it was made at: the first browser
+  // after an edit works it out, the rest read one row. (Not cleared by any edit: a stale rev is simply not used.)
+  const compute = async () => {
+    const { results } = await env.DB.prepare(`SELECT p.batch_id AS id, MIN(p.uploaded_at) AS at, MIN(d.name) AS who
+      FROM photos p LEFT JOIN devices d ON d.id = p.uploaded_by WHERE p.batch_id IS NOT NULL GROUP BY p.batch_id`).all();
+    return JSON.stringify({ rev, rows: results.map((r) => [r.id, r.at, r.who || null]) });
+  };
+  let kept = JSON.parse((await cachedRow(env, "upload-batches", 6 * 3600_000, compute)).value);
+  if (String(kept.rev) !== String(rev)) kept = JSON.parse((await computeCached(env, "upload-batches", compute)).value);
   const batches = {};
-  for (const r of results) batches[r.id] = [r.at, device.viewer ? null : r.who || null];
+  for (const [id, at, who] of kept.rows) batches[id] = [at, device.viewer ? null : who];
   return json({ batches }, { headers: { etag, "cache-control": "private, no-cache" } });
 }
 
@@ -308,34 +320,72 @@ function coreFields(p, people) {
   return out;
 }
 
+/**
+ * GET /api/photos/copies?ids=5,6 — which image files these photos show: { "5": { d: display_key, m: mid_key|null } }.
+ * What the viewer needs to start fetching the next and previous photo's picture, without loading their details.
+ * Photos in the bin are left out for anyone but the admin, as in getPhoto. At most 4 at a time.
+ */
+export async function photoCopies(env, device, url) {
+  const ids = [...new Set((url.searchParams.get("ids") || "").split(",").map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 4);
+  const out = {};
+  if (ids.length) {
+    const { results } = await env.DB.prepare(`SELECT id, display_key, mid_key, deleted_at FROM photos WHERE id IN (${placeholders(ids.length)})`).bind(...ids).all();
+    for (const r of results) if (!r.deleted_at || device.is_admin) out[r.id] = { d: r.display_key, m: r.mid_key };
+  }
+  return json(out);
+}
+
 /** GET /api/photos/:id */
 export async function getPhoto(env, device, id) {
   const p = await loadPhoto(env, id);
   if (p.deleted_at && !device.is_admin) throw new HttpError(404, "This photo is in the trash");
   const ids = parseJson(p.people_json, []);
-  const [people, history, faces, dupes, heads, albums, mine, nearby, requests, taken, points, questions] = await Promise.all([
-    peopleFor(env, ids),
-    historyQuery(env, id).all(),
-    env.DB.prepare(`SELECT f.id, f.x, f.y, f.w, f.h, f.status, f.crop_key, f.person_id, pe.name, ps.id AS suggest_id, ps.name AS suggest_name
+  const db = env.DB;
+  // Everything the panel shows, in ONE round trip to the database (a batch), not a dozen. Statements that don't apply
+  // to this viewer or photo are left out, and `at` remembers where each answer sits.
+  const list = [], at = {};
+  const add = (name, st) => { if (st) { at[name] = list.length; list.push(st); } };
+  add("people", ids.length ? db.prepare(`SELECT id, name, aliases FROM people WHERE id IN (${placeholders(ids.length)})`).bind(...ids) : null);
+  add("history", historyQuery(env, id));
+  add("faces", db.prepare(`SELECT f.id, f.x, f.y, f.w, f.h, f.status, f.crop_key, f.person_id, pe.name, ps.id AS suggest_id, ps.name AS suggest_name
       FROM faces f LEFT JOIN people pe ON pe.id = f.person_id
       LEFT JOIN face_clusters c ON c.id = f.cluster_id LEFT JOIN people ps ON ps.id = c.person_id AND ps.hidden = 0 AND f.status = 'detected'
-      WHERE f.photo_id = ? AND f.status != 'rejected' ORDER BY f.x`).bind(id).all(),
-    device.viewer ? [] : lookalikes(env, id),
-    // File sizes for the download buttons (the downloaded file is these plus a few KB of metadata).
-    Promise.all([env.BUCKET.head(p.display_key), p.mid_key ? env.BUCKET.head(p.mid_key) : null]).catch(() => []),
-    env.DB.prepare("SELECT a.id, a.name FROM album_photos ap JOIN albums a ON a.id = ap.album_id WHERE ap.photo_id = ? ORDER BY a.name COLLATE NOCASE").bind(id).all(),
-    device.viewer ? null : env.DB.prepare("SELECT EXISTS (SELECT 1 FROM stars WHERE photo_id = ?1 AND who = ?2) AS star, EXISTS (SELECT 1 FROM downs WHERE photo_id = ?1 AND who = ?2) AS down").bind(id, whoKey(device)).first(),
-    // Uploaded around the same time: the photos just before and after this one in upload order (compact rows).
-    env.DB.prepare(`SELECT json_group_array(json(r)) AS j FROM (SELECT ${ROW} AS r FROM photos p WHERE p.id IN (
+      WHERE f.photo_id = ? AND f.status != 'rejected' ORDER BY f.x`).bind(id));
+  add("dupes", device.viewer ? null : lookalikesStatement(db, id));
+  add("sizes", db.prepare("SELECT key, bytes FROM file_sizes WHERE key IN (?, ?)").bind(p.display_key, p.mid_key || p.display_key));
+  add("albums", db.prepare("SELECT a.id, a.name FROM album_photos ap JOIN albums a ON a.id = ap.album_id WHERE ap.photo_id = ? ORDER BY a.name COLLATE NOCASE").bind(id));
+  add("mine", device.viewer ? null : db.prepare("SELECT EXISTS (SELECT 1 FROM stars WHERE photo_id = ?1 AND who = ?2) AS star, EXISTS (SELECT 1 FROM downs WHERE photo_id = ?1 AND who = ?2) AS down").bind(id, whoKey(device)));
+  // Uploaded around the same time: the photos just before and after this one in upload order (compact rows).
+  add("nearby", db.prepare(`SELECT json_group_array(json(r)) AS j FROM (SELECT ${ROW} AS r FROM photos p WHERE p.id IN (
         SELECT id FROM (SELECT id FROM photos WHERE id < ?1 AND deleted_at IS NULL ORDER BY id DESC LIMIT ${NEARBY})
-        UNION ALL SELECT id FROM (SELECT id FROM photos WHERE id >= ?1 AND deleted_at IS NULL ORDER BY id LIMIT ${NEARBY + 1})) ORDER BY p.id)`).bind(id).first(),
-    openRequests(env, device, id),
-    // Taken around the same time: the photos just before and after this one in date order (only for dated photos).
-    p.date_from ? env.DB.prepare(`SELECT json_group_array(json(x.r)) AS j FROM (SELECT ${ROW} AS r FROM photos p
-      WHERE p.id IN (${datedAroundSql(NEARBY, NEARBY)}) ${DATE_ORDER}) x`).bind(id, id).first() : null,
-    photoPoints(env, id, ids),
-    photoQuestions(env, device, id),
-  ]);
+        UNION ALL SELECT id FROM (SELECT id FROM photos WHERE id >= ?1 AND deleted_at IS NULL ORDER BY id LIMIT ${NEARBY + 1})) ORDER BY p.id)`).bind(id));
+  add("requests", device.viewer ? null : openRequestsStatement(db, id));
+  // Taken around the same time: the photos just before and after this one in date order (only for dated photos).
+  add("taken", p.date_from ? db.prepare(`SELECT json_group_array(json(x.r)) AS j FROM (SELECT ${ROW} AS r FROM photos p
+      WHERE p.id IN (${datedAroundSql(NEARBY, NEARBY)}) ${DATE_ORDER}) x`).bind(id, id) : null);
+  add("points", photoPointsStatement(db, id, ids));
+  add("questions", device.viewer ? null : photoQuestionsStatement(db, device, id));
+  const res = await db.batch(list);
+  const rows = (name) => (name in at ? res[at[name]].results : []);
+  const byId = new Map(rows("people").map((r) => [r.id, r]));
+  const people = ids.map((i) => byId.get(i)).filter(Boolean);
+  // File sizes for the download buttons (the downloaded file is these plus a few KB of metadata). Each file is looked
+  // up in R2 once, ever (its name never changes what's in it); after that the size comes from the database.
+  const known = new Map(rows("sizes").map((r) => [r.key, r.bytes]));
+  const found = [];
+  const sizeOf = async (key) => {
+    if (!key) return null;
+    if (known.has(key)) return known.get(key);
+    const head = await env.BUCKET.head(key).catch(() => null);
+    if (head) found.push(db.prepare("INSERT OR IGNORE INTO file_sizes (key, bytes) VALUES (?, ?)").bind(key, head.size));
+    return head ? head.size : null;
+  };
+  const [displaySize, midSize] = await Promise.all([sizeOf(p.display_key), sizeOf(p.mid_key)]);
+  if (found.length) await db.batch(found).catch(() => {});
+  const history = { results: rows("history") }, faces = { results: rows("faces") }, dupes = rows("dupes"), albums = { results: rows("albums") };
+  const mine = rows("mine")[0], nearby = rows("nearby")[0], taken = rows("taken")[0], points = rows("points");
+  const requests = shapeRequests(device, rows("requests")), questions = shapeQuestions(device, rows("questions"));
+  const heads = [{ size: displaySize }, { size: midSize }];
   const out = {
     ...coreFields(p, people),
     history: shapeHistory(device, history.results), faces: faces.results, points, dupes, albums: albums.results, starred: !!mine?.star, downed: !!mine?.down,

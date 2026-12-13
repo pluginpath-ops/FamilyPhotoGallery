@@ -24,7 +24,7 @@ const forget = (env) => env.DB.raw.prepare("DELETE FROM cached WHERE key = 'flag
 
 test("nothing waiting: zeros, no tab", async () => {
   const env = setup();
-  assert.deepEqual(await adminWaiting(env), { access: 0, untrusted: 0, flagged: 0, total: 0, tab: null });
+  assert.deepEqual(await adminWaiting(env), { access: 0, untrusted: 0, links: 0, flagged: 0, total: 0, tab: null });
 });
 
 test("counts what needs the admin, and opens the most urgent tab first", async () => {
@@ -35,11 +35,11 @@ test("counts what needs the admin, and opens the most urgent tab first", async (
   addDevice(env, "gone", "denied"); // not waiting for an answer
   addPhoto(env, "a", "Pat"); addPhoto(env, "b", "Sam"); addPhoto(env, "c"); addPhoto(env, "d", null, "2026-01-01"); // only the first two are flagged
   const w = await adminWaiting(env);
-  assert.deepEqual(w, { access: 2, untrusted: 1, flagged: 2, total: 5, tab: "access" });
+  assert.deepEqual(w, { access: 2, untrusted: 1, links: 0, flagged: 2, total: 5, tab: "access" });
   env.DB.raw.prepare("UPDATE devices SET status = 'trusted' WHERE status = 'requested'").run();
   assert.equal((await adminWaiting(env)).tab, "devices");
   env.DB.raw.prepare("UPDATE devices SET status = 'trusted' WHERE id = 'u1'").run();
-  assert.deepEqual(await adminWaiting(env), { access: 0, untrusted: 0, flagged: 2, total: 2, tab: "trash" });
+  assert.deepEqual(await adminWaiting(env), { access: 0, untrusted: 0, links: 0, flagged: 2, total: 2, tab: "trash" });
 });
 
 test("browsers waiting for trust only count when trust is manual", async () => {
@@ -57,7 +57,7 @@ test("meInfo: admins get admin_waiting (and access_waiting for older pages); mem
   addDevice(env, "r1", "requested");
   addPhoto(env, "a", "Pat");
   const a = await meInfo(env, dev(env, "adm"));
-  assert.deepEqual(a.admin_waiting, { access: 1, untrusted: 0, flagged: 1, total: 2, tab: "access" });
+  assert.deepEqual(a.admin_waiting, { access: 1, untrusted: 0, links: 0, flagged: 1, total: 2, tab: "access" });
   assert.equal(a.access_waiting, 1);
   for (const who of [dev(env, "fam"), { viewer: true, via: "link", status: "viewer" }, { ...dev(env, "fam"), can_upload: 1 }]) {
     const m = await meInfo(env, who);
@@ -88,7 +88,7 @@ test("the count route gives the full summary, admins only", async () => {
 });
 
 test("summarize: the sum, and the tab order access > devices > trash", () => {
-  assert.deepEqual(summarize({}), { access: 0, untrusted: 0, flagged: 0, total: 0, tab: null });
+  assert.deepEqual(summarize({}), { access: 0, untrusted: 0, links: 0, flagged: 0, total: 0, tab: null });
   assert.equal(summarize({ untrusted: 1, flagged: 4 }).tab, "devices");
   assert.equal(summarize({ flagged: 4 }).tab, "trash");
   assert.equal(summarize({ access: 1, untrusted: 1, flagged: 1 }).total, 3);
@@ -107,4 +107,20 @@ test("scheduled: the daily cron runs the daily job; an unlisted or missing cron 
   CRON_JOBS["7 * * * *"] = async () => { other++; };
   try { await runCron({ cron: "7 * * * *" }, env); } finally { delete CRON_JOBS["7 * * * *"]; }
   assert.equal(other, 1);
+});
+
+test("link-me requests are counted, open the Alerts tab, and ignore hidden people", async () => {
+  const env = setup();
+  const d = env.DB.raw;
+  d.prepare("INSERT INTO device_syncs (id, name) VALUES ('s1', 'x'), ('s2', 'y')").run();
+  const ann = d.prepare("INSERT INTO people (name) VALUES ('Ann') RETURNING id").get().id;
+  const gone = d.prepare("INSERT INTO people (name, hidden) VALUES ('Gone', 1) RETURNING id").get().id;
+  d.prepare("INSERT INTO alert_me_requests (sync_id, person_id) VALUES ('s1', ?), ('s2', ?)").run(ann, gone);
+  assert.deepEqual(await adminWaiting(env), { access: 0, untrusted: 0, links: 1, flagged: 0, total: 1, tab: "alerts" });
+  addPhoto(env, "a", "Pat");
+  assert.equal((await adminWaiting(env)).tab, "alerts", "ahead of the trash");
+  addDevice(env, "r1", "requested");
+  assert.equal((await adminWaiting(env)).tab, "access", "an access request is still first");
+  assert.equal((await meInfo(env, dev(env, "adm"))).admin_waiting.links, 1);
+  assert.deepEqual(summarize({ links: 2 }), { access: 0, untrusted: 0, links: 2, flagged: 0, total: 2, tab: "alerts" });
 });
