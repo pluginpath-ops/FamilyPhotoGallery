@@ -247,17 +247,24 @@ export async function scanAll() {
  * and crop (the old ones may come from a sideways scan) but keep their names; set-aside faces stay set aside.
  * Only runs when asked (the face finder is ~13 MB). Resolves { photos, added, updated } or null if the finder is busy.
  */
-export async function redetect(ids) {
+export async function redetect(source, { total = 0 } = {}) {
   if (!(state.me?.can_upload || state.me?.is_admin)) return null;
   if (scan.running) { toast("The face finder is busy. Try again when it has finished.", { error: true }); return null; }
-  Object.assign(scan, { running: true, stop: false, again: false, done: 0, total: ids.length, faces: 0, updated: 0, failed: 0 });
+  // `source` is a list of photo ids, or a function giving the next few (an empty list when there are no more), which keeps
+  // each round small and picks up from what is still flagged.
+  let pos = 0;
+  const next = typeof source === "function" ? source : async () => source.slice(pos, (pos += 20));
+  Object.assign(scan, { running: true, stop: false, again: false, done: 0, total: total || source.length, faces: 0, updated: 0, failed: 0 });
   emit();
   try {
     const faceapi = await loadFaceApi();
     clustersCache = null; // other browsers may have regrouped
     const clusters = await loadClusters();
-    for (let i = 0; i < ids.length && !scan.stop; i += 20) {
-      const rows = await api(`/api/faces/photos?ids=${ids.slice(i, i + 20).join(",")}`);
+    for (;;) {
+      if (scan.stop) break;
+      const part = await next();
+      if (!part.length) break;
+      const rows = await api(`/api/faces/photos?ids=${part.join(",")}`);
       for (const [id, displayKey, orientation, , boxes] of rows) {
         if (scan.stop) break;
         try { scan.faces += await scanPhoto(faceapi, clusters, [id, displayKey, orientation], boxes.map(([x, y, w, h, status]) => ({ x, y, w, h, status }))); }
@@ -265,6 +272,7 @@ export async function redetect(ids) {
         scan.done++;
         emit();
       }
+      if (typeof source === "function") await new Promise((r) => setTimeout(r, 400)); // gentle on the browser and the server
     }
     const n = scan.faces, done = scan.done;
     toast(`${scan.stop ? "Stopped" : "Looked again"} in ${done} photo${done === 1 ? "" : "s"}: ${n ? `${n} new face${n === 1 ? "" : "s"} found` : "no new faces"}${scan.updated ? `, ${scan.updated} refreshed` : ""}${scan.failed ? `, ${scan.failed} failed` : ""}`);
@@ -282,11 +290,22 @@ export async function redetect(ids) {
 /** Has the photo been turned since its faces were found? (`photo` as GET /api/photos/:id gives it.) */
 export const needsRecheck = (photo) => !!(photo.faces_scanned && photo.faces_scan_o && photo.faces_scan_o !== photo.orientation);
 
-/** "Re-check faces" for every photo turned since its faces were found (People page). Resolves true if it ran. */
+/** How many photos were turned since their faces were found. */
+export const recheckCount = async () => (await api("/api/faces/recheck?limit=1")).n;
+
+/**
+ * "Re-check faces" for every photo turned since its faces were found, a few at a time, from what is still flagged (so Stop,
+ * and starting again later, carry on where it left off; a photo that fails is skipped for this run). Resolves true if it ran.
+ */
 export async function recheckAll() {
-  let r;
-  try { r = await api("/api/faces/recheck"); } catch (e) { toast(e.message, { error: true }); return false; }
-  return !!(r.ids.length && (await redetect(r.ids)));
+  let n, last = 0;
+  try { n = await recheckCount(); } catch (e) { toast(e.message, { error: true }); return false; }
+  if (!n) return false;
+  return !!(await redetect(async () => {
+    const ids = (await api(`/api/faces/recheck?limit=10&after=${last}`)).ids;
+    if (ids.length) last = ids[ids.length - 1];
+    return ids;
+  }, { total: n }));
 }
 
 /** Bring back faces set aside with "Not a face": `{ photos: [ids] }` or `{ faces: [ids] }`. Resolves how many came back (or null). */

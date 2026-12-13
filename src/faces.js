@@ -148,12 +148,14 @@ export async function photosFaces(env, device, url) {
 // Photos turned since their faces were found (the expression matches the partial index photos_recheck, migration 0035).
 const RECHECK = "p.faces_scanned IS NOT NULL AND p.faces_scan_o IS NOT NULL AND p.faces_scan_o <> p.orientation AND p.deleted_at IS NULL";
 
-/** GET /api/faces/recheck — the photos turned since their faces were found: { n, ids (up to 500, oldest first) }. */
-export async function recheckList(env, device) {
+/** GET /api/faces/recheck?after=&limit= — the photos turned since their faces were found: { n, ids (up to `limit`, default and most 500, oldest first, above `after`) }. */
+export async function recheckList(env, device, url) {
   requireUploader(device);
+  const after = Number(url?.searchParams.get("after")) || 0;
+  const limit = Math.min(Math.max(Number(url?.searchParams.get("limit")) || 500, 1), 500);
   const [n, list] = await env.DB.batch([
     env.DB.prepare(`SELECT COUNT(*) AS n FROM photos p WHERE ${RECHECK}`),
-    env.DB.prepare(`SELECT id FROM photos p WHERE ${RECHECK} ORDER BY id LIMIT 500`),
+    env.DB.prepare(`SELECT id FROM photos p WHERE ${RECHECK} AND p.id > ? ORDER BY id LIMIT ?`).bind(after, limit),
   ]);
   return json({ n: n.results[0].n, ids: list.results.map((r) => r.id) });
 }

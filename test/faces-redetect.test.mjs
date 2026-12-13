@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { testDb } from "./d1.mjs";
 import { saveFaces, photosFaces, restoreFaces, rejectFaces, setAsideFaces, recheckList, groups } from "../src/faces.js";
 import { sameFace, matchFaces } from "../public/js/lib/faces.js";
+import { rotateOrientation } from "../public/js/lib/jpeg.js";
 
 const dev = { id: "d", name: "D", is_admin: false, can_upload: true, status: "trusted" };
 const hex = (v) => new Uint8Array(new Float32Array(128).fill(v).buffer).reduce((s, b) => s + b.toString(16).padStart(2, "0"), "");
@@ -79,7 +80,7 @@ test("an unconfirmed face whose new descriptor matches another group moves there
 test("photos turned since their faces were found are flagged, and looking again at the current orientation clears them", async () => {
   const env = setup(); // the photo stands at orientation 6
   await save(env, 1, { source: "s", orientation: 6, faces: [face(0.1, 0.1)] });
-  const list = async () => (await recheckList(env, dev)).json();
+  const list = async () => (await recheckList(env, dev, new URL("https://x/"))).json();
   assert.deepEqual(await list(), { n: 0, ids: [] });
   env.DB.raw.prepare("UPDATE photos SET orientation = 1").run(); // rotated
   assert.deepEqual(await list(), { n: 1, ids: [1] });
@@ -93,7 +94,7 @@ test("photos turned since their faces were found are flagged, and looking again 
   env.DB.raw.prepare("UPDATE photos SET orientation = 3").run();
   await save(env, 1, { source: "s3", again: true, orientation: 1, faces: [] });
   assert.equal((await list()).n, 1);
-  await assert.rejects(recheckList(env, { ...dev, can_upload: false }));
+  await assert.rejects(recheckList(env, { ...dev, can_upload: false }, new URL("https://x/")));
 });
 
 test("looking again works on a photo that was never scanned, and joins an existing group", async () => {
@@ -151,4 +152,35 @@ test("migration 0035 backfill: the orientation before the first rotation after t
   raw.prepare("UPDATE photos SET faces_scan_o = NULL").run();
   raw.exec(update);
   assert.deepEqual(raw.prepare("SELECT id, faces_scan_o AS o FROM photos ORDER BY id").all().map((r) => [r.id, r.o]), [[1, 8], [2, 1]]);
+});
+
+test("the hint is worked out by comparing orientations: turn and turn back (any quarter turns) and it is gone with no re-check", async () => {
+  const flagged = async (env) => (await (await recheckList(env, dev, new URL("https://x/"))).json()).n;
+  const setO = (env, o) => env.DB.raw.prepare("UPDATE photos SET orientation = ?").run(o);
+  const cases = [[1, [1, -1]], [1, [-1, 1]], [1, [2, 2]], [6, [1, 1, 1, 1]], [6, [-1, -1, -1, -1]], [3, [1, 2, 1]], [8, [2, 1, 1]], [1, [1, 1, 2]], [5, [1, 1, 2]]];
+  for (const [start, turns] of cases) {
+    const env = setup();
+    setO(env, start);
+    await save(env, 1, { source: "s", orientation: start, faces: [face(0.1, 0.1)] });
+    let o = start;
+    turns.forEach((d, i) => {
+      o = rotateOrientation(o, d);
+      setO(env, o);
+    });
+    assert.equal(o, start, `${start} + ${turns} comes back`);
+    assert.equal(await flagged(env), 0, `${start} + ${turns}: no hint`);
+    // and part-way it is flagged
+    setO(env, rotateOrientation(start, turns[0]));
+    assert.equal(await flagged(env), 1, `${start} + ${turns[0]}: hint`);
+  }
+});
+
+test("recheck list pages with after/limit so a run can carry on from what is still flagged", async () => {
+  const env = setup();
+  const raw = env.DB.raw;
+  for (let i = 2; i <= 6; i++) raw.prepare("INSERT INTO photos (sha256, orig_key, display_key, thumb_key, width, height, thumb_w, thumb_h, bytes, orientation, uploaded_by, faces_scanned, faces_scan_o) VALUES (?, 'o', 'd', 't', 10, 10, 10, 10, 1, 1, 'd', 'x', 6)").run(`s${i}`);
+  const get = async (q) => (await (await recheckList(env, dev, new URL(`https://x/?${q}`))).json());
+  assert.deepEqual(await get("limit=2"), { n: 5, ids: [2, 3] });
+  assert.deepEqual((await get("limit=2&after=3")).ids, [4, 5]);
+  assert.deepEqual((await get("limit=10&after=5")).ids, [6]);
 });

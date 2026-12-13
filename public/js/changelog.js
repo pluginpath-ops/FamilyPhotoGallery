@@ -6,6 +6,7 @@ export const CHANGELOG = [
     items: [
       "A photo that was turned after its faces were found now says so in its details, with a “Re-check faces” button. The People page shows how many photos need it. It only runs when you tap it, and the first time takes about a minute while the face finder loads.",
       "Re-checking finds faces that were missed and refreshes how each face is matched, since a sideways photo gives a worse result. Names and faces you set aside stay exactly as they are.",
+      "Admins: Settings & export has a tool to re-check every turned photo, a few at a time, with a count first. Stop it any time and start again later: it carries on with the photos still to do.",
       "Select photos and tap Faces to re-check many at once, including photos never checked for faces.",
       "“Set-aside faces…” on a photo, or Faces → Bring back set-aside faces on a selection, undoes “Not a face / ignore”.",
     ],
