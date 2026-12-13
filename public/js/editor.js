@@ -371,7 +371,7 @@ const pointOf = (photo, pid) => (photo.points || []).find((p) => p.person_id ===
 /** What to show on the photo for a person: their named faces' ids, else "p<id>" for their point, else null. */
 function personMarks(photo, pid) {
   if (!pid) return null;
-  const ids = photo.faces.filter((f) => f.status === "named" && f.person_id === pid).map((f) => f.id);
+  const ids = photo.faces.filter((f) => (f.status ?? "named") === "named" && f.person_id === pid).map((f) => f.id);
   return ids.length ? ids : pointOf(photo, pid) ? [`p${pid}`] : null;
 }
 
@@ -444,14 +444,10 @@ function renderReadOnly(photo, onHover = () => {}) {
   const row = (label, ...value) => value.some(Boolean) ? h("div.field.ro", h("span.lbl", label), h("div.ro-val", ...value)) : null;
   const when = photo.date_text ? [photo.date_text, photo.date_from && formatRange(photo.date_from, photo.date_to) !== photo.date_text ? h("small.muted", ` (${formatRange(photo.date_from, photo.date_to)})`) : null] : [];
   const where = [photo.place, [photo.city, photo.state, photo.country].filter(Boolean).join(", ")].filter(Boolean);
-  const named = photo.faces.filter((f) => f.status === "named");
   return h("div.info.read-only",
     row("When", ...when),
     row("Who", photo.people.length ? h("div.ro-chips", photo.people.map((p) => h("a.chip", { href: `#/?person=${p.id}`,
       onmouseenter: () => onHover(personMarks(photo, p.id)), onmouseleave: () => onHover(null) }, p.name))) : null),
-    named.length ? h("div.face-row", named.map((f) => h("a.face-chip.named", { href: `#/?person=${f.person_id}`, title: f.name,
-      onmouseenter: () => onHover([f.id]), onmouseleave: () => onHover(null) },
-      h("img", { src: `/img/${f.crop_key}`, alt: "", loading: "lazy" }), h("span", f.name)))) : null,
     row("Where", where.length ? where.join(" · ") : null),
     row("Caption", photo.caption ? h("p.ro-caption", photo.caption) : null),
     row("Tags", photo.tags.length ? h("div.ro-chips", photo.tags.map((t) => h("a.chip", { href: `#/?tag=${encodeURIComponent(t)}` }, t))) : null),

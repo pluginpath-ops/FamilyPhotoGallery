@@ -1,5 +1,5 @@
 import { HttpError, json, rawJson, body, parseJson, placeholders, randomId, cleanMidSpec, cachedResponse, cachedRow, computeCached, forgetCachedJson } from "./util.js";
-import { requireUploader, requireAdmin, canView, uploadExif, midSpec } from "./auth.js";
+import { requireUploader, requireAdmin, requireDevice, canView, uploadExif, midSpec } from "./auth.js";
 import { buildFtsQuery, applyPhotoEdits, ftsStatements, bumpRev, currentValue } from "./edits.js";
 import { buildHeader, pointRegion } from "./metadata.js";
 import { checkStripped, stripJpeg, swapsAxes } from "../public/js/lib/jpeg.js";
@@ -47,6 +47,8 @@ export const getRev = async (env) => Number((await env.DB.prepare("SELECT value 
 /** GET /img/{o|d|m|t|f}/<hash>.jpg — cookie signature check only (no database), cached forever. */
 export async function serveImage(request, env, path) {
   if (!(await canView(request, env))) return new Response("Sign in required", { status: 401 });
+  // Face crops belong to the face tools: members only (view-only visitors, share links and public sites, never get them).
+  if (path.startsWith("/img/f/") && (await requireDevice(request, env)).viewer) return new Response("Not found", { status: 404 });
   const key = path.slice("/img/".length);
   const kind = key[0];
   if (!KEY_RE[kind]?.test(key)) return new Response("Not found", { status: 404 });
@@ -335,6 +337,12 @@ export async function photoCopies(env, device, url) {
   return json(out);
 }
 
+/**
+ * The faces a view-only visitor gets: only the named ones, and only what the photo's name outline needs: where (x, y, w, h),
+ * who (person_id, name) and a number to point at it (not the face's id). No status, picture (`f/` key), suggestion or cluster.
+ */
+export const faceOutlines = (faces) => faces.filter((f) => f.status === "named").map((f, i) => ({ id: `v${i + 1}`, x: f.x, y: f.y, w: f.w, h: f.h, person_id: f.person_id, name: f.name }));
+
 /** GET /api/photos/:id */
 export async function getPhoto(env, device, id) {
   const p = await loadPhoto(env, id);
@@ -395,7 +403,7 @@ export async function getPhoto(env, device, id) {
   };
   if (device.is_admin) Object.assign(out, { original_filename: p.original_filename, raw_filename: p.raw_filename, source: parseJson(p.source_json, null), scanned_at: p.scanned_at });
   // View-only visitors don't see who edited what, or unconfirmed suggestions.
-  if (device.viewer) Object.assign(out, { history: [], provisional: {}, dupes: [], faces: out.faces.filter((f) => f.status === "named").map((f) => ({ ...f, suggest_id: null, suggest_name: null })) });
+  if (device.viewer) Object.assign(out, { history: [], provisional: {}, dupes: [], faces: faceOutlines(out.faces), faces_scanned: undefined });
   return json(out);
 }
 
