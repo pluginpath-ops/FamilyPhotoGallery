@@ -2,6 +2,12 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 44, date: "2026-12-13", title: "Big galleries scroll smoothly",
+    items: [
+      "The gallery now only draws the photos near the screen instead of every photo in the archive, so it opens sooner, uses much less memory and stays smooth on a phone even with tens of thousands of photos.",
+    ],
+  },
+  {
     id: 43, date: "2026-12-13", title: "Quicker filters and counts, and counts that are always right",
     items: [
       "Showing the photos of one person, tag, album, group, branch of the family or your stars no longer looks through every photo first, so it opens faster on a big archive, and the Family page counts its branches much sooner.",
