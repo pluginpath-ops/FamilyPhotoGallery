@@ -1,10 +1,10 @@
 // What needs the admin, as the page shows it. Pure, so the tests can run it (the server sends the same shape: src/nudge.js).
-export const NONE = { access: 0, untrusted: 0, flagged: 0, total: 0, tab: null };
+export const NONE = { access: 0, untrusted: 0, links: 0, flagged: 0, total: 0, tab: null };
 
-/** Work out the sum and the tab to open first (Access requests, then Devices, then Trash) from the three counts. */
+/** Work out the sum and the tab to open first (Access requests, Devices, link requests on Alerts, then Trash) from the four counts. */
 export function withTotal(w) {
-  const access = w.access || 0, untrusted = w.untrusted || 0, flagged = w.flagged || 0;
-  return { access, untrusted, flagged, total: access + untrusted + flagged, tab: access ? "access" : untrusted ? "devices" : flagged ? "trash" : null };
+  const access = w.access || 0, untrusted = w.untrusted || 0, links = w.links || 0, flagged = w.flagged || 0;
+  return { access, untrusted, links, flagged, total: access + untrusted + links + flagged, tab: access ? "access" : untrusted ? "devices" : links ? "alerts" : flagged ? "trash" : null };
 }
 /** Where the Admin button goes: straight to the tab with the most urgent item, else the Admin page. */
 export const waitingHref = (w) => (w?.total && w.tab ? `#/admin/${w.tab}` : "#/admin");
