@@ -49,7 +49,7 @@ test("learn: descriptors are base64 of the stored floats, and only for ids above
   const emb = b64ToF32(f2[6]);
   assert.equal(emb.length, 128);
   assert.equal(emb[5], 11); // id 2 = photo 1, second face: 1 * 10 + 1
-  assert.equal(b64ToF32(f3[6])[0], 20); // id 3 = photo 2, first face // id 3 = photo 2, first face
+  assert.equal(b64ToF32(f3[6])[0], 20); // id 3 = photo 2, first face
   const hex = env.DB.raw.prepare("SELECT lower(hex(embedding)) AS h FROM faces WHERE id = 3").get().h;
   assert.equal(r.faces[2][6].length < hex.length, true); // smaller than the hex it replaced
 });
