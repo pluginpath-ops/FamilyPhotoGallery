@@ -1,8 +1,9 @@
 // App shell: sign-in, routing, the photo grid view, search and filters, live updates.
 import { aboutDialog } from "./about.js";
 import { noteNewest, newSince, caughtUp, hasNewChange, reshuffle } from "./news.js";
-import { api, state, loadPeople, loadFacets, loadCollections, refreshLists, showStored, bootRequest, forgetLists, remember, matchPeople, personName, albumName, groupName } from "./api.js";
+import { api, state, photoCache, forgetPhotoList, bootSettled, loadPeople, loadFacets, loadCollections, refreshLists, showStored, bootRequest, forgetLists, remember, matchPeople, personName, albumName, groupName } from "./api.js";
 import { whoIs, shellOf } from "./lib/listcache.js";
+import { CACHE_VERSION, planFor, changesCover, applyChanges } from "./lib/photocache.js";
 import { setStars, setVote, addToAlbumDialog, moveToAlbumDialog, renderAlbumsPage, editAlbumDialog, groupDialog } from "./collections.js";
 import { BRANCHES, PARAM, branchLabel, ruleFromParams } from "./lib/group.js";
 import { h, clear, $, icon, siteLogo, setFavicons, iconButton, toast, dialog, confirmDialog, chipInput } from "./ui.js";
@@ -212,6 +213,7 @@ async function signOut() {
   await api("/api/logout", { method: "POST" });
   await clearShared().catch(() => {}); // photos shared into the app and not uploaded yet
   forgetLists(); // the saved people, counts and albums go with the sign-in
+  await forgetPhotoList(); // and the saved photo list (finished before the page reloads)
   location.hash = "#/";
   location.reload();
 }
@@ -446,20 +448,75 @@ async function loadBatches(params) {
   } catch { /* the dividers just say the day */ }
 }
 
+// The whole (unfiltered) photo list is kept in this browser (lib/photocache.js): a visit asks the server only what changed
+// since, and fetches the whole list when there's no usable copy. `photoCache.mem` is the copy in use, `photoCache.db` the one on disk.
+let fullShown = false; // the grid holds the unfiltered list (so it can be kept)
+let persistTimer;
+const RECHECK_MS = 20_000; // a copy checked this recently isn't asked about again (sorting, coming back from a photo)
+/** Make `rows` (as of `rev`) the copy in use, and save it to disk shortly. `full`: it came whole from the server. */
+function keepList(rows, rev, full) {
+  const was = photoCache.mem;
+  photoCache.mem = { v: CACHE_VERSION, who: whoIs(state.me), format: state.listFormat ?? was?.format ?? 0, rev, at: full || !was ? Date.now() : was.at, checked: Date.now(), rows };
+  clearTimeout(persistTimer);
+  persistTimer = setTimeout(saveList, 2000);
+}
+function saveList() {
+  const e = photoCache.mem;
+  if (e?.who && e.format) photoCache.db?.write({ who: e.who, format: e.format, rev: e.rev, at: e.at, rows: e.rows });
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && persistTimer) { clearTimeout(persistTimer); persistTimer = null; saveList(); } });
+/** After the grid's list changed by a patch: the copy follows it (same array), as of the rev the page is at. */
+function syncList() {
+  if (!fullShown || !grid || !state.rev || !photoCache.mem) return;
+  keepList(grid.rows, state.rev, false);
+}
+/** The held list brought up to date: { rows, rev }, or null when it can't be trusted and the whole list is needed. */
+async function heldList() {
+  const who = whoIs(state.me);
+  if (!who) return null;
+  if (state.listFormat === null) await bootSettled; // a page drawn from saved lists: wait to hear what the server expects
+  let entry = photoCache.mem;
+  if (!entry) { entry = (await photoCache.db?.read()) || null; if (entry) photoCache.mem = entry; }
+  const bootRev = state.bootRev; state.bootRev = null; // good for the first look only: later the server may have moved on
+  const fresh = entry && entry.who === who && Date.now() - (entry.checked || 0) < RECHECK_MS;
+  const plan = fresh ? "current" : planFor(entry, { who, format: state.listFormat ?? entry?.format, bootRev });
+  if (plan === "full") { photoCache.mem = null; return null; }
+  if (plan === "current") { entry.checked = Date.now(); return { rows: entry.rows, rev: entry.rev }; }
+  try {
+    const res = await api(`/api/changes?since=${entry.rev}`);
+    if (!changesCover(entry.rev, res)) { photoCache.mem = null; return null; }
+    const rows = applyChanges(entry.rows, res.photos, R.flags);
+    keepList(rows, res.rev, false);
+    return { rows, rev: res.rev };
+  } catch (e) {
+    if (e.status) { photoCache.mem = null; return null; } // the server said no: ask for the list itself
+    return { rows: entry.rows, rev: entry.rev }; // can't reach it: what's held, caught up at the next check
+  }
+}
+
 async function loadList(params) {
   const key = listQuery(params);
   if (key === listKey) return;
   listKey = key;
+  fullShown = false;
   countEl.textContent = "Loading…";
   try {
-    const res = await fetch(`/api/photos?${key}`, { credentials: "same-origin", cache: "no-cache" });
-    if (res.status === 401) return window.dispatchEvent(new CustomEvent("signed-out"));
-    const data = await res.json();
-    if (data.error) throw new Error(data.error);
+    const whole = isUnfiltered(params);
+    let data = whole ? await heldList() : null;
     if (key !== listKey) return;
+    if (data) data = { ...data, photos: data.rows, since: null };
+    else {
+      const res = await fetch(`/api/photos?${key}`, { credentials: "same-origin", cache: "no-cache" });
+      if (res.status === 401) return window.dispatchEvent(new CustomEvent("signed-out"));
+      data = await res.json();
+      if (data.error) throw new Error(data.error);
+      if (key !== listKey) return;
+      if (whole) keepList(data.photos, data.rev, true);
+    }
+    fullShown = whole;
     listRows = data.photos;
     if (JSON.stringify(data.since) !== JSON.stringify(listSince) || (isUnfiltered(params) && state.facets.latest_id > newSince())) { listSince = data.since; renderChips(params); }
-    state.rev = Math.max(state.rev, data.rev);
+    state.rev = data.rev; // what this list is current as of (a poll that ran meanwhile waited, so nothing newer is lost)
     grid.setData(listRows, sortOf(params));
     loadBatches(params);
     countEl.textContent = `${listRows.length.toLocaleString()} photo${listRows.length === 1 ? "" : "s"}`;
@@ -560,21 +617,30 @@ document.addEventListener("visibilitychange", visitPing);
 // ---------- updates ----------
 // No background polling: a tab picks up changes when the page loads, and right after it changes something itself
 // (saving, rotating, deleting, uploading, naming faces...). Changes made elsewhere show on the next page load.
+let pollWaits = 0;
 async function poll() {
   clearTimeout(pollTimer);
   try {
     if (document.visibilityState === "visible" && state.me) {
+      // The gallery's list is still on its way (and will be as new as the server is): changes are applied to it, not to nothing.
+      if (!state.rev && route().path === "/" && pollWaits++ < 20) { pollTimer = setTimeout(poll, 700); return; }
+      pollWaits = 0;
+      if (!state.rev && state.bootRev) state.rev = state.bootRev; // another page: nothing to bring up to date yet
       if (state.me.is_admin) api("/api/admin/access/count", { quiet: true }).then((r) => setWaiting(r.waiting)).catch(() => {});
       const { rev } = await api("/api/rev");
       if (rev > state.rev) {
-        const { rev: newRev, photos } = await api(`/api/changes?since=${state.rev}`);
+        state.bootRev = null; // the server has moved on since boot
+        const since = state.rev;
+        const answer = await api(`/api/changes?since=${since}`);
+        const { rev: newRev, photos } = answer;
         state.rev = newRev;
         const ids = photos.map((r) => r[R.id]);
         lightbox?.refresh(ids);
         const { path, params } = route();
         if (path === "/" && grid) {
-          if (isUnfiltered(params) && photos.length < 500) {
+          if (isUnfiltered(params) && fullShown && changesCover(since, answer)) {
             if (grid.patch(photos)) { listRows = grid.rows; countEl.textContent = `${listRows.length.toLocaleString()} photos`; renderJump(params); }
+            syncList();
           } else { listKey = null; loadList(params); }
         }
         // Chips' counts, people and albums: reloaded so they're never behind.
@@ -604,7 +670,7 @@ function ownSave(id, r, changes, before) {
     state.facets.questions = Math.max(0, (state.facets.questions || 0) + d.questions);
     if (route().path === "/" && chipsBar) renderChips(route().params);
   }
-  if (r.row && grid?.byId?.has(id) && grid.patch([r.row])) { listRows = grid.rows; renderJump(route().params); }
+  if (r.row && grid?.byId?.has(id) && grid.patch([r.row])) { listRows = grid.rows; renderJump(route().params); syncList(); }
   // `others` only covers photos: people, albums and the like may have changed too, so the tab's rev isn't moved on to the
   // answer's (that would hide those changes from the next check); the next check simply sees this save again.
   if (r.others !== false) poll();

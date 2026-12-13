@@ -1,5 +1,6 @@
 // API client and shared app state.
 import { closeSpelling } from "./lib/names.js";
+import { photoStore } from "./lib/photocache.js";
 import { LIST_NAMES, whoIs, readStored, writeStored, clearStored, bootQuery, listsFromBoot } from "./lib/listcache.js";
 
 export const state = {
@@ -9,7 +10,9 @@ export const state = {
   facets: { places: [], tags: [], decades: [] },
   collections: { albums: [], groups: [] },
   family: { links: [], people: [] }, // GET /api/family: links [[id, kind, a, b, subtype, label, start, end]], people [[id, born, died, sex, in_tree]] // albums [{ id, name, n, cover }], people groups [{ id, name, members }]
-  rev: 0,
+  rev: 0,            // the rev the photo list on screen is up to date as of (0: none yet)
+  bootRev: null,     // the rev /api/boot reported, and the list format it said to expect
+  listFormat: null,
   listeners: new Set(),
 };
 
@@ -60,9 +63,19 @@ export function remember() {
   const s = storage();
   if (s && held.who) writeStored(s, { who: held.who, site: state.site, me: state.me, lists: held.lists });
 }
+// The photo list itself (lib/photocache.js): in IndexedDB, and the last one used here in memory.
+const photoDb = (() => { try { return window.indexedDB ? photoStore(window.indexedDB) : null; } catch { return null; } })();
+export const photoCache = { mem: null, db: photoDb };
+/** Drop the saved photo list (memory and disk). Resolves when the disk copy is gone (or couldn't be reached). */
+export function forgetPhotoList() {
+  photoCache.mem = null;
+  return (photoDb?.clear() || Promise.resolve()).catch(() => {});
+}
 /** Drop the saved copies (signing out, or someone else is signed in). */
 export function forgetLists() {
   held.who = null; held.lists = {};
+  state.rev = 0; state.bootRev = null;
+  forgetPhotoList();
   const s = storage();
   if (s) clearStored(s);
 }
@@ -81,7 +94,13 @@ export function showStored() {
  * GET /api/boot: the site, who this is, and the three lists in one request (sending the tags of the saved copies, so
  * lists that haven't changed aren't sent again). Sets state and the saved copies from the answer.
  */
+let settleBoot;
+/** Resolves when the first boot request has finished, answered or not (the photo list waits for what it says). */
+export const bootSettled = new Promise((r) => { settleBoot = r; });
 export async function bootRequest() {
+  try { return await bootRequest1(); } finally { settleBoot(); }
+}
+async function bootRequest1() {
   const q = held.who ? bootQuery(held.lists) : "";
   let answer = await api(`/api/boot${q ? `?${q}` : ""}`);
   const who = whoIs(answer.me);
@@ -93,6 +112,8 @@ export async function bootRequest() {
   if (missing.length) { forgetLists(); answer = await api("/api/boot"); ({ lists } = listsFromBoot({}, answer)); }
   state.site = answer.site;
   state.me = answer.me;
+  state.bootRev = Number.isInteger(answer.rev) && answer.rev > 0 ? answer.rev : null; // (older servers don't say)
+  state.listFormat = answer.list_format ?? null;
   for (const n of LIST_NAMES) state[n] = structuredClone(lists[n].data);
   held.who = who; held.lists = lists;
   remember();

@@ -2,6 +2,13 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 41, date: "2026-12-13", title: "The gallery opens faster",
+    items: [
+      "The photo list is now kept on your phone or computer, so opening the gallery no longer downloads every photo's details again. Only what changed since your last visit is fetched, which matters most as the archive grows.",
+      "Signing out removes it, and it is never shared between people or devices.",
+    ],
+  },
+  {
     id: 40, date: "2026-12-11", title: "Alerts: tags, people you follow, questions and requests",
     items: [
       "More things to choose from under Alerts (each off until you turn it on): when you're newly tagged in a photo, when someone you follow is tagged, answers to your questions and requests, and questions and requests on photos you uploaded, photos you're in, or any photo.",

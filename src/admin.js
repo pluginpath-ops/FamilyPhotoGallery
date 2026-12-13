@@ -212,6 +212,8 @@ export async function purgePhoto(request, env, device, id) {
     env.DB.prepare("DELETE FROM edits WHERE entity = 'photo' AND entity_id = ?").bind(id),
     env.DB.prepare("DELETE FROM photos WHERE id = ?").bind(id),
     bumpRev(env.DB),
+    // A purged photo leaves no row for /api/changes to report: browsers holding an older list must fetch it again.
+    env.DB.prepare("INSERT INTO settings (key, value) VALUES ('purge_rev', (SELECT value FROM settings WHERE key = 'rev')) ON CONFLICT(key) DO UPDATE SET value = excluded.value"),
   ]);
   return json({ ok: true, deleted: keys.size });
 }
