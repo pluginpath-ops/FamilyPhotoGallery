@@ -186,6 +186,8 @@ async function uploadedSince(env, device, added) {
 const ROW = `json_array(p.id, substr(p.thumb_key, 3, 20), p.thumb_w, p.thumb_h, p.date_from, p.date_to, substr(p.uploaded_at, 1, 10),
   (p.provisional_json != '{}') + 2 * (p.delete_flagged_by IS NOT NULL) + 4 * (p.deleted_at IS NOT NULL) + 8 * (p.stars > 0) + 16 * (p.downs > 0) + 32 * (p.requests > 0), COALESCE(p.scanned_at, p.uploaded_at),
   p.place, json_array_length(p.people_json), p.asked, p.batch_id)`;
+/** Bump when the compact row's shape or meaning changes: browsers keep the list (see public/js/lib/photocache.js) and drop it when this differs. */
+export const LIST_FORMAT = 1;
 const NEARBY = 6; // photos either side in a photo's "uploaded around then" and "taken around then" strips
 const NEAR_RANGE = 150; // near=<id>: this many uploads either side
 // The browser puts the list in order itself (grid.js compareRows); these just send it roughly right.
@@ -238,12 +240,19 @@ export async function revision(env) {
   return json({ rev: await getRev(env) });
 }
 
-/** GET /api/changes?since=N — photos changed since rev N (compact rows, including deleted ones). */
+/**
+ * GET /api/changes?since=N — photos changed since rev N (compact rows, including deleted ones), at most 500.
+ * `floor`: the rev of the last permanent deletion. A permanently deleted photo has no row left to report, so a list
+ * held from before `floor` can't be brought up to date from these rows: the browser fetches the whole list instead.
+ */
 export async function changes(env, url) {
   const since = Number(url.searchParams.get("since")) || 0;
   const rev = await getRev(env);
-  const row = await env.DB.prepare(`SELECT json_group_array(json(r)) AS j FROM (SELECT ${ROW} AS r FROM photos p WHERE p.rev > ? ORDER BY p.rev LIMIT 500)`).bind(since).first();
-  return rawJson(`{"rev":${rev},"photos":${row.j}}`);
+  const [row, floor] = await Promise.all([
+    env.DB.prepare(`SELECT json_group_array(json(r)) AS j FROM (SELECT ${ROW} AS r FROM photos p WHERE p.rev > ? ORDER BY p.rev LIMIT 500)`).bind(since).first(),
+    env.DB.prepare("SELECT value FROM settings WHERE key = 'purge_rev'").first(),
+  ]);
+  return rawJson(`{"rev":${rev},"floor":${Number(floor?.value) || 0},"photos":${row.j}}`);
 }
 
 /** GET /api/facets — search chips and suggestions. Kept until a photo changes (each computation scans every photo; a safety net expires it after 6 hours). */

@@ -9,7 +9,7 @@ import { uploadExif, viewMode, midSpec, requestAccess } from "./auth.js";
 import { adminWaiting } from "./nudge.js";
 import { answeredStatement } from "./questions.js";
 import { computePeople, PEOPLE_MS } from "./people.js";
-import { computeFacets, FACETS_MS } from "./photos.js";
+import { computeFacets, FACETS_MS, LIST_FORMAT } from "./photos.js";
 import { computeCollections, COLLECTIONS_MS } from "./collections.js";
 
 const LISTS = [
@@ -36,8 +36,8 @@ export async function meInfo(env, device, trustMode, answered) {
 }
 
 /** The body of the answer: { site, me, tags: { name: tag }, <name>: the list, or null if the browser has this version }. */
-export function bootBody(site, me, lists) {
-  return `{"site":${JSON.stringify(site)},"me":${JSON.stringify(me)},"tags":${JSON.stringify(Object.fromEntries(lists.map((l) => [l.name, l.tag])))},`
+export function bootBody(site, me, lists, rev = 0) {
+  return `{"site":${JSON.stringify(site)},"me":${JSON.stringify(me)},"rev":${Number(rev) || 0},"list_format":${LIST_FORMAT},"tags":${JSON.stringify(Object.fromEntries(lists.map((l) => [l.name, l.tag])))},`
     + lists.map((l) => `${JSON.stringify(l.name)}:${l.value ?? "null"}`).join(",") + "}";
 }
 
@@ -51,10 +51,11 @@ export async function boot(env, device, url) {
   const [site, [cached, ...rest]] = await Promise.all([
     siteInfo(env),
     // One round trip: the three cached lists, and (for a signed-in browser) the two things only the database knows about this browser.
-    db.batch([db.prepare(`SELECT key, at, value FROM cached WHERE key IN (${placeholders(names.length)})`).bind(...names), ...mine]),
+    db.batch([db.prepare(`SELECT key, at, value FROM cached WHERE key IN (${placeholders(names.length)})`).bind(...names), ...mine, db.prepare("SELECT value FROM settings WHERE key = 'rev'")]),
   ]);
   const held = new Map(cached.results.map((r) => [r.key, r]));
   const [mode, answered] = device.viewer ? [null, 0] : [rest[0].results[0]?.value, rest[1].results[0]?.n || 0];
+  const rev = Number(rest[rest.length - 1].results[0]?.value) || 0; // what the browser's photo list can be checked against (no separate /api/rev)
   const lists = await Promise.all(LISTS.map(async ({ name, max, compute }) => {
     let row = held.get(name);
     if (!row || Date.now() - row.at >= max) row = await computeCached(env, name, () => compute(env));
@@ -63,5 +64,5 @@ export async function boot(env, device, url) {
   const have = Object.fromEntries(names.map((n) => [n, url.searchParams.get(n)]));
   const send = new Set(staleLists(have, Object.fromEntries(lists.map((l) => [l.name, l.tag]))));
   const me = await meInfo(env, device, mode, answered);
-  return rawJson(bootBody(site, me, lists.map((l) => ({ ...l, value: send.has(l.name) ? l.value : null }))));
+  return rawJson(bootBody(site, me, lists.map((l) => ({ ...l, value: send.has(l.name) ? l.value : null })), rev));
 }
