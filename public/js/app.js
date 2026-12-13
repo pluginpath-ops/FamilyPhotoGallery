@@ -3,7 +3,7 @@ import { aboutDialog } from "./about.js";
 import { noteNewest, newSince, caughtUp, hasNewChange, reshuffle } from "./news.js";
 import { api, state, photoCache, forgetPhotoList, bootSettled, loadPeople, loadFacets, loadCollections, refreshLists, showStored, bootRequest, forgetLists, remember, matchPeople, personName, albumName, groupName } from "./api.js";
 import { whoIs, shellOf } from "./lib/listcache.js";
-import { CACHE_VERSION, planFor, changesCover, applyChanges } from "./lib/photocache.js";
+import { CACHE_VERSION, planFor, changesCover, applyChanges, recordToSave } from "./lib/photocache.js";
 import { setStars, setVote, addToAlbumDialog, moveToAlbumDialog, renderAlbumsPage, editAlbumDialog, groupDialog } from "./collections.js";
 import { BRANCHES, PARAM, branchLabel, ruleFromParams } from "./lib/group.js";
 import { h, clear, $, icon, siteLogo, setFavicons, iconButton, toast, dialog, confirmDialog, chipInput } from "./ui.js";
@@ -458,13 +458,21 @@ function keepList(rows, rev, full) {
   const was = photoCache.mem;
   photoCache.mem = { v: CACHE_VERSION, who: whoIs(state.me), format: state.listFormat ?? was?.format ?? 0, rev, at: full || !was ? Date.now() : was.at, checked: Date.now(), rows };
   clearTimeout(persistTimer);
-  persistTimer = setTimeout(saveList, 2000);
+  if (full) { persistTimer = null; saveList(); } // a whole list is saved at once: a reload right after must find it
+  else persistTimer = setTimeout(saveList, 2000);
 }
+let saving = Promise.resolve();
 function saveList() {
-  const e = photoCache.mem;
-  if (e?.who && e.format) photoCache.db?.write({ who: e.who, format: e.format, rev: e.rev, at: e.at, rows: e.rows });
+  clearTimeout(persistTimer); persistTimer = null;
+  saving = saving.then(async () => {
+    if (state.listFormat === null) await bootSettled; // the format the server speaks isn't known until boot answers
+    const rec = recordToSave(photoCache.mem, state.listFormat);
+    if (rec) await photoCache.db?.write(rec);
+  }).catch(() => {});
 }
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && persistTimer) { clearTimeout(persistTimer); persistTimer = null; saveList(); } });
+const saveNow = () => { if (persistTimer) saveList(); };
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") saveNow(); });
+window.addEventListener("pagehide", saveNow);
 /** After the grid's list changed by a patch: the copy follows it (same array), as of the rev the page is at. */
 function syncList() {
   if (!fullShown || !grid || !state.rev || !photoCache.mem) return;

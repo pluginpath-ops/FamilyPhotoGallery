@@ -50,6 +50,14 @@ export function applyChanges(rows, changed, FLAGS = 7, TRASHED = 4) {
 }
 
 /** The store. open() resolves to null where IndexedDB isn't usable (private modes, blocked, old browsers). */
+/** What to write to disk for the copy in use: needs who and the list format (`format` is what boot said, when the copy was made before it did). Null when not savable. */
+export function recordToSave(e, format) {
+  if (!e?.who) return null;
+  const f = e.format || format || 0;
+  if (!f) return null;
+  return { who: e.who, format: f, rev: e.rev, at: e.at, rows: e.rows };
+}
+
 export function photoStore(idb) {
   let dbp = null;
   const open = () => dbp ||= new Promise((resolve) => {

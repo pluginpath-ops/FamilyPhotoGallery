@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CACHE_VERSION, MAX_AGE, validEntry, planFor, changesCover, applyChanges, photoStore } from "../public/js/lib/photocache.js";
+import { CACHE_VERSION, MAX_AGE, validEntry, planFor, changesCover, applyChanges, photoStore, recordToSave } from "../public/js/lib/photocache.js";
 import { testDb } from "./d1.mjs";
 import { changes, LIST_FORMAT } from "../src/photos.js";
 import { purgePhoto } from "../src/admin.js";
@@ -130,4 +130,13 @@ test("the boot answer carries the rev and the list format", () => {
   const out = JSON.parse(bootBody({ title: "T" }, { id: "d" }, [{ name: "people", tag: '"p"', value: "[]" }], 42));
   assert.equal(out.rev, 42); assert.equal(out.list_format, LIST_FORMAT);
   assert.equal(JSON.parse(bootBody({}, {}, [{ name: "people", tag: "t", value: "[]" }])).rev, 0);
+});
+
+test("recordToSave fills the format once boot has told it, and refuses a copy that can't be keyed", () => {
+  const e = { who: "u1", format: 0, rev: 5, at: 1, rows: [[1]] };
+  assert.equal(recordToSave(e, null), null);
+  assert.deepEqual(recordToSave(e, 1), { who: "u1", format: 1, rev: 5, at: 1, rows: [[1]] });
+  assert.equal(recordToSave({ ...e, who: null }, 1), null);
+  assert.equal(recordToSave(null, 1), null);
+  assert.equal(recordToSave({ ...e, format: 2 }, 1).format, 2);
 });
