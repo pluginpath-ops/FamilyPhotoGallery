@@ -123,7 +123,8 @@ export async function keepBoth(request, env, device) {
 
 /** Open look-alikes of one photo (for its info panel): [{ id, dist }]. */
 export async function lookalikes(env, id) {
-  const { results } = await env.DB.prepare(`SELECT p.id, d.dist FROM dupe_pairs d JOIN photos p ON p.id = CASE WHEN d.a = ? THEN d.b ELSE d.a END
-    WHERE (d.a = ? OR d.b = ?) AND d.status = 'open' AND p.deleted_at IS NULL ORDER BY d.dist LIMIT 10`).bind(id, id, id).all();
-  return results;
+  return (await lookalikesStatement(env.DB, id).all()).results;
 }
+/** The same as a statement, so a photo's details can send all their queries in one db.batch. */
+export const lookalikesStatement = (db, id) => db.prepare(`SELECT p.id, d.dist FROM dupe_pairs d JOIN photos p ON p.id = CASE WHEN d.a = ? THEN d.b ELSE d.a END
+    WHERE (d.a = ? OR d.b = ?) AND d.status = 'open' AND p.deleted_at IS NULL ORDER BY d.dist LIMIT 10`).bind(id, id, id);
