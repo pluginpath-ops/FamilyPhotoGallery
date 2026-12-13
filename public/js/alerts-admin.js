@@ -1,4 +1,4 @@
-// Admin → Alerts: the site-wide switch, the mail status in plain words, and "Send a test". No family member is emailed from here.
+// Admin → Site settings → Alerts: the site-wide switch, the mail status in plain words, and "Send a test". No family member is emailed from here.
 import { api } from "./api.js";
 import { h, clear, toast, timeAgo } from "./ui.js";
 

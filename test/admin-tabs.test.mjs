@@ -1,32 +1,30 @@
-// Admin's tab names and where old ones went (public/js/lib/admin-tabs.js).
+// Admin's tab names and the sections folded inside them (public/js/lib/admin-tabs.js).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { adminRoute, adminHref, ADMIN_TABS, TOOL_SECTIONS } from "../public/js/lib/admin-tabs.js";
+import { adminRoute, adminHref, ADMIN_TABS, TAB_SECTIONS } from "../public/js/lib/admin-tabs.js";
 import { waitingHref, withTotal } from "../public/js/lib/waiting.js";
 
-test("old Duplicates and Trash tabs open Library tools with that section", () => {
-  assert.deepEqual(adminRoute("dupes"), { tab: "tools", open: "dupes" });
-  assert.deepEqual(adminRoute("trash"), { tab: "tools", open: "trash" });
-  assert.equal(adminHref("trash"), "#/admin/tools?open=trash");
-  assert.equal(adminHref("dupes"), "#/admin/tools?open=dupes");
+test("the tabs: Sharing, Alerts, Duplicates and Trash are no longer tabs", () => {
+  assert.deepEqual(ADMIN_TABS.map(([k]) => k), ["devices", "access", "edits", "requests", "family", "settings", "tools", "me"]);
 });
-test("current tabs stay as they are; settings is just settings", () => {
-  for (const [k] of ADMIN_TABS) if (k !== "me") assert.equal(adminRoute(k).tab, k);
-  assert.equal(adminHref("settings"), "#/admin/settings");
-  assert.equal(adminHref("me"), "#/more");
-  assert.equal(adminRoute("settings").open, null);
+test("removed tab names are just unknown: they open the first tab", () => {
+  for (const k of ["dupes", "trash", "alerts", "sharing", "whatever"]) assert.deepEqual(adminRoute(k), { tab: "devices", open: null });
 });
-test("?open= picks a section of Library tools only, and only a known one", () => {
-  for (const k of TOOL_SECTIONS) assert.deepEqual(adminRoute("tools", k), { tab: "tools", open: k });
+test("?open= picks a folding section of its own tab only", () => {
+  for (const [tab, list] of Object.entries(TAB_SECTIONS)) for (const k of list) assert.deepEqual(adminRoute(tab, k), { tab, open: k });
+  assert.equal(adminRoute("settings", "trash").open, null);
   assert.equal(adminRoute("tools", "nope").open, null);
-  assert.equal(adminRoute("devices", "trash").open, null);
-  assert.equal(adminHref("tools"), "#/admin/tools");
+  assert.equal(adminRoute("devices", "alerts").open, null);
 });
-test("unknown names give the first tab", () => {
-  assert.deepEqual(adminRoute("whatever"), { tab: "devices", open: null });
+test("addresses", () => {
+  assert.equal(adminHref("settings"), "#/admin/settings");
+  assert.equal(adminHref("tools", "trash"), "#/admin/tools?open=trash");
+  assert.equal(adminHref("settings", "sharing"), "#/admin/settings?open=sharing");
+  assert.equal(adminHref("me"), "#/more");
 });
-test("the Admin button's flagged-photos link lands in Library tools' Trash", () => {
+test("the Admin button lands in the right section", () => {
   assert.equal(waitingHref(withTotal({ flagged: 2 })), "#/admin/tools?open=trash");
+  assert.equal(waitingHref(withTotal({ links: 1 })), "#/admin/settings?open=alerts");
   assert.equal(waitingHref(withTotal({ access: 1 })), "#/admin/access");
-  assert.equal(waitingHref(withTotal({ links: 1 })), "#/admin/alerts");
+  assert.equal(waitingHref(withTotal({ untrusted: 1 })), "#/admin/devices");
 });

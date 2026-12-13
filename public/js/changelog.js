@@ -4,8 +4,8 @@ export const CHANGELOG = [
   {
     id: 49, date: "2026-12-13", title: "Admin: Library tools, and Site settings on its own",
     items: [
-      "Admins: the long “Settings & export” page is now two tabs. Site settings holds only the settings. Library tools gathers the jobs for the whole library: Duplicates, Trash, phone-size copies, re-checking faces, export and the search index, with a count on each folded line and jump links at the top.",
-      "Old links still work: Duplicates and Trash open the matching part of Library tools, and the red number for photos flagged for deletion is now on Library tools.",
+      "Admins: the long “Settings & export” page is now two tabs. Site settings holds the settings, with Sharing and Alerts folded inside it (the red number for people asking to be linked to a person now sits on Site settings and opens Alerts). Library tools gathers the jobs for the whole library: Duplicates, Trash, phone-size copies, re-checking faces, export and the search index, with a count on each folded line and jump links at the top.",
+      "The red number for photos flagged for deletion is now on Library tools and opens Trash. Old Admin addresses for Duplicates, Trash, Sharing and Alerts no longer work: use the new tabs.",
     ],
   },
   {

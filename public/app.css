@@ -1059,7 +1059,7 @@ small.also { color: var(--prov); }
 .dlg-row.center { justify-content: center; }
 .dlg-rows button .icon { width: 1.125rem; height: 1.125rem; }
 
-/* Admin → Alerts */
+/* Admin → Site settings → Alerts */
 .mail-status { display: grid; gap: 0.25rem; padding: 0.75rem; border: 1px solid var(--line); border-left-width: 4px; border-radius: 12px; background: var(--bg); }
 .mail-status p { margin: 0; overflow-wrap: anywhere; }
 .mail-status.ok { border-left-color: var(--ok); }
