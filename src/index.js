@@ -23,6 +23,8 @@ import * as alertMe from "./alertme.js";
 import * as alertUnsub from "./alertunsub.js";
 import * as sweepJob from "./sweep.js";
 import { manifestResponse, iconResponse } from "./webapp.js";
+import * as assets from "./assets.js";
+import { VERSION_PREFIX } from "./assets.js";
 import { boot, siteInfo, meInfo } from "./boot.js";
 
 /**
@@ -248,9 +250,12 @@ export default {
     const secure = local ? (r) => r : hsts;
     try {
       if (url.pathname.startsWith("/img/")) return secure(await photos.serveImage(request, env, url.pathname));
+      const mod = url.pathname.startsWith(VERSION_PREFIX) ? await assets.serveVersioned(request, env, url) : null;
+      if (mod) return secure(mod);
       if (url.pathname.startsWith("/api/")) return secure(await handleApi(request, env, ctx, url));
       const link = /^\/s\/([^/]+)\/?$/.exec(url.pathname);
       if (link && request.method === "GET") return secure(await shares.visitShare(request, env, link[1]));
+      if (url.pathname === "/" || url.pathname === "/index.html") return secure(await assets.serveShell(request, env, url));
       return secure(await env.ASSETS.fetch(request));
     } catch (e) {
       if (e instanceof HttpError) return json({ error: e.message }, { status: e.status });

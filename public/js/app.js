@@ -15,13 +15,12 @@ import { fixCrops } from "./faces.js";
 import { flushAll, sendLeftovers } from "./saving.js";
 import { rowFacts, photoFacts, countsDelta } from "./lib/pending.js";
 import { downloadZip, downloadFiles } from "./download.js";
-import { renderUploadPage, onUploaded } from "./upload.js";
-import { renderPeoplePage, leaderboardDialog, editPerson } from "./people-page.js";
-import { renderFamilyPage } from "./family-page.js";
-import { renderAdminPage } from "./admin-page.js";
-import { renderMore } from "./more-page.js";
-import { renderEmailLink, nameTakenNotice } from "./alerts-page.js";
-import { requestAccessScreen, pendingRequest } from "./access.js";
+import { onUploaded } from "./uploadnotify.js";
+// Pages not needed for the first screen load when first opened (the browser fetches each once; see src/assets.js).
+const later = {
+  upload: () => import("./upload.js"), people: () => import("./people-page.js"), family: () => import("./family-page.js"),
+  admin: () => import("./admin-page.js"), more: () => import("./more-page.js"), alerts: () => import("./alerts-page.js"), access: () => import("./access.js"),
+};
 import { shareDialog } from "./share.js";
 import { clearShared } from "./lib/sharing.js";
 import { savedSort, saveSort } from "./lib/sortpref.js";
@@ -70,7 +69,7 @@ function renderLogin(message, { back = false } = {}) {
     h("p.muted", back ? "Enter the family password to help label the photos." : "Enter the family password to see and help label the photos."), pw, h("button.primary", "Sign in"), err,
     back ? h("button.link", { type: "button", onclick: () => { grid?.destroy(); grid = null; renderShell(); lastPath = null; onRoute(); } }, "← Back to the photos") : null,
     state.site.request_access ? h("div.or-request", h("span", "or"),
-      h("button", { type: "button", onclick: () => requestAccessScreen(app, state.site, { onApproved: boot, onBack: () => renderLogin("", { back }) }) }, "Request access")) : null,
+      h("button", { type: "button", onclick: async () => (await later.access()).requestAccessScreen(app, state.site, { onApproved: boot, onBack: () => renderLogin("", { back }) }) }, "Request access")) : null,
     h("button.link.about-link", { type: "button", onclick: aboutDialog }, "How this site works, and your privacy"));
   clear(app, h("div.login", form));
   pw.focus();
@@ -91,7 +90,7 @@ async function askName(force = false) {
       const saved = await api("/api/me", { method: "POST", body: { name } });
       state.me.name = name;
       remember();
-      if (saved?.taken) setTimeout(() => nameTakenNotice(name), 300);
+      if (saved?.taken) setTimeout(() => later.alerts().then((m) => m.nameTakenNotice(name)), 300);
       const me = $(".me");
       if (me) me.textContent = name[0].toUpperCase();
       return;
@@ -262,7 +261,7 @@ function renderPhotosView(params) {
     h("div", h("strong", "Can you help?"), params.get("needs")
       ? " Someone has asked about the first ones (❓). The rest are missing a date or the people in them. Even a guess like “early 60s” helps. Tap a photo to fill it in."
       : " Someone has asked about these. Tap a photo to see the question and fill it in. Even a guess helps."),
-    h("button", { type: "button", onclick: leaderboardDialog }, "🏆 Leaderboard")) : null;
+    h("button", { type: "button", onclick: () => later.people().then((m) => m.leaderboardDialog()) }, "🏆 Leaderboard")) : null;
   const container = h("div.grid-wrap");
   // The selection bar takes the place of the count/sort/select row while selecting, so it's right where you tapped Select.
   clear(view, h("div.photos-head", chipsBar, tools, selBar, jumpBar), needs, container);
@@ -313,7 +312,7 @@ function renderChips(params) {
   // One person: rename them (or fix their aliases) right here. Merged or deleted: drop the filter.
   const one = persons.length === 1 && !state.me.viewer && state.people?.find((p) => p.id === Number(persons[0]));
   if (one) chips.push(h("button.fchip.add-chip", { type: "button", onclick: async () => {
-    if (!(await editPerson(one))) return;
+    if (!(await (await later.people()).editPerson(one))) return;
     if (state.people.some((p) => p.id === one.id)) renderChips(route().params); else setParams({ person: null, pmode: null });
   } }, "Edit person"));
   for (const g of params.getAll("group")) chip(`👥 ${groupName(g)}`, "group", g);
@@ -697,6 +696,13 @@ window.addEventListener("changed-here", () => { clearTimeout(pollTimer); pollTim
 /** The two pages the confirmation message links to: they work signed in or not (the one-use link is the credential). */
 const emailLinkRoute = (path) => path === "/alerts/confirm" || path === "/alerts/never" || path === "/alerts/unsub";
 let lastPath = null, lastListParams = null;
+let pageToken = 0;
+/** Open a page whose module is fetched on first use. A later navigation (or a failed load) means it is not drawn. */
+function openPage(view, load, show) {
+  const mine = pageToken;
+  load().then((m) => { if (mine === pageToken && view.isConnected) show(m); },
+    () => { if (mine === pageToken && view.isConnected) clear(view, h("div.page", h("h1", "Couldn't load this page"), h("p.muted", "Check the connection and try again."), h("a", { href: "#/" }, "Back to photos"))); });
+}
 function onRoute() {
   if (!state.me) return;
   const { path, params } = route();
@@ -712,6 +718,7 @@ function onRoute() {
   // Coming back to the gallery from another page: ask once whether the counts, people or albums changed (a 304 if not).
   if (path === "/" && lastPath && lastPath !== "/") refreshLists().then(listsChanged).catch(() => {});
   if (path === "/") {
+    pageToken++;
     if (lastPath !== "/" || lq + sortOf(params) !== lastListParams || !grid) {
       renderPhotosView(params);
       listKey = null;
@@ -732,16 +739,18 @@ function onRoute() {
     const familyView = (p) => p === "/people/map" || p === "/people/family";
     if (path !== lastPath && !(familyView(path) && familyView(lastPath)) || path.startsWith("/admin")) {
       if (state.me.viewer && !path.startsWith("/people") && path !== "/albums" && !emailLinkRoute(path)) { location.replace("#/"); return; }
-      if (path === "/people") renderPeoplePage(view);
-      else if (familyView(path)) renderFamilyPage(view);
+      pageToken++;
+      const more = (tab) => openPage(view, later.more, (m) => m.renderMore(view, tab));
+      if (path === "/people") openPage(view, later.people, (m) => m.renderPeoplePage(view));
+      else if (familyView(path)) openPage(view, later.family, (m) => m.renderFamilyPage(view));
       else if (path === "/albums") renderAlbumsPage(view);
-      else if (path === "/upload") renderUploadPage(view);
-      else if (path === "/devices") renderMore(view, "devices");
-      else if (path === "/alerts") renderMore(view, "alerts");
-      else if (path.startsWith("/more")) renderMore(view, path.split("/")[2] || "you");
-      else if (path.startsWith("/admin") && !state.me.is_admin) renderMore(view, ["dupes", "requests"].includes(path.split("/")[2]) ? path.split("/")[2] : "you");
-      else if (emailLinkRoute(path)) renderEmailLink(view, path.split("/")[2], params, { signedIn: !state.me.viewer });
-      else if (path.startsWith("/admin")) renderAdminPage(view, path.split("/")[2] || "devices");
+      else if (path === "/upload") openPage(view, later.upload, (m) => m.renderUploadPage(view));
+      else if (path === "/devices") more("devices");
+      else if (path === "/alerts") more("alerts");
+      else if (path.startsWith("/more")) more(path.split("/")[2] || "you");
+      else if (path.startsWith("/admin") && !state.me.is_admin) more(["dupes", "requests"].includes(path.split("/")[2]) ? path.split("/")[2] : "you");
+      else if (emailLinkRoute(path)) openPage(view, later.alerts, (m) => m.renderEmailLink(view, path.split("/")[2], params, { signedIn: !state.me.viewer }));
+      else if (path.startsWith("/admin")) openPage(view, later.admin, (m) => m.renderAdminPage(view, path.split("/")[2] || "devices"));
       else clear(view, h("div.page", h("h1", "Not found"), h("a", { href: "#/" }, "Back to photos")));
       window.scrollTo(0, 0);
     }
@@ -811,10 +820,11 @@ async function boot() {
     if (denied) { forgetLists(); state.me = null; }
     if (stored && !denied) return; // can't reach the server: what's drawn stays
     try { state.site = await api("/api/site"); document.title = state.site.title; setFavicons(state.site); } catch {}
-    if (e.status === 401 && emailLinkRoute(route().path)) return renderEmailLink(app, route().path.split("/")[2], route().params);
+    if (e.status === 401 && emailLinkRoute(route().path)) return (await later.alerts()).renderEmailLink(app, route().path.split("/")[2], route().params);
     if (e.status === 401) {
-      const waiting = await pendingRequest(); // asked before: show where the request stands, even if requests have been turned off since
-      if (waiting) return requestAccessScreen(app, state.site, { status: waiting, onApproved: boot, onBack: () => renderLogin() });
+      const access = await later.access();
+      const waiting = await access.pendingRequest(); // asked before: show where the request stands, even if requests have been turned off since
+      if (waiting) return access.requestAccessScreen(app, state.site, { status: waiting, onApproved: boot, onBack: () => renderLogin() });
       return renderLogin();
     }
     if (e.status === 403) return clear(app, h("div.login", h("div.login-card", h("h1", "Blocked"), h("p", e.message))));
