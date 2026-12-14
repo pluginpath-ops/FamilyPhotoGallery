@@ -390,8 +390,21 @@ body.has-selbar { --bottom-h: 0px; }
   html.kb-nophoto .lb-main { display: none; }
   html.kb-nophoto .lb-info { border-radius: 0; }
 }
-/* Dialogs (native, centred in the layout viewport) fit above the keyboard too, scrolling inside if they must. */
-html.kb-up dialog.dlg { margin: 0.5rem auto 0; inset-block: var(--vv-top, 0px) auto; max-height: calc(var(--vv-h, 100dvh) - 1rem); overflow-y: auto; }
+/* Dialogs (native, centred in the layout viewport) fit above the keyboard too. While typing a dialog is one scroller
+   (its body stops scrolling on its own), compacted: the long hints go, faces shrink into one row beside or above the
+   field, and the buttons stay in a row stuck to its bottom edge, scrolling sideways if they must. js/viewport.js keeps
+   the field and its suggestions in view. */
+html.kb-up dialog.dlg { margin: 0.5rem auto 0; inset-block: var(--vv-top, 0px) auto; max-height: calc(var(--vv-h, 100dvh) - 1rem); overflow-y: auto; overscroll-behavior: contain; }
+html.kb-up dialog.dlg form { padding: var(--s3) var(--s4) 0; gap: var(--s2); }
+html.kb-up dialog.dlg h2 { font-size: var(--text-md); }
+html.kb-up dialog.dlg .dlg-body { max-height: none; overflow: visible; gap: var(--s2); }
+html.kb-up dialog.dlg .dlg-actions { position: sticky; bottom: 0; z-index: 2; margin: 0 calc(-1 * var(--s4)); padding: var(--s2) var(--s4); background: var(--bg); border-top: 1px solid var(--line); }
+html.kb-up dialog.dlg .dlg-actions:not(.dlg-rows) { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+html.kb-up dialog.dlg .dlg-actions:not(.dlg-rows) > button { flex: none; }
+html.kb-up dialog.dlg .dlg-hint, html.kb-up dialog.dlg .face-photo { display: none; }
+html.kb-up dialog.dlg .face-grid { grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: 3rem; overflow: auto hidden; max-height: none; }
+html.kb-up dialog.dlg .face-dialog { grid-template-columns: auto minmax(0, 1fr); align-items: center; justify-items: stretch; }
+html.kb-up dialog.dlg .face-big { width: 4rem; height: 4rem; }
 /* The editing pane (docs/design.md, "Editing pane order"): the details you fill in, 16 px apart; then groups ("This
    photo", "Around then", the More list), each after a rule. Labels are small grey capitals, 12 px above their field. */
 .info { padding: var(--s4); display: grid; gap: var(--s4); }
@@ -505,7 +518,7 @@ dialog.dlg { border: 1px solid var(--line); border-radius: 14px; padding: 0; wid
 dialog.dlg::backdrop { background: var(--backdrop); }
 dialog.dlg form { padding: 1.125rem; display: grid; gap: 0.75rem; }
 dialog.dlg h2 { margin: 0; font-size: 1.125rem; }
-.dlg-body { display: grid; gap: 0.625rem; max-height: 65vh; overflow: auto; outline: none; /* scrollable, so the browser can focus it: no ring around the whole body */
+.dlg-body { display: grid; gap: 0.625rem; max-height: 65vh; max-height: 65dvh; overflow: auto; outline: none; /* scrollable, so the browser can focus it: no ring around the whole body */
   /* Mac overlay scrollbars take no room: this strip keeps them off the content. */
   scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--fg) 35%, transparent) transparent;
   margin-right: -0.875rem; padding-right: 0.875rem;
@@ -556,13 +569,16 @@ dialog.dlg:has(.family-edit) .dlg-body { max-height: min(75vh, 46rem); }
 .up-head h1 { margin-right: auto; }
 .name-dup-all { display: inline-flex; gap: 0.375rem; align-items: center; }
 
-.people-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.75rem, 1fr)); gap: 1.125rem 0.75rem; }
+/* One fluid rule: more room always means as many columns or more (a fixed count for narrow screens used to give fewer,
+   bigger circles when the page was zoomed out). The circle fills its column, up to its usual size. */
+.people-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(clamp(5.25rem, 18vw, 8.75rem), 1fr)); gap: 1.125rem 0.75rem; }
+.people-grid .person-link { width: 100%; }
+.people-grid .avatar { width: min(6.875rem, 100%); height: auto; aspect-ratio: 1; }
 .person { display: grid; justify-items: center; gap: 2px; text-align: center; }
 .person-link { display: grid; justify-items: center; gap: 0.25rem; color: var(--fg); text-decoration: none; }
 .avatar { width: 6.875rem; height: 6.875rem; border-radius: 999px; overflow: hidden; background: var(--bg-3); display: grid; place-items: center; font-size: 2.5rem; color: var(--fg-2); }
 .avatar img { width: 100%; height: 100%; object-fit: cover; }
 .person small { color: var(--fg-2); font-size: 0.75rem; }
-@media (max-width: 500px) { .people-grid { grid-template-columns: repeat(3, 1fr); } .avatar { width: 5.5rem; height: 5.5rem; } }
 button.person-link { background: none; border: 0; padding: 0; min-height: 0; white-space: normal; }
 button.person-link:hover:not(:disabled) { background: none; }
 .person.picked .avatar { outline: 4px solid var(--action-line); outline-offset: 2px; }
@@ -979,25 +995,74 @@ body.fam-open { overflow: hidden; padding-bottom: 0; overscroll-behavior: none; 
 .family-side .side-head p { margin: 0.125rem 0 0; font-size: 0.8125rem; }
 .family-side .avatar { width: 3.5rem; height: 3.5rem; font-size: 1.375rem; flex: none; }
 .family-side .family-list { margin: 0.75rem 0; }
-@media (max-width: 860px) {
-  .page.family-page { padding: 0.5rem 0.5rem 0; }
-  .family-bar { gap: 0.375rem; }
-  .family-bar h1 { font-size: 1.125rem; flex: 1 1 auto; }
-  .family-tools { flex: 1 1 100%; gap: 0.375rem; margin-right: 0; }
-  .family-stage { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(8rem, 1fr) auto; }
-  .family-side { border-left: 0; border-top: 1px solid var(--line); max-height: max(9rem, 36dvh); padding: 0.5rem 0.75rem; }
-  .family-side .side-head { margin-bottom: 0.25rem; }
-  .family-side .avatar { width: 2.5rem; height: 2.5rem; font-size: 1rem; }
-  .family-side p { margin: 0.25rem 0; }
-  .family-side .family-list { margin: 0.375rem 0; }
+/* The phone toolbar's icons and the panel's sheet controls show only in the COMPACT layout below. */
+.people-views .icon, .family-tools .icon, .find-toggle, .family-side .sheet-toggle, .family-side .sheet-grab { display: none; }
+/* COMPACT: phones, and short screens (a phone on its side). Keep in step with `compact` in js/family-page.js.
+   The drawing gets nearly all the room: one slim toolbar (the views as icons beside the title, Find as a button that
+   opens the field over the bar, Select and Fit as icons), cards with just a face and a name, and the panel as a sheet
+   over the drawing that starts as a peek (face and name) and opens on a tap. */
+@media (max-width: 860px), (pointer: coarse) and (max-height: 500px) {
+  .page.family-page { padding: var(--s2) var(--s2) 0; }
+  .family-bar { flex-wrap: nowrap; gap: var(--s1); margin-bottom: var(--s2); min-height: var(--control-h); }
+  .family-bar h1 { order: 0; flex: 1 1 auto; min-width: 0; margin: 0 var(--s1); font-size: var(--text-lg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .family-bar .people-views { order: -1; flex: none; }
+  .family-bar .people-views a { display: inline-flex; align-items: center; justify-content: center; gap: var(--s1); min-height: var(--control-h-sm); min-width: var(--control-h-sm); padding: 0 var(--s2); }
+  .family-bar .people-views .icon { display: block; width: 1.25rem; height: 1.25rem; }
+  .family-bar .people-views .seg-t { display: none; } /* icons only, unless there is room (below) */
+  .family-tools { flex: none; gap: var(--s1); margin: 0; max-width: none; }
+  .family-tools .icon { display: block; }
+  .family-tools .btn-t { display: none; }
+  .family-tools .find-toggle { display: inline-flex; }
+  .family-tools .select-toggle, .family-tools .fit-btn { min-width: var(--control-h); min-height: var(--control-h); padding: 0 var(--s2); justify-content: center; }
+  .family-find { display: none; }
+  .family-bar.finding > h1, .family-bar.finding > .people-views, .family-bar.finding .select-toggle, .family-bar.finding .family-zoom { display: none; }
+  .family-bar.finding .family-tools { flex: 1 1 auto; }
+  .family-bar.finding .family-find { display: block; order: -1; }
+  .family-bar.finding .find-toggle { order: 1; }
+  .family-find-results { min-width: 0; max-height: 60dvh; overflow: auto; }
+  .family-stage { display: block; position: relative; }
+  .family-side { position: absolute; z-index: 3; left: 0; right: 0; bottom: 0; max-height: 65%; display: flex; flex-direction: column; padding: 0;
+    border: 0; border-top: 1px solid var(--line); border-radius: 14px 14px 0 0; box-shadow: var(--shadow); overflow: hidden; }
+  .family-side .sheet-grab { display: block; position: absolute; top: 0.3125rem; left: 50%; width: 2.5rem; height: 0.25rem; margin-left: -1.25rem; border-radius: 2px; background: var(--line-strong); }
+  .family-side .sheet-toggle { display: inline-flex; position: absolute; z-index: 2; top: var(--s1); right: var(--s1); min-width: 44px; min-height: 44px; color: var(--fg-2); }
+  .family-side .sheet-toggle .icon { transition: transform .15s; }
+  .family-side.open .sheet-toggle .icon { transform: rotate(180deg); }
+  .side-body { position: relative; z-index: 0; overflow: auto; overscroll-behavior: contain; min-height: 0; padding: var(--s3); }
+  .family-side .side-head, .family-side .select-head { padding-right: 3rem; } /* clear of the open/close button */
+  .family-side .pk-top { position: static; margin: 0; padding: 0; }
+  .family-side .pk-actions { flex-wrap: wrap; }
+  /* the peek: the first part only (the person's face and name, or what is selected and Show photos) */
+  .family-side:not(.open) { cursor: pointer; }
+  .family-side:not(.open) .side-body > :not(:first-child), .family-side:not(.open) .select-panel > :not(:first-child),
+  .family-side:not(.open) .side-head p, .family-side:not(.open) .pk-top > :not(.select-head):not(.pk-actions) { display: none; }
+  .family-side:not(.open) .side-head { margin: 0; }
+  .family-side .side-head { margin-bottom: var(--s2); }
+  .family-side .avatar { width: 2.75rem; height: 2.75rem; font-size: 1.125rem; }
+  .family-side p { margin: var(--s1) 0; }
+  .family-side .family-list { margin: var(--s2) 0; }
 }
-/* A phone on its side: the panel goes beside the drawing again, and the title makes room. */
-@media (max-width: 860px) and (max-height: 36rem) { .family-bar h1 { display: none; } } /* short phones: the panel names the person, the drawing needs the room */
-@media (max-width: 860px) and (max-height: 32rem) {
-  .family-bar .people-views { margin-right: auto; }
-  .family-tools { flex: 0 1 24rem; }
-  .family-stage { grid-template-columns: minmax(0, 1fr) 14rem; grid-template-rows: minmax(0, 1fr); }
-  .family-side { border-left: 1px solid var(--line); border-top: 0; max-height: none; }
+@media (min-width: 601px) and (max-width: 860px), (min-width: 601px) and (pointer: coarse) and (max-height: 500px) {
+  .family-bar .people-views .seg-t { display: inline; }
+}
+/* Upright phones: the site's top bar steps aside on this page (the bottom nav stays), so the drawing has the height. */
+@media (max-width: 600px) and (orientation: portrait) {
+  body.fam-open .top { display: none; }
+  body.fam-open { --top-h: 0px; }
+  body.fam-open .page.family-page { padding-top: max(var(--s2), env(safe-area-inset-top)); }
+}
+/* Short screens (a phone on its side): the panel is a sheet down the right instead, the full height when open; and the
+   site's navigation moves into a slimmer top bar as icons, in place of the bottom bar. */
+@media (max-width: 860px) and (max-height: 500px), (pointer: coarse) and (max-height: 500px) {
+  .family-side { left: auto; top: auto; width: min(20rem, 45%); max-height: none; border-top: 0; border-left: 1px solid var(--line); border-radius: 14px 0 0 0; }
+  .family-side.open { top: 0; border-radius: 0; }
+  .family-side.open .side-body { flex: 1; }
+  body.fam-open { --bottom-h: 0px; --top-h: 3rem; }
+  body.fam-open nav.bottom { display: none; }
+  body.fam-open nav.side { display: flex; }
+  body.fam-open nav.side a { min-height: 44px; min-width: 44px; justify-content: center; padding: 0 var(--s2); }
+  body.fam-open nav.side a span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } /* still read out */
+  body.fam-open .brand span { display: none; }
+  body.fam-open .top { padding-left: max(var(--s3), env(safe-area-inset-left)); padding-right: max(var(--s3), env(safe-area-inset-right)); gap: var(--s2); }
 }
 @media (pointer: coarse) { .family-zoom button:not(:first-child) { display: none; } }
 /* drawing */
@@ -1011,6 +1076,7 @@ body.fam-open { overflow: hidden; padding-bottom: 0; overscroll-behavior: none; 
 .family-svg .card.dim { opacity: .72; }
 .family-svg .card.blank .bg { stroke-dasharray: 5 4; }
 .family-svg .nm { font-size: 14px; font-weight: 650; fill: var(--fg); }
+.family-svg .nm.big { font-size: 17px; }
 .family-svg .sub { font-size: 12px; fill: var(--fg-2); }
 .family-svg .av { fill: color-mix(in srgb, var(--action-fill) 18%, var(--bg)); }
 .family-svg .av.blank { fill: none; stroke: var(--attention-line); stroke-dasharray: 4 3; }
