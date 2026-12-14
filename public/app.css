@@ -222,7 +222,7 @@ label.tool > .icon { position: absolute; left: 0.5rem; top: 50%; translate: 0 -5
 .tile img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .15s ease; }
 .tile:focus-visible { outline: 3px solid var(--action-line); outline-offset: -3px; }
 .badge.prov { position: absolute; right: 0.375rem; bottom: 0.375rem; width: 0.5625rem; height: 0.5625rem; border-radius: 9px; background: var(--attention-fill); box-shadow: 0 0 0 2px rgba(0,0,0,.3); }
-.badge.del { position: absolute; left: 0.375rem; top: 0.375rem; font-size: 0.875rem; filter: drop-shadow(0 1px 2px rgba(0,0,0,.6)); }
+.badge.del { position: absolute; left: 0.375rem; top: 0.375rem; }
 .tile.flagged img { opacity: .55; }
 .check { display: none; position: absolute; top: 0.375rem; left: 0.375rem; width: 1.375rem; height: 1.375rem; border-radius: 22px; border: 2px solid #fff; background: rgba(0,0,0,.25); }
 .selecting .check { display: block; }
@@ -714,9 +714,8 @@ a[data-nav="upload"][data-badge]::after { content: attr(data-badge); position: a
 .fchip.add-chip { border: 1px dashed color-mix(in srgb, var(--action-line) 60%, transparent); background: none; padding: 0.25rem 0.75rem; min-height: 0; color: var(--action-text); cursor: pointer; }
 
 /* Stars */
-.badge.votes { position: absolute; left: 0.375rem; bottom: 0.25rem; display: flex; gap: 0.1875rem; font-size: 0.9375rem; line-height: 1; pointer-events: none; }
-.badge.votes .star { color: #ffd34d; text-shadow: 0 1px 3px rgba(0,0,0,.7); }
-.badge.votes .down { font-size: 0.8125rem; filter: drop-shadow(0 1px 2px rgba(0,0,0,.7)); }
+.badge.votes { position: absolute; left: 0.375rem; bottom: 0.25rem; display: flex; gap: 0.1875rem; line-height: 1; pointer-events: none; }
+.badge.votes .star .icon { fill: currentColor; }
 .lb-star { flex: none; align-self: center; display: inline-flex; align-items: center; gap: 0.1875rem; min-height: 2.5rem; padding: 0 0.625rem; border: 0; border-radius: 999px; background: transparent; color: #fff; font-size: 0.875rem; font-weight: 600; }
 .lb-star:hover:not(:disabled) { background: rgba(255,255,255,.15); }
 .lb-star.on { color: #ffd34d; }
@@ -768,7 +767,6 @@ nav.side a.has-dot::after { top: 0.25rem; right: 0.25rem; }
 nav.bottom a.has-dot::after { top: 0.375rem; right: calc(50% - 1.125rem); }
 
 /* Requests: a better copy, or keep the original */
-.badge.votes .req { font-size: 0.75rem; filter: drop-shadow(0 1px 2px rgba(0,0,0,.7)); }
 .req-dialog { display: grid; gap: 0.625rem; }
 .req-kind { display: flex; gap: 0.625rem; align-items: flex-start; padding: 0.625rem 0.75rem; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
 .req-kind:has(input:checked) { border-color: var(--action-line); background: color-mix(in srgb, var(--action-fill) 8%, transparent); }
@@ -844,7 +842,7 @@ dialog.dlg:has(.replace-compare) { width: min(47.5rem, calc(100% - 1.5rem)); }
 .q-pick input { width: 1.25rem; height: 1.25rem; flex: none; }
 .q-pick small { display: inline; }
 .q-pill { position: absolute; left: 0.25rem; right: 0.25rem; bottom: 0.25rem; padding: 0.125rem 0.5rem; border-radius: 999px; background: rgba(0,0,0,.66); color: #fff; font-size: 0.8125rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; width: fit-content; max-width: calc(100% - 0.5rem); pointer-events: none; }
-.badge.q-badge { position: absolute; right: 0.25rem; top: 0.25rem; font-size: 0.875rem; filter: drop-shadow(0 1px 2px rgba(0,0,0,.7)); pointer-events: none; }
+.badge.q-badge { position: absolute; right: 0.25rem; top: 0.25rem; pointer-events: none; }
 .lb-fact.asked { border-color: var(--attention-fill); background: color-mix(in srgb, var(--attention-fill) 45%, rgba(0,0,0,.4)); }
 .fchip.answered-chip { background: var(--success-tint); box-shadow: inset 0 0 0 1px var(--success-line); font-weight: 600; }
 
@@ -1147,3 +1145,17 @@ ul.chips li.chip button.link { background: none; border: 0; padding: 0 0.25rem; 
 .tool-section > summary { cursor: pointer; padding: 12px 0; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
 .tool-section[open] > summary { border-bottom: 1px solid var(--line); margin-bottom: 12px; }
 .tool-count { font-weight: 600; }
+
+/* Icons in text: sized to the words, in the text colour, lined up with the baseline. */
+.fchip > .icon, .chip > .icon, .q-pill > .icon, .lb-fact > .icon, .sec-head h2 > .icon, .req-kind strong > .icon, .req-card span > .icon, .dlg-rows a > .icon, .q-note .icon { width: 1em; height: 1em; vertical-align: -0.125em; margin-right: 0.3em; }
+.fchip > .icon { margin-right: 0; }
+.fchip button .icon, .chip button .icon { width: 1em; height: 1em; margin: 0; vertical-align: middle; }
+.q-note .q-ico { color: var(--attention-text); }
+.q-note .q-ico.ok { color: var(--success-text); }
+.answered-chip > .icon, .fchip.answered-chip > .icon { color: var(--success-text); }
+/* Badges over photos: one dark translucent pill with white icons (photo overlays keep fixed colours). */
+.badge.del, .badge.votes, .badge.q-badge { display: inline-flex; align-items: center; gap: 0.25rem; padding: 0.1875rem 0.3125rem; border-radius: 999px; background: rgba(0,0,0,.6); color: #fff; }
+.badge .icon { width: 0.9375rem; height: 0.9375rem; stroke-width: 2; }
+.badge.votes > span { display: inline-flex; }
+.q-pill { display: inline-flex; align-items: center; }
+.q-pill > .icon { margin-right: 0.25rem; flex: none; }

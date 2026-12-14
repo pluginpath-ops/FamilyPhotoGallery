@@ -3,7 +3,7 @@
 // straight away, checked against the parent rules as they're made) and sent together on Save, all or none: one save is
 // one group in the edit log, undone together. Used by the Family page and the Edit person dialog.
 import { api, state, loadPeople, loadFamily, matchPeople, personName } from "./api.js";
-import { h, clear, toast, dialog, confirmDialog } from "./ui.js";
+import { h, clear, toast, dialog, confirmDialog, icon } from "./ui.js";
 import { indexLinks, SUBTYPES, parentLinkProblem, orderPair } from "./lib/family.js";
 import { partnersInOrder } from "./lib/tree.js";
 
@@ -55,7 +55,7 @@ export async function editFamilyDialog(id) {
     const sub = (kind, link, onchange) => h("select", { "aria-label": "How", onchange: (e) => onchange(e.target.value) },
       SUBTYPES[kind].map((s) => h("option", { value: s, selected: s === (link.subtype || SUBTYPES[kind][0]) }, WORDS[kind][s])));
     const remove = (link, who, what) => h("button.x-btn", { type: "button", title: `Remove ${who} as ${what}`, "aria-label": `Remove ${who} as ${what}`,
-      onclick: () => save({ kind: link.kind, a: link.a, b: link.b, remove: true }) }, "×");
+      onclick: () => save({ kind: link.kind, a: link.a, b: link.b, remove: true }) }, icon("close"));
     const name = (x) => h("a", { href: `#/people/family?focus=${x}`, title: `Edit ${personName(x)}'s family`, onclick: (e) => { e.preventDefault(); id = x; draw(); body.closest(".dlg-body")?.scrollTo(0, 0); } }, personName(x));
     const head = (title, extra) => h("div.fe-head", h("h3", title), extra);
     const field = (label, value, onsave, placeholder) => {
