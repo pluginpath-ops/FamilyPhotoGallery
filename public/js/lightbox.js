@@ -3,6 +3,7 @@ import { api, state, imgUrl, thumbUrl, personName } from "./api.js";
 import { h, clear, icon, iconButton, toast } from "./ui.js";
 import { renderInfo, fieldText } from "./editor.js";
 import { flush, pendingFor, onSaved } from "./saving.js";
+import { savePill } from "./savepill.js";
 import { applyPending } from "./lib/pending.js";
 import { showAsked } from "./questions.js";
 import { parseAsked } from "./lib/questions.js";
@@ -58,7 +59,15 @@ export class Lightbox {
     this.infoBody = h("div.lb-info-body");
     const sheetHead = h("div.lb-sheet-head", h("span.grab", { "aria-hidden": "true" }), h("strong.lb-sheet-title", "Details"),
       h("button.primary.lb-done", { type: "button", onclick: () => this.setInfo(false) }, "Done"));
-    this.info = h("aside.lb-info", sheetHead, this.infoBody);
+    // The one save pill for the panel (countdown, Saved, Undo): last, so it can float over the bottom of it.
+    this.pill = savePill({ onUndone: (id, server) => {
+      if (id !== this.id) return;
+      // A field still focused would be kept as typed by the rebuild (see graft): let go of it so it shows what's saved.
+      if (this.info.contains(document.activeElement) && document.activeElement.matches("input, textarea")) document.activeElement.blur();
+      if (!server) { this.render(id); return; } // only waiting changes were dropped: draw the fields from what's saved
+      this.render(id, true).then(() => this.o.onChanged(id));
+    } });
+    this.info = h("aside.lb-info", sheetHead, this.infoBody, this.pill.el);
     let drag = null;
     sheetHead.addEventListener("pointerdown", (e) => { if (!e.target.closest("button")) drag = e.clientY; });
     sheetHead.addEventListener("pointerup", (e) => { if (drag !== null && e.clientY - drag > 50) this.setInfo(false); drag = null; });
@@ -278,6 +287,7 @@ export class Lightbox {
     document.documentElement.classList.add("lb-lock");
     if (this.id === id && !wasHidden) return;
     this.id = id;
+    this.pill.show(state.me?.viewer ? null : id);
     this.resetZoom();
     const hash = this.o.getHash(id);
     this.thumb.src = hash ? thumbUrl(hash) : "";
@@ -364,12 +374,12 @@ export class Lightbox {
     const p = applyPending(this.photo, pendingFor(this.photo.id), personName);
     const when = p.date_from ? (p.date_text || formatRange(p.date_from, p.date_to)) : null;
     const editable = !state.me?.viewer;
-    // Details someone asked about are marked ❓ here too.
+    // Details someone asked about are marked with a question mark here too.
     const asked = new Set((p.questions || []).filter((q) => q.state === "open").map((q) => q.field));
     const Q = { date_text: "date", people: "people", place: "place" };
     const fact = (key, value, prompt) => value
-      ? h(`button.lb-fact${key === "date_text" ? ".when" : ""}${asked.has(Q[key]) ? ".asked" : ""}`, { type: "button", onclick: () => this.editField(key) }, asked.has(Q[key]) ? "❓ " : null, value)
-      : editable ? h(`button.lb-fact.empty${asked.has(Q[key]) ? ".asked" : ""}`, { type: "button", onclick: () => this.editField(key) }, asked.has(Q[key]) ? `❓ ${prompt}` : `+ ${prompt}`) : null;
+      ? h(`button.lb-fact${key === "date_text" ? ".when" : ""}${asked.has(Q[key]) ? ".asked" : ""}`, { type: "button", onclick: () => this.editField(key) }, asked.has(Q[key]) ? icon("help") : null, value)
+      : editable ? h(`button.lb-fact.empty${asked.has(Q[key]) ? ".asked" : ""}`, { type: "button", onclick: () => this.editField(key) }, asked.has(Q[key]) ? [icon("help"), prompt] : `+ ${prompt}`) : null;
     // On phones the Edit button sits right after the prompts (the one in the top bar is hidden there). If the
     // prompts don't fit on one line they scroll sideways, so the bar never grows taller.
     clear(this.caption,

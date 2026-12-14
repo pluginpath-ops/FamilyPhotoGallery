@@ -412,14 +412,16 @@ export async function getPhoto(env, device, id) {
  * For one photo the answer also carries what its details panel and grid tile need, so the browser can show the
  * change without loading the whole photo again: `photo` (its own fields), `history`, `questions`, `row` (the compact
  * list row) and `rev`. With ?since=<rev> it also says whether any other photo changed since then (`others`), so the
- * browser knows whether it needs to ask what else changed.
+ * browser knows whether it needs to ask what else changed. `mine` ({ field: edit id }) is what this save logged, for
+ * the save pill's Undo (POST /api/edits/undo).
  */
 export async function editPhotos(request, env, device, id, url) {
   const b = await body(request);
   const ids = id ? [id] : (b.ids || []).map(Number).filter(Number.isInteger);
   const changes = id ? b : b.changes || {};
   if (!ids.length) throw new HttpError(400, "No photos");
-  const count = await applyPhotoEdits(env, device, ids, changes);
+  const logged = [];
+  const count = await applyPhotoEdits(env, device, ids, changes, { logged });
   if (!id) return json({ ok: true, edits: count, rev: await getRev(env) });
   const since = Number(url?.searchParams.get("since"));
   const db = env.DB;
@@ -434,7 +436,7 @@ export async function editPhotos(request, env, device, id, url) {
   if (!p) throw new HttpError(404, "No such photo");
   const [people, questions] = await Promise.all([peopleFor(env, parseJson(p.people_json, [])), photoQuestions(env, device, id)]);
   return json({
-    ok: true, edits: count, rev: Number(rev.results[0].value), others: Number.isFinite(since) && since > 0 ? !!others.results[0].x : null,
+    ok: true, edits: count, mine: Object.fromEntries(logged.map((e) => [e.field, e.id])), rev: Number(rev.results[0].value), others: Number.isFinite(since) && since > 0 ? !!others.results[0].x : null,
     photo: coreFields(p, people), history: shapeHistory(device, history.results), questions, row: parseJson(list.results[0]?.r, null),
   });
 }

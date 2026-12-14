@@ -54,7 +54,7 @@ export async function renderAdminPage(root, name = "") {
   if (home && !wide()) navStatuses();
   if (!page) return;
   try {
-    if (page === "devices") await devices(body);
+    if (page === "devices") await devicesPage(body);
     else if (page === "access") await accessRequests(body);
     else if (page === "edits") await edits(body);
     else if (page === "requests") await renderRequests(body);
@@ -140,7 +140,7 @@ export function elevateForm() {
 }
 export { duplicates as drawDuplicates };
 
-async function devices(body) {
+async function devicesPage(body) {
   const { devices, me } = await api("/api/admin/devices");
   const act = async (d, action, confirmText) => {
     if (confirmText && !(await confirmDialog("Are you sure?", confirmText, "Yes", true))) return;
@@ -154,7 +154,7 @@ async function devices(body) {
       devices_();
     } catch (e) { toast(e.message, { error: true }); }
   };
-  const devices_ = () => devices(body).catch((e) => clear(body, h("p.error", e.message)));
+  const devices_ = () => devicesPage(body).catch((e) => clear(body, h("p.error", e.message)));
   // Device sync: browsers of one person, counted as one on the leaderboard. Groups get a letter (A, B…) so the list shows who is together.
   const letters = new Map();
   for (const d of devices) if (d.sync_id && !letters.has(d.sync_id)) letters.set(d.sync_id, String.fromCharCode(65 + letters.size % 26));
@@ -186,36 +186,87 @@ async function devices(body) {
     if (!(await confirmDialog("Separate this browser?", `${d.name || "This browser"} keeps its current name and counts as its own person again.`, "Separate", true))) return;
     try { await api("/api/admin/sync/separate", { method: "POST", body: { device_id: d.id } }); toast("Separated"); devices_(); } catch (e) { toast(e.message, { error: true }); }
   };
+  // The pieces each browser shows, as a table row (wide screens) or a card (phones).
+  const who = (d) => d.name || "this browser";
+  const pick = (d) => ["trusted", "untrusted"].includes(d.status) ? h("input", { type: "checkbox", checked: picked.has(d.id), "aria-label": `Select ${d.name || "this browser"}`, onchange: (e) => {
+    e.target.checked ? picked.add(d.id) : picked.delete(d.id);
+    together.disabled = picked.size < 2;
+  } }) : null;
+  const chips = (d) => [d.id === me ? h("span.tag", "this browser") : null, d.is_admin ? h("span.tag", "admin") : null,
+    d.can_upload && !d.is_admin ? h("span.tag", "uploader") : null,
+    d.sync_id ? h("span.tag.sync", { title: d.sync_forced ? "Put together by the admin; they can leave" : "Together with the same letter (a code, or the admin)" }, `together ${letters.get(d.sync_id)}${d.sync_forced ? " · by admin" : ""}`) : null].filter(Boolean);
+  // In the table: "4 (1 provisional) · 2 uploads". The count opens this browser's edits in the Edit log.
+  const editsText = (d) => [h("a", { href: `#/admin/edits?device=${d.id}` }, `${d.edits}`),
+    d.provisional ? ` (${d.provisional} provisional)` : null, d.reverted ? ` (${d.reverted} reverted)` : null, d.uploads ? ` · ${d.uploads} upload${d.uploads === 1 ? "" : "s"}` : null];
+  // A card's grey line, "Chrome on Linux · trusted · 4 edits · seen 3 min ago": it wraps between the parts, each
+  // kept whole with the dot after it, so no line starts with a dot.
+  const cardMeta = (d) => {
+    const parts = [shortUa(d.ua) || null, h("span.dev-status", d.status),
+      [h("a", { href: `#/admin/edits?device=${d.id}` }, `${d.edits} edit${d.edits === 1 ? "" : "s"}`), d.provisional ? ` (${d.provisional} provisional)` : null, d.reverted ? ` (${d.reverted} reverted)` : null],
+      d.uploads ? `${d.uploads} upload${d.uploads === 1 ? "" : "s"}` : null, d.last_seen ? `seen ${timeAgo(d.last_seen)}` : null].filter(Boolean);
+    return h("div.dev-meta", parts.map((p, i) => i < parts.length - 1 ? [h("span.nowrap", p, " ·"), " "] : h("span.nowrap", p)));
+  };
+  const actions = (d) => [
+    d.status !== "trusted" && d.status !== "blocked" ? [d.provisional ? "Trust & accept" : "Trust", () => act(d, "trust")] : null,
+    d.status === "trusted" && !d.is_admin ? ["Untrust", () => act(d, "untrust")] : null,
+    d.edits - d.reverted > 0 ? ["Revert all", () => act(d, "revert", `Revert all ${d.edits - d.reverted} edits by ${who(d)}? Photos they deleted come back.`), true] : null,
+    d.id !== me && d.status !== "blocked" ? ["Block", () => act(d, "block", `Block ${who(d)}? It won't be able to see or edit anything, and any view-only links it made stop working.`), true] : null,
+    d.status === "blocked" ? ["Unblock", () => act(d, "unblock")] : null,
+    !d.is_admin ? [d.can_upload ? "Stop uploads" : "Allow uploads", () => act(d, d.can_upload ? "deny_upload" : "allow_upload")] : null,
+    d.sync_id ? ["Separate", () => separate(d)] : null,
+  ].filter(Boolean);
+  const actionButton = ([label, run, danger]) => h(`button${danger ? ".danger" : ""}`, { type: "button", onclick: run }, label);
+  // Up to two buttons in a row; more than two, the first stays and the rest go behind "⋯" (so a table row stays one line).
+  const moreActions = (d) => {
+    const all = actions(d);
+    if (all.length <= 2) return h("div.dev-actions", all.map(actionButton));
+    const list = h("div.dev-menu", { hidden: true }, all.slice(1).map(([label, run, danger]) => h(`button${danger ? ".danger" : ""}`, { type: "button", onclick: () => { showMenu(menu, false); run(); } }, label)));
+    const menu = h("div.dev-more",
+      h("button", { type: "button", "aria-expanded": "false", "aria-label": `More for ${d.name || "this browser"}`, title: "More", onclick: () => showMenu(menu, list.hidden) }, icon("dots")), list);
+    return h("div.dev-actions", actionButton(all[0]), menu);
+  };
+  const table = () => h("table.devices.dev-table",
+    h("thead", h("tr", h("th", h("span.sr-only", "Select")), ["Who", "Status", "Edits", "Last seen"].map((t) => h("th", t)), h("th", h("span.sr-only", "Actions")))),
+    h("tbody", devices.map((d) => h(`tr.${d.status}`,
+      h("td.pick", pick(d)),
+      h("td.who", h("div.dev-head", h("strong", d.name || "(no name yet)"), chips(d)), h("small.muted", shortUa(d.ua)), sameNameHint(d)),
+      h("td.status", d.status),
+      h("td.num", editsText(d)),
+      h("td.seen", timeAgo(d.last_seen)),
+      h("td.act", moreActions(d))))));
+  const cards = () => h("ul.dev-list", devices.map((d) => h(`li.dev-card.${d.status}`,
+    h("label.dev-pick", pick(d)),
+    h("div.dev-body",
+      h("div.dev-head", h("strong", d.name || "(no name yet)"), chips(d)),
+      cardMeta(d),
+      sameNameHint(d),
+      moreActions(d)))));
+  const list = h("div.dev-host");
+  const drawList = () => clear(list, wide() ? table() : cards());
+  drawList();
+  redrawDevices = () => list.isConnected && drawList();
   clear(body,
     h("p.muted", state.me.trust_mode === "manual"
       ? "Manual trust: new browsers' edits are provisional until you trust them."
       : "Every browser that signs in is trusted, so its edits count straight away. Untrust a browser to make its future edits provisional, or revert everything it did."),
-    bar,
-    h("div.table-wrap", h("table.devices",
-      h("thead", h("tr", ["", "Who", "Status", "Edits", "Last seen", ""].map((t) => h("th", t)))),
-      h("tbody", devices.map((d) => h(`tr.${d.status}`,
-        h("td.pick", ["trusted", "untrusted"].includes(d.status) ? h("input", { type: "checkbox", "aria-label": `Select ${d.name || "this browser"}`, onchange: (e) => {
-          e.target.checked ? picked.add(d.id) : picked.delete(d.id);
-          together.disabled = picked.size < 2;
-        } }) : null),
-        h("td", h("strong", d.name || "(no name yet)"), d.id === me ? h("span.tag", "this browser") : null, d.is_admin ? h("span.tag", "admin") : null,
-          d.can_upload && !d.is_admin ? h("span.tag", "uploader") : null,
-          d.sync_id ? h("span.tag.sync", { title: d.sync_forced ? "Put together by the admin; they can leave" : "Together with the same letter (a code, or the admin)" }, `together ${letters.get(d.sync_id)}${d.sync_forced ? " · by admin" : ""}`) : null,
-          h("br"), h("small.muted", shortUa(d.ua)), sameNameHint(d) ? h("br") : null, sameNameHint(d)),
-        h("td", d.status),
-        h("td", h("a", { href: `#/admin/edits?device=${d.id}` }, `${d.edits}`), d.provisional ? h("small", ` (${d.provisional} provisional)`) : null,
-          d.reverted ? h("small", ` (${d.reverted} reverted)`) : null, d.uploads ? h("small", ` · ${d.uploads} uploads`) : null),
-        h("td", timeAgo(d.last_seen)),
-        h("td", h("div.actions",
-          d.status !== "trusted" && d.status !== "blocked" ? h("button", { onclick: () => act(d, "trust") }, d.provisional ? "Trust & accept" : "Trust") : null,
-          d.status === "trusted" && !d.is_admin ? h("button", { onclick: () => act(d, "untrust") }, "Untrust") : null,
-          d.edits - d.reverted > 0 ? h("button.danger", { onclick: () => act(d, "revert", `Revert all ${d.edits - d.reverted} edits by ${d.name || "this browser"}? Photos they deleted come back.`) }, "Revert all") : null,
-          d.id !== me && d.status !== "blocked" ? h("button.danger", { onclick: () => act(d, "block", `Block ${d.name || "this browser"}? It won't be able to see or edit anything, and any view-only links it made stop working.`) }, "Block") : null,
-          d.status === "blocked" ? h("button", { onclick: () => act(d, "unblock") }, "Unblock") : null,
-          !d.is_admin ? h("button", { onclick: () => act(d, d.can_upload ? "deny_upload" : "allow_upload") }, d.can_upload ? "Stop uploads" : "Allow uploads") : null,
-          d.sync_id ? h("button", { onclick: () => separate(d) }, "Separate") : null,
-        ))))))));
+    bar, list);
 }
+// The browsers list is a table beside the sidebar and cards on a phone; turning the phone redraws it (ticks are kept).
+let redrawDevices = null;
+wideQuery?.addEventListener?.("change", () => redrawDevices?.());
+// A browser's "⋯" menu (on a phone card): one open at a time; it closes when you tap anywhere else, or press Escape.
+function showMenu(menu, open) {
+  if (open) document.querySelectorAll(".dev-more.open").forEach((m) => m !== menu && showMenu(m, false));
+  menu.classList.toggle("open", open);
+  menu.lastElementChild.hidden = !open;
+  menu.firstElementChild.setAttribute("aria-expanded", String(open));
+  if (open) menu.lastElementChild.querySelector("button")?.focus();
+}
+document.addEventListener("click", (e) => document.querySelectorAll(".dev-more.open").forEach((m) => { if (!m.contains(e.target)) showMenu(m, false); }));
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  document.querySelectorAll(".dev-more.open").forEach((m) => { showMenu(m, false); m.firstElementChild.focus(); });
+});
 
 /** The backlog of "Request access" asks: approve each at a level (never admin), or deny. Denied ones stay denied until removed.
  * The switch and its limits are in Site → General, under "Access requests". */
@@ -269,7 +320,7 @@ async function edits(body) {
     if (field === "link") return v && typeof v === "object" ? [v.s, v.l, v.st && `from ${v.st}`, v.en && `to ${v.en}`].filter(Boolean).join(", ") || "linked" : "not linked";
     if (field === "ext_ref") return v ? `the imported tree's ${String(v).split(":").pop()}` : "—";
     if (field === "in_tree") return v === false ? "not in the tree" : "in the tree";
-    if (field === "person" && v && "s" in v) return v.s === "rejected" ? "not a face" : v.p ? state.people.find((p) => p.id === v.p)?.name || `#${v.p}` : "unnamed";
+    if (field === "person" && v && "s" in v) return v.s === "rejected" ? "dismissed" : v.p ? state.people.find((p) => p.id === v.p)?.name || `#${v.p}` : "unnamed";
     return typeof v === "object" ? JSON.stringify(v).slice(0, 80) : String(v).slice(0, 80);
   };
   // "linked Arthur as parent of Clara: birth", "unlinked Clara & Dennis (partner)", "changed … : married → former".
@@ -455,13 +506,15 @@ async function settings(body, row) {
     after?.();
   } });
   // Limits: the site's default comes from its settings file; saving here overrides it, and a blank box goes back to the default.
+  // Each box has its own visible name above it; the range and "empty = default" are its description.
   const limitBox = (name, key, label) => {
     const L = limits[name];
-    const input = h("input", { type: "number", inputmode: "numeric", min: L.min, max: L.max, value: L.value, "aria-label": `${label} (${L.min} to ${L.max}; empty = the site's default)` });
+    const id = `limit-${name}`, hintId = `${id}-hint`;
+    const input = h("input", { id, type: "number", inputmode: "numeric", min: L.min, max: L.max, value: L.value, placeholder: "Default", "aria-describedby": hintId });
     input.addEventListener("change", async () => {
       if (await saveSetting(key, input.value.trim())) { L.value = input.value.trim() === "" ? L.value : Number(input.value); explainAccess(); }
     });
-    return input;
+    return h("div.limit-field", h("label", { for: id }, label), input, h("small", { id: hintId }, `${L.min} to ${L.max}`));
   };
   const accessMore = h("p");
   const explainAccess = () => (accessMore.textContent = s.request_access === "on"
@@ -486,9 +539,9 @@ async function settings(body, row) {
     h("div", { "data-row": "access" }, rowsCard("Access requests",
       settingRow({ name: "“Request access” on the sign-in page", hint: "Lets people ask for access. Requests wait under People → Access requests.",
         more: accessMore, control: onOff("request_access", "Saved (takes up to a minute everywhere)", explainAccess) }),
-      settingRow({ name: "Limits", hint: "Requests per address per hour, and waiting at once. Empty = the site's default.",
-        more: `Per hour: ${limits.per_hour.min} to ${limits.per_hour.max}. Waiting at once: ${limits.waiting.min} to ${limits.waiting.max}.`,
-        control: [limitBox("per_hour", "access_limit", "Requests one address may make per hour"), limitBox("waiting", "access_max_waiting", "Requests waiting at once")] }))));
+      settingRow({ name: "Limits", hint: "How many requests can come in. Leave a box empty for the site's default.",
+        more: `Per address per hour: how many times one internet address can ask in an hour (${limits.per_hour.min} to ${limits.per_hour.max}). Waiting at once: how many requests can wait for you before new ones are turned away (${limits.waiting.min} to ${limits.waiting.max}).`,
+        control: [limitBox("per_hour", "access_limit", "Per address per hour"), limitBox("waiting", "access_max_waiting", "Waiting at once")] }))));
   if (row) body.querySelector(`[data-row="${row}"]`)?.scrollIntoView({ block: "start" });
 }
 
@@ -525,7 +578,7 @@ async function tools(body, row) {
   const start = h("button", { type: "button", onclick: async () => { await recheckAll(); redraw(); } });
   const facesStatus = h("span");
   const facesRow = statusRow({ key: "faces", name: "Re-check faces in turned photos", hint: "Runs in this browser; the face finder loads once (about 13 MB).",
-    more: [h("p", "These photos were turned after their faces were found, which can miss faces and weaken matching. Re-checking adds missed faces and refreshes how each face is matched. Names and faces set aside stay as they are."),
+    more: [h("p", "These photos were turned after their faces were found, which can miss faces and weaken matching. Re-checking adds missed faces and refreshes how each face is matched. Names and dismissed faces stay as they are."),
       h("p", "It runs a few photos at a time, and only while this page is open; the first photo takes about a minute. Stop any time with Stop on the pill at the bottom, and start again later: it carries on with the photos still flagged.")],
     status: facesStatus, actions: [start] });
   const redraw = async (sc = null) => {

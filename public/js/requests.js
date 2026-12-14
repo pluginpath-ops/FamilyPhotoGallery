@@ -2,11 +2,11 @@
 // Anyone signed in can ask (photo info panel); anyone who can upload works through them on the Requests page,
 // where a better copy can be uploaded over the top of the photo (same photo, same details, new picture).
 import { api, state, imgUrl } from "./api.js";
-import { h, clear, toast, dialog, timeAgo, fmtBytes } from "./ui.js";
+import { h, clear, toast, dialog, timeAgo, fmtBytes, icon } from "./ui.js";
 
 export const KINDS = {
-  better: { icon: "🖼", label: "A better copy", short: "Better copy", hint: "Re-scan or re-edit it: blurry, faded, too dark, crooked or cut off." },
-  keep: { icon: "📦", label: "Keep the original", short: "Keep the original", hint: "Find the slide, print or negative and keep it safe (for a framed print, say)." },
+  better: { icon: "photos", label: "A better copy", short: "Better copy", hint: "Re-scan or re-edit it: blurry, faded, too dark, crooked or cut off." },
+  keep: { icon: "album", label: "Keep the original", short: "Keep the original", hint: "Find the slide, print or negative and keep it safe (for a framed print, say)." },
 };
 const canWork = () => !!(state.me.is_admin || state.me.can_upload);
 
@@ -15,7 +15,7 @@ export async function requestDialog(photo) {
   let kind = "better";
   const radios = Object.entries(KINDS).map(([k, v]) => h("label.req-kind",
     h("input", { type: "radio", name: "req-kind", value: k, checked: k === kind, onchange: () => (kind = k) }),
-    h("span", h("strong", `${v.icon} ${v.label}`), h("small.muted", v.hint))));
+    h("span", h("strong", icon(v.icon), v.label), h("small.muted", v.hint))));
   const note = h("textarea", { rows: 3, maxlength: 1000, placeholder: "Anything that helps? (\"It's blurry\", \"Mum wants a print of this\"…)" });
   const r = await dialog("Ask for…", h("div.req-dialog", radios, h("label.field", h("span.lbl", "Note (optional)"), note),
     h("p.muted", `${cap(state.site.admin)} and whoever uploads photos will see it on the Requests page.`)),
@@ -37,7 +37,7 @@ export function requestsField(photo, onChange) {
   return h("div.field.requests-field",
     h("span.lbl", "Requests"),
     reqs.length ? h("ul.req-list", reqs.map((r) => h("li",
-      h("span", `${KINDS[r.kind].icon} ${KINDS[r.kind].short}`, h("small.muted", ` · ${r.author_name || "someone"}, ${timeAgo(r.created_at)}`)),
+      h("span", icon(KINDS[r.kind].icon), KINDS[r.kind].short, h("small.muted", ` · ${r.author_name || "someone"}, ${timeAgo(r.created_at)}`)),
       r.note ? h("q", r.note) : null,
       r.mine || canWork() ? h("button.link", { type: "button", onclick: () => withdraw(r) }, r.mine ? "Take back" : "Remove") : null))) : null,
     h("div.row-buttons",
@@ -115,7 +115,7 @@ export async function renderRequests(body) {
           p.scanned_at ? [h("dt", "Scanned"), h("dd", p.scanned_at.replace("T", " "))] : null,
           p.replaced_at ? [h("dt", "Replaced"), h("dd", `${fmtDay(p.replaced_at)} (better copy uploaded)`)] : null),
         h("ul.req-list", p.requests.map((r) => h(`li.${r.state}`,
-          h("span", `${KINDS[r.kind].icon} ${KINDS[r.kind].short}`, h("small.muted", ` · ${r.author_name || "someone"}, ${timeAgo(r.created_at)}`),
+          h("span", icon(KINDS[r.kind].icon), KINDS[r.kind].short, h("small.muted", ` · ${r.author_name || "someone"}, ${timeAgo(r.created_at)}`),
             r.state !== "open" ? h("small.muted", ` · ${r.state}${r.state_by ? ` by ${r.state_by}` : ""}${r.state_at ? ` ${timeAgo(r.state_at)}` : ""}`) : null),
           r.note ? h("q", r.note) : null))),
         where === "done" ? null : h("div.row-buttons",
@@ -132,7 +132,7 @@ export async function renderRequests(body) {
   clear(body,
     h("p.muted", "Photos people would like a better copy of (re-scanned or re-edited), or whose slide, print or negative they'd like kept. " +
       "Upload a better copy over the top (it stays the same photo, with all its details), mark the original found, or ignore it to move it to the bottom."),
-    data.open.length ? data.open.map((p) => card(p, "open")) : h("p.muted", "Nothing waiting. 🎉"),
+    data.open.length ? data.open.map((p) => card(p, "open")) : h("p.muted", "Nothing waiting. 🎂"),
     data.ignored.length ? [h("h2.req-sec", `Ignored (${data.ignored.length})`), data.ignored.map((p) => card(p, "ignored"))] : null,
     data.done.length ? h("details.req-done", h("summary", `Done recently (${data.done.length})`), data.done.map((p) => card(p, "done"))) : null);
 }
