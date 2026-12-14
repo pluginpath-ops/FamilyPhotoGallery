@@ -8,6 +8,7 @@ import { setStars, setVote, addToAlbumDialog, moveToAlbumDialog, renderAlbumsPag
 import { BRANCHES, PARAM, branchLabel, ruleFromParams } from "./lib/group.js";
 import { h, clear, $, icon, siteLogo, setFavicons, iconButton, toast, dialog, confirmDialog, chipInput } from "./ui.js";
 import { Grid, R } from "./grid.js";
+import { loadGate } from "./lib/loadgate.js";
 import { parseWhen } from "./lib/dates.js";
 import { Lightbox } from "./lightbox.js";
 import { bulkEdit, rotateMany } from "./editor.js";
@@ -67,7 +68,7 @@ function renderLogin(message, { back = false } = {}) {
     route().path === "/upload" && (route().params.get("shared") || route().params.get("claim"))
       ? h("p.notice", "Sign in to upload the photos you shared. They'll be waiting on the Upload page.") : null,
     h("p.muted", back ? "Enter the family password to help label the photos." : "Enter the family password to see and help label the photos."), pw, h("button.primary", "Sign in"), err,
-    back ? h("button.link", { type: "button", onclick: () => { grid?.destroy(); grid = null; renderShell(); lastPath = null; onRoute(); } }, "← Back to the photos") : null,
+    back ? h("button.link", { type: "button", onclick: () => { dropGrid(); renderShell(); lastPath = null; onRoute(); } }, "← Back to the photos") : null,
     state.site.request_access ? h("div.or-request", h("span", "or"),
       h("button", { type: "button", onclick: async () => (await later.access()).requestAccessScreen(app, state.site, { onApproved: boot, onBack: () => renderLogin("", { back }) }) }, "Request access")) : null,
     h("button.link.about-link", { type: "button", onclick: aboutDialog }, "How this site works, and your privacy"));
@@ -255,7 +256,7 @@ function renderPhotosView(params) {
     h("span.spacer"),
     h("button.tool", { type: "button", onclick: filtersDialog, title: "Filter by people, place, when taken or when uploaded" }, icon("filter"), "Filters"),
     h("label.tool", icon("sort"), sortSel),
-    sort === "random" ? h("button.tool.icon-only", { type: "button", title: "Shuffle again", "aria-label": "Shuffle again", onclick: () => { reshuffle(); grid.setData(listRows, "random"); window.scrollTo(0, 0); } }, icon("shuffle")) : null,
+    sort === "random" ? h("button.tool.icon-only", { type: "button", title: "Shuffle again", "aria-label": "Shuffle again", onclick: () => { reshuffle(); grid?.setData(listRows, "random"); window.scrollTo(0, 0); } }, icon("shuffle")) : null,
     h("button.tool", { type: "button", onclick: () => grid.setSelecting(!grid.selecting), title: "Select photos" }, icon("select"), "Select"));
   const needs = (params.get("needs") || params.get("asked") === "open") && !state.me.viewer ? h("div.callout.needs-callout",
     h("div", h("strong", "Can you help?"), params.get("needs")
@@ -505,23 +506,27 @@ async function heldList() {
   }
 }
 
+// Loads of the gallery's list still in flight go stale when the grid is torn down (another page, a new sign-in), so they never touch it.
+const listGate = loadGate();
+const dropGrid = () => { listGate.cancel(); listKey = null; grid?.destroy(); grid = null; };
 async function loadList(params) {
   const key = listQuery(params);
   if (key === listKey) return;
   listKey = key;
+  const current = listGate.start();
   fullShown = false;
   countEl.textContent = "Loading…";
   try {
     const whole = isUnfiltered(params);
     let data = whole ? await heldList() : null;
-    if (key !== listKey) return;
+    if (!current()) return;
     if (data) data = { ...data, photos: data.rows, since: null };
     else {
       const res = await fetch(`/api/photos?${key}`, { credentials: "same-origin", cache: "no-cache" });
       if (res.status === 401) return window.dispatchEvent(new CustomEvent("signed-out"));
       data = await res.json();
       if (data.error) throw new Error(data.error);
-      if (key !== listKey) return;
+      if (!current()) return;
       if (whole) keepList(data.photos, data.rev, true);
     }
     fullShown = whole;
@@ -542,6 +547,7 @@ async function loadList(params) {
       setParams({ select: null }, { replace: true });
     }
   } catch (e) {
+    if (!current()) return; // left the gallery (or asked for another list) meanwhile: nothing to report here
     countEl.textContent = "";
     toast(e.message, { error: true });
   }
@@ -741,8 +747,7 @@ function onRoute() {
     lightbox?.hide();
     // A share link (#/upload?claim=…, ?shared=…) opened in a tab that's already on Upload: same page, so tell it.
     if (path === "/upload" && lastPath === "/upload" && /[?&](shared|claim|share_error)=/.test(location.hash)) window.dispatchEvent(new CustomEvent("share-arrived"));
-    grid?.destroy();
-    grid = null;
+    dropGrid();
     renderSelBar(new Set());
     // Old family links (#/family, #/family?focus=…) now live under People.
     if (path === "/family") { const f = params.get("focus"); location.replace(f ? `#/people/family?focus=${f}` : "#/people/map"); return; }
@@ -777,7 +782,7 @@ function onRoute() {
 
 window.addEventListener("popstate", onRoute);
 window.addEventListener("hashchange", onRoute);
-window.addEventListener("me-changed", () => { renderShell(); lastPath = null; grid = null; onRoute(); });
+window.addEventListener("me-changed", () => { renderShell(); lastPath = null; dropGrid(); onRoute(); });
 window.addEventListener("signed-out", () => {
   const wasViewer = state.me?.viewer;
   state.me = null;
