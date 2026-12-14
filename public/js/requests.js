@@ -2,7 +2,7 @@
 // Anyone signed in can ask (photo info panel); anyone who can upload works through them on the Requests page,
 // where a better copy can be uploaded over the top of the photo (same photo, same details, new picture).
 import { api, state, imgUrl } from "./api.js";
-import { h, clear, toast, dialog, timeAgo, fmtBytes } from "./ui.js";
+import { h, clear, toast, dialog, timeAgo, fmtBytes, moreRow } from "./ui.js";
 
 export const KINDS = {
   better: { icon: "🖼", label: "A better copy", short: "Better copy", hint: "Re-scan or re-edit it: blurry, faded, too dark, crooked or cut off." },
@@ -28,22 +28,24 @@ export async function requestDialog(photo) {
   } catch (e) { toast(e.message, { error: true }); return false; }
 }
 
-/** The "Requests" field in a photo's info panel: what's been asked, and buttons to ask (or replace the picture). */
-export function requestsField(photo, onChange) {
+/**
+ * Requests in a photo's editing pane, as rows of its "More" list: ask for a better copy or the original (with what's
+ * been asked under it), and replace the picture with a better copy.
+ */
+export function requestRows(photo, onChange) {
   const reqs = photo.requests || [];
   const withdraw = async (r) => {
     try { await api(`/api/requests/${r.id}/withdraw`, { method: "POST" }); onChange(); } catch (e) { toast(e.message, { error: true }); }
   };
-  return h("div.field.requests-field",
-    h("span.lbl", "Requests"),
-    reqs.length ? h("ul.req-list", reqs.map((r) => h("li",
+  return [
+    moreRow("wrench", "Ask for a better copy or the original", async () => { if (await requestDialog(photo)) onChange(); }),
+    reqs.length ? h("ul.req-list.more-sub", reqs.map((r) => h("li",
       h("span", `${KINDS[r.kind].icon} ${KINDS[r.kind].short}`, h("small.muted", ` · ${r.author_name || "someone"}, ${timeAgo(r.created_at)}`)),
       r.note ? h("q", r.note) : null,
       r.mine || canWork() ? h("button.link", { type: "button", onclick: () => withdraw(r) }, r.mine ? "Take back" : "Remove") : null))) : null,
-    h("div.row-buttons",
-      h("button.link", { type: "button", onclick: async () => { if (await requestDialog(photo)) onChange(); } }, "Ask for a better copy or the original…"),
-      canWork() ? h("button.link", { type: "button", onclick: async () => { if (await replaceFlow(photo)) onChange(); } }, "Replace with a better copy…") : null),
-    photo.replaced_at ? h("small.muted", `Picture replaced with a better copy ${timeAgo(photo.replaced_at)}.`) : null);
+    canWork() ? moreRow("upload", "Replace with a better copy", async () => { if (await replaceFlow(photo)) onChange(); }) : null,
+    photo.replaced_at ? h("small.muted.more-sub", `Picture replaced with a better copy ${timeAgo(photo.replaced_at)}.`) : null,
+  ];
 }
 
 /** Pick a JPEG (resolves null if none is chosen). */

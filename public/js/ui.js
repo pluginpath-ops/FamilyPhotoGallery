@@ -78,6 +78,10 @@ export function icon(name) {
     shuffle: "M4 7h3c4 0 6 10 10 10h3m0 0l-3-3m3 3l-3 3M4 17h3c1.5 0 2.7-1.4 3.7-3.2M20 7h-3c-1.5 0-2.7 1.4-3.7 3.2M20 7l-3-3m3 3l-3 3",
     move: "M4 6h16v13H4zM12 9v7m0 0l-3-3m3 3l3-3",
     pin: "M12 21s-6-5.5-6-11a6 6 0 1 1 12 0c0 5.5-6 11-6 11zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z",
+    wrench: "M14.5 6.5a4 4 0 0 0 5 5L12 19a2.1 2.1 0 0 1-3-3l7.5-7.5zM14.5 6.5L17 4",
+    sparkle: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.7 1.8 1.8.7-1.8.7L19 21l-.7-1.8-1.8-.7 1.8-.7z",
+    clock: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2",
+    calendar: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4",
     tree: "M10 5a2 2 0 1 0 4 0a2 2 0 1 0-4 0M4 19a2 2 0 1 0 4 0a2 2 0 1 0-4 0M16 19a2 2 0 1 0 4 0a2 2 0 1 0-4 0M12 7v5M6 17v-5h12v5",
   };
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -97,6 +101,16 @@ export function icon(name) {
 
 export function iconButton(name, label, onclick, cls = "") {
   return h(`button.icon-btn${cls}`, { type: "button", title: label, "aria-label": label, onclick }, icon(name));
+}
+
+/**
+ * One row of a "More" list (the photo editing pane): an icon, a label and a chevron, 40 px tall. With `onclick` it's
+ * a button; without, plain text. `label` may be text or nodes.
+ */
+export function moreRow(name, label, onclick = null) {
+  return onclick
+    ? h("button.more-row", { type: "button", onclick }, icon(name), h("span.more-label", label), icon("right"))
+    : h("div.more-row", icon(name), h("span.more-label", label));
 }
 
 let toastTimer;
