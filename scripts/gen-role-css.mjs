@@ -1,11 +1,12 @@
 // Prints the role colours (--action-*, --attention-*, --danger-*, --success-*) for public/app.css's token blocks,
-// worked out by public/js/lib/colors.js from the default colours below. Paste the "light" lines into the first :root
+// worked out by public/js/lib/colors.js from its ROLE_DEFAULTS. Paste the "light" lines into the first :root
 // block and the "dark" lines into both dark blocks. scripts/check-tokens.mjs fails if app.css and this disagree.
 //   node scripts/gen-role-css.mjs
-import { roleCss } from "../public/js/lib/colors.js";
+import { roleCss, ROLE_DEFAULTS } from "../public/js/lib/colors.js";
 
-/** The colour each role is made from. Action and attention will become per-site settings (design pass PR3). */
-export const ROLE_DEFAULTS = { action: "#3a6ff7", attention: "#f5a524", danger: "#d33a2c", success: "#1f9d55" };
+/** The colour each role is made from (kept in colors.js, which the Worker shares). A site can change action and
+ * attention; the Worker inlines those (siteColorCss), so app.css always carries these defaults. */
+export { ROLE_DEFAULTS };
 
 /** One line of custom properties per role, for "light" or "dark". */
 export const roleLines = (theme) => Object.entries(ROLE_DEFAULTS).map(([name, hex]) => roleCss(name, hex, theme));

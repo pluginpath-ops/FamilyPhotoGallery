@@ -1,8 +1,10 @@
 // The installable app (PWA) for this site: its manifest and icons, made per site so every deployment installs as its own
-// app with its own name (SITE_TITLE, and SITE_SHORT_NAME under the icon) and colour (SITE_COLOR, or one worked out from the title). The manifest's
-// share_target puts the app in Android's Share Sheet (see public/sw.js and src/share.js).
+// app with its own name (SITE_TITLE, and SITE_SHORT_NAME under the icon) and colour (the Action colour set in Admin →
+// Site → Appearance, else SITE_COLOR, or one worked out from the title). The manifest's share_target puts the app in
+// Android's Share Sheet (see public/sw.js and src/share.js). Also the site's own action and attention colours for the page.
 // Public, like /api/site: browsers fetch the manifest and icons without the sign-in cookie.
 import { ACCEPT, shortName } from "../public/js/lib/sharing.js";
+import { ROLE_DEFAULTS, siteColorCss } from "../public/js/lib/colors.js";
 
 // Colours the white picture stands out on, different enough to tell apart on a home screen.
 const PALETTE = ["#2f5fd0", "#0f766e", "#2e7d32", "#6d3fc0", "#a21caf", "#c0392b", "#b45309", "#3730a3", "#475569", "#be123c"];
@@ -15,6 +17,40 @@ export function siteColor(env) {
   for (const ch of String(env.SITE_TITLE || "Family Photos")) h = Math.imul(h ^ ch.codePointAt(0), 0x01000193) >>> 0;
   return PALETTE[h % PALETTE.length];
 }
+
+const HEX = /^#[0-9a-f]{6}$/;
+/** A stored colour setting if it is a "#rrggbb", else "" (not set). */
+export const colorSetting = (v) => (HEX.test(String(v || "").trim().toLowerCase()) ? String(v).trim().toLowerCase() : "");
+
+/** The action colour a site has before anyone picks one: its icon colour (SITE_COLOR), else the app's own blue. */
+export const defaultAction = (env) => colorSetting(env.SITE_COLOR) || ROLE_DEFAULTS.action;
+
+/**
+ * The colours the page uses: { action, attention } from the stored settings (`stored`, as saved in Admin → Site →
+ * Appearance), falling back to the site's icon colour and the default amber. Picked colours, never fitted ones: the
+ * fitting (public/js/lib/colors.js) happens where they're drawn.
+ */
+export const siteColors = (env, stored = {}) => ({
+  action: colorSetting(stored.action) || defaultAction(env),
+  attention: colorSetting(stored.attention) || ROLE_DEFAULTS.attention,
+});
+
+const styleCache = new Map(); // "action/attention" -> the <style> element (fitting takes a few ms; a site has one pair)
+/**
+ * The <style id="site-colors"> the Worker puts into index.html's <head>, after app.css, so the page is drawn in the
+ * site's colours from the first paint (no flash of the default blue). "" when both are app.css's defaults.
+ */
+export function siteColorsStyle(colors) {
+  const key = `${colors.action}/${colors.attention}`;
+  if (!styleCache.has(key)) {
+    if (styleCache.size > 20) styleCache.clear();
+    const css = siteColorCss(colors);
+    styleCache.set(key, css ? `<style id="site-colors">\n${css}\n</style>` : "");
+  }
+  return styleCache.get(key);
+}
+/** A short tag for the colours, for the shell's ETag ("" for the defaults), so a new colour is a new page. */
+export const siteColorsTag = (colors) => (siteColorsStyle(colors) ? `${colors.action.slice(1)}${colors.attention.slice(1)}` : "");
 
 /** The app's name under its icon on the home screen and in Android's Share Sheet: SITE_SHORT_NAME if set (keep it to
  * about 12 characters, or Android cuts it off), otherwise worked out from the title (its first word if it is long). */
@@ -43,12 +79,15 @@ export const ICON_SIZES = [16, 32, 180, 192, 512];
  */
 export const iconKey = (size) => `app/icon-${size}.png`;
 export const iconTag = (env) => String(env.SITE_ICON || "").trim().replace(/[^A-Za-z0-9._-]/g, "").slice(0, 20);
-const iconVersion = (env) => siteColor(env).slice(1) + (iconTag(env) ? `-${iconTag(env)}` : "");
+/** The app's colour (home-screen icon, splash, title bar): the Action colour set in Appearance (`action`), else siteColor. */
+export const appColor = (env, action) => colorSetting(action) || siteColor(env);
+const iconVersion = (env, action) => appColor(env, action).slice(1) + (iconTag(env) ? `-${iconTag(env)}` : "");
 
-export function manifest(env) {
+/** The manifest; `action` is the stored Action colour setting ("" or missing: SITE_COLOR, as before). */
+export function manifest(env, action) {
   const title = String(env.SITE_TITLE || "Family Photos");
-  const color = siteColor(env);
-  const v = iconVersion(env); // in the icon address, so a new colour or icon set is a new icon for the phone
+  const color = appColor(env, action);
+  const v = iconVersion(env, action); // in the icon address, so a new colour or icon set is a new icon for the phone
   return {
     id: "/",
     name: title,
@@ -70,7 +109,7 @@ export function manifest(env) {
 }
 
 /** GET /api/app/manifest.webmanifest */
-export const manifestResponse = (env) => new Response(JSON.stringify(manifest(env), null, 1), {
+export const manifestResponse = (env, action) => new Response(JSON.stringify(manifest(env, action), null, 1), {
   headers: { "content-type": "application/manifest+json; charset=utf-8", "cache-control": "public, max-age=3600" },
 });
 
@@ -142,12 +181,12 @@ async function uploadedIcon(env, size) {
   return b;
 }
 
-/** GET /api/app/icon-<size>.png — kept in the edge cache, as drawing one takes a few milliseconds. */
-export async function iconResponse(env, size, request) {
+/** GET /api/app/icon-<size>.png (`action`: the stored Action colour, as for the manifest) — kept in the edge cache, as drawing one takes a few milliseconds. */
+export async function iconResponse(env, size, request, action) {
   if (!ICON_SIZES.includes(size)) return new Response("Not found", { status: 404 });
-  const color = siteColor(env);
+  const color = appColor(env, action);
   const cache = globalThis.caches?.default;
-  const key = new Request(`${new URL(request.url).origin}/api/app/icon-${size}.png?c=${iconVersion(env)}`);
+  const key = new Request(`${new URL(request.url).origin}/api/app/icon-${size}.png?c=${iconVersion(env, action)}`);
   const hit = await cache?.match(key).catch(() => null);
   if (hit) return hit;
   const png = (await uploadedIcon(env, size)) || (await encodePng(drawIcon(size, color), size, size));
