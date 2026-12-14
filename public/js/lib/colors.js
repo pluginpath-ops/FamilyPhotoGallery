@@ -9,6 +9,8 @@
 
 /** The two backgrounds the roles are fitted against. */
 export const THEME_BG = { light: "#ffffff", dark: "#16171a" };
+/** The grey surface (--bg-2: cards, panels, fields) in each theme. Text and lines must pass on it as well as on the page. */
+export const THEME_BG2 = { light: "#f3f4f6", dark: "#202227" };
 /** Dark text on light fills (white is the other choice). */
 export const ON_DARK = "#14161a";
 /** Every ratio is fitted to this, a little over WCAG's 4.5:1, so rounding never lands a pair just under it. */
@@ -86,22 +88,24 @@ const mix = (a, b, p) => toHex(parse(a).map((v, i) => v * p + parse(b)[i] * (1 -
 
 /**
  * The shades of one role colour for a theme ("light" or "dark"):
- * - text: on the page background, ≥4.6:1
+ * - text: on the page background and the grey surface (--bg-2), ≥4.6:1
  * - fill + on: a filled button or badge and its label (white or near-black, whichever contrasts more); the fill keeps
  *   the chosen colour unless its label needs it moved, since only the label has to pass
  * - tint + onTint: a 13% (light) / 20% (dark) wash and text fitted to ≥4.6:1 on it
- * - line: rings, outlines and shapes with no text, ≥3:1 on the page background
+ * - line: rings, outlines and shapes with no text, ≥3:1 on the page background and the grey surface
  */
 export function roleColors(hex, theme = "light") {
   hex = norm(hex);
   const bg = THEME_BG[theme] || THEME_BG.light, darker = bg === THEME_BG.light;
-  const text = fitColor(hex, bg, TEXT_MIN, darker);
+  // --bg-2 is the harder of the two surfaces in both themes (darker in light, lighter in dark), so fitting to it covers --bg.
+  const bg2 = darker ? THEME_BG2.light : THEME_BG2.dark;
+  const text = fitColor(hex, bg2, TEXT_MIN, darker);
   let fill = hex;
   const on = contrast("#ffffff", fill) >= contrast(ON_DARK, fill) ? "#ffffff" : ON_DARK;
   if (contrast(on, fill) < TEXT_MIN) fill = fitColor(fill, on, TEXT_MIN, on === "#ffffff");
   const tint = mix(hex, bg, darker ? 0.13 : 0.2);
   const onTint = fitColor(text, tint, TEXT_MIN, darker);
-  const line = fitColor(hex, bg, LINE_MIN, darker);
+  const line = fitColor(hex, bg2, LINE_MIN, darker);
   return { text, fill, on, tint, onTint, line };
 }
 

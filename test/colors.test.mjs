@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { contrast, fitColor, roleColors, toOklch, THEME_BG } from "../public/js/lib/colors.js";
+import { contrast, fitColor, roleColors, toOklch, THEME_BG, THEME_BG2 } from "../public/js/lib/colors.js";
 
 // The 10 default site colours, read from src/webapp.js so the test follows the list.
 const webapp = readFileSync(new URL("../src/webapp.js", import.meta.url), "utf8");
@@ -30,7 +30,7 @@ test("fitColor leaves a colour that already passes alone, and moves one that doe
 
 for (const theme of ["light", "dark"]) {
   test(`every role pair passes in the ${theme} theme`, () => {
-    const bg = THEME_BG[theme];
+    const bg = THEME_BG[theme], bg2 = THEME_BG2[theme];
     for (const c of COLOURS) {
       const r = roleColors(c, theme);
       const at = (what, n, min) => assert.ok(n >= min, `${c} ${theme} ${what}: ${n.toFixed(2)} < ${min}`);
@@ -38,6 +38,8 @@ for (const theme of ["light", "dark"]) {
       at("on on fill", contrast(r.on, r.fill), 4.5);
       at("onTint on tint", contrast(r.onTint, r.tint), 4.5);
       at("line on bg", contrast(r.line, bg), 3);
+      at("text on bg-2", contrast(r.text, bg2), 4.5);
+      at("line on bg-2", contrast(r.line, bg2), 3);
       for (const v of Object.values(r)) assert.match(v, /^#[0-9a-f]{6}$/);
     }
   });
@@ -50,8 +52,8 @@ test("a darkened pure yellow leans to amber, not olive", () => {
   }
 });
 
-test("today's defaults give the approved values (docs/plans/design-pass/mockups/roles.css)", () => {
-  assert.deepEqual(roleColors("#3a6ff7", "light"), { text: "#3568f0", fill: "#3568f0", on: "#ffffff", tint: "#e5ecfe", onTint: "#2d5ee5", line: "#3a6ff7" });
-  assert.deepEqual(roleColors("#f5a524", "light"), { text: "#9f6806", fill: "#f5a524", on: "#14161a", tint: "#fef3e3", onTint: "#976308", line: "#cb8501" });
+test("today's defaults give the expected values (text and lines also pass on --bg-2)", () => {
+  assert.deepEqual(roleColors("#3a6ff7", "light"), { text: "#2f62e9", fill: "#3568f0", on: "#ffffff", tint: "#e5ecfe", onTint: "#2a5be2", line: "#3a6ff7" });
+  assert.deepEqual(roleColors("#f5a524", "light"), { text: "#976308", fill: "#f5a524", on: "#14161a", tint: "#fef3e3", onTint: "#976308", line: "#be7d10" });
   assert.deepEqual(roleColors("#E07A30", "dark"), { text: "#e07a30", fill: "#e07a30", on: "#14161a", tint: "#3e2b1e", onTint: "#e37d34", line: "#e07a30" });
 });
