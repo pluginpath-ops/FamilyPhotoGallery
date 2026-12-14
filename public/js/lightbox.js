@@ -59,7 +59,7 @@ export class Lightbox {
     this.infoBody = h("div.lb-info-body");
     const sheetHead = h("div.lb-sheet-head", h("span.grab", { "aria-hidden": "true" }), h("strong.lb-sheet-title", "Details"),
       h("button.primary.lb-done", { type: "button", onclick: () => this.setInfo(false) }, "Done"));
-    // The one save pill for the panel (countdown, Saved, Undo): last, so it can float over the bottom of it.
+    // The one save pill for the panel (countdown, Saved, Undo): in the header (placeActions puts it where it belongs).
     this.pill = savePill({ onUndone: (id, server) => {
       if (id !== this.id) return;
       // A field still focused would be kept as typed by the rebuild (see graft): let go of it so it shows what's saved.
@@ -67,7 +67,8 @@ export class Lightbox {
       if (!server) { this.render(id); return; } // only waiting changes were dropped: draw the fields from what's saved
       this.render(id, true).then(() => this.o.onChanged(id));
     } });
-    this.info = h("aside.lb-info", sheetHead, this.infoBody, this.pill.el);
+    this.info = h("aside.lb-info", sheetHead, this.infoBody);
+    this.sheetHead = sheetHead;
     let drag = null;
     sheetHead.addEventListener("pointerdown", (e) => { if (!e.target.closest("button")) drag = e.clientY; });
     sheetHead.addEventListener("pointerup", (e) => { if (drag !== null && e.clientY - drag > 50) this.setInfo(false); drag = null; });
@@ -151,6 +152,14 @@ export class Lightbox {
   placeActions() {
     if (this.infoOpen && !this.phone()) { if (this.actions.parentNode !== this.info) this.info.prepend(this.actions); }
     else if (this.actions.parentNode !== this.top) this.top.insertBefore(this.actions, this.bareBtn);
+    this.placePill();
+  }
+
+  /** The save pill: two lines in the phone sheet's header, else a band under the buttons along the top of the panel. */
+  placePill() {
+    const el = this.pill.el;
+    if (this.phone()) { if (el.parentNode !== this.sheetHead) this.sheetHead.insertBefore(el, this.sheetHead.lastChild); }
+    else if (el.parentNode !== this.info) this.info.insertBefore(el, this.infoBody);
   }
 
   // A phone held upright (on its side it gets the desktop layout, with the side panel).

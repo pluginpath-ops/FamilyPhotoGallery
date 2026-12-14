@@ -1,6 +1,7 @@
-// The one save pill for a details pane (the side panel on wide screens, the sheet on phones). It floats at the bottom
-// centre, over the fields (never moving them), quiet grey because nothing in it has to be tapped. Every state uses the
-// same slot and size:
+// The one save pill for a details pane (the side panel on wide screens, the sheet on phones). It sits in the pane's
+// header (lightbox.js places the dock: a band under the buttons, or two lines in the phone sheet's header), in space that
+// is always reserved, so it never moves or covers the fields. Action-colour tint while it counts down, success tint
+// once saved, danger tint on error (see app.css). Every state uses the same slot and size:
 //   counting  "Saving 2 changes in 7 · Undo · Save now", with a ring draining over the countdown
 //   saving    "Saving…"
 //   saved     "✓ Saved · Undo" for about 10 s, then gone
@@ -48,10 +49,10 @@ export function savePill({ onUndone }) {
     if (r) onUndone(pid, r.server);
   } }, "Undo");
   const nowBtn = h("button.sp-now", { type: "button", onclick: () => { if (id !== null) flush(id); } });
-  const pill = h("div.save-pill", { hidden: true }, ic, text, undoBtn, nowBtn);
+  const pill = h("div.save-pill", { hidden: true }, h("span.sp-main", ic, text), h("span.sp-acts", undoBtn, nowBtn));
   // Read out once per state (the visible pill isn't a live region: its countdown changes every second).
   const live = h("span.sr-only", { role: "status", "aria-live": "polite" });
-  const el = h("div.save-dock", pill, live);
+  const el = h("div.save-dock", { hidden: true }, pill, live);
 
   const say = (msg) => { live.textContent = msg; };
   const setIcon = (node) => { if (ic.firstChild !== node) clear(ic, node); };
@@ -77,10 +78,9 @@ export function savePill({ onUndone }) {
     if (st === "counting") {
       if (fresh) { setIcon(ring.svg); lastFrac = 1; say(`Saving in ${s.left} seconds`); }
       drain(s);
-      // On a phone's narrower sheet: "Saving in 7 · Undo · Save".
-      clear(text, "Saving ", h("span.sp-wide", `${s.n} change${s.n === 1 ? "" : "s"} `), `in ${s.left}`);
+      text.textContent = `Saving ${s.n} change${s.n === 1 ? "" : "s"} in ${s.left}`;
       undoBtn.hidden = nowBtn.hidden = false;
-      if (fresh) { clear(nowBtn, "Save", h("span.sp-wide", " now")); nowBtn.setAttribute("aria-label", "Save now"); }
+      if (fresh) nowBtn.textContent = "Save now";
     } else if (st === "saving" || st === "undoing") {
       if (fresh) setIcon(h("span.spinner"));
       text.textContent = st === "saving" ? "Saving…" : "Undoing…";
@@ -96,7 +96,7 @@ export function savePill({ onUndone }) {
       if (fresh) { setIcon(icon("close")); say("Not saved"); }
       text.textContent = "Not saved";
       nowBtn.hidden = false;
-      if (fresh) { nowBtn.textContent = "Retry"; nowBtn.removeAttribute("aria-label"); }
+      if (fresh) nowBtn.textContent = "Retry";
       if (s.message) nowBtn.title = s.message;
     } else if (st === "undone") {
       if (fresh) { setIcon(icon("check")); say("Undone"); }
@@ -106,5 +106,5 @@ export function savePill({ onUndone }) {
   }
 
   onStatus((pid) => { if (pid === id) paint(); });
-  return { el, show(pid) { if (pid !== id) { id = pid; paint(); } } };
+  return { el, show(pid) { el.hidden = pid === null; if (pid !== id) { id = pid; paint(); } } };
 }

@@ -2,6 +2,12 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 50, date: "2026-12-14", title: "The “Saving…” note is easier to see",
+    items: [
+      "While you edit a photo's details, the note that says your changes are being saved (with Undo and Save now) is now bigger and coloured, and sits at the top of the details instead of the bottom. On a phone it takes two lines where “Details” is. After saving it turns green and says Saved, with Undo for a few seconds.",
+    ],
+  },
+  {
     id: 49, date: "2026-12-13", title: "Admin: Library tools, and Site settings on its own",
     items: [
       "Admins: the long “Settings & export” page is now two tabs. Site settings holds the settings, with Sharing and Alerts folded inside it (the red number for people asking to be linked to a person now sits on Site settings and opens Alerts). Library tools gathers the jobs for the whole library: Duplicates, Trash, phone-size copies, re-checking faces, export and the search index, with a count on each folded line and jump links at the top.",
