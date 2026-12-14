@@ -1010,6 +1010,12 @@ body.fam-open { overflow: hidden; padding-bottom: 0; overscroll-behavior: none; 
 .family-side .select-panel select { width: 100%; }
 .pk-mode { display: inline-flex; width: fit-content; }
 .pk-mode .seg-btn[aria-pressed="true"] { background: var(--action-fill); color: var(--action-on); border-color: var(--action-fill); }
+.theme-seg { display: inline-flex; width: fit-content; max-width: 100%; }
+.theme-seg .seg-btn { min-height: var(--control-h); padding: 0 var(--s4); border: 1px solid var(--line-strong); background: var(--bg); color: var(--fg); margin-left: -1px; border-radius: 0; cursor: pointer; }
+.theme-seg .seg-btn:first-child { margin-left: 0; border-radius: var(--r-sm) 0 0 var(--r-sm); }
+.theme-seg .seg-btn:last-child { border-radius: 0 var(--r-sm) var(--r-sm) 0; }
+.theme-seg .seg-btn[aria-pressed="true"] { background: var(--action-fill); color: var(--action-on); border-color: var(--action-fill); position: relative; }
+.theme-seg .seg-btn:focus-visible { outline: 2px solid var(--action-line); outline-offset: 2px; position: relative; }
 .pk-actions { gap: 0.375rem; }
 .pk-actions > * { white-space: nowrap; }
 @media (max-width: 40rem) {
