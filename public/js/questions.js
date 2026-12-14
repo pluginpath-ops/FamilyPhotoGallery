@@ -1,5 +1,5 @@
-// Questions in a photo's info panel: an "Ask for help" pill next to When, Who, Where, Caption and Tags asks the family for help with that
-// detail (with a note, if you like). Asked details are highlighted, with who asked and why. Filling one in answers it,
+// Questions in a photo's info panel: a small "? Ask" link by When, Who, Where, Caption and Tags asks the family for help
+// with that detail (with a note, if you like). Asked details are highlighted, with who asked and why. Filling one in answers it,
 // and the asker sees "Answered by …" the next time they look, with "Ask again" if the answer isn't right.
 import { api, state } from "./api.js";
 import { h, toast, dialog, timeAgo, icon } from "./ui.js";
@@ -25,15 +25,17 @@ export function askable(el, photo, key, onChange) {
   const mine = open.find((q) => q.mine);
   const row = el.querySelector(".lbl-row");
   const tip = mine ? `You asked about ${Q_LABELS[key].toLowerCase()}: change or take back` : open.length ? `Asked about. Add your own question` : `Ask the family for help with ${WHAT[key]}`;
+  // Quiet until someone asks: then the field takes the attention tint and this says who ("Mary asked").
   const btn = h(`button.ask-btn${open.length ? ".on" : ""}`, { type: "button", "data-tip": tip, "aria-label": tip,
-    onclick: async (e) => { e.preventDefault(); e.stopPropagation(); if (await askDialog(photo, [key])) onChange(); } }, open.length ? "Help asked" : "Ask for help");
+    onclick: async (e) => { e.preventDefault(); e.stopPropagation(); if (await askDialog(photo, [key])) onChange(); } }, icon("help"), open.length ? askers(open) : "Ask");
   row.querySelector(".lbl").after(btn);
   el.dataset.q = key;
   if (open.length) el.classList.add("asked");
   const notes = [
+    // Who asked is in the label row; here the when, their note, and Take back.
     ...open.map((q) => h("div.q-note",
-      h("span", h("strong.q-ico", icon("help")), `${q.mine ? "You" : q.author_name || "Someone"} asked`, h("small.muted", ` · ${timeAgo(q.created_at)}`)),
       q.note ? h("q", q.note) : null,
+      h("span.muted", open.length > 1 ? `${who(q)} asked ${timeAgo(q.created_at)}` : `Asked ${timeAgo(q.created_at)}`),
       q.mine || canRemoveAny() ? h("button.link", { type: "button", onclick: () => withdraw(q, onChange) }, q.mine ? "Take back" : "Remove") : null)),
     ...answered.map((q) => h("div.q-note.answered",
       h("span", h("strong.q-ico.ok", icon("check")), `Your question was answered by ${q.answered_by || "someone"}`, h("small.muted", ` · ${timeAgo(q.answered_at)}`)),
@@ -42,6 +44,13 @@ export function askable(el, photo, key, onChange) {
   ];
   if (notes.length) row.after(...notes);
   return el;
+}
+
+const who = (q) => (q.mine ? "You" : q.author_name || "Someone");
+/** "Mary asked", "You asked", "Mary and 2 others asked". */
+function askers(open) {
+  const first = open.find((q) => q.mine) || open[0];
+  return `${who(first)}${open.length > 1 ? ` and ${open.length - 1} other${open.length > 2 ? "s" : ""}` : ""} asked`;
 }
 
 /** Tell the server you've seen the answers to your questions on this photo (once per photo per visit). */

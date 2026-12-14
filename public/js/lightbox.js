@@ -77,6 +77,7 @@ export class Lightbox {
       this.starBtn = state.me?.viewer ? null : h("button.lb-star", { type: "button", title: "Star this photo (s)", onclick: () => this.toggleVote("star") }, icon("star"), h("span")),
       this.downBtn = state.me?.viewer ? null : h("button.lb-star.lb-down", { type: "button", title: "Thumbs down: nobody needs this one", onclick: () => this.toggleVote("down") }, icon("down"), h("span")),
       this.shareBtn = iconButton("share", "Share a view-only link to this photo", () => this.id && shareDialog(this.id)),
+      h("span.spacer"), // along the top of the panel: the votes and share on the left, HD and Edit/Done on the right
       this.hdBtn = h("button.lb-hd", { type: "button", onclick: () => this.toggleHd() }, "HD"),
       this.infoBtn = h("button.lb-edit", { type: "button", title: "Info and edit (i)", onclick: () => this.toggleInfo() }, icon("edit"), h("span", "Edit")));
     const top = this.top = h("div.lb-top",
@@ -97,6 +98,7 @@ export class Lightbox {
     try { this.hd = localStorage.getItem("lb-hd") === "1"; } catch { this.hd = false; }
     this.showHd();
     this.infoBtn.classList.toggle("on", this.infoOpen);
+    this.drawEditBtn();
     new ResizeObserver(() => this.drawFaces()).observe(this.stage);
     this.setupGestures();
     onSaved((id, r, changes) => this.saved(id, r, changes));
@@ -129,7 +131,20 @@ export class Lightbox {
     // Remembered on wide screens only: on a phone the sheet covers the photo, so each visit starts with it closed.
     if (!this.phone()) try { localStorage.setItem("lb-info", open ? "1" : "0"); } catch {}
     this.el.classList.toggle("info-open", open);
+    this.drawEditBtn();
     this.placeActions();
+  }
+
+  /**
+   * Edit opens the details; while they're open for editing it reads Done, the one action-coloured control in the pane
+   * (so Download there is neutral). A view-only visitor gets Info, and the panel's Download stays the action.
+   */
+  drawEditBtn() {
+    const viewer = !!state.me?.viewer;
+    const done = this.infoOpen && !viewer;
+    this.infoBtn.classList.toggle("done", done);
+    this.infoBtn.title = viewer ? "Info (i)" : done ? "Done editing (i)" : "Info and edit (i)";
+    clear(this.infoBtn, done ? null : icon(viewer ? "info" : "edit"), h("span", viewer ? "Info" : done ? "Done" : "Edit"));
   }
 
   /** Star, thumbs down, share, HD and Edit: in the top bar, or along the top of the panel while it's open (not on an upright phone). */
@@ -279,8 +294,7 @@ export class Lightbox {
   show(id) {
     if (this.id !== id) { this.flushEdits(this.id ? "Saved your changes to the last photo" : null); this.stopMarking(); this.askedShown = null; }
     this.shareBtn.hidden = !!state.me?.viewer;
-    this.infoBtn.title = state.me?.viewer ? "Info (i)" : "Info and edit (i)";
-    clear(this.infoBtn, icon(state.me?.viewer ? "info" : "edit"), h("span", state.me?.viewer ? "Info" : "Edit"));
+    this.drawEditBtn();
     const wasHidden = this.el.hidden;
     if (wasHidden) this.toggleBare(false);
     this.el.hidden = false;

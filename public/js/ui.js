@@ -109,6 +109,16 @@ export function iconButton(name, label, onclick, cls = "") {
   return h(`button.icon-btn${cls}`, { type: "button", title: label, "aria-label": label, onclick }, icon(name));
 }
 
+/**
+ * One row of a "More" list (the photo editing pane): an icon, a label and a chevron, 40 px tall. With `onclick` it's
+ * a button; without, plain text. `label` may be text or nodes.
+ */
+export function moreRow(name, label, onclick = null) {
+  return onclick
+    ? h("button.more-row", { type: "button", onclick }, icon(name), h("span.more-label", label), icon("right"))
+    : h("div.more-row", icon(name), h("span.more-label", label));
+}
+
 let toastTimer;
 export function toast(msg, { error = false, ms = 3500 } = {}) {
   let el = $("#toast");

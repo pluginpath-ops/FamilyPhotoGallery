@@ -1,6 +1,6 @@
 // Info panel: inline metadata editors for one photo, plus the bulk-edit dialog.
 import { api, state, imgUrl, thumbUrl, matchPeople, loadPeople, loadCollections, noteFacet, personName } from "./api.js";
-import { h, clear, chipInput, toast, dialog, confirmDialog, icon, iconButton, timeAgo, fmtBytes } from "./ui.js";
+import { h, clear, chipInput, toast, dialog, confirmDialog, icon, iconButton, moreRow, timeAgo, fmtBytes } from "./ui.js";
 import { parseDate, formatRange } from "./lib/dates.js";
 import { applyPending, parseGeo } from "./lib/pending.js";
 import { queueEdit, dropField, flush, pendingFor, fieldStatus, isSending, onSaved, onStatus, offerUndo } from "./saving.js";
@@ -9,7 +9,7 @@ import { renderTurned } from "./imaging.js";
 import { downloadOne } from "./download.js";
 import { nameFace, acceptSuggestion, rejectFace, faceLabel, scanAll, fixCrops, redetect, setAsideDialog, needsRecheck } from "./faces.js";
 import { addToAlbumDialog } from "./collections.js";
-import { requestsField } from "./requests.js";
+import { requestRows } from "./requests.js";
 import { askable, noteAnswersSeen } from "./questions.js";
 
 const FIELD_LABELS = { file: "picture (a better copy)", caption: "caption", date_text: "date", place: "place", city: "city", state: "state", country: "country", geo: "coordinates", people: "people", tags: "tags", rotation: "rotation", deleted: "deletion" };
@@ -258,7 +258,7 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
   // Faces found in the photo: tap one to name it (or confirm a suggestion).
   const canScan = me.can_upload || me.is_admin;
   const facesRow = photo.faces.length
-    ? h("div.field", h("span.lbl-row", h("span.lbl", "Faces"), h("small.muted", photo.faces.some((f) => f.status !== "named") ? "Tap a face to name it" : "")),
+    ? h("div.faces-field",
         h("div.face-row", photo.faces.map((f) => h("div.face-wrap", {
             // Pointing at a face outlines it on the photo.
             onmouseenter: () => onHover([f.id]), onmouseleave: () => onHover(null), onfocusin: () => onHover([f.id]), onfocusout: () => onHover(null) },
@@ -266,7 +266,8 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
             type: "button", "data-tip": "Edit", "aria-label": f.status === "named" ? `${f.name}: edit` : "Who is this? Edit",
             onclick: async () => { if (await nameFace(f, id)) onChange(); },
           }, h("img", { src: `/img/${f.crop_key}`, alt: "", loading: "lazy" }), h("span", faceLabel(f))),
-          f.status === "detected" ? faceQuickButtons(f, () => { onHover(null); onChange(); }, id) : null))))
+          f.status === "detected" ? faceQuickButtons(f, () => { onHover(null); onChange(); }, id) : null))),
+        photo.faces.some((f) => f.status !== "named") ? h("small.hint", "Tap a face to name it") : null)
     : !photo.faces_scanned && canScan
       ? h("p.hint", h("button.link", { type: "button", onclick: () => scanAll() }, "Find faces"), " in this and other new photos")
       : null;
@@ -281,8 +282,10 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
   const placeList = `places-${id}`;
   // Coordinates are only saved once they look like coordinates.
   const geoHint = h("small.hint", { hidden: true }, "Not saved until it looks like 39.0968, -120.0324");
-  const details = h("details.place-details", { open: !!(photo.city || photo.state || photo.country || photo.lat !== null) },
-    h("summary", "Place details"),
+  const placeSet = [view.city, view.state, view.country].filter(Boolean).join(", ");
+  const geoSet = view.lat !== null && view.lat !== undefined ? "map pin" : "";
+  const details = h("details.place-details", { open: placeOpen.has(id), ontoggle: (e) => { if (e.target.open) placeOpen.add(id); else placeOpen.delete(id); } },
+    h("summary", [placeSet, geoSet].filter(Boolean).join(" · ") || "Town, region, country, map pin"),
     tf("city", { label: "City / town", value: photo.city }),
     tf("state", { label: "State / region", value: photo.state }),
     tf("country", { label: "Country", value: photo.country }),
@@ -314,39 +317,53 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
   noteAnswersSeen(photo);
 
   // Albums this photo is in: tap one to open it, × to take the photo out, or add it to another.
-  const albumsField = h("div.field", h("span.lbl", "Albums"),
-    h("div.chips.album-chips",
+  const albumsField = h("div.field", h("span.lbl-row", h("span.lbl", "Albums")),
+    h("div.album-chips",
       (photo.albums || []).map((a) => h("span.chip", h("a", { href: `#/?album=${a.id}` }, a.name),
         h("button", { type: "button", "aria-label": `Take out of ${a.name}`, onclick: async () => {
           try { await api(`/api/albums/${a.id}/photos`, { method: "POST", body: { remove: [id] } }); onChange(); } catch (e) { toast(e.message, { error: true }); }
         } }, "×"))),
-      h("button.link", { type: "button", onclick: () => addToAlbum(photo, onChange) }, "+ Add to album")));
+      h("button.chip.add-album", { type: "button", onclick: () => addToAlbum(photo, onChange) }, "+ Add to album")));
 
+  // This photo: turn it, delete it, the copies to download or open.
   const canRotate = me.can_upload || me.is_admin;
-  const actions = h("div.info-actions",
-    otherSizes(photo),
-    h("div.tool-group",
-      // Changes still waiting are saved first.
-      canRotate ? iconButton("rotl", "Rotate left", async () => { await flush(id); if (await rotate(photo, -1)) { onChange(); afterRotate(photo, onChange); } }) : null,
-      canRotate ? iconButton("rotr", "Rotate right", async () => { await flush(id); if (await rotate(photo, 1)) { onChange(); afterRotate(photo, onChange); } }) : null,
-      photo.deleted_at || photo.delete_flagged_by ? null : iconButton("trash", "Delete", async () => {
-        flush(id);
-        if (!(await confirmDialog("Delete this photo?", me.status === "trusted" ? `It goes to the trash, where ${state.site.admin} can restore it.` : `It will be flagged for deletion. ${state.site.admin.charAt(0).toUpperCase() + state.site.admin.slice(1)} decides.`, "Delete", true))) return;
-        await flush(id);
-        if (await save(id, { deleted: { value: true } })) { toast(me.status === "trusted" ? "Moved to trash" : "Flagged for deletion"); onDeleted(); }
-      }, ".danger")));
-
-  const banner = photo.deleted_at ? h("p.banner", "In the trash") : photo.delete_flagged_by ? h("p.banner", `Flagged for deletion by ${photo.delete_flagged_by}`) : null;
-  const hist = photo.history.length ? h("details.history", h("summary", `History (${photo.history.length})`),
-    h("ul", photo.history.map((e) => h(`li.${e.status}`, describeEdit(e), h("small", ` · ${timeAgo(e.created_at)}${e.status !== "accepted" ? ` · ${e.status}` : ""}`))))) : null;
-  const meta = h("p.meta", `${photo.width} × ${photo.height} · ${fmtBytes(photo.bytes)} · #${id}`,
-    me.is_admin && photo.original_filename ? h("span", ` · ${photo.original_filename}`) : null,
-    me.is_admin && photo.raw_filename ? h("span", { title: "The raw file this was exported from (only you see this)" }, ` · from ${photo.raw_filename}`) : null,
-    me.is_admin && photo.scanned_at ? h("span", ` · scanned ${photo.scanned_at.replace("T", " ")}`) : null);
-
+  const turn = (delta) => async () => { await flush(id); if (await rotate(photo, delta)) { onChange(); afterRotate(photo, onChange); } }; // changes still waiting are saved first
+  const del = photo.deleted_at || photo.delete_flagged_by ? null : h("button.danger.del-btn", { type: "button", onclick: async () => {
+    flush(id);
+    if (!(await confirmDialog("Delete this photo?", me.status === "trusted" ? `It goes to the trash, where ${state.site.admin} can restore it.` : `It will be flagged for deletion. ${state.site.admin.charAt(0).toUpperCase() + state.site.admin.slice(1)} decides.`, "Delete", true))) return;
+    await flush(id);
+    if (await save(id, { deleted: { value: true } })) { toast(me.status === "trusted" ? "Moved to trash" : "Flagged for deletion"); onDeleted(); }
+  } }, icon("trash"), "Delete");
   const dupes = photo.dupes?.length ? h("p.hint.dupe-hint", "Possibly the same photo as ",
     photo.dupes.map((d, i) => [i ? ", " : "", h("a", { href: `#/?photo=${d.id}` }, `#${d.id}`)]), me.is_admin || me.can_upload ? [" (", h("a", { href: me.is_admin ? "#/admin/tools?open=dupes" : "#/more/dupes" }, "sort it out"), ")"] : null) : null;
-  return h("div.info", banner, dateField, peopleField, facesRow, facesAgain, placeField, caption, tagsField, albumsField, requestsField(photo, onChange), nearbyStrip(photo), actions, dupes, hist, meta);
+  const thisPhoto = h("section.info-group", h("h3.lbl", "This photo"),
+    canRotate || del ? h("div.photo-tools",
+      canRotate ? [h("span.tool-lbl", "Rotate"), iconButton("rotl", "Turn left", turn(-1), ".tool-btn"), iconButton("rotr", "Turn right", turn(1), ".tool-btn")] : null,
+      h("span.spacer"), del) : null,
+    otherSizes(photo), dupes);
+
+  const strips = nearbyStrip(photo).filter(Boolean);
+  const around = strips.length ? h("section.info-group", strips) : null;
+
+  // More: rarely used, so one list of rows. Requests, history, and the file's own details.
+  const extra = me.is_admin ? [
+    photo.original_filename ? h("span", photo.original_filename) : null,
+    photo.raw_filename ? h("span", { title: "The raw file this was exported from (only you see this)" }, `from ${photo.raw_filename}`) : null,
+    photo.scanned_at ? h("span", `scanned ${photo.scanned_at.replace("T", " ")}`) : null].filter(Boolean) : [];
+  const fileLabel = `File: ${photo.width} × ${photo.height} · ${fmtBytes(photo.bytes)} · #${id}`;
+  const fold = (name, label, body) => h("details.more-fold", h("summary.more-row", icon(name), h("span.more-label", label), icon("right")), body);
+  const more = h("section.info-group.more-list",
+    requestRows(photo, onChange),
+    photo.history.length ? fold("clock", `History (${photo.history.length})`,
+      h("ul.history.more-sub", photo.history.map((e) => h(`li.${e.status}`, describeEdit(e), h("small", ` · ${timeAgo(e.created_at)}${e.status !== "accepted" ? ` · ${e.status}` : ""}`))))) : null,
+    extra.length ? fold("info", fileLabel, h("p.meta.more-sub", extra.map((x, i) => [i ? " · " : "", x]))) : moreRow("info", fileLabel));
+
+  const banner = photo.deleted_at ? h("p.banner", "In the trash") : photo.delete_flagged_by ? h("p.banner", `Flagged for deletion by ${photo.delete_flagged_by}`) : null;
+  return h("div.info", banner,
+    // The details you fill in…
+    dateField, h("div.who-block", peopleField, facesRow, facesAgain), placeField, caption, tagsField, albumsField,
+    // …then this photo, around then, and more.
+    thisPhoto, around, more);
 }
 
 /** "+ Add to album": then "Added to Summer 1998 · Undo" in the save pill (Undo takes the photo out again). */
@@ -358,6 +375,8 @@ async function addToAlbum(photo, onChange) {
     run: async () => { await api(`/api/albums/${a.id}/photos`, { method: "POST", body: { remove: [photo.id] } }); loadCollections().catch(() => {}); } });
   onChange();
 }
+
+const placeOpen = new Set(); // photos whose place details are unfolded, so a rebuilt pane keeps them open
 
 const namedFace = (photo, pid) => photo.faces.some((f) => f.status === "named" && f.person_id === pid);
 const pointOf = (photo, pid) => (photo.points || []).find((p) => p.person_id === pid) || null;
@@ -392,7 +411,7 @@ export function faceQuickButtons(f, done, photoId = null) {
 function nearbyStrip(photo) {
   return [
     aroundStrip(photo, photo.taken, "dnear", "Taken around then"),
-    aroundStrip(photo, photo.nearby, "near", "Uploaded around then", photo.batch_id ? [" · ", h("a", { href: `#/?batch=${encodeURIComponent(photo.batch_id)}` }, "Same upload")] : null),
+    aroundStrip(photo, photo.nearby, "near", "Uploaded around then", photo.batch_id ? h("a", { href: `#/?batch=${encodeURIComponent(photo.batch_id)}` }, "Same upload") : null),
   ];
 }
 
@@ -400,7 +419,7 @@ function aroundStrip(photo, rows, param, label, extra = null) {
   if (!rows || rows.length < 2) return null;
   const link = (more = "") => `#/?${param}=${photo.id}${more}`;
   return h("div.field.nearby",
-    h("span.lbl-row", h("span.lbl", label), h("small", h("a", { href: link() }, "See all"), extra)),
+    h("span.lbl-row", h("span.lbl", label), h("span.lbl-links", extra, h("a", { href: link() }, "See all"))),
     h("div.nearby-strip", rows.map((r) => h(`a.nearby-tile${r[0] === photo.id ? ".current" : ""}`, {
       href: r[0] === photo.id ? link() : link(`&photo=${r[0]}`), title: `#${r[0]}`, "aria-label": r[0] === photo.id ? "This photo" : `Photo ${r[0]}`,
       style: { aspectRatio: `${r[2]} / ${r[3]}` },
@@ -408,24 +427,25 @@ function aroundStrip(photo, rows, param, label, extra = null) {
 }
 
 /**
- * "Other sizes", the same on every screen: three actions, each with the real file size: Download (the original), and
- * View Orig. / View HD, which open the JPEG in a new tab. HD only when it's smaller than the original. A PNG, GIF,
+ * The copies, the same on every screen: three actions, each with the real file size: Download (the original), and
+ * Original / HD, which open the JPEG in a new tab. Download is the view's action colour only where it's the main thing
+ * to do (`primary`, the read-only view); while editing that's Done. HD only when it's smaller than the original. A PNG, GIF,
  * WebP or AVIF original can't be shown by a browser, so only HD can be viewed. JPEGs have the photo's details written
  * in; not every original can carry them, so a note says which doesn't:
  *  - a JPEG's original, and a HEIC photo's full-size JPEG, have them;
  *  - a HEIC's own file and a PNG, GIF, WebP or AVIF original don't (only the JPEG copies do).
  * A HEIC photo also gets a link to its own file, kept exactly as taken.
  */
-function otherSizes(photo) {
+function otherSizes(photo, { primary = false } = {}) {
   const s = photo.sizes || {};
   const kind = photo.original_ext !== "jpg" ? photo.original_ext : null;
-  const view = (size, label, bytes) => h("a.button.dl-view", { href: `/api/photos/${photo.id}/download?size=${size}&inline=1`, target: "_blank", rel: "noopener" },
+  const view = (size, label, bytes) => h("a.button.dl-view", { href: `/api/photos/${photo.id}/download?size=${size}&inline=1`, target: "_blank", rel: "noopener", title: `Open the ${label === "HD" ? "HD copy" : "original"} in a new tab` },
     h("span", label), bytes ? h("small", fmtBytes(bytes)) : null);
-  return h("div.field.dl-more", h("span.lbl", "Other sizes"),
+  return h("div.field.dl-more", primary ? h("span.lbl", "Other sizes") : null,
     h("div.dl-group",
-      h("button.dl-btn.primary", { type: "button", onclick: () => downloadOne(photo.id, "original") }, h("span", "Download"), s.original ? h("small", fmtBytes(s.original)) : null),
-      kind ? null : view("original", "View Orig.", s.original),
-      s.display && (kind || Math.max(photo.width, photo.height) > 2048) ? view("display", "View HD", s.display) : null),
+      h(`button.dl-btn${primary ? ".primary" : ""}`, { type: "button", onclick: () => downloadOne(photo.id, "original") }, h("span", icon("download"), "Download"), s.original ? h("small", fmtBytes(s.original)) : null),
+      kind ? null : view("original", "Original", s.original),
+      s.display && (kind || Math.max(photo.width, photo.height) > 2048) ? view("display", "HD", s.display) : null),
     photo.source_ext ? h("small.muted.dl-note",
       `The ${photo.source_ext.toUpperCase()} file is kept exactly as taken, but it can't carry the details (date, people, place); the JPEGs have them written in. `,
       h("button.link", { type: "button", onclick: () => downloadOne(photo.id, "source") }, `Download the ${photo.source_ext.toUpperCase()}${photo.source_bytes ? ` (${fmtBytes(photo.source_bytes)})` : ""}`))
@@ -447,7 +467,7 @@ function renderReadOnly(photo, onHover = () => {}) {
     row("Albums", photo.albums?.length ? h("div.ro-chips", photo.albums.map((a) => h("a.chip", { href: `#/?album=${a.id}` }, a.name))) : null),
     !photo.date_text && !photo.people.length && !photo.place && !photo.caption ? h("p.muted", "Nothing is known about this photo yet.") : null,
     nearbyStrip(photo),
-    h("div.info-actions", otherSizes(photo)),
+    h("div.info-actions", otherSizes(photo, { primary: true })),
     h("p.meta", `${photo.width} × ${photo.height} · ${fmtBytes(photo.bytes)} · #${photo.id}`));
 }
 

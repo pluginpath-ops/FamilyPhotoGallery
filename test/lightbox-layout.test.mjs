@@ -39,28 +39,26 @@ test("phone viewer: a top-right button hides everything but itself and the close
   assert.match(css, /\.lb-edit-cap, \.lb-bare-btn \{ display: none; \}/); // desktop: none of these
 });
 
-test("edit pane, on every screen: Rotate/Delete follow Albums, then Other sizes, around-then strips, and Requests last", () => {
-  const shared = css.replace(/^@media[^\n]*\{\n[\s\S]*?\n\}\n/gm, ""); // outside every media query: the same on phones, desktops and sideways
-  const rule = (sel) => [...shared.matchAll(new RegExp(`^${sel} \\{([^}]*)\\}`, "gm"))].map((m) => m[1]).join(" ");
-  const order = (sel) => Number(/order: (\d+)/.exec(rule(sel))?.[1] ?? NaN);
-  assert.ok(order("\\.info \\.tool-group") < order("\\.info \\.dl-more"));
-  assert.ok(order("\\.info \\.dl-more") < order("\\.info \\.nearby"));
-  assert.ok(order("\\.info \\.nearby") < order("\\.info \\.meta"));
-  assert.ok(order("\\.info \\.meta") < order("\\.info \\.requests-field"));
-  assert.match(rule("\\.info-actions"), /display: contents/);
-  assert.doesNotMatch(readFileSync(new URL("../public/js/editor.js", import.meta.url), "utf8"), /downloadButtons|"Download"\), h\("a\.link"/); // one set of buttons, not a second one for wide screens
+test("edit pane, on every screen: the details, then This photo, Around then and the More list, in that order", () => {
+  const editor = readFileSync(new URL("../public/js/editor.js", import.meta.url), "utf8");
+  assert.match(editor, /dateField, h\("div\.who-block", peopleField, facesRow, facesAgain\), placeField, caption, tagsField, albumsField,\s*(\/\/[^\n]*\n\s*)?thisPhoto, around, more\)/);
+  assert.match(editor, /h\("h3\.lbl", "This photo"\)/);
+  assert.match(editor, /iconButton\("rotl", "Turn left"/);
+  assert.match(editor, /iconButton\("rotr", "Turn right"/);
+  assert.match(css, /^\.info-actions \{ display: contents; \}/m); // the read-only view keeps its order rules
+  assert.doesNotMatch(editor, /downloadButtons|"Download"\), h\("a\.link"/); // one set of buttons, not a second one for wide screens
 });
 
-test("the pane builds the Other sizes block and the lightbox the hide button", () => {
+test("the pane builds the copies (Download / Original / HD) and the lightbox the hide button", () => {
   const editor = readFileSync(new URL("../public/js/editor.js", import.meta.url), "utf8");
   const lb = readFileSync(new URL("../public/js/lightbox.js", import.meta.url), "utf8");
-  assert.match(editor, /"Other sizes"/);
-  assert.match(editor, /"View Orig\."/);
-  assert.match(editor, /"View HD"/);
+  assert.match(editor, /"Other sizes"/); // read-only view
+  assert.match(editor, /view\("original", "Original"/);
   assert.match(editor, /target: "_blank"/);
   assert.match(lb, /toggleBare/);
   assert.match(lb, /dragScrollFacts/); // a mouse drags the prompts row sideways
-  assert.match(editor, /Math\.max\(photo\.width, photo\.height\) > 2048\) \? view\("display", "View HD"/); // only when there is a real HD copy
+  assert.match(editor, /Math\.max\(photo\.width, photo\.height\) > 2048\) \? view\("display", "HD"/); // only when there is a real HD copy
+  assert.match(editor, /button\.dl-btn\$\{primary \? "\.primary" : ""\}/); // Download is the action only in the read-only view; while editing that's Done
 });
 
 test("phone edit pane with the keyboard up (portrait): the panel takes nearly the whole short screen, and focused fields scroll clear of the header", () => {
