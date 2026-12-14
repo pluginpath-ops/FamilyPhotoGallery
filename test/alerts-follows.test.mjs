@@ -1,5 +1,6 @@
 // Alerts PR 5: follows (a person, a saved group, a rule) and the tag / question / request classes of the digest.
 // Real SQL on the in-memory database, real hooks (applyPhotoEdits, ask, addRequest, setRequestState, the admin's accept), a fake mail binding.
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
@@ -705,4 +706,12 @@ test("link request: 'Remove my details' and removing the group delete a waiting 
   db(env).exec("PRAGMA foreign_keys = ON");
   db(env).prepare("DELETE FROM device_syncs").run();
   assert.equal(db(env).prepare("SELECT COUNT(*) AS n FROM alert_me_requests").get().n, 0);
+});
+
+test("the follow card: person, saved group and lineage each have a label and an Add button; a lineage is never added on change", () => {
+  const page = readFileSync(new URL("../public/js/alerts-page.js", import.meta.url), "utf8");
+  for (const t of ["Add a person", "Add a saved group", "Add a lineage", "Person to base on", "Branches to follow"]) assert.ok(page.includes(`"${t}"`), t);
+  for (const t of ["Descendants", "Whole family", "Brothers and sisters", "Ancestors"]) assert.ok(page.includes(`"${t}"`), t);
+  assert.ok(!/(person|group|branch|base)\.addEventListener\("change", \(\) => [^\n]*api\("\/api\/alerts\/follows/.test(page), "choosing must not add on its own");
+  assert.match(page, /follow-full/, "a friendly note at the limit");
 });

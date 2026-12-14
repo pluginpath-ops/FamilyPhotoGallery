@@ -97,22 +97,35 @@ function aboutCard(a, run) {
 
   const chips = (p.follows || []).map((f) => h("li.chip", h("span", f.label), " ",
     h("button.link", { type: "button", "aria-label": `Stop following ${f.label}`, onclick: () => post("/api/alerts/follows", { remove: f.id }) }, icon("close"))));
-  const person = pick("Add a person…", personOptions());
-  person.addEventListener("change", () => person.value && post("/api/alerts/follows", { add: { kind: "person", id: Number(person.value) } }));
+  const max = p.max_follows || 20;
+  const full = (p.follows || []).length >= max;
+  // Three ways to follow, one shape: a label, the choice, and an Add button. Nothing is added until Add is pressed.
+  const adder = (title, hint, controls, add, ready, shown = controls) => {
+    const btn = h("button.primary", { type: "button", disabled: true }, "Add");
+    const sync = () => { btn.disabled = full || !ready(); };
+    controls.forEach((c) => { c.disabled = full; c.addEventListener("change", sync); });
+    btn.addEventListener("click", () => { btn.disabled = true; post("/api/alerts/follows", { add: add() }); });
+    sync();
+    return h("div.follow-add", h("h4.lbl", title), hint ? h("p.muted", hint) : null, h("div.follow-row", ...shown, btn));
+  };
+  const person = pick("Choose a person…", personOptions());
   const groups = state.collections.groups || [];
-  const group = pick("Add a saved group…", groups.map((g) => h("option", { value: g.id }, g.name)));
-  group.addEventListener("change", () => group.value && post("/api/alerts/follows", { add: { kind: "group", id: Number(group.value) } }));
-  const branch = pick("Add a branch…", personOptions());
-  const kind = h("select", { "aria-label": "Which part of the family" }, [["descendants", "and descendants"], ["tree", "and their whole family"], ["siblings", "and brothers and sisters"], ["ancestors", "and ancestors"]].map(([v, t]) => h("option", { value: v }, t)));
-  branch.addEventListener("change", () => branch.value && post("/api/alerts/follows", { add: { kind: "rule", rule: { branches: [{ k: kind.value, of: Number(branch.value) }] } } }));
-  return h("section.card", h("h2", "About you and who you follow"),
+  const group = pick("Choose a saved group…", groups.map((g) => h("option", { value: g.id }, g.name)));
+  const base = pick("Choose a person…", personOptions());
+  base.setAttribute("aria-label", "Person to base the lineage on");
+  const kind = h("select", { "aria-label": "Branches to follow" }, [["descendants", "Descendants"], ["tree", "Whole family"], ["siblings", "Brothers and sisters"], ["ancestors", "Ancestors"]].map(([v, t]) => h("option", { value: v }, t)));
+  return h("section.card.follow-card", h("h2", "About you and who you follow"),
     h("label.field", h("span.lbl", "This is me"), me),
     h("p.muted", "Needed for “I'm newly tagged” and “photos I'm in”. Only you see this choice."),
     h("h3", "Who you follow"),
     chips.length ? h("ul.chips", chips) : h("p.muted", "No one yet. “Someone I follow is tagged” stays quiet until you add someone."),
-    h("div.sync-row", person, group),
-    h("div.sync-row", kind, branch),
-    h("p.muted", `A group follows the people in it now and later: “and descendants” includes children added to the family tree afterwards. Up to ${p.max_follows || 20}.`));
+    full ? h("p.follow-full", { role: "status" }, `You're following ${max} already, which is the most. Stop following someone above to add another.`) : null,
+    adder("Add a person", null, [person], () => ({ kind: "person", id: Number(person.value) }), () => !!person.value),
+    adder("Add a saved group", groups.length ? null : "There are no saved groups yet. People → Select can save one.", [group], () => ({ kind: "group", id: Number(group.value) }), () => !!group.value),
+    adder("Add a lineage", "Pick a person, then which of their relatives to follow. For example “Jill” and “Descendants” follows Jill and her descendants.", [base, kind],
+      () => ({ kind: "rule", rule: { branches: [{ k: kind.value, of: Number(base.value) }] } }), () => !!base.value,
+      [h("label.follow-field", h("span.lbl", "Person to base on"), base), h("label.follow-field", h("span.lbl", "Branches to follow"), kind)]),
+    h("p.muted", `A lineage follows those people now and later: children added to the family tree afterwards are included. You can follow up to ${max}.`));
 }
 
 function emailCard(a, run, again) {
