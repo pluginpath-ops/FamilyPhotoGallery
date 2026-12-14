@@ -66,21 +66,30 @@ export function segmented({ options, value, onChange, labelledBy, label }) {
   return group;
 }
 
-/** An on/off switch. `onChange(on)` saves; if it throws or returns false, it flips back. */
+/**
+ * An on/off switch, written out as "Off [switch] On" so it's clear which state it's in: the word for the current state is
+ * in full text and bold, the other faded. Tapping either word sets that state; tapping the switch flips it.
+ * `onChange(on)` saves; if it throws or returns false, it flips back. Returns the whole group; `.button` is the switch.
+ */
 export function toggleSwitch({ checked, onChange, labelledBy, describedBy, label }) {
   const sw = h("button.switch", { type: "button", role: "switch", "aria-checked": String(!!checked), "aria-labelledby": labelledBy, "aria-describedby": describedBy, "aria-label": labelledBy ? null : label },
     h("span.switch-knob", { "aria-hidden": "true" }));
-  sw.addEventListener("click", async () => {
-    if (sw.dataset.busy) return;
-    const on = sw.getAttribute("aria-checked") !== "true";
+  const isOn = () => sw.getAttribute("aria-checked") === "true";
+  const set = async (on) => {
+    if (sw.dataset.busy || on === isOn()) return;
     sw.setAttribute("aria-checked", String(on));
     sw.dataset.busy = "1";
     let ok = true;
     try { ok = (await onChange(on)) !== false; } catch { ok = false; }
     delete sw.dataset.busy;
     if (!ok) sw.setAttribute("aria-checked", String(!on));
-  });
-  return sw;
+  };
+  sw.addEventListener("click", () => set(!isOn()));
+  // The words repeat what the switch already says to a screen reader (its aria-checked), so they're hidden from it.
+  const word = (text, on) => h(`span.switch-word.${on ? "is-on" : "is-off"}`, { "aria-hidden": "true", onclick: () => set(on) }, text);
+  const group = h("span.switch-group", word("Off", false), sw, word("On", true));
+  group.button = sw;
+  return group;
 }
 
 /** A status beside a tool's button, coloured by role: "attention" (waiting for you), "success" (done), "neutral" (nothing to do). */

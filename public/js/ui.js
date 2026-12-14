@@ -62,6 +62,7 @@ export function icon(name) {
     face: "M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M9 10v1M15 10v1M9.5 15.5a3.5 3.5 0 0 0 5 0",
     select: "M4 4h16v16H4zM8 12l3 3 5-6",
     menu: "M4 7h16M4 12h16M4 17h16",
+    dots: "M5 12h.01M12 12h.01M19 12h.01", // "⋯" (app.css draws its strokes thicker, so they read as dots)
     edit: "M4 20h4L19 9l-4-4L4 16v4z",
     photos: "M4 5h16v14H4zM8 15l3-3 3 3 2-2 3 3",
     people: "M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm-6 9c0-3 3-5 6-5s6 2 6 5m1-9a3 3 0 1 0 0-6m2 15c0-2-1-4-3-5",
