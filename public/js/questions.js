@@ -4,7 +4,7 @@
 import { api, state } from "./api.js";
 import { h, toast, dialog, timeAgo } from "./ui.js";
 import { Q_FIELDS, Q_LABELS } from "./lib/questions.js";
-import { flush } from "./saving.js";
+import { flush, offerUndo } from "./saving.js";
 
 const WHAT = { date: "when it was taken", people: "who's in it", place: "where it was taken", caption: "what's happening", tags: "tags for it" };
 const shownAnswers = new Set(); // answers shown on this page visit: they stay until the page is reloaded
@@ -77,8 +77,11 @@ export async function askDialog(photo, fields = [], note = "") {
   try {
     // Details still counting down go first: saved after the question, a guess typed in before asking would answer it.
     await flush(photo.id);
-    await api(`/api/photos/${photo.id}/questions`, { method: "POST", body: { fields: picked, note: text.value } });
-    toast("Asked. You'll be told when it's answered.");
+    const r = await api(`/api/photos/${photo.id}/questions`, { method: "POST", body: { fields: picked, note: text.value } });
+    // The save pill says so, with Undo: it takes back the questions this just asked (a changed note stays as it is now).
+    const fresh = (r.questions || []).filter((q) => q.mine && q.state === "open" && picked.includes(q.field) && !mineOpen.some((m) => m.id === q.id));
+    if (fresh.length) offerUndo(photo.id, { label: "Asked for help", icon: "help", run: () => Promise.all(fresh.map((q) => api(`/api/questions/${q.id}/withdraw`, { method: "POST" }))) });
+    else toast("Asked. You'll be told when it's answered.");
     return true;
   } catch (e) { toast(e.message, { error: true }); return false; }
 }

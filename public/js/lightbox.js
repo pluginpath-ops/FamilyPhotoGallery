@@ -3,6 +3,7 @@ import { api, state, imgUrl, thumbUrl, personName } from "./api.js";
 import { h, clear, icon, iconButton, toast } from "./ui.js";
 import { renderInfo, fieldText } from "./editor.js";
 import { flush, pendingFor, onSaved } from "./saving.js";
+import { savePill } from "./savepill.js";
 import { applyPending } from "./lib/pending.js";
 import { showAsked } from "./questions.js";
 import { parseAsked } from "./lib/questions.js";
@@ -58,7 +59,15 @@ export class Lightbox {
     this.infoBody = h("div.lb-info-body");
     const sheetHead = h("div.lb-sheet-head", h("span.grab", { "aria-hidden": "true" }), h("strong.lb-sheet-title", "Details"),
       h("button.primary.lb-done", { type: "button", onclick: () => this.setInfo(false) }, "Done"));
-    this.info = h("aside.lb-info", sheetHead, this.infoBody);
+    // The one save pill for the panel (countdown, Saved, Undo): last, so it can float over the bottom of it.
+    this.pill = savePill({ onUndone: (id, server) => {
+      if (id !== this.id) return;
+      // A field still focused would be kept as typed by the rebuild (see graft): let go of it so it shows what's saved.
+      if (this.info.contains(document.activeElement) && document.activeElement.matches("input, textarea")) document.activeElement.blur();
+      if (!server) { this.render(id); return; } // only waiting changes were dropped: draw the fields from what's saved
+      this.render(id, true).then(() => this.o.onChanged(id));
+    } });
+    this.info = h("aside.lb-info", sheetHead, this.infoBody, this.pill.el);
     let drag = null;
     sheetHead.addEventListener("pointerdown", (e) => { if (!e.target.closest("button")) drag = e.clientY; });
     sheetHead.addEventListener("pointerup", (e) => { if (drag !== null && e.clientY - drag > 50) this.setInfo(false); drag = null; });
@@ -278,6 +287,7 @@ export class Lightbox {
     document.documentElement.classList.add("lb-lock");
     if (this.id === id && !wasHidden) return;
     this.id = id;
+    this.pill.show(state.me?.viewer ? null : id);
     this.resetZoom();
     const hash = this.o.getHash(id);
     this.thumb.src = hash ? thumbUrl(hash) : "";

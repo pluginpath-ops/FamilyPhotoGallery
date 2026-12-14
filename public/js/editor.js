@@ -1,9 +1,9 @@
 // Info panel: inline metadata editors for one photo, plus the bulk-edit dialog.
-import { api, state, imgUrl, thumbUrl, matchPeople, loadPeople, noteFacet, personName } from "./api.js";
+import { api, state, imgUrl, thumbUrl, matchPeople, loadPeople, loadCollections, noteFacet, personName } from "./api.js";
 import { h, clear, chipInput, toast, dialog, confirmDialog, icon, iconButton, timeAgo, fmtBytes } from "./ui.js";
 import { parseDate, formatRange } from "./lib/dates.js";
 import { applyPending, parseGeo } from "./lib/pending.js";
-import { queueEdit, dropField, flush, pendingFor, fieldStatus, isSending, onSaved, onStatus } from "./saving.js";
+import { queueEdit, dropField, flush, pendingFor, fieldStatus, isSending, onSaved, onStatus, offerUndo } from "./saving.js";
 import { rotateOrientation } from "./lib/jpeg.js";
 import { renderTurned } from "./imaging.js";
 import { downloadOne } from "./download.js";
@@ -30,45 +30,22 @@ function provNote(photo, ...fields) {
 }
 
 /**
- * The little status next to a field's label, drawn from saving.js: "Saving in 10" (counting down; tap it to save
- * now) while a change waits, "Saving…" during the request, then a green "Saved" tick that pops in and fades away.
- * Found again by photo and field whenever that changes, so it keeps up after the panel is rebuilt.
+ * A small dot by a field's label while its change waits to be saved (or is on its way, or failed). The countdown,
+ * Save now and Undo are in the one save pill for the whole pane (savepill.js). Found again by photo and field whenever
+ * that changes, so it keeps up after the panel is rebuilt.
  */
-function saveStatus(photoId, key) {
-  const el = h("span.save-state", { "aria-live": "polite", "data-photo": photoId, "data-save": key });
-  paintStatus(el);
-  return { el };
+function saveDot(photoId, key) {
+  const el = h("span.save-dot", { "aria-hidden": "true", title: "Changed, not saved yet", "data-photo": photoId, "data-save": key });
+  paintDot(el);
+  return el;
 }
 
-function paintStatus(el) {
-  const id = Number(el.dataset.photo), key = el.dataset.save;
-  const s = fieldStatus(id, key);
-  const sig = s?.state || "idle";
-  if (sig === "counting") {
-    let b = el.querySelector(".save-btn");
-    if (el.dataset.sig !== "counting" || !b) {
-      el.className = "save-state counting";
-      // Read out once ("Saving in 10 seconds"), not every second.
-      el.setAttribute("aria-live", "off");
-      b = h("button.save-btn", { type: "button", "aria-label": "Save now", "data-tip": "Tap to save now", onclick: (e) => { e.preventDefault(); flush(id); } });
-      clear(el, b);
-    }
-    const text = `Saving in ${s.left}`;
-    if (b.textContent !== text) b.textContent = text;
-  } else if (sig !== el.dataset.sig) {
-    clearTimeout(el.fade);
-    el.className = `save-state ${sig}`;
-    el.setAttribute("aria-live", "polite");
-    if (sig === "saving") clear(el, h("span.spinner"), "Saving…");
-    else if (sig === "saved") {
-      clear(el, icon("check"), "Saved");
-      el.fade = setTimeout(() => el.classList.add("gone"), Math.max(s.left, 600));
-    } else if (sig === "error") clear(el, "Not saved · ", h("button.link", { type: "button", title: s.message, onclick: () => flush(id) }, "Retry"));
-    else clear(el);
-  }
-  el.dataset.sig = sig;
+function paintDot(el) {
+  const s = fieldStatus(Number(el.dataset.photo), el.dataset.save)?.state;
+  el.hidden = !["counting", "saving", "error"].includes(s);
+  el.classList.toggle("error", s === "error");
 }
-onStatus((id) => document.querySelectorAll(`.save-state[data-photo="${id}"]`).forEach(paintStatus));
+onStatus((id) => document.querySelectorAll(`.save-dot[data-photo="${id}"]`).forEach(paintDot));
 // Tags and places used in a save are suggested at once (the server's counts catch up later).
 onSaved((id, r, changes) => {
   if (!r) return;
@@ -76,9 +53,9 @@ onSaved((id, r, changes) => {
   if (changes.place?.value) noteFacet("places", changes.place.value);
 });
 
-// The label row is a div with a <label> in it (not the whole field in a <label>), so the ? and Save buttons in the row
-// don't become what tapping the label activates.
-function labelRow(label, status, forId) { return h("span.lbl-row", forId ? h("label.lbl", { for: forId }, label) : h("span.lbl", label), status.el); }
+// The label row is a div with a <label> in it (not the whole field in a <label>), so the Ask button in the row doesn't
+// become what tapping the label activates. `dot`: the field's "not saved yet" dot, right after the label's text.
+function labelRow(label, dot, forId) { return h("span.lbl-row", forId ? h("label.lbl", { for: forId }, label, dot) : h("span.lbl", label, dot)); }
 
 /** A text field's saved value as its input shows it. */
 export function fieldText(photo, key) {
@@ -100,7 +77,7 @@ function textField({ photoId, key, label, value, placeholder, multiline, prov, h
     : h("input", { type: "text", placeholder, value: shown, list, enterkeyhint: "done", maxlength: MAX[key] });
   input.dataset.key = key;
   input.id = `f-${photoId}-${key}`;
-  const status = saveStatus(photoId, key);
+  const dot = saveDot(photoId, key);
   let base = value || "";
   // After a save while this field has the focus, the panel is rebuilt around it (see graft in lightbox.js), so this
   // very field stays and is told the new saved value.
@@ -126,7 +103,7 @@ function textField({ photoId, key, label, value, placeholder, multiline, prov, h
     input.addEventListener("input", fit);
     requestAnimationFrame(fit);
   }
-  return h(`div.field${prov ? ".provisional" : ""}`, labelRow(label, status, input.id), input, hint || null, prov);
+  return h(`div.field${prov ? ".provisional" : ""}`, labelRow(label, dot, input.id), input, hint || null, prov);
 }
 
 function datePreview(text) {
@@ -248,7 +225,7 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
 
   // People and tags: each add or remove is queued (and shown at once); they're saved together a few seconds later.
   const chipChange = (field, change) => { queueEdit(id, field, change); onLocal(true); };
-  const peopleStatus = saveStatus(id, "people");
+  const peopleDot = saveDot(id, "people");
   // Someone the face finder missed (back of a head, a profile, a baby): a pin on their chip marks where they are.
   // Only for people already saved on the photo.
   const pinFor = (v) => {
@@ -258,7 +235,7 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
     return h(`button.chip-pin${pt ? ".set" : ""}`, { type: "button", "data-tip": tip, "aria-label": tip,
       onclick: (e) => { e.stopPropagation(); onHover(null); onMark({ id: v.id, name: v.label }, pt); } }, icon("pin"));
   };
-  const peopleField = h(`div.field${photo.provisional.people ? ".provisional" : ""}`, labelRow("Who", peopleStatus),
+  const peopleField = h(`div.field${photo.provisional.people ? ".provisional" : ""}`, labelRow("Who", peopleDot),
     chipInput({
       values: view.people.map((p) => ({ id: p.id, label: p.name })),
       placeholder: view.people.length ? "Add someone" : "Who's in this photo?",
@@ -287,19 +264,19 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
             onmouseenter: () => onHover([f.id]), onmouseleave: () => onHover(null), onfocusin: () => onHover([f.id]), onfocusout: () => onHover(null) },
           h(`button.face-chip.${f.status === "named" ? "named" : f.suggest_name ? "suggested" : "unknown"}`, {
             type: "button", "data-tip": "Edit", "aria-label": f.status === "named" ? `${f.name}: edit` : "Who is this? Edit",
-            onclick: async () => { if (await nameFace(f)) onChange(); },
+            onclick: async () => { if (await nameFace(f, id)) onChange(); },
           }, h("img", { src: `/img/${f.crop_key}`, alt: "", loading: "lazy" }), h("span", faceLabel(f))),
-          f.status === "detected" ? faceQuickButtons(f, () => { onHover(null); onChange(); }) : null))))
+          f.status === "detected" ? faceQuickButtons(f, () => { onHover(null); onChange(); }, id) : null))))
     : !photo.faces_scanned && canScan
       ? h("p.hint", h("button.link", { type: "button", onclick: () => scanAll() }, "Find faces"), " in this and other new photos")
       : null;
-  // Look again (after turning the photo, or when faces were missed) and bring back faces set aside with "Not a face".
+  // Look again (after turning the photo, or when faces were missed) and bring back dismissed faces.
   const turned = needsRecheck(photo);
   const facesAgain = canScan && !me.viewer ? h("p.hint",
     turned ? h("span", "Turned since faces were found, so checking again is a good idea. ") : null,
     h("button.link", { type: "button", title: "Adds faces that were missed and refreshes the rest. Names stay as they are.", onclick: async () => { if (await redetect([id])) onChange(); } }, turned ? "Re-check faces" : "Look for faces again"),
     turned ? h("small.muted", " (about a minute the first time)") : null,
-    " · ", h("button.link", { type: "button", onclick: async () => { if (await setAsideDialog(id)) onChange(); } }, "Set-aside faces…")) : null;
+    " · ", h("button.link", { type: "button", onclick: async () => { if (await setAsideDialog(id)) onChange(); } }, "See dismissed faces")) : null;
 
   const placeList = `places-${id}`;
   // Coordinates are only saved once they look like coordinates.
@@ -317,8 +294,7 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
     h("datalist", { id: placeList }, state.facets.places.map((p) => h("option", { value: p.v }))),
     details);
 
-  const tagsStatus = saveStatus(id, "tags");
-  const tagsField = h(`div.field${photo.provisional.tags ? ".provisional" : ""}`, labelRow("Tags", tagsStatus),
+  const tagsField = h(`div.field${photo.provisional.tags ? ".provisional" : ""}`, labelRow("Tags", saveDot(id, "tags")),
     chipInput({
       values: view.tags.map((t) => ({ id: t, label: t })),
       placeholder: "Add a tag (wedding, christmas, beach…)",
@@ -344,7 +320,7 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
         h("button", { type: "button", "aria-label": `Take out of ${a.name}`, onclick: async () => {
           try { await api(`/api/albums/${a.id}/photos`, { method: "POST", body: { remove: [id] } }); onChange(); } catch (e) { toast(e.message, { error: true }); }
         } }, "×"))),
-      h("button.link", { type: "button", onclick: async () => { if (await addToAlbumDialog([id])) onChange(); } }, "+ Add to album")));
+      h("button.link", { type: "button", onclick: () => addToAlbum(photo, onChange) }, "+ Add to album")));
 
   const canRotate = me.can_upload || me.is_admin;
   const actions = h("div.info-actions",
@@ -373,6 +349,16 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
   return h("div.info", banner, dateField, peopleField, facesRow, facesAgain, placeField, caption, tagsField, albumsField, requestsField(photo, onChange), nearbyStrip(photo), actions, dupes, hist, meta);
 }
 
+/** "+ Add to album": then "Added to Summer 1998 · Undo" in the save pill (Undo takes the photo out again). */
+async function addToAlbum(photo, onChange) {
+  const a = await addToAlbumDialog([photo.id], { quiet: true });
+  if (!a) return;
+  const already = (photo.albums || []).some((x) => x.id === a.id);
+  if (!already) offerUndo(photo.id, { label: `Added to ${a.name}`, icon: "album",
+    run: async () => { await api(`/api/albums/${a.id}/photos`, { method: "POST", body: { remove: [photo.id] } }); loadCollections().catch(() => {}); } });
+  onChange();
+}
+
 const namedFace = (photo, pid) => photo.faces.some((f) => f.status === "named" && f.person_id === pid);
 const pointOf = (photo, pid) => (photo.points || []).find((p) => p.person_id === pid) || null;
 /** What to show on the photo for a person: their named faces' ids, else "p<id>" for their point, else null. */
@@ -383,10 +369,10 @@ function personMarks(photo, pid) {
 }
 
 /**
- * ✓ (yes, it's the suggested person) and ✗ (not a face) on an unconfirmed face, so neither needs the dialog.
- * `done` runs after either one worked.
+ * ✓ (yes, it's the suggested person) and ✕ (dismiss) on an unconfirmed face, so neither needs the dialog.
+ * `done` runs after either one worked; with `photoId` the save pill then offers Undo.
  */
-export function faceQuickButtons(f, done) {
+export function faceQuickButtons(f, done, photoId = null) {
   const run = (fn) => async (e) => {
     e.stopPropagation();
     const btns = e.currentTarget.parentElement.querySelectorAll("button.face-yes, button.face-no");
@@ -395,8 +381,8 @@ export function faceQuickButtons(f, done) {
   };
   return h("span.face-quick",
     // data-tip, not title: the browser's own tooltip waits a second or more; this one shows at once (see ui.js).
-    f.suggest_name ? h("button.face-yes", { type: "button", "data-tip": `Yes, this is ${f.suggest_name}`, "aria-label": `Yes, this is ${f.suggest_name}`, onclick: run(acceptSuggestion) }, "✓") : null,
-    h("button.face-no", { type: "button", "data-tip": "Not a face", "aria-label": "Not a face", onclick: run(rejectFace) }, "✕"));
+    f.suggest_name ? h("button.face-yes", { type: "button", "data-tip": `Yes, this is ${f.suggest_name}`, "aria-label": `Yes, this is ${f.suggest_name}`, onclick: run((x) => acceptSuggestion(x, photoId)) }, icon("check")) : null,
+    h("button.face-no", { type: "button", "data-tip": "Dismiss", "aria-label": "Dismiss this face", onclick: run((x) => rejectFace(x, photoId)) }, icon("close")));
 }
 
 /**
