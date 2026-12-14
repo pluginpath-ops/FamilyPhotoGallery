@@ -470,14 +470,11 @@ html.kb-up dialog.dlg .face-big { width: 4rem; height: 4rem; }
   .lb-sheet-head .save-pill button { padding: 0 0.7em; }
   .lb-sheet-head .save-pill .sp-now { padding: 0 0.9em; }
 }
-/* A very narrow sheet (a small phone at 125 to 150% zoom, under 300 CSS px): not enough room beside Done, so "Details" and Done keep
-   the first row and the pill gets a row of its own under them, reserved whether or not it is showing, so the header stays one height. */
+/* A very narrow sheet (a small phone at high zoom, under 300 CSS px): no room for the pill beside Done, so Done steps aside
+   while the pill is showing (the pill then has the whole row) and comes back when it goes. The row keeps its height. */
 @media (max-width: 300px) and (orientation: portrait) {
-  .lb-sheet-head { flex-wrap: wrap; row-gap: 0; }
-  .lb-sheet-head:has(.save-pill:not([hidden])) .lb-sheet-title { display: flex; }
-  .lb-sheet-title { min-height: 0; }
-  .lb-sheet-head > .save-dock, .lb-sheet-head > .save-dock:has(.save-pill[hidden]) { display: flex; order: 3; flex: 1 0 100%; align-items: center; justify-content: flex-start; min-height: var(--sp-h); }
-  .lb-sheet-head .save-pill { min-width: min-content; }
+  .lb-sheet-head:has(.save-pill:not([hidden])) .lb-done { display: none; }
+  .lb-sheet-head .save-pill { max-width: 100%; }
 }
 .lb-info-body { padding-bottom: var(--s5); }
 .spinner { width: 0.6875rem; height: 0.6875rem; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .7s linear infinite; }
