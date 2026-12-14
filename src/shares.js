@@ -52,10 +52,11 @@ export async function allShares(env, device) {
 export const revokeDeviceShares = (env, deviceId) =>
   env.DB.prepare("UPDATE share_links SET revoked_at = datetime('now'), revoked_by = 'device blocked' WHERE device_id = ? AND revoked_at IS NULL").bind(deviceId);
 
+// Colours are public/app.css's tokens (--fg, --bg, --action-text, light then dark), written out: this page has no app.css.
 const page = (title, text) => new Response(
   `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>
-<style>body{font:16px/1.5 system-ui,sans-serif;display:grid;place-items:center;min-height:90vh;margin:0 16px;color:#1d1f24;background:#fff}
-@media (prefers-color-scheme:dark){body{color:#eceef2;background:#16171a}a{color:#7ea2ff}}main{max-width:420px;text-align:center}</style>
+<style>body{font:16px/1.5 system-ui,sans-serif;display:grid;place-items:center;min-height:90vh;margin:0 16px;color:#1d1f24;background:#ffffff}a{color:#3568f0}
+@media (prefers-color-scheme:dark){body{color:#eceef2;background:#16171a}a{color:#447aff}}main{max-width:420px;text-align:center}</style>
 <main><h1>${title}</h1><p>${text}</p><p><a href="/">Sign in with the family password</a></p></main>`,
   { status: 410, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer" } });
 

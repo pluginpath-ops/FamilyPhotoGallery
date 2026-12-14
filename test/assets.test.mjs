@@ -37,7 +37,10 @@ test("every module in public/js is reachable from app.js (so the version covers 
       if (q.startsWith("/js/")) { assert.ok(sources[q], `${p} imports ${q}, which does not exist`); seen.add(q); }
     }
   }
-  assert.deepEqual(files.filter((f) => !seen.has(f)), [], "modules the crawl can't reach would be served unversioned");
+  // Shared with the Worker and scripts, but not loaded by the page yet: the colour rule (scripts/gen-role-css.mjs uses it
+  // now; the Appearance preview in Site settings will import it). Take it off this list once the page imports it.
+  const notInPageYet = ["/js/lib/colors.js"];
+  assert.deepEqual(files.filter((f) => !seen.has(f) && !notInPageYet.includes(f)), [], "modules the crawl can't reach would be served unversioned");
 });
 
 test("the version changes with any module's content, and preload lists the entry first", async () => {
