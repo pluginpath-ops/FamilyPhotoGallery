@@ -1,6 +1,6 @@
 // Admin: a grouped sidebar (desktop) or a list you tap into (phone), and its pages: browsers & devices, access requests,
 // copy requests, the edit log, Library tools (duplicates, trash, phone-size copies, face re-check, export, search index),
-// family tree import & export, and the site's settings (General, Sharing, Alerts & email). Addresses: lib/admin-tabs.js.
+// family tree import & export, and the site's settings (General, Sharing, Alerts & email, Appearance). Addresses: lib/admin-tabs.js.
 import { api, state, thumbUrl, imgUrl, untilDone } from "./api.js";
 import { h, clear, toast, confirmDialog, timeAgo, fmtBytes, icon } from "./ui.js";
 import { downloadAllMetadata } from "./download.js";
@@ -9,6 +9,7 @@ import { renderRequests } from "./requests.js";
 import { pickName } from "./devices-page.js";
 import { renderFamilyAdmin } from "./family-import.js";
 import { renderAlertsAdmin } from "./alerts-admin.js";
+import { renderAppearance } from "./appearance.js";
 import { recheckAll, recheckCount, onScanProgress, isScanning } from "./faces.js";
 import { ADMIN_GROUPS, FIRST_PAGE, adminRoute, pageLabel } from "./lib/admin-tabs.js";
 import { rowsCard, settingRow, segmented, toggleSwitch, statusRow, statusChip } from "./lib/rows.js";
@@ -29,6 +30,7 @@ const LEADS = {
   settings: "Who can do what on this site.",
   sharing: "Who can view the photos, and the view-only links.",
   alerts: "Email alerts: the switch, mail status, previews, and requests to be linked.",
+  appearance: "The site's own colours, kept readable in light and dark.",
 };
 const TOOL_TITLES = { dupes: "Duplicates", trash: "Trash", copies: "Phone-size copies" };
 
@@ -61,6 +63,7 @@ export async function renderAdminPage(root, name = "") {
     else if (page === "settings") await settings(body, r.row);
     else if (page === "sharing") await sharing(body);
     else if (page === "alerts") await renderAlertsAdmin(body, (on) => setNavStatus("alerts", on ? "On" : "Off"));
+    else if (page === "appearance") await renderAppearance(body);
   } catch (e) { clear(body, h("p.error", e.message)); }
 }
 // Turning a phone sideways (or widening the window) on #/admin: the list becomes the sidebar, with the first page beside it.

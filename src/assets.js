@@ -65,28 +65,34 @@ export function currentVersion(env, origin) {
 }
 export const resetVersionForTests = () => { current = null; };
 
-/** The app shell, with the versioned entry script and modulepreload hints. Unchanged if it can't be worked out. */
-export async function serveShell(request, env, url) {
+/**
+ * The app shell, with the versioned entry script and modulepreload hints. `colors` ({ head, tag }, from src/webapp.js):
+ * the site's own colours, a <style> put at the end of <head> (after app.css, so it wins) and a tag that goes into the
+ * ETag, so a new colour is a new page. Without the versioning (if it can't be worked out) the colours still go in.
+ */
+export async function serveShell(request, env, url, colors = {}) {
   // Never pass the browser's conditional headers on: a 304 from the asset would keep a page built for an older version.
   const plain = new Request(request.url, { method: request.method });
   const res = await env.ASSETS.fetch(plain);
   if (request.method !== "GET" || !res.ok || !/text\/html/.test(res.headers.get("content-type") || "")) return res;
+  const head = colors.head || "";
+  const withColors = (html) => (head && html.includes("</head>") ? html.replace("</head>", `  ${head}\n</head>`) : html);
+  const headers = new Headers(res.headers);
+  for (const h of ["etag", "content-length", "content-encoding"]) headers.delete(h);
+  const html = await res.text();
   try {
-    const html = await res.text();
-    if (!html.includes(SCRIPT_TAG)) return new Response(html, { status: res.status, headers: res.headers });
+    if (!html.includes(SCRIPT_TAG)) throw new Error("no entry script");
     const { version, preload } = await currentVersion(env, url.origin);
     const at = (p) => `${VERSION_PREFIX}${version}${p}`;
     const tags = preload.map((p) => `<link rel="modulepreload" href="${at(p)}">`).join("\n  ");
-    const headers = new Headers(res.headers);
-    for (const h of ["etag", "content-length", "content-encoding"]) headers.delete(h);
-    const body = html.replace(SCRIPT_TAG, `${tags}\n  <script type="module" src="${at(ENTRY)}"></script>`);
-    // Our own validator: it changes with the version, so a browser's copy is only reused when nothing changed.
-    const etag = `"${version}-${body.length}"`;
+    const body = withColors(html.replace(SCRIPT_TAG, `${tags}\n  <script type="module" src="${at(ENTRY)}"></script>`));
+    // Our own validator: it changes with the version and the colours, so a browser's copy is only reused when nothing changed.
+    const etag = `"${version}${colors.tag ? `-${colors.tag}` : ""}-${body.length}"`;
     headers.set("etag", etag);
     if (request.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers });
     return new Response(body, { status: 200, headers });
-  } catch {
-    return env.ASSETS.fetch(plain); // plain shell: works exactly as before
+  } catch { // the plain shell: works as before, in the site's colours
+    return head ? new Response(withColors(html), { status: res.status, headers }) : new Response(html, { status: res.status, headers: res.headers });
   }
 }
 

@@ -2,12 +2,12 @@
 // tests can run it. Each page has its own address, #/admin/<page>; Library tools' longer tools open at #/admin/tools/<tool>.
 // Older addresses (the tab strip's ?open= sections, "My settings") still work: adminRoute() says where they went.
 
-/** [group, [[page, label, icon], …]]. A new page (Appearance) goes in its group here and gets a renderer in admin-page.js. */
+/** [group, [[page, label, icon], …]]. A new page goes in its group here and gets a renderer in admin-page.js. */
 export const ADMIN_GROUPS = [
   ["People", [["devices", "Browsers & devices", "people"], ["access", "Access requests", "mail"]]],
   ["Photos", [["requests", "Copy requests", "wrench"], ["edits", "Edit log", "clock"], ["tools", "Library tools", "photos"]]],
   ["Family tree", [["family", "Import & export", "tree"]]],
-  ["Site", [["settings", "General", "gear"], ["sharing", "Sharing", "link"], ["alerts", "Alerts & email", "mail"]]],
+  ["Site", [["settings", "General", "gear"], ["sharing", "Sharing", "link"], ["alerts", "Alerts & email", "mail"], ["appearance", "Appearance", "eye"]]],
 ];
 export const ADMIN_PAGES = ADMIN_GROUPS.flatMap(([, items]) => items.map(([k]) => k));
 /** The page opened on a wide screen when the address is just #/admin (a phone shows the list instead). */

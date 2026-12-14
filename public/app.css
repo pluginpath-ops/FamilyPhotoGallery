@@ -14,6 +14,8 @@
   --shadow: 0 8px 30px rgb(0 0 0 / .12);
   --shadow-sm: 0 2px 8px rgb(0 0 0 / .35);
   --backdrop: rgb(0 0 0 / .45); /* behind dialogs */
+  /* Admin → Appearance shows light and dark side by side, whatever this page's theme: those two themes' page and text */
+  --preview-light-bg: #ffffff; --preview-light-fg: #1d1f24; --preview-dark-bg: #16171a; --preview-dark-fg: #eceef2;
   --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%238b8f98' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   /* roles: action = "you can do this", attention = "look here", danger = "this removes something", success = "done".
      Each has -text (on --bg, 4.5:1), -fill with -on (its label, 4.5:1), -tint with -on-tint (4.5:1) and -line
@@ -1277,6 +1279,27 @@ button.switch:hover:not(:disabled) { background: none; }
 .status-chip.attention { background: var(--attention-tint); color: var(--attention-on-tint); border-color: color-mix(in srgb, var(--attention-line) 45%, transparent); }
 .status-chip.success { background: var(--success-tint); color: var(--success-on-tint); }
 .status-chip.danger { background: var(--danger-tint); color: var(--danger-on-tint); }
+
+/* Admin → Site → Appearance: a colour is a picker and its hex code; notes say how it was fitted; a preview in both themes */
+.set-ctl input[type="color"] { width: var(--control-h); height: var(--control-h); padding: 2px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--bg); cursor: pointer; }
+.set-ctl input.hex { width: 6.5rem; min-height: var(--control-h); padding: 0 var(--s2); font-family: ui-monospace, Menlo, monospace; }
+.set-ctl input.hex[aria-invalid] { border-color: var(--danger-line); }
+.color-note { display: flex; gap: var(--s2); align-items: flex-start; margin: 0; padding: var(--s2) var(--s3); border-radius: var(--r-sm); background: var(--bg-2); font-size: var(--text-sm); }
+.color-note > .icon { width: 1.125rem; height: 1.125rem; margin-top: 1px; color: var(--fg-2); }
+.color-note.warn { background: var(--attention-tint); color: var(--attention-on-tint); }
+.color-note.warn > .icon { color: inherit; }
+.color-note code { font-size: var(--text-xs); }
+.swatch { display: inline-block; width: 0.75rem; height: 0.75rem; border-radius: 3px; vertical-align: -1px; box-shadow: inset 0 0 0 1px var(--line); }
+.pv-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
+.pv { display: grid; gap: var(--s2); padding: var(--s3) var(--s4); background: var(--bg); color: var(--fg); }
+.pv-light { --bg: var(--preview-light-bg); --fg: var(--preview-light-fg); }
+.pv-dark { --bg: var(--preview-dark-bg); --fg: var(--preview-dark-fg); }
+.pv-name { font-size: var(--text-xs); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; opacity: .7; }
+.pv-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); }
+.pv-row button { pointer-events: none; }
+.pv-admin { display: inline-flex; align-items: center; }
+.pv-chip { padding: 2px var(--s3); border-radius: var(--r-pill); background: var(--attention-tint); color: var(--attention-on-tint); font-size: var(--text-sm); }
+.appearance-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s2); max-width: 54rem; }
 
 @media (pointer: coarse) {
   .seg button { min-height: calc(var(--control-h) - 4px); }

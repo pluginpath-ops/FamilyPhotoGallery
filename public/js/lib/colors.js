@@ -17,6 +17,11 @@ export const ON_DARK = "#14161a";
 export const TEXT_MIN = 4.6;
 /** Rings, outlines and shapes with no text (WCAG 1.4.11). */
 export const LINE_MIN = 3;
+/** The colour each role is made from, as baked into public/app.css. A site can change action and attention (Admin → Site →
+ * Appearance); the Worker then inlines the difference (siteColorCss). Action's default for a site is its icon colour, SITE_COLOR. */
+export const ROLE_DEFAULTS = { action: "#3a6ff7", attention: "#f5a524", danger: "#d33a2c", success: "#1f9d55" };
+/** Action and attention hues closer than this (degrees, OKLCH) look alike: buttons and alerts would blur together. */
+export const HUE_MIN_GAP = 30;
 
 const parse = (hex) => {
   let h = String(hex).trim().replace(/^#/, "");
@@ -26,6 +31,8 @@ const parse = (hex) => {
 };
 const toHex = (rgb) => "#" + rgb.map((v) => Math.round(v).toString(16).padStart(2, "0")).join("");
 const norm = (hex) => toHex(parse(hex));
+/** "#rrggbb" (lower case) for "#RGB", "rrggbb", " #RrGgBb " and the like; null if it isn't a colour. */
+export const normHex = (hex) => { try { return norm(hex); } catch { return null; } };
 
 const luminance = (rgb) => {
   const [r, g, b] = rgb.map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
@@ -114,4 +121,27 @@ export function roleCss(name, hex, theme) {
   const r = roleColors(hex, theme);
   return [["text", r.text], ["fill", r.fill], ["on", r.on], ["tint", r.tint], ["on-tint", r.onTint], ["line", r.line]]
     .map(([k, v]) => `--${name}-${k}: ${v};`).join(" ");
+}
+
+/**
+ * The CSS that gives a site its own action and attention colours: the role lines for the light theme, dark by the system
+ * (unless the page is set to light) and dark by choice, with the same selectors as app.css's three token blocks, so the
+ * same precedence holds. Placed after app.css, it wins. Roles at their app.css default are left out (all = true keeps
+ * them, for a preview that has to override a site's own block); "" when nothing differs.
+ */
+export function siteColorCss({ action, attention } = {}, all = false) {
+  const roles = Object.entries({ action, attention }).map(([name, hex]) => [name, normHex(hex)])
+    .filter(([name, hex]) => hex && (all || hex !== ROLE_DEFAULTS[name]));
+  if (!roles.length) return "";
+  const lines = (theme) => roles.map(([name, hex]) => roleCss(name, hex, theme)).join(" ");
+  const dark = lines("dark");
+  return `:root { ${lines("light")} }\n@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { ${dark} } }\n:root[data-theme="dark"] { ${dark} }`;
+}
+
+/** How far apart two colours' hues are, in degrees (0 to 180, OKLCH); null if either is too grey to have a hue. */
+export function hueGap(a, b) {
+  const [, ca, ha] = toOklch(norm(a)), [, cb, hb] = toOklch(norm(b));
+  if (ca < 0.04 || cb < 0.04) return null;
+  const d = Math.abs(ha - hb) * 180 / Math.PI % 360;
+  return Math.min(d, 360 - d);
 }
