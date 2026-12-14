@@ -12,7 +12,7 @@ Decided in the December 2026 design pass (#2, #3, #59, #60, #61). The tokens and
 | **Danger** | red | "This removes something" | Delete, Revert all, Sign out, errors, "Not saved" | counts and notifications |
 | **Attention** | amber/yellow | "Look here" | notification dots and counts, "needs info" / "new since" chips, questions asked, provisional edits | buttons |
 | **Success** | green | "Done, all good" | saved, uploaded, confirmed, answered | anything still to do |
-| **Neutral** | grey | everything else | navigation, Cancel / Close / dismiss, secondary buttons, info text, status that needs no action (the save pill), chips for people, tags and albums | |
+| **Neutral** | grey | everything else | navigation, Cancel / Close / dismiss, secondary buttons, info text, status that needs no action, chips for people, tags and albums | |
 | **Faded** | 45% opacity (`--faded`) | "Not available right now" | disabled controls, blocked browsers, reverted edits | hiding things that matter |
 | **Dashed outline** | `--line-strong` | "Missing, fill me in" | empty fields, "+ When?" prompts, a person with no photo yet | decoration |
 
@@ -56,7 +56,7 @@ A site sets its **action** and **attention** colours (Admin → Site → Appeara
 
 ## Patterns
 
-- **Saving:** edits save on their own after a short countdown. **One quiet pill per pane** (neutral, floating at the bottom, never moving the fields) shows "Saving 2 changes in 7 · Undo · Save now", then "✓ Saved · Undo".
+- **Saving:** edits save on their own after a short countdown. **One pill per pane**, in the pane's header where it is seen, in space that is always reserved (it never moves or covers a field): a band under the buttons on wide screens, two lines in place of "Details" on a phone ("Saving 2 changes in 7" over "Undo  Save now"). Action tint while it counts down (Undo and Save now are things you can do), success tint once "✓ Saved · Undo", danger tint if it failed. It is a tint with a 1 px line, so it stays quieter than Done, the pane's one solid button.
 - **Undo:** one-tap actions that save at once (accepting a face suggestion, dismissing a face, adding to an album) show what happened in the same pill with Undo for about 10 seconds. Anything older is undone from History or the admin Edit log.
 - **Settings rows:** name, then one line of explanation (longer text behind "More about this"), then the control on the right (stacked under it on phones). Two or three choices get segmented buttons or a switch, not a full-width dropdown. A switch is always written **Off [switch] On**, the word for its current state bold, the other faded, and tapping either word sets it. Every number or text box has its own visible label.
 - **Lists of things with actions** (Browsers & devices): a table on a wide screen, one row per item with its actions on one line; on a phone a card per item: name and chips, one grey line of facts ("Chrome on Linux · trusted · 4 edits · seen 3 min ago"), any warning in attention text, then at most two buttons, with the rest behind "⋯".
