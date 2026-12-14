@@ -4,8 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex, nofollow">
-  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#16171a" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#ffffff">
+  <script>/* theme: before first paint, set <html data-theme> from localStorage "theme" (none = System) and keep theme-color in step */
+(function(){var d=document.documentElement,m=document.querySelector('meta[name=theme-color]'),q=matchMedia("(prefers-color-scheme: dark)");
+function a(){var t;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark")t=null;
+if(t)d.dataset.theme=t;else delete d.dataset.theme;m.content=(t||(q.matches?"dark":"light"))==="dark"?"#16171a":"#ffffff"}
+a();q.addEventListener("change",a);addEventListener("storage",a);addEventListener("themechange",a)})()</script>
   <title>Family Photos</title>
   <link rel="icon" type="image/png" sizes="32x32" href="/api/app/icon-32.png">
   <link rel="icon" type="image/png" sizes="16x16" href="/api/app/icon-16.png">
