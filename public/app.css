@@ -1106,7 +1106,7 @@ small.also { color: var(--attention-text); }
 .dlg-row.center { justify-content: center; }
 .dlg-rows button .icon { width: 1.125rem; height: 1.125rem; }
 
-/* Admin → Site settings → Alerts */
+/* Admin → Site → Alerts & email */
 .mail-status { display: grid; gap: 0.25rem; padding: 0.75rem; border: 1px solid var(--line); border-left-width: 4px; border-radius: 12px; background: var(--bg); }
 .mail-status p { margin: 0; overflow-wrap: anywhere; }
 .mail-status.ok { border-left-color: var(--success-line); }
@@ -1135,9 +1135,102 @@ ul.chips { list-style: none; display: flex; flex-wrap: wrap; gap: 0.375rem; marg
 ul.chips li.chip { display: inline-flex; align-items: center; gap: 0.25rem; padding: 0.25rem 0.625rem; border: 1px solid var(--line); border-radius: 999px; }
 ul.chips li.chip button.link { background: none; border: 0; padding: 0 0.25rem; cursor: pointer; font: inherit; }
 
-/* Admin → Library tools: folding Duplicates and Trash, and the jump links */
-.tool-jump { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 8px 0 12px; }
-.tool-section { margin: 0 0 12px; border: 1px solid var(--line); border-radius: 10px; padding: 0 12px; }
-.tool-section > summary { cursor: pointer; padding: 12px 0; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
-.tool-section[open] > summary { border-bottom: 1px solid var(--line); margin-bottom: 12px; }
-.tool-count { font-weight: 600; }
+/* ---------- Admin: a grouped sidebar on wide screens, a list you tap into on phones (docs/design.md, "Patterns") ---------- */
+.page.admin { display: grid; grid-template-columns: 14.5rem minmax(0, 1fr); gap: 0 var(--s6); align-items: start; }
+.admin-nav { position: sticky; top: calc(var(--top-h) + var(--s2)); max-height: calc(100vh - var(--top-h) - var(--s4)); overflow-y: auto; padding: var(--s2) var(--s3) var(--s4) 0; border-right: 1px solid var(--line); }
+.admin-nav-title { font-size: var(--text-xl); margin: var(--s2) var(--s2) var(--s2); }
+.admin-group-name { font-size: var(--text-xs); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--fg-2); margin: var(--s4) var(--s2) var(--s1); }
+.admin-group ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.admin-nav a[data-page] { display: flex; align-items: center; gap: var(--s2); min-height: 2.25rem; padding: 0 var(--s2); border-radius: var(--r-sm); color: var(--fg); text-decoration: none; }
+.admin-nav a[data-page]:hover { background: var(--bg-2); }
+.admin-nav a[data-page] .icon { width: 1.125rem; height: 1.125rem; color: var(--fg-2); }
+.admin-nav a[aria-current="page"], .admin-nav a[aria-current="page"]:hover { background: var(--action-tint); color: var(--action-on-tint); font-weight: 600; }
+.admin-nav a[aria-current="page"] .icon { color: inherit; }
+.nav-label { flex: 1; min-width: 0; }
+.nav-end { display: flex; align-items: center; gap: var(--s1); color: var(--fg-2); font-size: var(--text-sm); font-weight: 400; }
+.nav-end .count-badge { margin-left: 0; }
+.nav-end > .icon, .nav-status { display: none; } /* the chevron and "2 links" / "Off" are for the phone list */
+.admin-foot { margin: var(--s5) var(--s2) 0; font-size: var(--text-sm); color: var(--fg-2); }
+.admin-main { min-width: 0; }
+.page .admin-main > h1 { margin: var(--s3) 0 0; font-size: var(--text-2xl); }
+.admin-lead { margin: var(--s1) 0 var(--s5); color: var(--fg-2); max-width: 70ch; }
+.admin-main > h1 + .admin-body { margin-top: var(--s4); }
+.admin-back { display: none; align-items: center; gap: 2px; min-height: var(--control-h); margin-left: calc(-1 * var(--s1)); color: var(--action-text); text-decoration: none; }
+.admin-back.always { display: inline-flex; }
+.admin-back .icon { width: 1.25rem; height: 1.25rem; }
+.admin a:focus-visible, .admin button:focus-visible, .admin summary:focus-visible { outline: 2px solid var(--action-line); outline-offset: 2px; }
+.admin-main input[type="number"], .admin-main input[type="email"] { min-height: var(--control-h); padding: 0 0.6875rem; border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--bg); }
+
+/* Setting and tool rows (public/js/lib/rows.js): name and one line on the left, the control on the right */
+.set-card { max-width: 54rem; margin-bottom: var(--s5); border: 1px solid var(--line); border-radius: var(--r); background: var(--bg); }
+.set-card > h2 { margin: 0; padding: var(--s4) var(--s4) 0; font-size: var(--text-lg); }
+.set-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s2) var(--s5); align-items: center; padding: var(--s3) var(--s4); border-top: 1px solid var(--line); }
+.set-card > .set-row:first-child, .set-card > h2 + .set-row { border-top: 0; }
+.set-text { min-width: 0; max-width: 60ch; font-size: var(--text-sm); color: var(--fg-2); overflow-wrap: anywhere; }
+.set-name { display: block; margin-bottom: 2px; font-size: var(--text-md); font-weight: 600; color: var(--fg); }
+.set-hint + .set-more { margin-left: 0.3em; }
+.set-more { display: inline; } /* "More about this" follows the line; opened, its text goes underneath */
+.set-more[open] { display: block; margin-left: 0; }
+.set-more > summary { display: inline; color: var(--action-text); cursor: pointer; list-style: none; white-space: nowrap; }
+@media (pointer: coarse) { .set-more > summary { display: inline-block; padding: 0.75rem 0; margin: -0.75rem 0; } } /* a 44px tall tap area */
+.set-more > summary::-webkit-details-marker { display: none; }
+.set-more[open] > summary { color: var(--fg-2); }
+.set-more-body p { margin: var(--s1) 0 0; }
+.set-more-body > p:first-child { margin-top: 0; }
+.set-ctl { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s2); }
+.set-ctl > button:not(.switch), .set-ctl > a.button { display: inline-flex; min-height: var(--control-h-sm); padding: 0 var(--s3); font-size: var(--text-sm); color: var(--fg); }
+.set-ctl > button .icon, .set-ctl > a.button .icon { width: 1rem; height: 1rem; }
+.set-ctl input[type="number"] { width: 5rem; }
+.set-ctl input[type="email"] { width: 16rem; }
+.set-extra { display: grid; gap: var(--s2); padding: 0 var(--s4) var(--s3); }
+.set-extra:empty { display: none; }
+.set-extra > p { margin: 0; }
+.set-card > .set-extra:first-child, .set-card > h2 + .set-extra { padding-top: var(--s3); }
+.set-row + .set-extra { margin-top: calc(-1 * var(--s1)); }
+/* Segmented choice: two or three options instead of a dropdown */
+.seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--r-pill); background: var(--bg-3); }
+.seg button { min-height: calc(var(--control-h-sm) - 4px); padding: 0 var(--s3); border: 0; border-radius: var(--r-pill); background: none; color: var(--fg-2); font-size: var(--text-sm); }
+.seg button:hover:not(:disabled) { background: var(--bg-2); color: var(--fg); }
+.seg button[aria-checked="true"], .seg button[aria-checked="true"]:hover { background: var(--bg); color: var(--fg); font-weight: 600; box-shadow: 0 0 0 1px var(--line-strong); }
+.seg-short { display: none; }
+/* On/off switch: the track and knob inside a button big enough to tap */
+button.switch { min-height: var(--control-h); padding: 0 2px; border: 0; background: none; }
+button.switch:hover:not(:disabled) { background: none; }
+.switch-knob { position: relative; display: block; width: 2.5rem; height: 1.5rem; border-radius: var(--r-pill); background: var(--line-strong); transition: background .15s; }
+.switch-knob::after { content: ""; position: absolute; top: 3px; left: 3px; width: calc(1.5rem - 6px); height: calc(1.5rem - 6px); border-radius: 50%; background: var(--bg); transition: transform .15s; }
+.switch[aria-checked="true"] .switch-knob { background: var(--action-fill); }
+.switch[aria-checked="true"] .switch-knob::after { background: var(--action-on); transform: translateX(1rem); }
+@media (prefers-reduced-motion: reduce) { .switch-knob, .switch-knob::after { transition: none; } }
+/* A tool's status, coloured by role: attention (waiting for you), success (done), neutral (nothing to do) */
+.status-chip { display: inline-flex; align-items: center; gap: var(--s1); min-height: var(--control-h-sm); padding: 0 var(--s3); border: 1px solid transparent; border-radius: var(--r-pill); font-size: var(--text-sm); white-space: nowrap; }
+.status-chip .icon { width: 1rem; height: 1rem; }
+.status-chip.neutral { padding: 0; color: var(--fg-2); }
+.status-chip.attention { background: var(--attention-tint); color: var(--attention-on-tint); border-color: color-mix(in srgb, var(--attention-line) 45%, transparent); }
+.status-chip.success { background: var(--success-tint); color: var(--success-on-tint); }
+.status-chip.danger { background: var(--danger-tint); color: var(--danger-on-tint); }
+
+@media (pointer: coarse) {
+  .seg button { min-height: calc(var(--control-h) - 4px); }
+}
+@media (max-width: 860px) {
+  .page.admin { display: block; }
+  .page.admin:not(.admin-home) .admin-nav, .admin-home .admin-main { display: none; }
+  .admin-nav { position: static; max-height: none; overflow: visible; padding: 0; border: 0; }
+  .page .admin-nav-title { margin: var(--s2) 0 var(--s2); font-size: var(--text-2xl); }
+  .admin-group-name { margin: var(--s4) var(--s1) var(--s2); font-size: var(--text-md); letter-spacing: 0; text-transform: none; color: var(--fg); }
+  .admin-group ul { gap: 0; border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
+  .admin-group li + li { border-top: 1px solid var(--line); }
+  .admin-nav a[data-page] { min-height: var(--control-h); padding: 0 var(--s3); border-radius: 0; font-size: var(--text-md); }
+  .nav-end > .icon { display: block; }
+  .nav-status { display: inline; }
+  .admin-foot { margin: var(--s4) var(--s1) 0; }
+  .admin-back { display: inline-flex; }
+  .page .admin-main > h1 { margin-top: 0; }
+  .set-row { grid-template-columns: minmax(0, 1fr); padding: var(--s3); }
+  .set-card > h2 { padding: var(--s3) var(--s3) 0; }
+  .set-extra { padding: 0 var(--s3) var(--s3); }
+  .set-ctl { justify-content: flex-start; }
+  .set-ctl input[type="email"] { flex: 1 1 12rem; width: auto; min-width: 0; }
+  .seg-long { display: none; }
+  .seg-short { display: inline; }
+}

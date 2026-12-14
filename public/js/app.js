@@ -714,6 +714,8 @@ function openPage(view, load, show) {
   load().then((m) => { if (mine === pageToken && view.isConnected) show(m); },
     () => { if (mine === pageToken && view.isConnected) clear(view, h("div.page", h("h1", "Couldn't load this page"), h("p.muted", "Check the connection and try again."), h("a", { href: "#/" }, "Back to photos"))); });
 }
+/** The part of an admin address after #/admin/ ("", "settings", "tools/trash"): lib/admin-tabs.js says where it goes. */
+const adminPath = (path) => path.split("/").slice(2).filter(Boolean).join("/");
 function onRoute() {
   if (!state.me) return;
   const { path, params } = route();
@@ -759,9 +761,9 @@ function onRoute() {
       else if (path === "/devices") more("devices");
       else if (path === "/alerts") more("alerts");
       else if (path.startsWith("/more")) more(path.split("/")[2] || "you");
-      else if (path.startsWith("/admin") && !state.me.is_admin) more(["dupes", "requests"].includes(path.split("/")[2]) ? path.split("/")[2] : "you");
+      else if (path.startsWith("/admin") && !state.me.is_admin) more({ dupes: "dupes", "tools/dupes": "dupes", requests: "requests" }[adminPath(path)] || "you");
       else if (emailLinkRoute(path)) openPage(view, later.alerts, (m) => m.renderEmailLink(view, path.split("/")[2], params, { signedIn: !state.me.viewer }));
-      else if (path.startsWith("/admin")) openPage(view, later.admin, (m) => m.renderAdminPage(view, path.split("/")[2] || "devices"));
+      else if (path.startsWith("/admin")) openPage(view, later.admin, (m) => m.renderAdminPage(view, adminPath(path)));
       else clear(view, h("div.page", h("h1", "Not found"), h("a", { href: "#/" }, "Back to photos")));
       window.scrollTo(0, 0);
     }

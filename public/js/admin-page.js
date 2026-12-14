@@ -1,6 +1,8 @@
-// Admin: devices (trust, revert, block, uploads), edit log, sharing, site settings, and Library tools (duplicates, trash, copies, face re-check, export).
+// Admin: a grouped sidebar (desktop) or a list you tap into (phone), and its pages: browsers & devices, access requests,
+// copy requests, the edit log, Library tools (duplicates, trash, phone-size copies, face re-check, export, search index),
+// family tree import & export, and the site's settings (General, Sharing, Alerts & email). Addresses: lib/admin-tabs.js.
 import { api, state, thumbUrl, imgUrl, untilDone } from "./api.js";
-import { h, clear, toast, confirmDialog, dialog, timeAgo, fmtBytes } from "./ui.js";
+import { h, clear, toast, confirmDialog, timeAgo, fmtBytes, icon } from "./ui.js";
 import { downloadAllMetadata } from "./download.js";
 import { phoneCopiesCard } from "./midcopies.js";
 import { renderRequests } from "./requests.js";
@@ -8,49 +10,113 @@ import { pickName } from "./devices-page.js";
 import { renderFamilyAdmin } from "./family-import.js";
 import { renderAlertsAdmin } from "./alerts-admin.js";
 import { recheckAll, recheckCount, onScanProgress, isScanning } from "./faces.js";
-import { ADMIN_TABS, adminRoute, adminHref } from "./lib/admin-tabs.js";
+import { ADMIN_GROUPS, FIRST_PAGE, adminRoute, pageLabel } from "./lib/admin-tabs.js";
+import { rowsCard, settingRow, segmented, toggleSwitch, statusRow, statusChip } from "./lib/rows.js";
 import { checkAll, onCheckProgress, isChecking, closeness, reasons, BACKFILL_SOURCES, backfillSource, setBackfillSource } from "./dupes.js";
 
-export async function renderAdminPage(root, name = "devices") {
-  const { tab, open } = adminRoute(name, new URLSearchParams(location.hash.split("?")[1] || "").get("open"));
+/** Wide enough for the sidebar beside the page; narrower, #/admin is the list and each page has "‹ Admin" (as the bottom nav, app.css). */
+const wideQuery = typeof matchMedia === "function" ? matchMedia("(min-width: 861px)") : null;
+const wide = () => !!wideQuery?.matches;
+
+/** One line under each page's title. */
+const LEADS = {
+  devices: "Every browser that has signed in: trust, uploads, and undoing what one did.",
+  access: "People without the password who asked to be let in.",
+  requests: "Photos someone asked about: a better copy, or keep the slide.",
+  edits: "Every change, newest first. Revert one that was a mistake.",
+  tools: "Jobs for the whole library. Most run in this browser while the page is open.",
+  family: "Bring in a family tree from a GEDCOM file, or take one out.",
+  settings: "Who can do what on this site.",
+  sharing: "Who can view the photos, and the view-only links.",
+  alerts: "Email alerts: the switch, mail status, previews, and requests to be linked.",
+};
+const TOOL_TITLES = { dupes: "Duplicates", trash: "Trash", copies: "Phone-size copies" };
+
+let lastRoot = null;
+export async function renderAdminPage(root, name = "") {
+  const r = adminRoute(name, new URLSearchParams(location.hash.split("?")[1] || "").get("open"));
+  if (r.redirect) { location.replace(r.redirect); return; }
   if (!state.me.is_admin) return clear(root, h("div.page", h("h1", "Admin"), h("p.muted", "This browser isn't an admin."), h("a", { href: "#/more/admin" }, "Make it one")));
-  const tabs = ADMIN_TABS;
+  lastRoot = root;
+  // #/admin: the list on a phone; on a wide screen the sidebar with the first page open.
+  const home = !r.page;
+  const page = r.page || (wide() ? FIRST_PAGE : null);
   const body = h("div.admin-body", h("p.muted", "Loading…"));
-  clear(root, h("div.page.wide",
-    h("h1", "Admin"),
-    h("nav.subtabs", tabs.map(([k, label]) => h(`a${k === tab ? ".active" : ""}`, { href: adminHref(k), "data-tab": k }, label, tabBadge(k)))),
-    body));
-  root.querySelector(".subtabs a.active")?.scrollIntoView({ inline: "center", block: "nearest" }); // on a phone the open tab may be off to the side
-  fetchWaiting(); // the counts may have changed since the page loaded (and the tab badges follow them)
+  const main = h("div.admin-main", page ? [
+    r.tool ? h("a.admin-back.always", { href: "#/admin/tools" }, icon("left"), "Library tools") : h("a.admin-back", { href: "#/admin" }, icon("left"), "Admin"),
+    h("h1", r.tool ? TOOL_TITLES[r.tool] : pageLabel(page)),
+    r.tool ? null : h("p.admin-lead", LEADS[page]),
+    body] : null);
+  clear(root, h(`div.page.wide.admin${home ? ".admin-home" : ""}`, adminNav(page), main));
+  fetchWaiting(); // the counts may have changed since the page loaded (and the sidebar's counts follow them)
+  if (home && !wide()) navStatuses();
+  if (!page) return;
   try {
-    if (tab === "devices") await devices(body);
-    else if (tab === "access") await accessRequests(body);
-    else if (tab === "edits") await edits(body);
-    else if (tab === "requests") await renderRequests(body);
-    else if (tab === "family") await renderFamilyAdmin(body);
-    else if (tab === "tools") await tools(body, open);
-    else await settings(body, open);
+    if (page === "devices") await devices(body);
+    else if (page === "access") await accessRequests(body);
+    else if (page === "edits") await edits(body);
+    else if (page === "requests") await renderRequests(body);
+    else if (page === "family") await renderFamilyAdmin(body);
+    else if (page === "tools") await (r.tool ? toolView(body, r.tool) : tools(body, r.row));
+    else if (page === "settings") await settings(body, r.row);
+    else if (page === "sharing") await sharing(body);
+    else if (page === "alerts") await renderAlertsAdmin(body, (on) => setNavStatus("alerts", on ? "On" : "Off"));
   } catch (e) { clear(body, h("p.error", e.message)); }
 }
+// Turning a phone sideways (or widening the window) on #/admin: the list becomes the sidebar, with the first page beside it.
+wideQuery?.addEventListener?.("change", () => {
+  if (lastRoot?.isConnected && /^#\/admin\/?$/.test(location.hash) && lastRoot.querySelector(".admin-home")) renderAdminPage(lastRoot, "");
+});
 
-// The red numbers on the tabs that hold something waiting: Access requests (people asking in), Alerts (people asking to be linked to a person), Devices (browsers
-// waiting for trust, when trust is manual) and Library tools (photos flagged for deletion, in its Trash). Kept in step with the Admin button.
-const WAITING_TABS = { access: ["access", "Waiting for an answer"], devices: ["untrusted", "Waiting for you to trust them"], settings: ["links", "Asking to be linked to a person (Alerts)"], tools: ["flagged", "Photos flagged for deletion (see Trash)"] };
-function tabBadge(k) {
-  const [key, title] = WAITING_TABS[k] || [];
-  const n = key && state.me.admin_waiting?.[key];
-  return n ? h("span.count-badge", { title }, n) : null;
+// ---------- navigation: the sidebar, and the list on a phone ----------
+// The numbers that say something waits there (attention colour): browsers waiting for trust (when trust is manual), people
+// asking in, open copy requests, people asking to be linked to a person, and photos flagged for deletion (in Trash).
+const WAITING = {
+  devices: ["untrusted", "Waiting for you to trust them"], access: ["access", "Waiting for an answer"],
+  alerts: ["links", "Asking to be linked to a person"], tools: ["flagged", "Photos flagged for deletion (see Trash)"],
+};
+function navCount(k) {
+  const [key, title] = WAITING[k] || [];
+  const n = key ? state.me.admin_waiting?.[key] : k === "requests" ? state.facets?.requests : 0;
+  return n ? h("span.count-badge", { title: title || "Photos with open requests" }, n) : null;
+}
+/** What the phone list shows on the right of a row ("2 links", "Off"), from the last time it was asked. */
+const navStatus = {};
+function setNavStatus(k, text) {
+  navStatus[k] = text;
+  document.querySelectorAll(`.admin-nav a[data-page="${k}"] .nav-status`).forEach((el) => (el.textContent = text || ""));
+}
+async function navStatuses() {
+  const [shares, alerts, dupes] = await Promise.allSettled(["/api/admin/shares", "/api/admin/alerts", "/api/dupes"].map((u) => api(u, { quiet: true })));
+  if (shares.status === "fulfilled") { const n = shares.value.filter((l) => !l.revoked_at).length; setNavStatus("sharing", `${n} link${n === 1 ? "" : "s"}`); }
+  if (alerts.status === "fulfilled") setNavStatus("alerts", alerts.value.enabled ? "On" : "Off");
+  if (dupes.status === "fulfilled") setNavStatus("tools", dupes.value.open ? `${dupes.value.open} to check` : "");
+}
+function adminNav(page) {
+  return h("nav.admin-nav", { "aria-label": "Admin" },
+    h("h2.admin-nav-title", "Admin"),
+    ADMIN_GROUPS.map(([group, items]) => h("div.admin-group",
+      h("h3.admin-group-name", group),
+      h("ul", items.map(([k, label, ic]) => h("li", h("a", { href: `#/admin/${k}`, "data-page": k, "aria-current": k === page ? "page" : null },
+        icon(ic), h("span.nav-label", label), h("span.nav-end", h("span.nav-status", navStatus[k] || ""), navCount(k), icon("right")))))))),
+    h("p.admin-foot", "Your own name, theme and devices are under your initial, top right (", h("a", { href: "#/more" }, "My settings"), ")."));
 }
 window.addEventListener("admin-waiting-changed", () => {
-  document.querySelectorAll(".subtabs a[data-tab]").forEach((a) => {
-    a.querySelector(".count-badge")?.remove();
-    const badge = tabBadge(a.dataset.tab);
-    if (badge) a.append(badge);
+  document.querySelectorAll(".admin-nav a[data-page]").forEach((a) => {
+    const end = a.querySelector(".nav-end");
+    end.querySelector(".count-badge")?.remove();
+    const badge = navCount(a.dataset.page);
+    if (badge) end.lastElementChild.before(badge);
   });
 });
-/** Ask the server what is waiting for the admin now, and let the Admin button and tab badges follow. */
+/** Ask the server what is waiting for the admin now, and let the Admin button and the sidebar's counts follow. */
 async function fetchWaiting() {
   try { const { waiting } = await api("/api/admin/access/count", { quiet: true }); window.dispatchEvent(new CustomEvent("admin-waiting", { detail: { access: waiting.access, untrusted: waiting.untrusted, flagged: waiting.flagged, links: waiting.links } })); } catch {}
+}
+
+/** Save one site setting; says so, or why not. Resolves false when it didn't save (a switch or choice then flips back). */
+async function saveSetting(key, value, done = "Saved") {
+  try { await api("/api/admin/settings", { method: "POST", body: { [key]: value } }); toast(done); return true; } catch (e) { toast(e.message, { error: true }); return false; }
 }
 
 /** Duplicates for browsers that can upload but aren't admins: the same page, without the other admin tabs. */
@@ -85,7 +151,7 @@ async function devices(body) {
       devices_();
     } catch (e) { toast(e.message, { error: true }); }
   };
-  const devices_ = () => renderAdminPage(body.closest(".page").parentElement, "devices");
+  const devices_ = () => devices(body).catch((e) => clear(body, h("p.error", e.message)));
   // Device sync: browsers of one person, counted as one on the leaderboard. Groups get a letter (A, B…) so the list shows who is together.
   const letters = new Map();
   for (const d of devices) if (d.sync_id && !letters.has(d.sync_id)) letters.set(d.sync_id, String.fromCharCode(65 + letters.size % 26));
@@ -148,11 +214,12 @@ async function devices(body) {
         ))))))));
 }
 
-/** The backlog of "Request access" asks: approve each at a level (never admin), or deny. Denied ones stay denied until removed. */
+/** The backlog of "Request access" asks: approve each at a level (never admin), or deny. Denied ones stay denied until removed.
+ * The switch and its limits are in Site → General, under "Access requests". */
 async function accessRequests(body) {
-  const [{ requests, denied, levels, limits }, s] = await Promise.all([api("/api/admin/access"), api("/api/admin/settings")]);
+  const [{ requests, denied, levels }, s] = await Promise.all([api("/api/admin/access"), api("/api/admin/settings")]);
   window.dispatchEvent(new CustomEvent("admin-waiting", { detail: { access: requests.length } }));
-  const again = () => accessRequests(body);
+  const again = () => accessRequests(body).catch((e) => clear(body, h("p.error", e.message)));
   const decide = async (r, payload, done) => {
     try { await api(`/api/admin/access/${r.id}`, { method: "POST", body: payload }); toast(done); again(); } catch (e) { toast(e.message, { error: true }); }
   };
@@ -170,30 +237,13 @@ async function accessRequests(body) {
           ? h("button.danger", { onclick: () => decide(r, { action: "remove" }, "Removed") }, "Remove")
           : h("button.danger", { onclick: () => decide(r, { action: "deny" }, "Denied. That browser can't ask again.") }, "Deny")));
   };
-  const toggle = h("select", [["off", "Off"], ["on", "On: show “Request access” on the sign-in page"]].map(([v, label]) => h("option", { value: v, selected: s.request_access === v }, label)));
-  toggle.addEventListener("change", async () => {
-    try { await api("/api/admin/settings", { method: "POST", body: { request_access: toggle.value } }); toast("Saved (takes up to a minute everywhere)"); again(); } catch (e) { toast(e.message, { error: true }); }
-  });
-  // Limits: the site's default comes from its settings file; saving here overrides it, and a blank box goes back to the default.
-  const limitBox = (name, key, label) => {
-    const L = limits[name];
-    const input = h("input", { type: "number", inputmode: "numeric", min: L.min, max: L.max, value: L.value, "aria-label": label });
-    input.addEventListener("change", async () => {
-      try { await api("/api/admin/settings", { method: "POST", body: { [key]: input.value.trim() } }); toast("Saved"); again(); } catch (e) { toast(e.message, { error: true }); }
-    });
-    return h("label.field", h("span.lbl", `${label} (${L.min}–${L.max}; empty = the site's default)`), input);
-  };
   clear(body,
     h("h2", `Waiting for you (${requests.length})`),
     requests.length ? h("ul.access-list", requests.map((r) => card(r, false))) : h("p.muted", "No one is waiting."),
     h("p.muted", "View only: look at the photos, change nothing. Family member: also tag and edit. Contributor: also upload. Admin access can't be given from here."),
     denied.length ? h("details.access-denied", h("summary", `Denied (${denied.length})`), h("ul.access-list", denied.map((r) => card(r, true)))) : null,
-    h("section.card", h("h2", "Request access"), toggle,
-      h("p.muted", s.request_access === "on"
-        ? `Someone without the password can ask to be let in. They give a name and a short note, nothing else, and wait for you here. At most ${limits.waiting.value} requests wait at once, and one address can ask ${limits.per_hour.value} time${limits.per_hour.value === 1 ? "" : "s"} an hour.`
-        : "Off: the sign-in page only offers the password. Turn it on to let people ask for access; their requests will wait on this page."),
-      limitBox("per_hour", "access_limit", "Requests one address may make per hour"),
-      limitBox("waiting", "access_max_waiting", "Requests waiting at once")));
+    h("p.muted", s.request_access === "on" ? "“Request access” is on: the sign-in page offers it. " : "“Request access” is off: the sign-in page only offers the password. ",
+      h("a", { href: "#/admin/settings?open=access" }, "Change it in General")));
 }
 
 function shortUa(ua = "") {
@@ -250,39 +300,33 @@ async function edits(body) {
       }, "Revert") : null)])) : h("p.muted", "No edits yet."));
 }
 
-async function sharing(body, onData) {
+async function sharing(body) {
   const [s, links] = await Promise.all([api("/api/admin/settings"), api("/api/admin/shares")]);
-  const mode = h("select",
-    h("option", { value: "link", selected: s.view_mode !== "public" }, "Only people with the family password or a share link"),
-    h("option", { value: "public", selected: s.view_mode === "public" }, "Anyone with the address (public, view only)"));
-  const note = h("p.muted");
-  const explain = () => (note.textContent = mode.value === "public"
+  const explain = (v) => v === "public"
     ? `Anyone who visits ${location.host} can look at and download the photos without a password. Changing anything still needs the family password.`
-    : "Visitors need the family password, or a view-only link someone made for them.");
-  explain();
-  mode.addEventListener("change", async () => {
-    if (mode.value === "public" && !(await confirmDialog("Make the photos public?", `Anyone who finds ${location.host} will be able to see and download every photo (but not change anything). Search engines are asked not to list it.`, "Make public", true))) {
-      mode.value = "link"; return;
-    }
-    try {
-      await api("/api/admin/settings", { method: "POST", body: { view_mode: mode.value } });
-      state.me.view_mode = mode.value;
-      explain();
-      toast(mode.value === "public" ? "The photos are now public (takes up to a minute everywhere)" : "The photos are private again (takes up to a minute everywhere)");
-    } catch (e) { toast(e.message, { error: true }); }
-  });
+    : "Visitors need the family password, or a view-only link someone made for them.";
+  const hint = h("span", explain(s.view_mode));
+  const save = async (v) => {
+    if (v === "public" && !(await confirmDialog("Make the photos public?", `Anyone who finds ${location.host} will be able to see and download every photo (but not change anything). Search engines are asked not to list it.`, "Make public", true))) return false;
+    if (!(await saveSetting("view_mode", v, v === "public" ? "The photos are now public (takes up to a minute everywhere)" : "The photos are private again (takes up to a minute everywhere)"))) return false;
+    state.me.view_mode = v;
+    hint.textContent = explain(v);
+  };
   const active = links.filter((l) => !l.revoked_at);
-  onData?.(active.length);
+  setNavStatus("sharing", `${active.length} link${active.length === 1 ? "" : "s"}`);
+  const again = () => sharing(body).catch((e) => clear(body, h("p.error", e.message)));
   const revoke = async (l) => {
     if (!(await confirmDialog("Turn off this link?", `Made by ${l.author_name || l.device_name || "someone"}${l.label ? ` for “${l.label}”` : ""}. Anyone using it loses access within a minute.`, "Turn off", true))) return;
-    try { await api(`/api/shares/${l.id}/revoke`, { method: "POST" }); toast("Link turned off"); sharing(body, onData); } catch (e) { toast(e.message, { error: true }); }
+    try { await api(`/api/shares/${l.id}/revoke`, { method: "POST" }); toast("Link turned off"); again(); } catch (e) { toast(e.message, { error: true }); }
   };
   clear(body,
-    h("section.card", h("h2", "Who can view the photos"), mode, note),
-    h("section.card",
-      h("h2", `View-only links (${active.length} active)`),
-      h("p.muted", "Anyone signed in can make a link from their menu or from a photo. A link shows the photos without the password and can't change anything. Blocking a browser turns off its links too."),
-      links.length ? h("div.table-wrap", h("table.devices",
+    rowsCard(null, settingRow({ name: "Who can view the photos", hint,
+      control: ({ nameId }) => segmented({ labelledBy: nameId, value: s.view_mode === "public" ? "public" : "link", onChange: save,
+        options: [["link", "Family password or a link", "Password or link"], ["public", "Anyone with the address", "Anyone"]] }) })),
+    rowsCard(`View-only links (${active.length} active)`,
+      settingRow({ name: "Who makes them", hint: "Anyone signed in, from their menu or from a photo. A link shows the photos without the password and can't change anything.",
+        more: "Blocking a browser on Browsers & devices turns off its links too." }),
+      h("div.set-extra", links.length ? h("div.table-wrap", h("table.devices",
         h("thead", h("tr", ["Made by", "For", "Made", "Opened", ""].map((t) => h("th", t)))),
         h("tbody", links.map((l) => h(`tr${l.revoked_at ? ".blocked" : ""}`,
           h("td", h("strong", l.author_name || l.device_name || "(no name)")),
@@ -291,7 +335,7 @@ async function sharing(body, onData) {
           h("td", l.uses ? `${l.uses}×, last ${timeAgo(l.last_used)}` : h("span.muted", "never")),
           h("td", l.revoked_at ? h("small.muted", `off ${timeAgo(l.revoked_at)}${l.revoked_by ? ` (${l.revoked_by})` : ""}`)
             : h("button.danger", { onclick: () => revoke(l) }, "Turn off")))))))
-        : h("p.muted", "Nobody has made a link yet.")));
+        : h("p.muted", "Nobody has made a link yet."))));
 }
 
 // Pairs of photos that look alike (lib/phash.js): keep both, or delete one (an ordinary delete: it goes to the trash).
@@ -394,122 +438,132 @@ async function trash(body, onData) {
     })) : h("p.muted", "The trash is empty."));
 }
 
-// Photos turned since their faces were found: look for faces again in all of them, a few at a time, in this browser.
-async function recheckCard() {
-  let n;
-  try { n = await recheckCount(); } catch { return null; }
-  const note = h("p.muted");
-  const btn = h("button.primary", { type: "button", onclick: async () => { await recheckAll(); redraw(); } });
-  const redraw = async (s = null) => {
-    if (!s) { try { n = await recheckCount(); } catch {} }
-    const running = s ? s.running : isScanning();
-    btn.disabled = running || !n;
-    btn.textContent = running ? "Re-checking…" : n ? `Re-check ${n} photo${n === 1 ? "" : "s"}` : "Nothing to re-check";
-    note.textContent = running && s ? `${s.done} of ${s.total} done${s.stop ? " (stopping…)" : ""}. Press Stop on the pill at the bottom to pause.` : "";
-  };
-  const off = onScanProgress((s) => { if (!btn.isConnected && s.running) return off(); redraw(s); }); // the page was left: stop listening
-  await redraw();
-  return h("section.card",
-    h("h2", `Re-check faces in turned photos (${n})`),
-    h("p.muted", "These photos were turned after their faces were found, which can miss faces and weaken matching. Re-checking adds missed faces and refreshes how each face is matched. Names and faces set aside stay as they are."),
-    h("p.muted", "It runs in this browser, a few photos at a time, and only while this page is open. The face finder (about 13 MB) loads once when you start, so the first photo takes about a minute. Stop any time and start again later: it carries on with the photos still flagged."),
-    h("div.row-buttons", btn), note);
-}
-
-async function settings(body, open) {
-  const s = await api("/api/admin/settings");
-  const mode = h("select", h("option", { value: "auto", selected: s.trust_mode === "auto" }, "Trust every browser that signs in"),
-    h("option", { value: "manual", selected: s.trust_mode === "manual" }, "New browsers' edits are provisional until I trust them"));
-  mode.addEventListener("change", async () => {
-    await api("/api/admin/settings", { method: "POST", body: { trust_mode: mode.value } });
-    state.me.trust_mode = mode.value;
-    toast("Saved");
-  });
-  const choice = (key, options, after) => {
-    const sel = h("select", options.map(([v, label]) => h("option", { value: v, selected: s[key] === v }, label)));
-    sel.addEventListener("change", async () => {
-      try {
-        await api("/api/admin/settings", { method: "POST", body: { [key]: sel.value } });
-        s[key] = sel.value;
-        after?.(sel.value);
-        toast("Saved");
-      } catch (e) { toast(e.message, { error: true }); }
+// ---------- Site → General ----------
+async function settings(body, row) {
+  const [s, { limits }] = await Promise.all([api("/api/admin/settings"), api("/api/admin/access")]);
+  const choice = (key, options, after) => ({ nameId }) => segmented({ labelledBy: nameId, value: s[key], options, onChange: async (v) => {
+    if (!(await saveSetting(key, v))) return false;
+    s[key] = v;
+    after?.(v);
+  } });
+  const onOff = (key, done, after) => ({ nameId, hintId }) => toggleSwitch({ labelledBy: nameId, describedBy: hintId, checked: s[key] === "on", onChange: async (on) => {
+    if (!(await saveSetting(key, on ? "on" : "off", done))) return false;
+    s[key] = on ? "on" : "off";
+    after?.();
+  } });
+  // Limits: the site's default comes from its settings file; saving here overrides it, and a blank box goes back to the default.
+  const limitBox = (name, key, label) => {
+    const L = limits[name];
+    const input = h("input", { type: "number", inputmode: "numeric", min: L.min, max: L.max, value: L.value, "aria-label": `${label} (${L.min} to ${L.max}; empty = the site's default)` });
+    input.addEventListener("change", async () => {
+      if (await saveSetting(key, input.value.trim())) { L.value = input.value.trim() === "" ? L.value : Number(input.value); explainAccess(); }
     });
-    return sel;
+    return input;
   };
-  const warmNote = h("p.muted");
-  const explainWarm = (v) => (warmNote.textContent = v === "on"
-    ? "On: every browser signed in with the family password can upload, rotate photos, find faces and merge people, and has no limit on how many edits it makes. To take that away from one browser, Untrust or Block it on Devices. Turn this off once everyone is rolling; browsers you've allowed on Devices keep uploading."
-    : "Off: those things follow the settings below and each browser's permissions on Devices.");
-  const warm = choice("warmup", [["off", "Off"], ["on", "On: the family password gives nearly everything"]], explainWarm);
-  explainWarm(s.warmup);
-  const uploadMode = choice("upload_mode", [["allowed", "Only browsers I allow (Devices → Allow uploads)"], ["everyone", "Every browser that signs in with the family password"]]);
-  const exifNote = h("p.muted");
-  const explainExif = (v) => (exifNote.textContent = v === "use"
-    ? "For photos taken on a camera or phone: each new upload gets the date it was taken and its GPS position, plus the city, state and country if Lightroom looked them up. They show up as normal, editable info (and in the photo's history). The stored file still has all camera metadata removed."
-    : "For scanned prints and slides: the camera's date and location are ignored, because they describe the scan, not the photo.");
-  const uploadExif = choice("upload_exif", [["use", "Fill in date and place from the camera"], ["ignore", "Ignore the camera's date and location (scans)"]], (v) => { state.me.upload_exif = v; explainExif(v); });
-  explainExif(s.upload_exif);
-  const sharingS = section(open, "sharing", "Sharing", "Who can view the photos, and the view-only links.");
-  const alertsS = section(open, "alerts", "Alerts", "Email alerts: the switch, mail status, previews, and requests to be linked.");
+  const accessMore = h("p");
+  const explainAccess = () => (accessMore.textContent = s.request_access === "on"
+    ? `On: someone without the password can ask to be let in. They give a name and a short note, nothing else, and wait for you under People → Access requests. At most ${limits.waiting.value} requests wait at once, and one address can ask ${limits.per_hour.value} time${limits.per_hour.value === 1 ? "" : "s"} an hour.`
+    : "Off: the sign-in page only offers the password. Turn it on to let people ask for access; their requests wait under People → Access requests.");
+  explainAccess();
   clear(body,
-    h("section.card", h("h2", "Warm-up mode"), warm, warmNote,
-      h("p.muted", "Either way, this Admin page (devices, settings, trash, sharing, undoing edits) still needs the admin password.")),
-    h("section.card", h("h2", "New browsers"), mode),
-    h("section.card", h("h2", "Who can upload"), uploadMode, h("p.muted", "Admin browsers can always upload. Anyone who can upload can also rotate photos and run face finding.")),
-    h("section.card", h("h2", "Camera date and location on upload"), uploadExif, exifNote),
-    h("nav.tool-jump", jump("settings", "sharing", "Sharing", sharingS.d), jump("settings", "alerts", "Alerts", alertsS.d)),
-    sharingS.d, alertsS.d);
-  if (open) body.querySelector(`[data-section="${open}"]`)?.scrollIntoView({ block: "start" });
-  const asking = state.me.admin_waiting?.links;
-  if (asking) alertsS.count.append(h("span.count-badge", { title: "Asking to be linked to a person" }, asking));
-  await Promise.all([
-    sharing(sharingS.inner, (n) => { sharingS.count.textContent = `· ${n} active link${n === 1 ? "" : "s"}`; }).catch((e) => clear(sharingS.inner, h("p.error", e.message))),
-    renderAlertsAdmin(alertsS.inner).catch((e) => clear(alertsS.inner, h("p.error", e.message))),
-  ]);
+    rowsCard(null,
+      settingRow({ name: "Warm-up mode", hint: "The family password gives nearly everything, for a site's first days. Admin always needs the admin password.",
+        more: [h("p", "On: every browser signed in with the family password can upload, rotate photos, find faces and merge people, and has no limit on how many edits it makes. To take that away from one browser, Untrust or Block it on Browsers & devices. Turn this off once everyone is rolling; browsers you've allowed keep uploading."),
+          h("p", "Off: those things follow the settings below and each browser's permissions on Browsers & devices.")],
+        control: onOff("warmup") }),
+      settingRow({ name: "New browsers", hint: "Whether a new browser's edits count straight away.",
+        more: "Need my OK: a new browser's edits are provisional (they show, marked as waiting) until you trust it on Browsers & devices.",
+        control: choice("trust_mode", [["auto", "Trusted straight away", "Trusted"], ["manual", "Need my OK"]], (v) => { state.me.trust_mode = v; }) }),
+      settingRow({ name: "Who can upload", hint: "Admins always can. Uploaders can also rotate photos and find faces.",
+        more: "Browsers I allow: those you turn on with Allow uploads on Browsers & devices. Everyone signed in: every browser that signs in with the family password.",
+        control: choice("upload_mode", [["allowed", "Browsers I allow"], ["everyone", "Everyone signed in", "Everyone"]]) }),
+      settingRow({ name: "Camera date and place", hint: "Ignore them for scanned prints: they describe the scan, not the photo.",
+        more: "Use them, for photos taken on a camera or phone: each new upload gets the date it was taken and its GPS position, plus the city, state and country if Lightroom looked them up. They show up as normal, editable info (and in the photo's history). The stored file still has all camera metadata removed.",
+        control: choice("upload_exif", [["use", "Use them"], ["ignore", "Ignore (scans)", "Ignore"]], (v) => { state.me.upload_exif = v; }) })),
+    h("div", { "data-row": "access" }, rowsCard("Access requests",
+      settingRow({ name: "“Request access” on the sign-in page", hint: "Lets people ask for access. Requests wait under People → Access requests.",
+        more: accessMore, control: onOff("request_access", "Saved (takes up to a minute everywhere)", explainAccess) }),
+      settingRow({ name: "Limits", hint: "Requests per address per hour, and waiting at once. Empty = the site's default.",
+        more: `Per hour: ${limits.per_hour.min} to ${limits.per_hour.max}. Waiting at once: ${limits.waiting.min} to ${limits.waiting.max}.`,
+        control: [limitBox("per_hour", "access_limit", "Requests one address may make per hour"), limitBox("waiting", "access_max_waiting", "Requests waiting at once")] }))));
+  if (row) body.querySelector(`[data-row="${row}"]`)?.scrollIntoView({ block: "start" });
 }
 
-// Library tools: the batch and maintenance jobs, together. Each shows what it does, how much there is to do, and its button.
-// Duplicates and Trash are long lists, so they fold away (their count stays on the line); the jump links at the top open them.
-async function tools(body, open) {
-  const reindexBtn = h("button", {
-    onclick: async () => {
-      let after = 0, n = 0;
-      reindexBtn.disabled = true;
+// ---------- Photos → Library tools ----------
+// One row per tool: what it does in a line, how much there is to do (coloured by role), and its button. Duplicates, Trash
+// and Phone-size copies open a view of their own (#/admin/tools/<tool>) with the long lists and explanations.
+async function tools(body, row) {
+  const go = (tool, label, enabled = true) => enabled ? h("a.button", { href: `#/admin/tools/${tool}` }, label) : h("button", { type: "button", disabled: true }, label);
+  const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+  const [dupes, trash, copies, faces] = await Promise.allSettled([api("/api/dupes"), api("/api/photos?trash=1&sort=added"), api("/api/mid/todo?after=1e15"), recheckCount()]);
+  const failed = (r) => r.status === "rejected" ? ["Couldn't check", "neutral"] : null;
+
+  const d = dupes.value;
+  if (d) setNavStatus("tools", d.open ? `${d.open} to check` : "");
+  const dupesRow = statusRow({ key: "dupes", name: "Duplicates", hint: "Photos that look alike: keep both, or delete one.",
+    status: failed(dupes) || (d.open ? [`${d.open} to check`, "attention"] : d.unchecked ? [`${d.unchecked} not checked yet`, "neutral"] : ["None", "neutral"]),
+    actions: [go("dupes", d?.open ? "Review" : "Open", !!(d?.open || d?.unchecked))] });
+
+  const photos = trash.value?.photos || [];
+  const flagged = photos.filter((p) => !(p[7] & 4)).length, binned = photos.length - flagged;
+  const trashRow = statusRow({ key: "trash", name: "Trash", hint: "Deleted or flagged photos: restore, or delete for good.",
+    status: failed(trash) || (flagged ? [`${flagged} flagged`, "attention"] : binned ? [plural(binned, "photo"), "neutral"] : ["Empty", "neutral"]),
+    actions: [go("trash", "Open", photos.length > 0)] });
+
+  const t = copies.value;
+  const have = t ? t.total - t.missing - t.outdated : 0;
+  const copiesRow = statusRow({ key: "copies", name: "Phone-size copies",
+    hint: t ? [`${t.spec.edge} px at quality ${t.spec.quality}. `, h("a", { href: "#/admin/tools/copies" }, "Try other settings")] : "The smaller copy the viewer shows first.",
+    status: failed(copies) || (t.missing || t.outdated ? [`${have} of ${t.total} done`, "attention"] : [`${t.total} of ${t.total} done`, "success"]),
+    actions: t && (t.missing || t.outdated) ? [go("copies", "Make copies")] : [] });
+
+  // Re-check faces runs here (its progress is on the pill at the bottom); the button follows it.
+  let n = faces.value || 0;
+  const start = h("button", { type: "button", onclick: async () => { await recheckAll(); redraw(); } });
+  const facesStatus = h("span");
+  const facesRow = statusRow({ key: "faces", name: "Re-check faces in turned photos", hint: "Runs in this browser; the face finder loads once (about 13 MB).",
+    more: [h("p", "These photos were turned after their faces were found, which can miss faces and weaken matching. Re-checking adds missed faces and refreshes how each face is matched. Names and faces set aside stay as they are."),
+      h("p", "It runs a few photos at a time, and only while this page is open; the first photo takes about a minute. Stop any time with Stop on the pill at the bottom, and start again later: it carries on with the photos still flagged.")],
+    status: facesStatus, actions: [start] });
+  const redraw = async (sc = null) => {
+    if (!sc) { try { n = await recheckCount(); } catch {} }
+    const running = sc ? sc.running : isScanning();
+    start.disabled = running || !n;
+    start.textContent = running ? "Re-checking…" : "Start";
+    clear(facesStatus, statusChipFor(running && sc ? [`${sc.done} of ${sc.total} done`, "neutral"] : n ? [`${n} to re-check`, "attention"] : ["Nothing to re-check", "neutral"]));
+  };
+  const off = onScanProgress((sc) => { if (!start.isConnected) return off(); redraw(sc); }); // the page was left: stop listening
+  if (faces.status === "rejected") clear(facesStatus, statusChipFor(["Couldn't check", "neutral"]));
+  else redraw({ running: isScanning(), done: 0, total: n });
+
+  const exportRow = statusRow({ key: "export", name: "Export all metadata", hint: "Every photo's details, not the image files.",
+    more: "For a full archive with the files, run the archive script on the Mac (see README).",
+    actions: [h("button", { type: "button", onclick: () => downloadAllMetadata("json") }, icon("download"), "JSON"), h("button", { type: "button", onclick: () => downloadAllMetadata("csv") }, icon("download"), "CSV")] });
+
+  const rebuildStatus = h("span");
+  const rebuild = h("button", { type: "button", onclick: async () => {
+    let after = 0, done = 0;
+    rebuild.disabled = true;
+    try {
       while (after !== null) {
         const r = await api("/api/admin/reindex", { method: "POST", body: { after } });
-        n += r.done; after = r.next;
-        reindexBtn.textContent = `Rebuilt ${n}…`;
+        done += r.done; after = r.next;
+        clear(rebuildStatus, statusChipFor([`Rebuilt ${done}…`, "neutral"]));
       }
-      reindexBtn.textContent = `Rebuilt ${n} search entries`;
-    },
-  }, "Rebuild search index");
-  const exportCard = h("section.card", h("h2", "Export all metadata"),
-      h("p.muted", "Every photo's metadata (not the image files). For a full archive with the files, run the archive script on the Mac (see README)."),
-      h("div.row-buttons", h("button", { onclick: () => downloadAllMetadata("json") }, "Download JSON"), h("button", { onclick: () => downloadAllMetadata("csv") }, "Download CSV")));
-  const searchCard = h("section.card", h("h2", "Search"), h("p.muted", "Only needed after restoring the database from a backup."), reindexBtn);
-  const dupes = section(open, "dupes", "Duplicates", "Photos that look alike: keep both, or delete one.");
-  const trashS = section(open, "trash", "Trash", "Photos people deleted or flagged: restore, or delete for good.");
-  const phone = await phoneCopiesCard(), faces = await recheckCard();
-  const cards = [["copies", "Phone-size copies", phone], ["faces", "Re-check faces", faces], ["export", "Export", exportCard], ["search", "Search index", searchCard]];
-  clear(body,
-    h("p.muted", "Jobs for the whole library. Most run in this browser while the page is open."),
-    h("nav.tool-jump", jump("tools", "dupes", "Duplicates", dupes.d), jump("tools", "trash", "Trash", trashS.d), ...cards.filter((c) => c[2]).map(([k, label, el]) => jump("tools", k, label, el))),
-    dupes.d, trashS.d, ...cards.map((c) => c[2]).filter(Boolean));
-  if (open) body.querySelector(`[data-section="${open}"]`)?.scrollIntoView({ block: "start" });
-  await Promise.all([
-    duplicates(dupes.inner, (r) => { dupes.count.textContent = `· ${r.open ? `${r.open} pair${r.open === 1 ? "" : "s"} to look at` : "none"}${r.unchecked ? `, ${r.unchecked} not checked yet` : ""}`; }).catch((e) => clear(dupes.inner, h("p.error", e.message))),
-    trash(trashS.inner, (photos) => { trashS.count.textContent = `· ${photos.length ? `${photos.length} photo${photos.length === 1 ? "" : "s"}` : "empty"}`; }).catch((e) => clear(trashS.inner, h("p.error", e.message))),
-  ]);
-}
+      clear(rebuildStatus, statusChipFor([`Rebuilt ${done} entries`, "success"]));
+    } catch (e) { toast(e.message, { error: true }); }
+    rebuild.disabled = false;
+  } }, "Rebuild");
+  const searchRow = statusRow({ key: "search", name: "Search index", hint: "Only needed after restoring the database from a backup.", status: rebuildStatus, actions: [rebuild] });
 
-
-// A folding section inside an admin tab (open when the address says ?open=<key>), and a jump link to one.
-function section(open, key, title, blurb) {
-  const count = h("span.tool-count");
-  const inner = h("div.tool-body", h("p.muted", "Loading…"));
-  const d = h("details.tool-section", { "data-section": key }, h("summary", h("strong", title), " ", count, h("small.muted", blurb)), inner);
-  d.open = open === key;
-  return { d, inner, count };
+  clear(body, rowsCard(null, dupesRow, trashRow, copiesRow, facesRow, exportRow, searchRow));
+  if (row) body.querySelector(`[data-row="${row}"]`)?.scrollIntoView({ block: "start" });
 }
-function jump(tab, key, label, el) { return h("a", { href: adminHref(tab, key), onclick: (e) => { e.preventDefault(); if (el.matches("details")) el.open = true; el.scrollIntoView({ block: "start", behavior: "smooth" }); } }, label); }
+const statusChipFor = ([text, role]) => statusChip(text, role);
+
+/** A Library tool's own view: Duplicates, Trash, or Phone-size copies with its comparison. */
+async function toolView(body, tool) {
+  if (tool === "dupes") return duplicates(body);
+  if (tool === "trash") return trash(body);
+  clear(body, await phoneCopiesCard());
+}
