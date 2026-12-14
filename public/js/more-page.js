@@ -9,6 +9,22 @@ import { elevateForm, drawDuplicates } from "./admin-page.js";
 import { renderRequests } from "./requests.js";
 import { shareDialog } from "./share.js";
 
+// Theme: System / Light / Dark, kept in this browser. The inline script in index.html applies it (and fires on "themechange").
+const THEMES = [["system", "System"], ["light", "Light"], ["dark", "Dark"]];
+const savedTheme = () => { try { const t = localStorage.getItem("theme"); return t === "light" || t === "dark" ? t : "system"; } catch { return "system"; } };
+function themeCard() {
+  const btns = THEMES.map(([v, label]) => h("button.seg-btn", { type: "button", "data-theme-choice": v, onclick: () => {
+    try { if (v === "system") localStorage.removeItem("theme"); else localStorage.setItem("theme", v); } catch { /* private mode: applies for this visit only */ }
+    window.dispatchEvent(new Event("themechange"));
+    mark(v);
+  } }, label));
+  const mark = (cur) => btns.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.themeChoice === cur)));
+  mark(savedTheme());
+  return h("section.card", h("h2", "Theme"),
+    h("p.muted", "System follows your device's light or dark setting. This is kept on this browser only."),
+    h("div.theme-seg", { role: "group", "aria-label": "Theme" }, btns));
+}
+
 const tabHref = { you: "#/more", alerts: "#/alerts", devices: "#/devices" };
 
 export async function renderMore(root, tab = "you") {
@@ -37,6 +53,7 @@ export async function renderMore(root, tab = "you") {
       h("section.card", h("h2", me.name || "You"),
         h("p.muted", `This browser: ${me.is_admin ? "admin" : me.status}${me.can_upload ? ", can upload" : ""}.`),
         h("button", { type: "button", onclick: () => act("name") }, "Change name")),
+      themeCard(),
       h("section.card", h("h2", "Sign out"), h("p.muted", "You'll need the family password to sign back in. Your edits stay."),
         h("button.danger", { type: "button", onclick: () => act("out") }, "Sign out")));
   } catch (e) { clear(body, h("p.error", e.message)); }

@@ -2,7 +2,7 @@
 // and send yourself a test. Everything is off until you do something here, and the address is optional. Also the pages the
 // messages link to (#/alerts/confirm, #/alerts/never and #/alerts/unsub), which work without signing in.
 import { api, state, loadPeople, loadCollections } from "./api.js";
-import { h, clear, toast, confirmDialog, dialog, timeAgo } from "./ui.js";
+import { h, clear, toast, confirmDialog, dialog, timeAgo, icon } from "./ui.js";
 
 const junkNote = (sender) => h("div.junk-note", { role: "note" },
   h("strong", "Check your junk folder."),
@@ -96,7 +96,7 @@ function aboutCard(a, run) {
   me.addEventListener("change", () => post("/api/alerts/me", { person_id: me.value ? Number(me.value) : null }, "Saved"));
 
   const chips = (p.follows || []).map((f) => h("li.chip", h("span", f.label), " ",
-    h("button.link", { type: "button", "aria-label": `Stop following ${f.label}`, onclick: () => post("/api/alerts/follows", { remove: f.id }) }, "✕")));
+    h("button.link", { type: "button", "aria-label": `Stop following ${f.label}`, onclick: () => post("/api/alerts/follows", { remove: f.id }) }, icon("close"))));
   const person = pick("Add a person…", personOptions());
   person.addEventListener("change", () => person.value && post("/api/alerts/follows", { add: { kind: "person", id: Number(person.value) } }));
   const groups = state.collections.groups || [];

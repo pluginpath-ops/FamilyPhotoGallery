@@ -37,15 +37,18 @@ export async function pickAlbumDialog(title, { except = null, action = "Make alb
   } catch (e) { toast(e.message, { error: true }); return null; }
 }
 
-/** Pick an album for these photos (or make a new one) and add them. Resolves the album id, or null. */
-export async function addToAlbumDialog(ids) {
+/**
+ * Pick an album for these photos (or make a new one) and add them. Resolves the album id, or null. `quiet`: no toast,
+ * and it resolves the album ({ id, name, made }) for the caller to say what happened (the save pill, with Undo).
+ */
+export async function addToAlbumDialog(ids, { quiet = false } = {}) {
   const a = await pickAlbumDialog(`Add ${ids.length === 1 ? "this photo" : `${ids.length} photos`} to an album`);
   if (!a) return null;
   try {
     await api(`/api/albums/${a.id}/photos`, { method: "POST", body: { add: ids } });
-    toast(a.made ? `Made the album “${a.name}”` : `Added to ${a.name}`);
+    if (!quiet) toast(a.made ? `Made the album “${a.name}”` : `Added to ${a.name}`);
     loadCollections().catch(() => {});
-    return a.id;
+    return quiet ? a : a.id;
   } catch (e) { toast(e.message, { error: true }); return null; }
 }
 
@@ -111,7 +114,7 @@ export async function groupDialog(group = null, preset = [], presetRule = null) 
   const rule = group ? group.rule : presetRule;
   let branches = [...(rule?.branches || [])], partners = !!rule?.partners;
   const ruleWrap = h("div.pk-chips");
-  const drawRule = () => clear(ruleWrap, branches.map((b, i) => h("span.fchip", branchLabel(b, personName), h("button", { type: "button", "aria-label": `Remove ${branchLabel(b, personName)}`, onclick: () => { branches.splice(i, 1); drawRule(); } }, "×"))),
+  const drawRule = () => clear(ruleWrap, branches.map((b, i) => h("span.fchip", branchLabel(b, personName), h("button", { type: "button", "aria-label": `Remove ${branchLabel(b, personName)}`, onclick: () => { branches.splice(i, 1); drawRule(); } }, icon("close")))),
     h("label.inline.partners-opt", h("input", { type: "checkbox", checked: partners, onchange: (e) => { partners = e.target.checked; } }), "Include partners"));
   drawRule();
   const wrap = h("div");
@@ -159,7 +162,7 @@ export function groupsSection(onChange) {
     clear(el, h("div.sec-title", h("h2", "Groups"), h("small.muted", "Saved sets of people. Tap one to see photos with any of them.")),
       h("div.group-chips",
         groups.map((g) => h("span.gchip",
-          h("a", { href: `#/?group=${g.id}` }, `👥 ${g.name}`, h("small", groupAbout(g))),
+          h("a", { href: `#/?group=${g.id}` }, icon("people"), g.name, h("small", groupAbout(g))),
           state.me.viewer ? null : h("button.link", { type: "button", onclick: async () => { if (await groupDialog(g)) { draw(); onChange?.(); } } }, "Edit"))),
         state.me.viewer ? null : h("button.add-chip.fchip", { type: "button", onclick: async () => { if (await groupDialog()) { draw(); onChange?.(); } } }, "+ New group")));
   };

@@ -169,14 +169,19 @@ export function ftsStatements(db, p) {
 
 export const bumpRev = (db) => db.prepare("UPDATE settings SET value = CAST(value AS INTEGER) + 1 WHERE key = 'rev'");
 
-/** Run groups of statements, packing whole groups into D1 batches (each batch is a transaction). */
+/**
+ * Run groups of statements, packing whole groups into D1 batches (each batch is a transaction). Returns each
+ * statement's result, in the order the statements came (all the groups' statements one after another).
+ */
 async function runGroups(db, groups, max = 80) {
   let batch = [];
+  const out = [];
   for (const g of groups) {
-    if (batch.length && batch.length + g.length > max) { await db.batch(batch); batch = []; }
+    if (batch.length && batch.length + g.length > max) { out.push(...(await db.batch(batch))); batch = []; }
     batch.push(...g);
   }
-  if (batch.length) await db.batch(batch);
+  if (batch.length) out.push(...(await db.batch(batch)));
+  return out;
 }
 
 // ---------- applying edits ----------
@@ -218,9 +223,10 @@ export async function createPerson(env, device, rawName) {
 
 /**
  * Apply `changes` ({ field: { value } | { add, remove } }) to each photo in `ids`.
- * Returns the number of edits recorded.
+ * Returns the number of edits recorded. `logged`, if given, gets { photo, field, id } for each edit recorded (the save
+ * pill's Undo takes them back: see undoOwnEdits in admin.js).
  */
-export async function applyPhotoEdits(env, device, ids, changes, { rateLimit = true, alerts = true } = {}) {
+export async function applyPhotoEdits(env, device, ids, changes, { rateLimit = true, alerts = true, logged = null } = {}) {
   const fields = Object.keys(changes);
   if (!fields.length) return 0;
   for (const f of fields) {
@@ -233,8 +239,8 @@ export async function applyPhotoEdits(env, device, ids, changes, { rateLimit = t
 
   const { results: photos } = await env.DB.prepare(`SELECT * FROM photos WHERE id IN (${placeholders(ids.length)})`).bind(...ids).all();
   const status = editStatus(device);
-  const groups = [];
-  let count = 0;
+  const groups = [], where = []; // where: [statement position, photo, field] of each edit row
+  let count = 0, at = 0;
   for (const p of photos) {
     const states = {};
     const stmts = [];
@@ -243,7 +249,7 @@ export async function applyPhotoEdits(env, device, ids, changes, { rateLimit = t
       const next = computeNew(f, old, changes[f]);
       if (same(old, next)) continue;
       states[f] = { value: next, status, author: device.name };
-      stmts.push(env.DB.prepare("INSERT INTO edits (entity, entity_id, field, old_value, new_value, device_id, author_name, status) VALUES ('photo', ?, ?, ?, ?, ?, ?, ?)")
+      stmts.push(env.DB.prepare("INSERT INTO edits (entity, entity_id, field, old_value, new_value, device_id, author_name, status) VALUES ('photo', ?, ?, ?, ?, ?, ?, ?) RETURNING id")
         .bind(p.id, f, JSON.stringify(old), JSON.stringify(next), device.id, device.name, status));
       count++;
     }
@@ -255,9 +261,13 @@ export async function applyPhotoEdits(env, device, ids, changes, { rateLimit = t
     const tagged = alerts && states.people?.status === "accepted"
       ? (states.people.value || []).filter((id) => !parseJson(p.people_json, []).includes(id)).map((personId) => photoEvent(env.DB, "tag", { photoId: p.id, personId, deviceId: device.id }))
       : [];
-    groups.push([bumpRev(env.DB), ...stmts, ...materialize(env.DB, p, states, parseJson(p.provisional_json, {})), ...answerStatements(env.DB, device, p, saved), ...tagged]);
+    const group = [bumpRev(env.DB), ...stmts, ...materialize(env.DB, p, states, parseJson(p.provisional_json, {})), ...answerStatements(env.DB, device, p, saved), ...tagged];
+    Object.keys(states).forEach((f, i) => where.push([at + 1 + i, p.id, f])); // the edit rows come right after bumpRev, one per field in `states`
+    at += group.length;
+    groups.push(group);
   }
-  await runGroups(env.DB, groups);
+  const res = await runGroups(env.DB, groups);
+  if (logged) for (const [i, photo, field] of where) { const id = res[i]?.results?.[0]?.id; if (id) logged.push({ photo, field, id }); }
   // The lists built from photos (search chips and their counts, people and their photo counts, albums, the admin's "flagged for
   // deletion" count) are cleared here and rebuilt by the next visit, so they stay exact while being kept for hours otherwise.
   if (groups.length) await env.DB.batch(forgetPhotoLists(env.DB));

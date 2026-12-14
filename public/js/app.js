@@ -8,6 +8,7 @@ import { setStars, setVote, addToAlbumDialog, moveToAlbumDialog, renderAlbumsPag
 import { BRANCHES, PARAM, branchLabel, ruleFromParams } from "./lib/group.js";
 import { h, clear, $, icon, siteLogo, setFavicons, iconButton, toast, dialog, confirmDialog, chipInput } from "./ui.js";
 import { Grid, R } from "./grid.js";
+import { loadGate } from "./lib/loadgate.js";
 import { parseWhen } from "./lib/dates.js";
 import { Lightbox } from "./lightbox.js";
 import { bulkEdit, rotateMany } from "./editor.js";
@@ -67,7 +68,7 @@ function renderLogin(message, { back = false } = {}) {
     route().path === "/upload" && (route().params.get("shared") || route().params.get("claim"))
       ? h("p.notice", "Sign in to upload the photos you shared. They'll be waiting on the Upload page.") : null,
     h("p.muted", back ? "Enter the family password to help label the photos." : "Enter the family password to see and help label the photos."), pw, h("button.primary", "Sign in"), err,
-    back ? h("button.link", { type: "button", onclick: () => { grid?.destroy(); grid = null; renderShell(); lastPath = null; onRoute(); } }, "← Back to the photos") : null,
+    back ? h("button.link", { type: "button", onclick: () => { dropGrid(); renderShell(); lastPath = null; onRoute(); } }, "← Back to the photos") : null,
     state.site.request_access ? h("div.or-request", h("span", "or"),
       h("button", { type: "button", onclick: async () => (await later.access()).requestAccessScreen(app, state.site, { onApproved: boot, onBack: () => renderLogin("", { back }) }) }, "Request access")) : null,
     h("button.link.about-link", { type: "button", onclick: aboutDialog }, "How this site works, and your privacy"));
@@ -255,11 +256,11 @@ function renderPhotosView(params) {
     h("span.spacer"),
     h("button.tool", { type: "button", onclick: filtersDialog, title: "Filter by people, place, when taken or when uploaded" }, icon("filter"), "Filters"),
     h("label.tool", icon("sort"), sortSel),
-    sort === "random" ? h("button.tool.icon-only", { type: "button", title: "Shuffle again", "aria-label": "Shuffle again", onclick: () => { reshuffle(); grid.setData(listRows, "random"); window.scrollTo(0, 0); } }, icon("shuffle")) : null,
+    sort === "random" ? h("button.tool.icon-only", { type: "button", title: "Shuffle again", "aria-label": "Shuffle again", onclick: () => { reshuffle(); grid?.setData(listRows, "random"); window.scrollTo(0, 0); } }, icon("shuffle")) : null,
     h("button.tool", { type: "button", onclick: () => grid.setSelecting(!grid.selecting), title: "Select photos" }, icon("select"), "Select"));
   const needs = (params.get("needs") || params.get("asked") === "open") && !state.me.viewer ? h("div.callout.needs-callout",
     h("div", h("strong", "Can you help?"), params.get("needs")
-      ? " Someone has asked about the first ones (❓). The rest are missing a date or the people in them. Even a guess like “early 60s” helps. Tap a photo to fill it in."
+      ? " Someone has asked about the first ones (marked with a question mark). The rest are missing a date or the people in them. Even a guess like “early 60s” helps. Tap a photo to fill it in."
       : " Someone has asked about these. Tap a photo to see the question and fill it in. Even a guess helps."),
     h("button", { type: "button", onclick: () => later.people().then((m) => m.leaderboardDialog()) }, "🏆 Leaderboard")) : null;
   const container = h("div.grid-wrap");
@@ -288,16 +289,16 @@ const isAskedView = (params) => !!(params.get("needs") || params.get("asked"));
 
 function renderChips(params) {
   const chips = [];
-  const chip = (label, key, value) => chips.push(h("span.fchip", label, h("button", { type: "button", "aria-label": "Remove filter",
-    onclick: () => setParams({ [key]: value === undefined ? null : params.getAll(key).filter((x) => x !== value) }) }, "×")));
+  const chip = (label, key, value, ico) => chips.push(h("span.fchip", ico ? icon(ico) : null, label, h("button", { type: "button", "aria-label": "Remove filter",
+    onclick: () => setParams({ [key]: value === undefined ? null : params.getAll(key).filter((x) => x !== value) }) }, icon("close"))));
   if (params.get("q")) chip(`“${params.get("q")}”`, "q");
-  if (params.get("newer")) chip("✨ New since your last visit", "newer");
-  if (params.get("near")) chip(`⏱ Uploaded around the same time as #${params.get("near")}`, "near");
-  if (params.get("dnear")) chip(`📅 Taken around the same time as #${params.get("dnear")}`, "dnear");
-  if (params.get("when")) chip(`📅 ${parseWhen(params.get("when"))?.label || params.get("when")}`, "when");
+  if (params.get("newer")) chip("New since your last visit", "newer", undefined, "sparkle");
+  if (params.get("near")) chip(`Uploaded around the same time as #${params.get("near")}`, "near", undefined, "clock");
+  if (params.get("dnear")) chip(`Taken around the same time as #${params.get("dnear")}`, "dnear", undefined, "calendar");
+  if (params.get("when")) chip(parseWhen(params.get("when"))?.label || params.get("when"), "when", undefined, "calendar");
   const persons = params.getAll("person");
   const any = params.get("pmode") === "any";
-  persons.forEach((id, i) => chip(`${i ? (any ? "or " : "+ ") : "👤 "}${personName(Number(id))}`, "person", id));
+  persons.forEach((id, i) => chip(`${i ? (any ? "or " : "+ ") : ""}${personName(Number(id))}`, "person", id, i ? null : "face"));
   // A branch of the family (a rule the server works out): its own chip each, and "Including partners".
   for (const k of BRANCHES) for (const id of params.getAll(PARAM[k])) chip(branchLabel({ k, of: Number(id) }, personName), PARAM[k], id);
   const ruled = BRANCHES.some((k) => params.get(PARAM[k]));
@@ -315,25 +316,25 @@ function renderChips(params) {
     if (!(await (await later.people()).editPerson(one))) return;
     if (state.people.some((p) => p.id === one.id)) renderChips(route().params); else setParams({ person: null, pmode: null });
   } }, "Edit person"));
-  for (const g of params.getAll("group")) chip(`👥 ${groupName(g)}`, "group", g);
+  for (const g of params.getAll("group")) chip(groupName(g), "group", g, "people");
   if (params.get("album")) {
     const a = state.collections.albums.find((x) => x.id === Number(params.get("album")));
-    chip(`📒 ${albumName(params.get("album"))}`, "album");
+    chip(albumName(params.get("album")), "album", undefined, "album");
     if (a && !state.me.viewer) chips.push(h("button.fchip.add-chip", { type: "button", onclick: async () => { const r = await editAlbumDialog(a); if (r === "deleted") setParams({ album: null }); else if (r) renderChips(route().params); } }, "Edit album"));
   }
-  if (params.get("starred") === "me") chip("★ My stars", "starred");
-  if (params.get("starred") === "any") chip("★ Starred by anyone", "starred");
-  if (params.get("uploaded") === "me") chip("📤 Uploaded by me", "uploaded");
-  if (params.get("down") === "any") chip("👎 Voted down", "down");
-  if (params.get("down") === "me") chip("👎 My thumbs down", "down");
+  if (params.get("starred") === "me") chip("My stars", "starred", undefined, "star");
+  if (params.get("starred") === "any") chip("Starred by anyone", "starred", undefined, "star");
+  if (params.get("uploaded") === "me") chip("Uploaded by me", "uploaded", undefined, "upload");
+  if (params.get("down") === "any") chip("Voted down", "down", undefined, "down");
+  if (params.get("down") === "me") chip("My thumbs down", "down", undefined, "down");
   if (params.get("down") === "hide") chip("Hiding thumbs down", "down");
-  if (params.get("requests") === "open") chip("🛠 Better copy or original asked for", "requests");
-  if (params.get("asked") === "open") chip("❓ Questions", "asked");
-  if (params.get("asked") === "answered") chip("✅ Your questions, answered", "asked");
-  if (params.get("with") === "people") chip("👥 With people", "with");
+  if (params.get("requests") === "open") chip("Better copy or original asked for", "requests", undefined, "wrench");
+  if (params.get("asked") === "open") chip("Questions", "asked", undefined, "help");
+  if (params.get("asked") === "answered") chip("Your questions, answered", "asked", undefined, "check");
+  if (params.get("with") === "people") chip("With people", "with", undefined, "people");
   if (params.get("with") === "nobody") chip("No people named", "with");
-  if (params.get("added")) chip(`⏱ ${sinceLabel(params.get("added"))}`, "added");
-  if (params.get("place")) chip(`📍 ${params.get("place")}`, "place");
+  if (params.get("added")) chip(sinceLabel(params.get("added")), "added", undefined, "clock");
+  if (params.get("place")) chip(params.get("place"), "place", undefined, "pin");
   if (params.get("tag")) chip(`# ${params.get("tag")}`, "tag");
   if (params.get("decade")) chip(`${params.get("decade")}s`, "decade");
   if (params.get("needs")) chip("Needs info", "needs");
@@ -343,20 +344,20 @@ function renderChips(params) {
   const since = newSince();
   if (!chips.length && state.facets.latest_id > since) {
     const n = isUnfiltered(params) && listRows.length ? listRows.filter((r) => r[R.id] > since).length : 0;
-    chips.push(h("a.fchip.suggest-chip.new-chip", { href: `#/?newer=${since}` }, `✨ ${n ? `${n} new` : "New photos"} since your last visit`));
+    chips.push(h("a.fchip.suggest-chip.new-chip", { href: `#/?newer=${since}` }, icon("sparkle"), `${n ? `${n} new` : "New photos"} since your last visit`));
   }
   if (!chips.filter((c) => !c.classList.contains("new-chip")).length && state.facets.total && !state.me.viewer) {
     const needsN = state.facets.needs || 0;
-    if (state.facets.questions) chips.push(h("a.fchip.suggest-chip", { href: "#/?asked=open" }, `❓ ${state.facets.questions} question${state.facets.questions === 1 ? "" : "s"}`));
+    if (state.facets.questions) chips.push(h("a.fchip.suggest-chip", { href: "#/?asked=open" }, icon("help"), `${state.facets.questions} question${state.facets.questions === 1 ? "" : "s"}`));
     if (needsN) chips.push(h("a.fchip.suggest-chip", { href: "#/?needs=1" }, `${needsN} need info`));
     chips.push(h("a.fchip.suggest-chip", { href: "#/?added=edit" }, "New since your last edits"));
-    if (state.facets.downs && (state.me.is_admin || state.me.can_upload)) chips.push(h("a.fchip.suggest-chip", { href: "#/?down=any" }, `👎 ${state.facets.downs} voted down`));
-    if (state.facets.requests && (state.me.is_admin || state.me.can_upload)) chips.push(h("a.fchip.suggest-chip", { href: "#/admin/requests" }, `🛠 ${state.facets.requests} request${state.facets.requests === 1 ? "" : "s"}`));
+    if (state.facets.downs && (state.me.is_admin || state.me.can_upload)) chips.push(h("a.fchip.suggest-chip", { href: "#/?down=any" }, icon("down"), `${state.facets.downs} voted down`));
+    if (state.facets.requests && (state.me.is_admin || state.me.can_upload)) chips.push(h("a.fchip.suggest-chip", { href: "#/admin/requests" }, icon("wrench"), `${state.facets.requests} request${state.facets.requests === 1 ? "" : "s"}`));
   }
   // Your questions that someone answered: first, until you've looked at each (so you can ask again if it isn't right).
   const answered = state.me.answered || 0;
   if (answered && params.get("asked") !== "answered") chips.unshift(h("a.fchip.suggest-chip.answered-chip", { href: "#/?asked=answered" },
-    `✅ ${answered === 1 ? "One of your questions was" : `${answered} of your questions were`} answered`));
+    icon("check"), `${answered === 1 ? "One of your questions was" : `${answered} of your questions were`} answered`));
   clear(chipsBar, chips);
   chipsBar.hidden = !chips.length;
 }
@@ -505,23 +506,27 @@ async function heldList() {
   }
 }
 
+// Loads of the gallery's list still in flight go stale when the grid is torn down (another page, a new sign-in), so they never touch it.
+const listGate = loadGate();
+const dropGrid = () => { listGate.cancel(); listKey = null; grid?.destroy(); grid = null; };
 async function loadList(params) {
   const key = listQuery(params);
   if (key === listKey) return;
   listKey = key;
+  const current = listGate.start();
   fullShown = false;
   countEl.textContent = "Loading…";
   try {
     const whole = isUnfiltered(params);
     let data = whole ? await heldList() : null;
-    if (key !== listKey) return;
+    if (!current()) return;
     if (data) data = { ...data, photos: data.rows, since: null };
     else {
       const res = await fetch(`/api/photos?${key}`, { credentials: "same-origin", cache: "no-cache" });
       if (res.status === 401) return window.dispatchEvent(new CustomEvent("signed-out"));
       data = await res.json();
       if (data.error) throw new Error(data.error);
-      if (key !== listKey) return;
+      if (!current()) return;
       if (whole) keepList(data.photos, data.rev, true);
     }
     fullShown = whole;
@@ -542,6 +547,7 @@ async function loadList(params) {
       setParams({ select: null }, { replace: true });
     }
   } catch (e) {
+    if (!current()) return; // left the gallery (or asked for another list) meanwhile: nothing to report here
     countEl.textContent = "";
     toast(e.message, { error: true });
   }
@@ -563,12 +569,12 @@ async function rotateSelected(list) {
   } finally { rotating = false; poll(); }
 }
 
-/** Faces for the selected photos: look again (adds missed faces, keeps names) or bring back faces set aside. */
+/** Faces for the selected photos: look again (adds missed faces, keeps names) or bring back dismissed faces. */
 async function facesSelected(list) {
   const n = list.length;
   const how = await dialog(`Faces in ${n} photo${n === 1 ? "" : "s"}`,
-    h("p.muted", "Looking again only adds faces that were missed (for example in a photo that was sideways). Names, confirmed faces and faces set aside stay as they are."),
-    [{ label: "Cancel", value: false }, { label: "Bring back set-aside faces", value: "restore" }, { label: "Look for faces again", value: "again", primary: true }]);
+    h("p.muted", "Looking again only adds faces that were missed (for example in a photo that was sideways). Names, confirmed faces and dismissed faces stay as they are."),
+    [{ label: "Cancel", value: false }, { label: "Bring back dismissed faces", value: "restore" }, { label: "Look for faces again", value: "again", primary: true }]);
   if (how === "again") { if (await redetect(list)) poll(); }
   if (how === "restore") { if (await restoreFacesNow({ photos: list })) poll(); }
 }
@@ -595,7 +601,7 @@ function renderSelBar(selected) {
     } }, icon("down"), h("span", "Nobody needs")),
     state.me.viewer ? null : h("button", { type: "button", disabled: none, onclick: async () => { if (await addToAlbumDialog(ids())) { grid.setSelecting(false); poll(); } } }, icon("album"), h("span", "Album")),
     state.me.can_upload || state.me.is_admin ? h("button", { type: "button", disabled: none, title: "Rotate these", onclick: () => rotateSelected(ids()) }, icon("rotr"), h("span", "Rotate")) : null,
-    state.me.can_upload || state.me.is_admin ? h("button", { type: "button", disabled: none, title: "Look for faces again, or bring back faces set aside", onclick: () => facesSelected(ids()) }, icon("people"), h("span", "Faces")) : null,
+    state.me.can_upload || state.me.is_admin ? h("button", { type: "button", disabled: none, title: "Look for faces again, or bring back dismissed faces", onclick: () => facesSelected(ids()) }, icon("people"), h("span", "Faces")) : null,
     !state.me.viewer && route().params.get("album") ? h("button", { type: "button", disabled: none, onclick: async () => {
       const n = selected.size;
       try {
@@ -743,8 +749,7 @@ function onRoute() {
     lightbox?.hide();
     // A share link (#/upload?claim=…, ?shared=…) opened in a tab that's already on Upload: same page, so tell it.
     if (path === "/upload" && lastPath === "/upload" && /[?&](shared|claim|share_error)=/.test(location.hash)) window.dispatchEvent(new CustomEvent("share-arrived"));
-    grid?.destroy();
-    grid = null;
+    dropGrid();
     renderSelBar(new Set());
     // Old family links (#/family, #/family?focus=…) now live under People.
     if (path === "/family") { const f = params.get("focus"); location.replace(f ? `#/people/family?focus=${f}` : "#/people/map"); return; }
@@ -779,7 +784,7 @@ function onRoute() {
 
 window.addEventListener("popstate", onRoute);
 window.addEventListener("hashchange", onRoute);
-window.addEventListener("me-changed", () => { renderShell(); lastPath = null; grid = null; onRoute(); });
+window.addEventListener("me-changed", () => { renderShell(); lastPath = null; dropGrid(); onRoute(); });
 window.addEventListener("signed-out", () => {
   const wasViewer = state.me?.viewer;
   state.me = null;

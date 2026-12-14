@@ -6,17 +6,29 @@
 //
 // Until the server has them they're kept in this browser's storage too (the "journal"), so a closed tab, a crash or
 // a dropped connection doesn't lose them: the next visit sends what's left.
+//
+// Undo (the save pill, savepill.js): while changes wait, Undo drops them. For a few seconds after a save, and after a
+// one-tap action that saved at once (accepting a face, dismissing one, adding to an album, asking), Undo takes back
+// exactly that: this browser's own edits through POST /api/edits/undo, or the action's own reverse.
 import { api, state } from "./api.js";
 import { toast } from "./ui.js";
-import { mergeChange, combine, isEmpty, countChanges } from "./lib/pending.js";
+import { mergeChange, combine, isEmpty, countChanges, itemKey } from "./lib/pending.js";
 
 export const DELAY = 10000; // ms after the last change
-const SAVED_MS = 2200;      // how long "Saved" shows
+const SAVED_MS = 2200;      // how long "Saved" shows when there's nothing to undo
+const UNDO_MS = 10000;      // how long Undo is offered after a save or a one-tap action
+const UNDONE_MS = 2000;     // how long "Undone" shows
 const RETRY_MS = 15000;     // after a dropped connection
 const JOURNAL = "photo-edits-unsent";
 const DAY = 86400000;
 
-/** id -> { pending, inflight: { changes, keepalive } | null, deadline, error, timer, retry, again, savedAt: { key: ms } } */
+/**
+ * id -> { pending, inflight: { changes, keepalive } | null, deadline, error, timer, retry, again, savedAt: { key: ms },
+ *         offer, linked, undone, undoing }
+ * offer: what Undo would take back now: { kind: "saved" | "action", label, icon, edits: [edit ids], people, run, until }.
+ * linked: faces named here whose person is still waiting to be added to the photo ({ person, edits }), so dropping or
+ * undoing that change takes the name back too.
+ */
 const queues = new Map();
 const savedHandlers = [], statusHandlers = [];
 let ticker = null;
@@ -24,7 +36,7 @@ let held = 0; // dialogs open: no countdown runs while there are any
 
 function q(id) {
   let x = queues.get(id);
-  if (!x) queues.set(id, (x = { id, pending: {}, inflight: null, deadline: 0, error: null, savedAt: {} }));
+  if (!x) queues.set(id, (x = { id, pending: {}, inflight: null, deadline: 0, error: null, savedAt: {}, offer: null, linked: [], undone: 0, undoing: false }));
   return x;
 }
 
@@ -61,10 +73,11 @@ export function fieldStatus(id, key) {
 /** Show "Saved" on a field for a moment (for changes saved some other way, such as naming a face). */
 export function markSaved(id, key) { q(id).savedAt[key] = Date.now(); notify(id); }
 
-/** Queue a change ({ value } or { add, remove }) to one field. The countdown starts again. */
+/** Queue a change ({ value } or { add, remove }) to one field. The countdown starts again, and Undo now means this. */
 export function queueEdit(id, field, change) {
   const x = q(id);
   x.pending = mergeChange(x.pending, field, change);
+  x.offer = null;
   restart(x);
 }
 
@@ -81,6 +94,7 @@ function restart(x) {
   clearTimeout(x.timer);
   clearTimeout(x.retry);
   x.error = null;
+  x.undone = 0;
   writeJournal(x);
   if (isEmpty(x.pending)) x.deadline = 0;
   else if (held) { x.deadline = Infinity; x.paused = DELAY; } // counts down once the dialog closes
@@ -164,15 +178,128 @@ async function send(x, changes, { keepalive, leftover }) {
   x.inflight = null;
   const now = Date.now();
   for (const k of Object.keys(changes)) x.savedAt[k] = now;
+  if (!leftover) offerSaved(x, r, changes);
   writeJournal(x);
   for (const fn of savedHandlers) {
     try { fn(id, r, changes, { leftover }); } catch (e) { console.error(e); }
   }
   notify(id);
   if (sending?.note) toast(sending.note);
-  setTimeout(() => notify(id), SAVED_MS + 50); // "Saved" fades
+  setTimeout(() => notify(id), Math.max(SAVED_MS, x.offer ? x.offer.until - Date.now() : 0) + 50); // "Saved" fades
   if (x.again) { x.again = false; if (!isEmpty(x.pending)) flush(id); }
   return r;
+}
+
+/**
+ * A save went through: Undo now takes it back (with the names of faces whose person it added), unless a one-tap action
+ * is still offering its own Undo. Then a face's tag that just landed goes into that action's Undo instead.
+ */
+function offerSaved(x, r, changes) {
+  const now = Date.now();
+  const added = new Set((changes.people?.add || []).filter(Number.isInteger));
+  const landed = x.linked.filter((l) => added.has(l.person));
+  x.linked = x.linked.filter((l) => !landed.includes(l));
+  const live = x.offer?.kind === "action" && x.offer.until > now ? x.offer : null;
+  if (live) {
+    if (landed.some((l) => l.offer === live) && r?.mine?.people) live.edits.push(r.mine.people);
+    return;
+  }
+  const edits = [...Object.values(r?.mine || {}), ...landed.flatMap((l) => l.edits)];
+  x.offer = { kind: "saved", edits, until: now + (edits.length ? UNDO_MS : SAVED_MS) };
+}
+
+/**
+ * After a one-tap action that saved at once, offer Undo for it in the pill: `label` says what happened ("Named
+ * Clover"), `edits` are this browser's edits to take back, `people` the people the action queued for the photo (taken
+ * off again if they're still waiting), `run` anything else to do to reverse it (take the photo out of an album…).
+ */
+export function offerUndo(id, { label, icon = null, edits = [], people = [], run = null }) {
+  const x = q(id);
+  const o = { kind: "action", label, icon, edits: [...edits], people, run, until: Date.now() + UNDO_MS };
+  x.offer = o;
+  x.undone = 0;
+  for (const person of people) x.linked.push({ person, edits: [...edits], offer: o });
+  notify(id);
+  setTimeout(() => notify(id), UNDO_MS + 50);
+}
+
+const waitingToAdd = (x, person) => (x.pending.people?.add || []).some((p) => itemKey("people", p) === itemKey("people", person));
+
+/**
+ * What the save pill shows for a photo: null (nothing), or { state } with
+ *  - "counting": { n, left (seconds), paused } — changes waiting; Undo drops them, Save now sends them;
+ *  - "saving"; "error": { message } — not saved, Retry;
+ *  - "offer": { label, icon } — a one-tap action just happened; Undo reverses it;
+ *  - "saved": { undo } — saved a moment ago (Undo if there's something to take back);
+ *  - "undoing", "undone".
+ */
+export function pillState(id) {
+  const x = queues.get(id);
+  if (!x) return null;
+  const now = Date.now();
+  if (x.undoing) return { state: "undoing" };
+  const n = countChanges(x.pending);
+  if (n && x.error) return { state: "error", message: x.error, n };
+  const offer = x.offer && x.offer.until > now ? x.offer : null;
+  if (offer?.kind === "action") return { state: "offer", label: offer.label, icon: offer.icon };
+  if (n) {
+    const paused = x.deadline === Infinity;
+    return { state: "counting", n, paused, left: Math.max(1, Math.ceil((paused ? x.paused : x.deadline - now) / 1000)) };
+  }
+  if (x.inflight) return { state: "saving" };
+  if (offer) return { state: "saved", undo: offer.edits.length > 0 };
+  if (now - x.undone < UNDONE_MS) return { state: "undone" };
+  return null;
+}
+
+const takeBack = (ids) => (ids.length ? api("/api/edits/undo", { method: "POST", body: { ids }, quiet: true }) : null);
+
+/**
+ * The pill's Undo, for whatever it shows now. Resolves { server } (whether anything changed on the server, so the photo
+ * should be loaded again) or null if there was nothing to undo or it failed (said in a toast).
+ */
+export async function undo(id) {
+  const x = queues.get(id);
+  const s = pillState(id);
+  if (!x || !s || !["counting", "error", "offer", "saved"].includes(s.state)) return null;
+  x.undoing = true;
+  notify(id);
+  let server = false;
+  try {
+    if (s.state === "counting" || s.state === "error") {
+      // Drop what's waiting; faces named here whose tag was waiting are unnamed again, so the two stay in step.
+      const faces = x.linked.filter((l) => waitingToAdd(x, l.person));
+      await takeBack(faces.flatMap((l) => l.edits));
+      server = faces.length > 0;
+      x.linked = x.linked.filter((l) => !faces.includes(l));
+      x.pending = {};
+      restart(x);
+    } else if (s.state === "offer") {
+      if (x.inflight) await x.inflight.promise; // its tag may be on its way: take it back once it has landed
+      const o = x.offer;
+      await o.run?.();
+      await takeBack(o.edits);
+      server = true;
+      x.linked = x.linked.filter((l) => l.offer !== o);
+      let left = x.pending;
+      for (const p of o.people || []) if (waitingToAdd({ pending: left }, p)) left = mergeChange(left, "people", { remove: [p] });
+      if (left !== x.pending) { x.pending = left; restart(x); }
+    } else {
+      await takeBack(x.offer.edits);
+      server = true;
+    }
+    x.offer = null;
+    x.undone = Date.now();
+    setTimeout(() => notify(id), UNDONE_MS + 50);
+    return { server };
+  } catch (e) {
+    x.offer = null;
+    toast(`Couldn't undo: ${e.message}`, { error: true, ms: 6000 });
+    return server ? { server } : null;
+  } finally {
+    x.undoing = false;
+    notify(id);
+  }
 }
 
 /** Send every photo's waiting changes now (signing out, the page being hidden or closed). */
