@@ -459,12 +459,12 @@ html.kb-up dialog.dlg .face-big { width: 4rem; height: 4rem; }
    zoom and the system font size, and has the same height as the "Details" slot it replaces, so the header never changes height. */
 @media (max-width: 860px) and (orientation: portrait) {
   .lb-sheet-head { --sp-h: calc(var(--text-sm) * 4.2); }
-  .lb-sheet-head > .save-dock { --sp-btn-h: 1.9em; position: static; flex: 1; min-width: 0; height: auto; padding: 0; background: none; border: 0; font-size: var(--text-sm); }
+  .lb-sheet-head > .save-dock { --sp-btn-h: 1.9em; position: static; flex: 1; min-width: 0; justify-content: flex-start; height: auto; padding: 0; background: none; border: 0; font-size: var(--text-sm); }
   .lb-sheet-head > .save-dock::before { content: none; }
   .lb-sheet-head > .save-dock:has(.save-pill[hidden]) { display: none; }
   .lb-sheet-head:has(.save-pill:not([hidden])) .lb-sheet-title { display: none; }
   .lb-sheet-title { display: flex; align-items: center; min-height: var(--sp-h); }
-  .lb-sheet-head .save-pill { flex-direction: column; justify-content: center; gap: 0.15em; width: fit-content; max-width: 100%; height: var(--sp-h); margin: 0 auto; padding: 0 0.9em; font-size: inherit; line-height: 1.3; }
+  .lb-sheet-head .save-pill { flex-direction: column; justify-content: center; gap: 0.15em; width: fit-content; max-width: 100%; height: var(--sp-h); margin: 0; padding: 0 0.9em; font-size: inherit; line-height: 1.3; }
   .lb-sheet-head .sp-main { flex: none; max-width: 100%; justify-content: center; gap: 0.5em; }
   .lb-sheet-head .sp-acts { gap: 0.25em; }
   .lb-sheet-head .save-pill button { padding: 0 0.7em; }
@@ -476,7 +476,7 @@ html.kb-up dialog.dlg .face-big { width: 4rem; height: 4rem; }
   .lb-sheet-head { flex-wrap: wrap; row-gap: 0; }
   .lb-sheet-head:has(.save-pill:not([hidden])) .lb-sheet-title { display: flex; }
   .lb-sheet-title { min-height: 0; }
-  .lb-sheet-head > .save-dock, .lb-sheet-head > .save-dock:has(.save-pill[hidden]) { display: flex; order: 3; flex: 1 0 100%; align-items: center; justify-content: center; min-height: var(--sp-h); }
+  .lb-sheet-head > .save-dock, .lb-sheet-head > .save-dock:has(.save-pill[hidden]) { display: flex; order: 3; flex: 1 0 100%; align-items: center; justify-content: flex-start; min-height: var(--sp-h); }
   .lb-sheet-head .save-pill { min-width: min-content; }
 }
 .lb-info-body { padding-bottom: var(--s5); }
