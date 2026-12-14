@@ -3,7 +3,7 @@
 // zooms, and shows the selected person beside the drawing.
 import { wantsPicture } from "./lib/avatars.js";
 import { state, loadPeople, loadFamily, loadCollections, api, imgUrl, personName } from "./api.js";
-import { h, clear, toast } from "./ui.js";
+import { h, clear, toast, icon } from "./ui.js";
 import { indexLinks, parentsOf, childrenOf, partnersOf, siblingsOf, lifeDate, lifeYear } from "./lib/family.js";
 import { focusLayout, overview, treeDots, partnersInOrder, CW, CH } from "./lib/tree.js";
 import { editFamilyDialog } from "./family-edit.js";
@@ -30,11 +30,12 @@ function s(tag, attrs = {}, ...children) {
  * Family view goes to whoever is picked (pick()), else the last person shown. set(name) marks the current one.
  */
 export function peopleViews(active, pick = () => state.familyLast) {
-  const a = (name, label, href, title) => h("a.seg-btn", { href, title, "data-view": name, onclick: name === "family" ? (e) => { const id = pick(); e.currentTarget.href = id ? `#/people/family?focus=${id}` : "#/people/family"; } : null }, label);
+  // Each has an icon, shown only where the bar is too narrow for the words (the Family view's phone toolbar).
+  const a = (name, ic, label, href, title) => h("a.seg-btn", { href, title, "aria-label": label, "data-view": name, onclick: name === "family" ? (e) => { const id = pick(); e.currentTarget.href = id ? `#/people/family?focus=${id}` : "#/people/family"; } : null }, icon(ic), h("span.seg-t", label));
   const el = h("nav.seg.people-views", { "aria-label": "People views" },
-    a("pictures", "Pictures", "#/people", "Everyone, by face"),
-    a("map", "Map", "#/people/map", "Everyone, as one family map"),
-    a("family", "Family view", "#/people/family", "One person's family around them"));
+    a("pictures", "people", "Pictures", "#/people", "Everyone, by face"),
+    a("map", "pin", "Map", "#/people/map", "Everyone, as one family map"),
+    a("family", "tree", "Family view", "#/people/family", "One person's family around them"));
   el.set = (name) => el.querySelectorAll("a").forEach((x) => x.classList.toggle("on", x.dataset.view === name));
   el.set(active);
   return el;
@@ -63,16 +64,47 @@ export async function renderFamilyPage(view) {
   const svg = s("svg", { class: "family-svg", role: "img", "aria-label": "Family tree" });
   const world = s("g");
   svg.append(world);
-  const side = h("aside.family-side");
+  // The panel about the selected person. On phones (COMPACT) it is a sheet over the drawing that starts collapsed to
+  // their face and name ("peek") and opens on a tap; on a desktop it sits beside the drawing, always open.
+  const sideBody = h("div.side-body");
+  const sheetBtn = h("button.icon-btn.sheet-toggle", { type: "button", "aria-expanded": "false", "aria-label": "Show details", title: "Show details", onclick: () => openSheet(!side.classList.contains("open")) }, icon("up"));
+  const side = h("aside.family-side", h("span.sheet-grab", { "aria-hidden": "true" }), sheetBtn, sideBody);
+  const openSheet = (on) => {
+    side.classList.toggle("open", on);
+    sheetBtn.setAttribute("aria-expanded", String(on));
+    sheetBtn.setAttribute("aria-label", on ? "Hide details" : "Show details");
+    sheetBtn.title = on ? "Hide details" : "Show details";
+    if (!on) sideBody.scrollTop = 0;
+  };
+  // Tapping the peek (not a link or button in it) opens the sheet.
+  side.addEventListener("click", (e) => {
+    if (!compact.matches || side.classList.contains("open") || e.target.closest("a, button, input, select, label")) return;
+    openSheet(true);
+  });
   const find = h("input", { type: "search", placeholder: "Find someone", "aria-label": "Find someone in the family", autocomplete: "off" });
   const findList = h("div.fe-results.family-find-results");
   const views = peopleViews(null, () => sel ?? state.familyLast);
   const title = h("h1", "People");
-  const selectBtn = h("button.select-toggle", { type: "button", "aria-pressed": "false", title: "Tap people to pick them, then see their photos", onclick: () => setSelecting(!pick.on) }, "Select");
-  const page = h("div.page.family-page",
-    h("div.family-bar", title, views, h("div.family-tools", h("div.family-find", find, findList), selectBtn,
-      h("div.family-zoom", h("button", { type: "button", title: "Fit the whole drawing on screen", onclick: () => fit() }, "Fit"), h("button", { type: "button", title: "Zoom out", "aria-label": "Zoom out", onclick: () => zoomBy(1 / 1.3) }, "−"), h("button", { type: "button", title: "Zoom in", "aria-label": "Zoom in", onclick: () => zoomBy(1.3) }, "+")))),
-    h("div.family-stage", svg, side));
+  // Select and Fit carry an icon for the phone toolbar, where the words give way (app.css, the COMPACT rules).
+  const selectText = h("span.btn-t", "Select");
+  const selectBtn = h("button.select-toggle", { type: "button", "aria-pressed": "false", title: "Tap people to pick them, then see their photos", onclick: () => setSelecting(!pick.on) }, icon("select"), selectText);
+  const setSelectLabel = (on) => { selectText.textContent = on ? "Done selecting" : "Select"; selectBtn.setAttribute("aria-pressed", String(on)); };
+  // Find: a field on a desktop; on phones a search button that opens the field over the toolbar.
+  const findBtn = h("button.icon-btn.find-toggle", { type: "button", title: "Find someone", "aria-label": "Find someone", "aria-expanded": "false", onclick: () => finding(!bar.classList.contains("finding")) }, icon("search"));
+  const bar = h("div.family-bar", title, views, h("div.family-tools", findBtn, h("div.family-find", find, findList), selectBtn,
+    h("div.family-zoom", h("button.fit-btn", { type: "button", title: "Fit the whole drawing on screen", "aria-label": "Fit", onclick: () => fit() }, icon("fit"), h("span.btn-t", "Fit")), h("button", { type: "button", title: "Zoom out", "aria-label": "Zoom out", onclick: () => zoomBy(1 / 1.3) }, "−"), h("button", { type: "button", title: "Zoom in", "aria-label": "Zoom in", onclick: () => zoomBy(1.3) }, "+"))));
+  function finding(on) {
+    bar.classList.toggle("finding", on);
+    findBtn.setAttribute("aria-expanded", String(on));
+    clear(findBtn, icon(on ? "close" : "search"));
+    findBtn.setAttribute("aria-label", on ? "Close Find" : "Find someone");
+    findBtn.title = on ? "Close Find" : "Find someone";
+    if (on) find.focus();
+    else { find.value = ""; clear(findList); }
+  }
+  const page = h("div.page.family-page", bar, h("div.family-stage", svg, side));
+  // Phones, and short screens (a phone on its side): the compact layout. Keep in step with the COMPACT media query in app.css.
+  const compact = window.matchMedia("(max-width: 860px), (pointer: coarse) and (max-height: 500px)");
   clear(view, page);
 
   // ---- data ----
@@ -186,9 +218,13 @@ export async function renderFamilyPage(view) {
       onclick: clickable(act), onkeydown: (e) => { if (e.key === "Enter" || (pick.on && e.key === " ")) { e.preventDefault(); act(); } } },
       s("title", `${name}${c.sub ? ` (${c.sub})` : ""}\n${subline(c.id)}`),
       s("rect", { class: "bg", width: CW, height: CH, rx: 10 }),
-      avatar(c.id, 9, 9, 38, false),
-      s("text", { x: 56, y: 24, class: "nm" }, name.length > 18 ? `${name.slice(0, 17)}…` : name),
-      s("text", { x: 56, y: 42, class: "sub" }, c.sub || subline(c.id)),
+      // Phones: just the face and a bigger name, so they read when the drawing is zoomed out; the dates and photo
+      // count are in the panel.
+      compact.matches
+        ? [avatar(c.id, 6, 6, 44, false), s("text", { x: 58, y: 34, class: "nm big" }, name.length > 13 ? `${name.slice(0, 12)}…` : name)]
+        : [avatar(c.id, 9, 9, 38, false),
+          s("text", { x: 56, y: 24, class: "nm" }, name.length > 18 ? `${name.slice(0, 17)}…` : name),
+          s("text", { x: 56, y: 42, class: "sub" }, c.sub || subline(c.id))],
       badge(c.id, CW - 4, 4, 10));
   }
 
@@ -371,8 +407,7 @@ export async function renderFamilyPage(view) {
     pick.on = on; keepPick();
     if (on && sel && !pick.anchor) pick.anchor = sel;
     page.classList.toggle("selecting", on);
-    selectBtn.setAttribute("aria-pressed", String(on));
-    selectBtn.textContent = on ? "Done selecting" : "Select";
+    setSelectLabel(on);
     draw(false); drawSide();
   }
   function changed(note) {
@@ -422,7 +457,7 @@ export async function renderFamilyPage(view) {
     const has = (k) => ({ descendants: childrenOf(ix, anchor).length, ancestors: parentsOf(ix, anchor).length, siblings: siblingsOf(ix, anchor).full.length + siblingsOf(ix, anchor).half.length, tree: 1 })[k];
     const chip = (label, onx) => h("span.fchip", label, h("button", { type: "button", "aria-label": `Remove ${label}`, onclick: onx }, "×"));
     const groups = state.collections?.groups || [];
-    clear(side, h("div.select-panel",
+    clear(sideBody, h("div.select-panel",
       h("div.pk-top",
       h("div.select-head", h("b", empty ? "Nobody selected" : `${plural(n, "person", "people")} selected`), countEl),
       none && !empty ? h("p.muted.small.none-note", none === 1 ? "1 has no photos yet." : `${none} have no photos yet.`) : null,
@@ -511,12 +546,12 @@ export async function renderFamilyPage(view) {
 
   function drawSide() {
     if (pick.on) return drawSelect();
-    if (!sel || !people.has(sel)) { clear(side, h("div.side-empty", h("p.muted", focus ? "" : "Click anyone to see who they are to the family; double-click to see their family around them."))); return; }
+    if (!sel || !people.has(sel)) { clear(sideBody, h("div.side-empty", h("p.muted", focus ? "" : "Click anyone to see who they are to the family; double-click to see their family around them."))); return; }
     const p = people.get(sel), i = info.get(sel) || {};
     const list = (label, ids) => ids.length ? h("li", h("b", label), ids.map((x) => h("a", { href: `#/people/family?focus=${x}` }, personName(x))).flatMap((a, n) => (n ? [", ", a] : [a]))) : null;
     const prt = partnersInOrder(ix, sel, year);
     const { full, half } = siblingsOf(ix, sel);
-    clear(side,
+    clear(sideBody,
       h("div.side-head", h("span.avatar", p.cover ? h("img", { src: imgUrl(p.cover), alt: "", onerror: (e) => e.target.replaceWith(h("span", p.name[0])) }) : h("span", p.name[0])),
         h("div", h("h2", p.name), h("p.muted", [i.born || i.died ? `${i.born || "?"} – ${i.died || ""}` : null, i.inTree === false ? "not in the family tree" : null].filter(Boolean).join(" · ") || "No dates yet"))),
       shortcuts(sel),
@@ -536,9 +571,11 @@ export async function renderFamilyPage(view) {
     const q = find.value.trim().toLowerCase();
     if (!q) { clear(findList); return; }
     const hits = state.people.filter((p) => `${p.name} ${p.aliases || ""}`.toLowerCase().includes(q)).sort((a, b) => b.n - a.n).slice(0, 8);
-    clear(findList, hits.length ? hits.map((p) => h("button", { type: "button", onclick: () => { find.value = ""; clear(findList); go(p.id); } }, p.name, h("small.muted", ` ${subline(p.id)}`))) : h("p.muted.small", "Nobody by that name."));
+    clear(findList, hits.length ? hits.map((p) => h("button", { type: "button", onclick: () => { find.value = ""; clear(findList); if (bar.classList.contains("finding")) finding(false); go(p.id); } }, p.name, h("small.muted", ` ${subline(p.id)}`))) : h("p.muted.small", "Nobody by that name."));
   });
-  find.addEventListener("keydown", (e) => { if (e.key === "Enter") findList.querySelector("button")?.click(); if (e.key === "Escape") { find.value = ""; clear(findList); } });
+  find.addEventListener("keydown", (e) => { if (e.key === "Enter") findList.querySelector("button")?.click(); if (e.key === "Escape") { find.value = ""; clear(findList); if (bar.classList.contains("finding")) { finding(false); findBtn.focus(); } } });
+  // On phones the field closes again once it is left empty (a moment later, so a tap on a result still lands).
+  find.addEventListener("blur", () => setTimeout(() => { if (bar.classList.contains("finding") && !find.value && !bar.contains(document.activeElement)) finding(false); }, 200));
 
   // Moving between views picks up changes made since (here or by others): the server answers 304 when nothing changed.
   const onHash = async () => {
@@ -560,19 +597,22 @@ export async function renderFamilyPage(view) {
     if (window.scrollY) window.scrollTo(0, 0);
   }
   const onResize = () => { sizePage(); refitView(); };
+  // Into or out of the phone layout (turning the phone, zooming the page): the cards change, and the panel starts as a peek.
+  const onCompact = () => { openSheet(false); if (!compact.matches) finding(false); sizePage(); draw(); };
   document.body.classList.add("fam-open");
   sizePage();
   window.addEventListener("hashchange", onHash);
   window.addEventListener("resize", onResize);
   window.visualViewport?.addEventListener("resize", onResize);
+  compact.addEventListener("change", onCompact);
   unmount = () => {
     window.removeEventListener("hashchange", onHash); window.removeEventListener("resize", onResize); window.visualViewport?.removeEventListener("resize", onResize);
+    compact.removeEventListener("change", onCompact);
     document.body.classList.remove("fam-open");
     unmount = null;
   };
   page.classList.toggle("selecting", pick.on);
-  selectBtn.setAttribute("aria-pressed", String(pick.on));
-  if (pick.on) selectBtn.textContent = "Done selecting";
+  setSelectLabel(pick.on);
   loadCollections().then(() => pick.on && drawSide()).catch(() => {});
   show();
 }

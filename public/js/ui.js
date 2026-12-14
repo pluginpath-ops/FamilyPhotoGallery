@@ -82,6 +82,8 @@ export function icon(name) {
     sparkle: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.7 1.8 1.8.7-1.8.7L19 21l-.7-1.8-1.8-.7 1.8-.7z",
     clock: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2",
     calendar: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4",
+    fit: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5",
+    up: "M5 15l7-7 7 7",
     tree: "M10 5a2 2 0 1 0 4 0a2 2 0 1 0-4 0M4 19a2 2 0 1 0 4 0a2 2 0 1 0-4 0M16 19a2 2 0 1 0 4 0a2 2 0 1 0-4 0M12 7v5M6 17v-5h12v5",
   };
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");

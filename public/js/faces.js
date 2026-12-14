@@ -507,7 +507,7 @@ export async function reviewGroup([clusterId, personId]) {
   if (person) buttons.push({ label: `Not ${person.name}`, value: "not" }, { label: `Yes, ${person.name}`, value: "yes", primary: true });
   const r = await dialog(person ? `Are these ${person.name}?` : `Who is this? (${data.faces.length} face${data.faces.length === 1 ? "" : "s"})`,
     h("div.group-dialog",
-      h("p.muted", "Tap a face to leave it out, or tap it again to put it back. Only the selected faces are named."),
+      h("p.muted.dlg-hint", "Tap a face to leave it out, or tap it again to put it back. Only the selected faces are named."),
       h("div.pick-bar", count, all, none),
       grid,
       data.faces.length > shown.length ? h("p.muted", `Showing ${shown.length} of ${data.faces.length}. The rest stay in this group for next time.`) : null,
