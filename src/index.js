@@ -22,7 +22,7 @@ import * as alertPrefs from "./alertprefs.js";
 import * as alertMe from "./alertme.js";
 import * as alertUnsub from "./alertunsub.js";
 import * as sweepJob from "./sweep.js";
-import { manifestResponse, iconResponse } from "./webapp.js";
+import { manifestResponse, iconResponse, siteColors, siteColorsStyle, siteColorsTag } from "./webapp.js";
 import * as assets from "./assets.js";
 import { VERSION_PREFIX } from "./assets.js";
 import { boot, siteInfo, meInfo } from "./boot.js";
@@ -203,9 +203,9 @@ async function handleApi(request, env, ctx, url) {
   if (url.pathname === "/api/alerts/public/never" && method === "POST") return alertEmail.neverEmail(request, env);
   if (url.pathname === "/api/alerts/public/unsub" && method === "POST") return alertUnsub.unsubRoute(request, env);
   // Public: the installable app's manifest and icons (browsers fetch them without the cookie), and the iPhone Shortcut.
-  if (url.pathname === "/api/app/manifest.webmanifest" && method === "GET") return manifestResponse(env);
+  if (url.pathname === "/api/app/manifest.webmanifest" && method === "GET") return manifestResponse(env, (await admin.colorSettings(env)).action);
   const icon = /^\/api\/app\/icon-(\d+)\.png$/.exec(url.pathname);
-  if (icon && method === "GET") return iconResponse(env, Number(icon[1]), request);
+  if (icon && method === "GET") return iconResponse(env, Number(icon[1]), request, (await admin.colorSettings(env)).action);
   if (url.pathname === "/api/share/shortcut" && (method === "GET" || method === "HEAD")) return share.shortcut(env, method);
   for (const [m, re, handler, viewOk] of routes) {
     if (m !== method) continue;
@@ -216,6 +216,12 @@ async function handleApi(request, env, ctx, url) {
     return handler({ request, env, ctx, url, device }, ...match.slice(1));
   }
   throw new HttpError(404, "Not found");
+}
+
+/** The site's colours for the app shell: a <style> for its <head> (none for the defaults) and a tag for its ETag. */
+async function shellColors(env) {
+  const colors = siteColors(env, await admin.colorSettings(env));
+  return { head: siteColorsStyle(colors), tag: siteColorsTag(colors) };
 }
 
 /** Tell browsers to use https for this site from now on (only sent over https, never for local dev). */
@@ -259,7 +265,7 @@ export default {
       if (url.pathname.startsWith("/api/")) return secure(await handleApi(request, env, ctx, url));
       const link = /^\/s\/([^/]+)\/?$/.exec(url.pathname);
       if (link && request.method === "GET") return secure(await shares.visitShare(request, env, link[1]));
-      if (url.pathname === "/" || url.pathname === "/index.html") return secure(await assets.serveShell(request, env, url));
+      if (url.pathname === "/" || url.pathname === "/index.html") return secure(await assets.serveShell(request, env, url, await shellColors(env)));
       return secure(await env.ASSETS.fetch(request));
     } catch (e) {
       if (e instanceof HttpError) return json({ error: e.message }, { status: e.status });

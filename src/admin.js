@@ -1,7 +1,7 @@
 // Admin: devices, the edit log, trust and revert, trash, settings, search index.
 import { HttpError, json, body, placeholders, parseJson } from "./util.js";
 import { photoEvent } from "./alertevents.js";
-import { requireAdmin, forgetSetting, viewMode, uploadMode, uploadExif, warmup, requestAccess, midSpec, MID_EDGES, MID_QUALITIES } from "./auth.js";
+import { requireAdmin, forgetSetting, siteSetting, viewMode, uploadMode, uploadExif, warmup, requestAccess, midSpec, MID_EDGES, MID_QUALITIES } from "./auth.js";
 import { recomputePhotos, recomputePeople, applyPhotoEdits, ftsStatements, bumpRev } from "./edits.js";
 import { recomputeFaces } from "./faces.js";
 import { recomputePoints } from "./points.js";
@@ -9,6 +9,8 @@ import { recomputeRelations } from "./family.js";
 import { revokeDeviceShares } from "./shares.js";
 import { undoReplace } from "./photos.js";
 import { LIMITS } from "./access.js";
+import { colorSetting, defaultAction } from "./webapp.js";
+import { ROLE_DEFAULTS } from "../public/js/lib/colors.js";
 
 const CHUNK = 25;
 
@@ -142,10 +144,21 @@ export async function revertEdit(env, device, id) {
   return json({ ok: true });
 }
 
+/** Admin → Site → Appearance: the site's own action and attention colours ("#rrggbb"; "" = the default). */
+export const COLOR_KEYS = { action: "color_action", attention: "color_attention" };
+/** The stored colours, { action, attention } ("" where not set), cached like other settings (a change shows within 20 s). */
+export async function colorSettings(env) {
+  if (!env.DB) return { action: "", attention: "" };
+  const [action, attention] = await Promise.all(Object.values(COLOR_KEYS).map((k) => siteSetting(env, k, "").catch(() => "")));
+  return { action: colorSetting(action), attention: colorSetting(attention) };
+}
+
 export async function getSettings(env, device) {
   requireAdmin(device);
   const { results } = await env.DB.prepare("SELECT key, value FROM settings").all();
-  return json({ ...Object.fromEntries(results.map((r) => [r.key, r.value])), view_mode: await viewMode(env), upload_mode: await uploadMode(env), upload_exif: await uploadExif(env), warmup: await warmup(env), request_access: await requestAccess(env), mid: await midSpec(env) });
+  // colors: what Appearance starts from, and what "Reset" goes back to.
+  const colors = { ...(await colorSettings(env)), default_action: defaultAction(env), default_attention: ROLE_DEFAULTS.attention, default_is_icon: !!colorSetting(env.SITE_COLOR) };
+  return json({ ...Object.fromEntries(results.map((r) => [r.key, r.value])), view_mode: await viewMode(env), upload_mode: await uploadMode(env), upload_exif: await uploadExif(env), warmup: await warmup(env), request_access: await requestAccess(env), mid: await midSpec(env), colors });
 }
 
 export async function putSettings(request, env, device) {
@@ -168,6 +181,17 @@ export async function putSettings(request, env, device) {
     if (b[key] === undefined) continue;
     if (!allowed.includes(b[key])) throw new HttpError(400, `${key} must be ${allowed.join(" or ")}`);
     await env.DB.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(key, b[key]).run();
+    forgetSetting(key);
+  }
+  // Colours are stored as picked (the page fits them to stay readable); "" or null goes back to the default.
+  // Both are checked before either is saved, so a bad one leaves the pair as it was.
+  const colors = Object.values(COLOR_KEYS).filter((key) => b[key] !== undefined).map((key) => {
+    const v = b[key] === null ? "" : String(b[key]).trim().toLowerCase();
+    if (v !== "" && !colorSetting(v)) throw new HttpError(400, `${key} must be a colour like #3a6ff7, or empty for the default`);
+    return [key, v];
+  });
+  for (const [key, v] of colors) {
+    await env.DB.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(key, v).run();
     forgetSetting(key);
   }
   return json({ ok: true });

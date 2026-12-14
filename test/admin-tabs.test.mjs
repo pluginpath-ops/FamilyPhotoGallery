@@ -6,7 +6,7 @@ import { waitingHref, withTotal } from "../public/js/lib/waiting.js";
 
 test("four groups; My settings is no longer an Admin page", () => {
   assert.deepEqual(ADMIN_GROUPS.map(([g]) => g), ["People", "Photos", "Family tree", "Site"]);
-  assert.deepEqual(ADMIN_PAGES, ["devices", "access", "requests", "edits", "tools", "family", "settings", "sharing", "alerts"]);
+  assert.deepEqual(ADMIN_PAGES, ["devices", "access", "requests", "edits", "tools", "family", "settings", "sharing", "alerts", "appearance"]);
   assert.ok(!ADMIN_PAGES.includes("me"));
 });
 test("#/admin is the home (the list on a phone)", () => {
