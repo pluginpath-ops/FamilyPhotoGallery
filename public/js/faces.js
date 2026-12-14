@@ -5,7 +5,7 @@ import { api, state, loadPeople, imgUrl, matchPeople, ApiError } from "./api.js"
 import { h, clear, toast, dialog, chipInput } from "./ui.js";
 import { fromUpright, toUpright, nearestCluster, addToCentroid, f32ToHex, hexToF32, b64ToF32, nms, regroup, matchFaces } from "./lib/faces.js";
 import { cropJpeg } from "./imaging.js";
-import { queueEdit } from "./saving.js";
+import { queueEdit, offerUndo } from "./saving.js";
 
 export const SOURCE = "face-api-1.7.15-ssd";
 const MIN_SCORE = 0.5;    // detector confidence
@@ -308,24 +308,24 @@ export async function recheckAll() {
   }, { total: n }));
 }
 
-/** Bring back faces set aside with "Not a face": `{ photos: [ids] }` or `{ faces: [ids] }`. Resolves how many came back (or null). */
+/** Bring back dismissed faces: `{ photos: [ids] }` or `{ faces: [ids] }`. Resolves how many came back (or null). */
 export async function restoreFacesNow(body) {
   const r = await post("/api/faces/restore", body);
   if (!r) return null;
-  toast(r.changed ? `Brought back ${r.changed} face${r.changed === 1 ? "" : "s"}` : "Nothing was set aside");
+  toast(r.changed ? `Brought back ${r.changed} face${r.changed === 1 ? "" : "s"}` : "No faces were dismissed");
   return r.changed;
 }
 
-/** The faces set aside on a photo, with a button to bring each (or all) back. Resolves true if any came back. */
+/** "See dismissed faces": the faces dismissed on a photo, with a button to bring each (or all) back. Resolves true if any came back. */
 export async function setAsideDialog(photoId) {
   let rows;
   try { rows = await api(`/api/photos/${photoId}/set-aside`); } catch (e) { toast(e.message, { error: true }); return false; }
-  if (!rows.length) { toast("No faces are set aside on this photo"); return false; }
+  if (!rows.length) { toast("No faces have been dismissed on this photo"); return false; }
   const back = new Set();
   let dlg = null;
   const grid = h("div.face-grid", rows.map(([id, crop]) => h("button.face-pick", { type: "button", title: "Tap to bring this face back", "aria-pressed": "false",
     onclick: (e) => { back.add(id); dlg.close("some"); } }, h("img", { src: imgUrl(crop), alt: "" }))));
-  const r = await dialog("Faces set aside", h("div.group-dialog", h("p.muted", "These were marked “Not a face”. Tap one to bring it back, or bring them all back."), grid),
+  const r = await dialog("Dismissed faces", h("div.group-dialog", h("p.muted", "These faces were dismissed. Tap one to bring it back, or bring them all back."), grid),
     [{ label: "Close", value: false }, { label: `Bring all back (${rows.length})`, value: "all", primary: true }], { onOpen: (d) => { dlg = d; } });
   if (r === "all") return !!(await restoreFacesNow({ photos: [photoId] }));
   if (r === "some") return !!(await restoreFacesNow({ faces: [...back] }));
@@ -387,38 +387,55 @@ async function post(path, body) {
 }
 
 /**
- * Name (or set aside) faces on the photo that's open. The face is named at once, but the photo's people are left to
+ * Name (or dismiss) faces on the photo that's open. The face is named at once, but the photo's people are left to
  * wait with its other unsaved details (saving.js), so naming several faces in a row is one change to who's in it.
+ * Resolves the server's answer, or null.
  */
 async function nameOnPhoto(path, body) {
   const r = await post(path, { ...body, defer: true });
-  if (!r) return false;
+  if (!r) return null;
   for (const [photo, change] of Object.entries(r.people || {})) queueEdit(Number(photo), "people", change);
-  return true;
+  return r;
+}
+
+/**
+ * The save pill offers Undo for a face just named or dismissed on photo `photoId`: the face goes back to unnamed (with
+ * its suggestion), and the person it added to the photo comes off again (still waiting, or saved since). Not when it
+ * changed a name the face already had (that would need the old name put back on the photo too).
+ */
+function offerFaceUndo(photoId, r, label, iconName) {
+  const change = r?.people?.[photoId] || {};
+  if (!photoId || !r?.changed || !r.edits?.length || change.remove?.length) return;
+  offerUndo(photoId, { label, icon: iconName, edits: r.edits, people: (change.add || []).filter(Number.isInteger) });
 }
 
 /** Say yes to a face's suggestion ("Bob?") without opening the dialog. Resolves true if it was named. */
-export async function acceptSuggestion(face) {
-  return nameOnPhoto("/api/faces/name", { faces: [face.id], person: face.suggest_id });
+export async function acceptSuggestion(face, photoId = null) {
+  const r = await nameOnPhoto("/api/faces/name", { faces: [face.id], person: face.suggest_id });
+  offerFaceUndo(photoId, r, `Named ${face.suggest_name}`, "face");
+  return !!r;
 }
 
-/** "Not a face" without opening the dialog. Resolves true if it was set aside. */
-export async function rejectFace(face) {
-  return nameOnPhoto("/api/faces/reject", { faces: [face.id] });
+/** "Dismiss" (not a face, or nobody to name) without opening the dialog. Resolves true if it was dismissed. */
+export async function rejectFace(face, photoId = null) {
+  const r = await nameOnPhoto("/api/faces/reject", { faces: [face.id] });
+  offerFaceUndo(photoId, r, "Face dismissed", "close");
+  return !!r;
 }
 
 /**
  * Name one face (from the info panel or the boxes on the photo).
- * `face` comes from GET /api/photos/:id. Resolves true if anything changed.
+ * `face` comes from GET /api/photos/:id; with `photoId` (the photo it's on), naming or dismissing an unnamed face
+ * offers Undo in the save pill. Resolves true if anything changed.
  */
-export async function nameFace(face) {
+export async function nameFace(face, photoId = null) {
   let picked = null, dlg = null;
   const picker = chipInput({ values: [], placeholder: "Type a name", suggest: personSuggest, onAdd: (it) => { picked = it; dlg?.close(""); }, onRemove: () => {} });
   const suggest = face.status === "detected" && face.suggest_name;
   const buttons = [{ label: "Cancel", value: false }];
   if (face.status === "named") buttons.push({ label: "Remove name", value: "clear" }, { label: `Use as ${face.name}'s picture`, value: "cover" });
   if (face.status === "named" && face.person_id && !state.me.viewer) buttons.push({ label: `Edit ${face.name}…`, value: "edit" });
-  buttons.push({ label: "Not a face / ignore", value: "reject" });
+  buttons.push({ label: "Dismiss", value: "reject" });
   if (suggest) buttons.push({ label: `Not ${face.suggest_name}`, value: "not" });
   if (suggest) buttons.push({ label: `Yes, ${face.suggest_name}`, value: "yes", primary: true });
   const r = await dialog(face.name ? `This is ${face.name}` : suggest ? `Is this ${face.suggest_name}?` : "Who is this?",
@@ -426,14 +443,16 @@ export async function nameFace(face) {
       h("img.face-big", { src: imgUrl(face.crop_key), alt: "" }),
       h("label.field", h("span.lbl", face.name || suggest ? "Someone else?" : "Name"), picker)),
     buttons, { onOpen: (d) => { dlg = d; setTimeout(() => d.querySelector(".chip-input input")?.focus(), 50); } });
+  const unnamed = face.status !== "named";
   if (picked) {
     // A new person: the people list must know them before the photo's (waiting) people can show their name.
     const ok = await nameOnPhoto("/api/faces/name", { faces: [face.id], person: personBody(picked) });
     if (ok && picked.create) await loadPeople().catch(() => {});
-    return ok;
+    if (unnamed) offerFaceUndo(photoId, ok, `Named ${picked.create || picked.label}`, "face");
+    return !!ok;
   }
-  if (r === "yes") return nameOnPhoto("/api/faces/name", { faces: [face.id], person: face.suggest_id });
-  if (r === "clear") return nameOnPhoto("/api/faces/name", { faces: [face.id], person: null });
+  if (r === "yes") return acceptSuggestion(face, photoId);
+  if (r === "clear") return !!(await nameOnPhoto("/api/faces/name", { faces: [face.id], person: null }));
   if (r === "cover") {
     if (await post(`/api/people/${face.person_id}`, { cover: face.id })) { loadPeople(); toast(`${face.name}'s picture on the People page changed`); }
     return false;
@@ -446,7 +465,7 @@ export async function nameFace(face) {
     const { editPerson } = await import("./people-page.js");
     return !!(await editPerson(person));
   }
-  if (r === "reject") return nameOnPhoto("/api/faces/reject", { faces: [face.id] });
+  if (r === "reject") return unnamed ? rejectFace(face, photoId) : !!(await nameOnPhoto("/api/faces/reject", { faces: [face.id] }));
   if (r === "not") return !!(await post("/api/faces/split", { faces: [face.id], not: face.suggest_id }));
   return false;
 }
@@ -483,7 +502,7 @@ export async function reviewGroup([clusterId, personId]) {
   let picked = null, dlg = null;
   const picker = chipInput({ values: [], placeholder: person ? `Someone other than ${person.name}?` : "Type a name", suggest: personSuggest,
     onAdd: (it) => { picked = it; dlg?.close("name"); }, onRemove: () => {} });
-  const buttons = [{ label: "Cancel", value: false }, { label: "Not faces / ignore", value: "reject" }];
+  const buttons = [{ label: "Cancel", value: false }, { label: "Dismiss", value: "reject" }];
   // "Not X": the selected faces leave this group and are never suggested as X again (they stay unnamed).
   if (person) buttons.push({ label: `Not ${person.name}`, value: "not" }, { label: `Yes, ${person.name}`, value: "yes", primary: true });
   const r = await dialog(person ? `Are these ${person.name}?` : `Who is this? (${data.faces.length} face${data.faces.length === 1 ? "" : "s"})`,

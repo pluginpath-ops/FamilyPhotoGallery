@@ -52,6 +52,8 @@ const routes = [
   ["GET", /^\/api\/photos\/(\d+)$/, ({ env, device }, id) => photos.getPhoto(env, device, Number(id)), VIEW],
   ["POST", /^\/api\/photos\/(\d+)\/edit$/, ({ request, env, device, url }, id) => photos.editPhotos(request, env, device, Number(id), url)],
   ["POST", /^\/api\/edit$/, ({ request, env, device }) => photos.editPhotos(request, env, device, null)],
+  // The save pill's Undo: this browser takes back its own edits from the last few minutes (see admin.undoOwnEdits).
+  ["POST", /^\/api\/edits\/undo$/, ({ request, env, device }) => admin.undoOwnEdits(request, env, device)],
   ["POST", /^\/api\/photos\/(\d+)\/take-over$/, ({ request, env, device }, id) => photos.takeOver(request, env, device, Number(id))],
   ["GET", /^\/api\/upload-batches$/, ({ request, env, device }) => photos.uploadBatches(request, env, device), VIEW],
   ["GET", /^\/api\/photos\/(\d+)\/download$/, ({ env, ctx, url }, id) => photos.download(env, ctx, Number(id), url), VIEW],

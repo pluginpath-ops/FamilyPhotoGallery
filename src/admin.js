@@ -2,8 +2,8 @@
 import { HttpError, json, body, placeholders, parseJson } from "./util.js";
 import { photoEvent } from "./alertevents.js";
 import { requireAdmin, forgetSetting, viewMode, uploadMode, uploadExif, warmup, requestAccess, midSpec, MID_EDGES, MID_QUALITIES } from "./auth.js";
-import { recomputePhotos, recomputePeople, applyPhotoEdits, ftsStatements, bumpRev } from "./edits.js";
-import { recomputeFaces } from "./faces.js";
+import { recomputePhotos, recomputePeople, applyPhotoEdits, ftsStatements, bumpRev, FIELDS } from "./edits.js";
+import { recomputeFaces, bumpFaces } from "./faces.js";
 import { recomputePoints } from "./points.js";
 import { recomputeRelations } from "./family.js";
 import { revokeDeviceShares } from "./shares.js";
@@ -133,13 +133,56 @@ export async function revertEdit(env, device, id) {
   if (e.status === "reverted") return json({ ok: true });
   if (e.field === "file") { await undoReplace(env, e); return json({ ok: true }); }
   if (e.field === "rotation_old") throw new HttpError(409, "That rotation was of an earlier copy of the photo, since replaced");
-  await env.DB.prepare("UPDATE edits SET status = 'reverted' WHERE id = ?").bind(id).run();
-  if (e.entity === "photo") await recomputePhotos(env, [e.entity_id]);
-  else if (e.entity === "face") await recomputeFaces(env, [e.entity_id]);
-  else if (e.entity === "point") await recomputePoints(env, [e.entity_id]);
-  else if (e.entity === "relation") await recomputeRelations(env, [e.entity_id]);
-  else await recomputePeople(env, [e.entity_id]);
+  await revertEdits(env, [e]);
   return json({ ok: true });
+}
+
+/** Mark edits (rows from `edits`) reverted, and work out again what each thing they changed is now. */
+async function revertEdits(env, edits) {
+  if (!edits.length) return;
+  const ids = edits.map((e) => e.id);
+  await env.DB.prepare(`UPDATE edits SET status = 'reverted' WHERE id IN (${placeholders(ids.length)})`).bind(...ids).run();
+  const of = (entity) => [...new Set(edits.filter((e) => e.entity === entity).map((e) => e.entity_id))];
+  await recomputePhotos(env, of("photo"));
+  if (of("face").length) { await recomputeFaces(env, of("face")); await bumpFaces(env.DB).run(); } // the face groups learn from names
+  if (of("point").length) await recomputePoints(env, of("point"));
+  if (of("relation").length) await recomputeRelations(env, of("relation"));
+  await recomputePeople(env, of("person"));
+}
+
+export const UNDO_MINUTES = 10;
+
+/**
+ * POST /api/edits/undo { ids: [edit ids] } — the save pill's Undo: a browser takes back its own edits from the last
+ * few minutes (a field it saved, a face it named or dismissed), without the admin. All of them or none:
+ *  - each edit must be this browser's own (edits.device_id, from its signed cookie), made in the last 10 minutes;
+ *  - only a photo's details and a face's name can be taken back this way (not a replaced picture, people, points…);
+ *  - nobody (this browser included, in another save) may have changed the same thing since, or the undo would quietly
+ *    not show (the value would stay theirs): then it's refused, and the admin's Edit log can still revert it.
+ * Edits already reverted are skipped.
+ */
+export async function undoOwnEdits(request, env, device) {
+  if (device.viewer) throw new HttpError(403, "View only");
+  const b = await body(request);
+  const ids = [...new Set((Array.isArray(b.ids) ? b.ids : []).map(Number).filter(Number.isInteger))];
+  if (!ids.length) throw new HttpError(400, "Nothing to undo");
+  if (ids.length > 50) throw new HttpError(400, "Too many to undo at once");
+  const { results } = await env.DB.prepare(`SELECT id, entity, entity_id, field, device_id, status, created_at > datetime('now', ?) AS recent
+    FROM edits WHERE id IN (${placeholders(ids.length)})`).bind(`-${UNDO_MINUTES} minutes`, ...ids).all();
+  if (results.length !== ids.length) throw new HttpError(404, "No such change");
+  for (const e of results) {
+    if (e.device_id !== device.id) throw new HttpError(403, "Only the browser that made a change can undo it here");
+    if (!(e.entity === "photo" && FIELDS[e.field]) && !(e.entity === "face" && e.field === "person")) throw new HttpError(400, "That change can't be undone here");
+    if (!e.recent) throw new HttpError(409, "Too late to undo here. The admin can still take it back from the Edit log.");
+  }
+  const live = results.filter((e) => e.status !== "reverted");
+  for (const e of live) {
+    const later = await env.DB.prepare(`SELECT 1 FROM edits WHERE entity = ? AND entity_id = ? AND field = ? AND id > ? AND status != 'reverted' AND id NOT IN (${placeholders(ids.length)}) LIMIT 1`)
+      .bind(e.entity, e.entity_id, e.field, e.id, ...ids).first();
+    if (later) throw new HttpError(409, "It has been changed again since, so it can't be undone here");
+  }
+  await revertEdits(env, live);
+  return json({ ok: true, undone: live.length });
 }
 
 export async function getSettings(env, device) {

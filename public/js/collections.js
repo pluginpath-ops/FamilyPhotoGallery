@@ -37,15 +37,18 @@ export async function pickAlbumDialog(title, { except = null, action = "Make alb
   } catch (e) { toast(e.message, { error: true }); return null; }
 }
 
-/** Pick an album for these photos (or make a new one) and add them. Resolves the album id, or null. */
-export async function addToAlbumDialog(ids) {
+/**
+ * Pick an album for these photos (or make a new one) and add them. Resolves the album id, or null. `quiet`: no toast,
+ * and it resolves the album ({ id, name, made }) for the caller to say what happened (the save pill, with Undo).
+ */
+export async function addToAlbumDialog(ids, { quiet = false } = {}) {
   const a = await pickAlbumDialog(`Add ${ids.length === 1 ? "this photo" : `${ids.length} photos`} to an album`);
   if (!a) return null;
   try {
     await api(`/api/albums/${a.id}/photos`, { method: "POST", body: { add: ids } });
-    toast(a.made ? `Made the album “${a.name}”` : `Added to ${a.name}`);
+    if (!quiet) toast(a.made ? `Made the album “${a.name}”` : `Added to ${a.name}`);
     loadCollections().catch(() => {});
-    return a.id;
+    return quiet ? a : a.id;
   } catch (e) { toast(e.message, { error: true }); return null; }
 }
 
