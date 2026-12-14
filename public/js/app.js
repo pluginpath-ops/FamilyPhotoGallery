@@ -259,7 +259,7 @@ function renderPhotosView(params) {
     h("button.tool", { type: "button", onclick: () => grid.setSelecting(!grid.selecting), title: "Select photos" }, icon("select"), "Select"));
   const needs = (params.get("needs") || params.get("asked") === "open") && !state.me.viewer ? h("div.callout.needs-callout",
     h("div", h("strong", "Can you help?"), params.get("needs")
-      ? " Someone has asked about the first ones (❓). The rest are missing a date or the people in them. Even a guess like “early 60s” helps. Tap a photo to fill it in."
+      ? " Someone has asked about the first ones (marked with a question mark). The rest are missing a date or the people in them. Even a guess like “early 60s” helps. Tap a photo to fill it in."
       : " Someone has asked about these. Tap a photo to see the question and fill it in. Even a guess helps."),
     h("button", { type: "button", onclick: () => later.people().then((m) => m.leaderboardDialog()) }, "🏆 Leaderboard")) : null;
   const container = h("div.grid-wrap");
@@ -288,16 +288,16 @@ const isAskedView = (params) => !!(params.get("needs") || params.get("asked"));
 
 function renderChips(params) {
   const chips = [];
-  const chip = (label, key, value) => chips.push(h("span.fchip", label, h("button", { type: "button", "aria-label": "Remove filter",
-    onclick: () => setParams({ [key]: value === undefined ? null : params.getAll(key).filter((x) => x !== value) }) }, "×")));
+  const chip = (label, key, value, ico) => chips.push(h("span.fchip", ico ? icon(ico) : null, label, h("button", { type: "button", "aria-label": "Remove filter",
+    onclick: () => setParams({ [key]: value === undefined ? null : params.getAll(key).filter((x) => x !== value) }) }, icon("close"))));
   if (params.get("q")) chip(`“${params.get("q")}”`, "q");
-  if (params.get("newer")) chip("✨ New since your last visit", "newer");
-  if (params.get("near")) chip(`⏱ Uploaded around the same time as #${params.get("near")}`, "near");
-  if (params.get("dnear")) chip(`📅 Taken around the same time as #${params.get("dnear")}`, "dnear");
-  if (params.get("when")) chip(`📅 ${parseWhen(params.get("when"))?.label || params.get("when")}`, "when");
+  if (params.get("newer")) chip("New since your last visit", "newer", undefined, "sparkle");
+  if (params.get("near")) chip(`Uploaded around the same time as #${params.get("near")}`, "near", undefined, "clock");
+  if (params.get("dnear")) chip(`Taken around the same time as #${params.get("dnear")}`, "dnear", undefined, "calendar");
+  if (params.get("when")) chip(parseWhen(params.get("when"))?.label || params.get("when"), "when", undefined, "calendar");
   const persons = params.getAll("person");
   const any = params.get("pmode") === "any";
-  persons.forEach((id, i) => chip(`${i ? (any ? "or " : "+ ") : "👤 "}${personName(Number(id))}`, "person", id));
+  persons.forEach((id, i) => chip(`${i ? (any ? "or " : "+ ") : ""}${personName(Number(id))}`, "person", id, i ? null : "face"));
   // A branch of the family (a rule the server works out): its own chip each, and "Including partners".
   for (const k of BRANCHES) for (const id of params.getAll(PARAM[k])) chip(branchLabel({ k, of: Number(id) }, personName), PARAM[k], id);
   const ruled = BRANCHES.some((k) => params.get(PARAM[k]));
@@ -315,25 +315,25 @@ function renderChips(params) {
     if (!(await (await later.people()).editPerson(one))) return;
     if (state.people.some((p) => p.id === one.id)) renderChips(route().params); else setParams({ person: null, pmode: null });
   } }, "Edit person"));
-  for (const g of params.getAll("group")) chip(`👥 ${groupName(g)}`, "group", g);
+  for (const g of params.getAll("group")) chip(groupName(g), "group", g, "people");
   if (params.get("album")) {
     const a = state.collections.albums.find((x) => x.id === Number(params.get("album")));
-    chip(`📒 ${albumName(params.get("album"))}`, "album");
+    chip(albumName(params.get("album")), "album", undefined, "album");
     if (a && !state.me.viewer) chips.push(h("button.fchip.add-chip", { type: "button", onclick: async () => { const r = await editAlbumDialog(a); if (r === "deleted") setParams({ album: null }); else if (r) renderChips(route().params); } }, "Edit album"));
   }
-  if (params.get("starred") === "me") chip("★ My stars", "starred");
-  if (params.get("starred") === "any") chip("★ Starred by anyone", "starred");
-  if (params.get("uploaded") === "me") chip("📤 Uploaded by me", "uploaded");
-  if (params.get("down") === "any") chip("👎 Voted down", "down");
-  if (params.get("down") === "me") chip("👎 My thumbs down", "down");
+  if (params.get("starred") === "me") chip("My stars", "starred", undefined, "star");
+  if (params.get("starred") === "any") chip("Starred by anyone", "starred", undefined, "star");
+  if (params.get("uploaded") === "me") chip("Uploaded by me", "uploaded", undefined, "upload");
+  if (params.get("down") === "any") chip("Voted down", "down", undefined, "down");
+  if (params.get("down") === "me") chip("My thumbs down", "down", undefined, "down");
   if (params.get("down") === "hide") chip("Hiding thumbs down", "down");
-  if (params.get("requests") === "open") chip("🛠 Better copy or original asked for", "requests");
-  if (params.get("asked") === "open") chip("❓ Questions", "asked");
-  if (params.get("asked") === "answered") chip("✅ Your questions, answered", "asked");
-  if (params.get("with") === "people") chip("👥 With people", "with");
+  if (params.get("requests") === "open") chip("Better copy or original asked for", "requests", undefined, "wrench");
+  if (params.get("asked") === "open") chip("Questions", "asked", undefined, "help");
+  if (params.get("asked") === "answered") chip("Your questions, answered", "asked", undefined, "check");
+  if (params.get("with") === "people") chip("With people", "with", undefined, "people");
   if (params.get("with") === "nobody") chip("No people named", "with");
-  if (params.get("added")) chip(`⏱ ${sinceLabel(params.get("added"))}`, "added");
-  if (params.get("place")) chip(`📍 ${params.get("place")}`, "place");
+  if (params.get("added")) chip(sinceLabel(params.get("added")), "added", undefined, "clock");
+  if (params.get("place")) chip(params.get("place"), "place", undefined, "pin");
   if (params.get("tag")) chip(`# ${params.get("tag")}`, "tag");
   if (params.get("decade")) chip(`${params.get("decade")}s`, "decade");
   if (params.get("needs")) chip("Needs info", "needs");
@@ -343,20 +343,20 @@ function renderChips(params) {
   const since = newSince();
   if (!chips.length && state.facets.latest_id > since) {
     const n = isUnfiltered(params) && listRows.length ? listRows.filter((r) => r[R.id] > since).length : 0;
-    chips.push(h("a.fchip.suggest-chip.new-chip", { href: `#/?newer=${since}` }, `✨ ${n ? `${n} new` : "New photos"} since your last visit`));
+    chips.push(h("a.fchip.suggest-chip.new-chip", { href: `#/?newer=${since}` }, icon("sparkle"), `${n ? `${n} new` : "New photos"} since your last visit`));
   }
   if (!chips.filter((c) => !c.classList.contains("new-chip")).length && state.facets.total && !state.me.viewer) {
     const needsN = state.facets.needs || 0;
-    if (state.facets.questions) chips.push(h("a.fchip.suggest-chip", { href: "#/?asked=open" }, `❓ ${state.facets.questions} question${state.facets.questions === 1 ? "" : "s"}`));
+    if (state.facets.questions) chips.push(h("a.fchip.suggest-chip", { href: "#/?asked=open" }, icon("help"), `${state.facets.questions} question${state.facets.questions === 1 ? "" : "s"}`));
     if (needsN) chips.push(h("a.fchip.suggest-chip", { href: "#/?needs=1" }, `${needsN} need info`));
     chips.push(h("a.fchip.suggest-chip", { href: "#/?added=edit" }, "New since your last edits"));
-    if (state.facets.downs && (state.me.is_admin || state.me.can_upload)) chips.push(h("a.fchip.suggest-chip", { href: "#/?down=any" }, `👎 ${state.facets.downs} voted down`));
-    if (state.facets.requests && (state.me.is_admin || state.me.can_upload)) chips.push(h("a.fchip.suggest-chip", { href: "#/admin/requests" }, `🛠 ${state.facets.requests} request${state.facets.requests === 1 ? "" : "s"}`));
+    if (state.facets.downs && (state.me.is_admin || state.me.can_upload)) chips.push(h("a.fchip.suggest-chip", { href: "#/?down=any" }, icon("down"), `${state.facets.downs} voted down`));
+    if (state.facets.requests && (state.me.is_admin || state.me.can_upload)) chips.push(h("a.fchip.suggest-chip", { href: "#/admin/requests" }, icon("wrench"), `${state.facets.requests} request${state.facets.requests === 1 ? "" : "s"}`));
   }
   // Your questions that someone answered: first, until you've looked at each (so you can ask again if it isn't right).
   const answered = state.me.answered || 0;
   if (answered && params.get("asked") !== "answered") chips.unshift(h("a.fchip.suggest-chip.answered-chip", { href: "#/?asked=answered" },
-    `✅ ${answered === 1 ? "One of your questions was" : `${answered} of your questions were`} answered`));
+    icon("check"), `${answered === 1 ? "One of your questions was" : `${answered} of your questions were`} answered`));
   clear(chipsBar, chips);
   chipsBar.hidden = !chips.length;
 }

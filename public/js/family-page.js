@@ -3,7 +3,7 @@
 // zooms, and shows the selected person beside the drawing.
 import { wantsPicture } from "./lib/avatars.js";
 import { state, loadPeople, loadFamily, loadCollections, api, imgUrl, personName } from "./api.js";
-import { h, clear, toast } from "./ui.js";
+import { h, clear, toast, icon } from "./ui.js";
 import { indexLinks, parentsOf, childrenOf, partnersOf, siblingsOf, lifeDate, lifeYear } from "./lib/family.js";
 import { focusLayout, overview, treeDots, partnersInOrder, CW, CH } from "./lib/tree.js";
 import { editFamilyDialog } from "./family-edit.js";
@@ -420,7 +420,7 @@ export async function renderFamilyPage(view) {
     if (!empty) countOf(q).then((r) => { if (countEl.isConnected && r) countEl.textContent = plural(r.n, "photo"); else if (countEl.isConnected) countEl.textContent = ""; });
     const anchor = pick.anchor && people.has(pick.anchor) ? pick.anchor : null;
     const has = (k) => ({ descendants: childrenOf(ix, anchor).length, ancestors: parentsOf(ix, anchor).length, siblings: siblingsOf(ix, anchor).full.length + siblingsOf(ix, anchor).half.length, tree: 1 })[k];
-    const chip = (label, onx) => h("span.fchip", label, h("button", { type: "button", "aria-label": `Remove ${label}`, onclick: onx }, "×"));
+    const chip = (label, onx) => h("span.fchip", label, h("button", { type: "button", "aria-label": `Remove ${label}`, onclick: onx }, icon("close")));
     const groups = state.collections?.groups || [];
     clear(side, h("div.select-panel",
       h("div.pk-top",

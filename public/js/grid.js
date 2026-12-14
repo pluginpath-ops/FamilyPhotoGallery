@@ -1,6 +1,6 @@
 // Justified photo grid with sections (decades or upload days), lazy tiles and multi-select.
 import { askedLabel } from "./lib/questions.js";
-import { h, clear } from "./ui.js";
+import { h, clear, icon } from "./ui.js";
 import { thumbUrl } from "./api.js";
 import { decadeOf } from "./lib/dates.js";
 import { shuffleSeed } from "./news.js";
@@ -138,7 +138,7 @@ export class Grid {
     const out = [];
     let cur = null;
     for (const r of this.rows) {
-      const s = this.askedFirst && r[R.asked] ? { key: "asked", label: "❓ Questions" } : sectionOf(r, this.sort, this.batches);
+      const s = this.askedFirst && r[R.asked] ? { key: "asked", label: "Questions", icon: "help" } : sectionOf(r, this.sort, this.batches);
       if (!cur || cur.key !== s.key) { cur = { ...s, rows: [] }; out.push(cur); }
       cur.rows.push(r);
     }
@@ -171,7 +171,7 @@ export class Grid {
     return sec.label === null
       ? h("div.sec-head", { "data-key": sec.key }, h("span.spacer"), h("button.link", { type: "button", onclick: () => this.selectAll(sec.rows) }, "Select all"))
       : h(`${this.sort === "upload" || this.sort === "added" ? "div.sec-head.upload-div" : "div.sec-head"}${first ? ".first" : ""}`, { "data-key": sec.key },
-        h("h2", sec.label), h("span.count", `${sec.rows.length}`),
+        h("h2", sec.icon ? icon(sec.icon) : null, sec.label), h("span.count", `${sec.rows.length}`),
         this.selecting ? h("button.link", { type: "button", onclick: () => this.selectAll(sec.rows) }, "Select all") : null);
   }
 
@@ -283,11 +283,11 @@ export class Grid {
     },
       h("img", { src: thumbUrl(r[R.hash]), loading: "lazy", decoding: "async", alt: "", draggable: false }),
       flags & 1 ? h("span.badge.prov", { title: "Has suggested (unconfirmed) info" }) : null,
-      flags & 2 ? h("span.badge.del", { title: "Flagged for deletion" }, "🗑") : null,
-      flags & 8 || flags & 16 || flags & 32 ? h("span.badge.votes", flags & 8 ? h("span.star", { title: "Starred" }, "★") : null, flags & 16 ? h("span.down", { title: "Someone voted this down" }, "👎") : null,
-        flags & 32 ? h("span.req", { title: "Someone asked for a better copy, or for the original to be kept" }, "🛠") : null) : null,
-      // What's been asked about: spelled out in the questions lists, just a ❓ elsewhere.
-      r[R.asked] ? (this.askedFirst ? h("span.q-pill", `❓ ${askedLabel(r[R.asked])}`) : h("span.badge.q-badge", { title: `Someone asked: ${askedLabel(r[R.asked])}` }, "❓")) : null,
+      flags & 2 ? h("span.badge.del", { title: "Flagged for deletion" }, icon("trash")) : null,
+      flags & 8 || flags & 16 || flags & 32 ? h("span.badge.votes", flags & 8 ? h("span.star", { title: "Starred" }, icon("star")) : null, flags & 16 ? h("span.down", { title: "Someone voted this down" }, icon("down")) : null,
+        flags & 32 ? h("span.req", { title: "Someone asked for a better copy, or for the original to be kept" }, icon("wrench")) : null) : null,
+      // What's been asked about: spelled out in the questions lists, just a question mark elsewhere.
+      r[R.asked] ? (this.askedFirst ? h("span.q-pill", icon("help"), askedLabel(r[R.asked])) : h("span.badge.q-badge", { title: `Someone asked: ${askedLabel(r[R.asked])}` }, icon("help"))) : null,
       h("span.check"));
     let timer = null, longPressed = false;
     t.addEventListener("pointerdown", (e) => {
