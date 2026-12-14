@@ -388,12 +388,12 @@ export class Lightbox {
     const p = applyPending(this.photo, pendingFor(this.photo.id), personName);
     const when = p.date_from ? (p.date_text || formatRange(p.date_from, p.date_to)) : null;
     const editable = !state.me?.viewer;
-    // Details someone asked about are marked ❓ here too.
+    // Details someone asked about are marked with a question mark here too.
     const asked = new Set((p.questions || []).filter((q) => q.state === "open").map((q) => q.field));
     const Q = { date_text: "date", people: "people", place: "place" };
     const fact = (key, value, prompt) => value
-      ? h(`button.lb-fact${key === "date_text" ? ".when" : ""}${asked.has(Q[key]) ? ".asked" : ""}`, { type: "button", onclick: () => this.editField(key) }, asked.has(Q[key]) ? "❓ " : null, value)
-      : editable ? h(`button.lb-fact.empty${asked.has(Q[key]) ? ".asked" : ""}`, { type: "button", onclick: () => this.editField(key) }, asked.has(Q[key]) ? `❓ ${prompt}` : `+ ${prompt}`) : null;
+      ? h(`button.lb-fact${key === "date_text" ? ".when" : ""}${asked.has(Q[key]) ? ".asked" : ""}`, { type: "button", onclick: () => this.editField(key) }, asked.has(Q[key]) ? icon("help") : null, value)
+      : editable ? h(`button.lb-fact.empty${asked.has(Q[key]) ? ".asked" : ""}`, { type: "button", onclick: () => this.editField(key) }, asked.has(Q[key]) ? [icon("help"), prompt] : `+ ${prompt}`) : null;
     // On phones the Edit button sits right after the prompts (the one in the top bar is hidden there). If the
     // prompts don't fit on one line they scroll sideways, so the bar never grows taller.
     clear(this.caption,

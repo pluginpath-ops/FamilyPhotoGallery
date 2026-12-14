@@ -26,10 +26,10 @@ test("at most one ask every 5 minutes", () => {
   assert.equal(shouldPing({ ...base, last: base.now - 300_000 }), true);
 });
 
-test("the page's waiting sum includes link requests and points at the Alerts section of Site settings", () => {
+test("the page's waiting sum includes link requests and points at Alerts & email", () => {
   const w = withTotal({ links: 2, flagged: 1 });
   assert.deepEqual(w, { access: 0, untrusted: 0, links: 2, flagged: 1, total: 3, tab: "settings" });
-  assert.equal(waitingHref(w), "#/admin/settings?open=alerts");
+  assert.equal(waitingHref(w), "#/admin/alerts");
   assert.equal(withTotal({ access: 1, links: 2 }).tab, "access");
   assert.equal(withTotal({ flagged: 1 }).tab, "tools");
 });

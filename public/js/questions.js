@@ -38,7 +38,7 @@ export function askable(el, photo, key, onChange) {
       h("span.muted", open.length > 1 ? `${who(q)} asked ${timeAgo(q.created_at)}` : `Asked ${timeAgo(q.created_at)}`),
       q.mine || canRemoveAny() ? h("button.link", { type: "button", onclick: () => withdraw(q, onChange) }, q.mine ? "Take back" : "Remove") : null)),
     ...answered.map((q) => h("div.q-note.answered",
-      h("span", h("strong", "✅ "), `Your question was answered by ${q.answered_by || "someone"}`, h("small.muted", ` · ${timeAgo(q.answered_at)}`)),
+      h("span", h("strong.q-ico.ok", icon("check")), `Your question was answered by ${q.answered_by || "someone"}`, h("small.muted", ` · ${timeAgo(q.answered_at)}`)),
       q.note ? h("q", q.note) : null,
       open.some((o) => o.mine) ? null : h("button.link", { type: "button", onclick: async () => { if (await askDialog(photo, [key], q.note)) onChange(); } }, "Not right? Ask again"))),
   ];
