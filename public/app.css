@@ -1240,6 +1240,18 @@ nav.bottom .nav-count { right: calc(50% - 1.625rem); top: 0.0625rem; }
 .sync-members .who { min-width: 0; overflow-wrap: anywhere; }
 .sync-row { display: flex; gap: 0.5rem; flex-wrap: wrap; }
 .sync-row input { flex: 1 1 11rem; min-width: 0; }
+/* Alerts → who you follow: three sections of one shape (a label, the choice, Add), told apart by a rule */
+.follow-add { display: grid; gap: var(--s2); margin-top: var(--s4); padding-top: var(--s4); border-top: 1px solid var(--line); }
+.follow-add h4.lbl, .follow-add p { margin: 0; }
+.follow-row { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: flex-end; }
+.follow-field { display: grid; gap: var(--s1); flex: 1 1 12rem; min-width: 0; }
+.follow-field select { width: 100%; min-height: var(--control-h); }
+.follow-row > select { flex: 1 1 12rem; min-width: 0; min-height: var(--control-h); }
+.follow-row button { min-height: var(--control-h); min-width: 5rem; }
+.follow-full { margin: var(--s3) 0 0; padding: var(--s2) var(--s3); border-radius: var(--r-sm); background: var(--attention-tint); color: var(--attention-on-tint); }
+.follow-card .chip button { position: relative; }
+@media (pointer: coarse) { .follow-card .chip button::after { content: ""; position: absolute; inset: -8px -6px; } } /* a 44 px tall tap area */
+@media (max-width: 600px) { .follow-row > select, .follow-row button, .follow-field { flex: 1 1 100%; } }
 .sync-code { font: 700 2.25rem/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.12em; text-align: center; padding: 0.75rem 0.5rem; background: var(--bg-3); border-radius: var(--r); user-select: all; overflow-wrap: anywhere; }
 .sync-code-input { text-transform: uppercase; letter-spacing: 0.08em; }
 .card.sync-forced { border-color: var(--action-line); }

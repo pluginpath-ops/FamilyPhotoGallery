@@ -3,6 +3,13 @@
 // messages link to (#/alerts/confirm, #/alerts/never and #/alerts/unsub), which work without signing in.
 import { api, state, loadPeople, loadCollections } from "./api.js";
 import { h, clear, toast, confirmDialog, dialog, timeAgo, icon } from "./ui.js";
+import { createSerial, createGuard, createSaveQueue } from "./lib/savequeue.js";
+
+// Everything this page sends goes one request at a time, in order; the page redraws from the newest answer only; and the switches
+// remember what was last chosen, so a redraw that started before a save finished never shows an older value.
+const serial = createSerial();
+const drawGuard = createGuard();
+const prefQueue = createSaveQueue({ send: (body) => serial.run(() => api("/api/alerts/prefs", { method: "POST", body })) });
 
 const junkNote = (sender) => h("div.junk-note", { role: "note" },
   h("strong", "Check your junk folder."),
@@ -19,10 +26,13 @@ export async function drawAlerts(body) {
 
 async function draw(body) {
   if (!body.isConnected) return;
+  const ticket = drawGuard.next();
   let a;
-  try { a = await api("/api/alerts"); await Promise.all([loadPeople(), loadCollections()]); } catch (e) { clear(body, h("p.error", e.message)); return; }
+  try { a = await api("/api/alerts"); await Promise.all([loadPeople(), loadCollections()]); } catch (e) { if (drawGuard.isCurrent(ticket)) clear(body, h("p.error", e.message)); return; }
+  if (!drawGuard.isCurrent(ticket) || !body.isConnected) return; // a newer draw is on its way: this answer may be older than a change
+  if (a.prefs) Object.assign(a.prefs, prefQueue.intent()); // switches chosen a moment ago, whose save may not show in this answer yet
   const again = () => draw(body);
-  const run = async (fn, done) => { try { await fn(); if (done) toast(done); again(); } catch (e) { toast(e.message, { error: true }); } };
+  const run = (fn, done) => serial.run(async () => { try { await fn(); if (done) toast(done); again(); } catch (e) { toast(e.message, { error: true }); } });
   clear(body,
     h("section.card.not-newsletter", h("h2", "This isn't a newsletter."),
       h("p", "Everything is off until you turn it on, and an email address is optional. Your address is kept encrypted and used only to send messages you chose and to check it's you when you add another device. Nobody can see it: not other family, and not the admin. You can delete it any time.")),
@@ -51,19 +61,42 @@ function whatCard(a, run) {
   const confirmed = a.email.state === "confirmed";
   if (!a.available) return h("section.card", h("h2", "What you'll hear about"), h("p.muted", "Not available on this site right now."));
   if (!confirmed) return h("section.card", h("h2", "What you'll hear about"), h("p.muted", "Add and confirm your email first. Nothing is sent until you choose something here."));
-  const save = (body) => run(() => api("/api/alerts/prefs", { method: "POST", body }));
-  const rows = SWITCHES.filter(([, , , g]) => g !== "admin" || p.is_admin).map(([key, title, line, g]) =>
-    h("label.switch-row", h("input", { type: "checkbox", checked: !!p[key], disabled: !p.email_on || (g === "me" && !p.me), onchange: (e) => save({ [key]: e.target.checked }) }),
-      h("span", h("strong", title), h("small.muted", line), g === "me" && !p.me ? h("small.muted", "Choose who you are below first.") : null)));
-  const any = SWITCHES.some(([k]) => p[k]);
-  return h("section.card", h("h2", "What you'll hear about"),
-    h("label.switch-row", h("input", { type: "checkbox", checked: !!p.email_on, onchange: (e) => save({ email_on: e.target.checked }) }), h("span", h("strong", "Email"), h("small.muted", "The master switch. Off means nothing is emailed, and your choices below are kept."))),
-    ...rows,
-    p.email_on && !any ? h("p.muted", "Nothing selected yet: you won't get anything until you choose.") : null,
-    h("p.muted", `After a message you get no more until you visit again, or ${p.debounce_days || 7} days pass.`),
-    h("button", { type: "button", disabled: !p.email_on, onclick: async () => {
-      try { await api("/api/alerts/test", { method: "POST" }); toast("Test sent. Check your inbox, and your junk folder."); } catch (e) { toast(e.message, { error: true }); }
-    } }, "Send me a test"));
+  const note = h("p.muted.save-note", { role: "status" });
+  const inputs = [];
+  const sw = (key, title, line, g) => {
+    const input = h("input", { type: "checkbox", checked: !!p[key], onchange: () => { p[key] = input.checked; prefQueue.set(key, input.checked, !input.checked); show(); } });
+    inputs.push({ key, g, input });
+    return h("label.switch-row", input, h("span", h("strong", title), h("small.muted", line), g === "me" && !p.me ? h("small.muted", "Choose who you are below first.") : null));
+  };
+  const master = sw("email_on", "Email", "The master switch. Off means nothing is emailed, and your choices below are kept.");
+  const rows = SWITCHES.filter(([, , , g]) => g !== "admin" || p.is_admin).map(([key, title, line, g]) => sw(key, title, line, g));
+  const none = h("p.muted", "Nothing selected yet: you won't get anything until you choose.");
+  const test = h("button", { type: "button", onclick: async () => {
+    try { await api("/api/alerts/test", { method: "POST" }); toast("Test sent. Check your inbox, and your junk folder."); } catch (e) { toast(e.message, { error: true }); }
+  } }, "Send me a test");
+  // Only the switches change on screen: no redraw, so nothing else on the page moves or is re-read while you click.
+  function show() {
+    for (const { key, g, input } of inputs) {
+      input.checked = !!p[key];
+      if (key !== "email_on") input.disabled = !p.email_on || (g === "me" && !p.me);
+    }
+    none.hidden = !(p.email_on && !SWITCHES.some(([k]) => p[k]));
+    test.disabled = !p.email_on;
+  }
+  let quiet;
+  prefQueue.subscribe((ev) => {
+    clearTimeout(quiet);
+    if (ev.type === "saving") note.textContent = "Saving…";
+    else if (ev.type === "saved") { note.textContent = "Saved"; quiet = setTimeout(() => { note.textContent = ""; }, 2500); }
+    else {
+      Object.assign(p, ev.reverted); show();
+      note.textContent = "";
+      toast(ev.error?.message || "That didn't save.", { error: true });
+    }
+  });
+  show();
+  return h("section.card", h("h2", "What you'll hear about"), master, ...rows, note, none,
+    h("p.muted", `After a message you get no more until you visit again, or ${p.debounce_days || 7} days pass.`), test);
 }
 
 const sortedPeople = () => [...state.people].sort((x, y) => x.name.localeCompare(y.name));
@@ -97,22 +130,35 @@ function aboutCard(a, run) {
 
   const chips = (p.follows || []).map((f) => h("li.chip", h("span", f.label), " ",
     h("button.link", { type: "button", "aria-label": `Stop following ${f.label}`, onclick: () => post("/api/alerts/follows", { remove: f.id }) }, icon("close"))));
-  const person = pick("Add a person…", personOptions());
-  person.addEventListener("change", () => person.value && post("/api/alerts/follows", { add: { kind: "person", id: Number(person.value) } }));
+  const max = p.max_follows || 20;
+  const full = (p.follows || []).length >= max;
+  // Three ways to follow, one shape: a label, the choice, and an Add button. Nothing is added until Add is pressed.
+  const adder = (title, hint, controls, add, ready, shown = controls) => {
+    const btn = h("button.primary", { type: "button", disabled: true }, "Add");
+    const sync = () => { btn.disabled = full || !ready(); };
+    controls.forEach((c) => { c.disabled = full; c.addEventListener("change", sync); });
+    btn.addEventListener("click", () => { btn.disabled = true; post("/api/alerts/follows", { add: add() }); });
+    sync();
+    return h("div.follow-add", h("h4.lbl", title), hint ? h("p.muted", hint) : null, h("div.follow-row", ...shown, btn));
+  };
+  const person = pick("Choose a person…", personOptions());
   const groups = state.collections.groups || [];
-  const group = pick("Add a saved group…", groups.map((g) => h("option", { value: g.id }, g.name)));
-  group.addEventListener("change", () => group.value && post("/api/alerts/follows", { add: { kind: "group", id: Number(group.value) } }));
-  const branch = pick("Add a branch…", personOptions());
-  const kind = h("select", { "aria-label": "Which part of the family" }, [["descendants", "and descendants"], ["tree", "and their whole family"], ["siblings", "and brothers and sisters"], ["ancestors", "and ancestors"]].map(([v, t]) => h("option", { value: v }, t)));
-  branch.addEventListener("change", () => branch.value && post("/api/alerts/follows", { add: { kind: "rule", rule: { branches: [{ k: kind.value, of: Number(branch.value) }] } } }));
-  return h("section.card", h("h2", "About you and who you follow"),
+  const group = pick("Choose a saved group…", groups.map((g) => h("option", { value: g.id }, g.name)));
+  const base = pick("Choose a person…", personOptions());
+  base.setAttribute("aria-label", "Person to base the lineage on");
+  const kind = h("select", { "aria-label": "Branches to follow" }, [["descendants", "Descendants"], ["tree", "Whole family"], ["siblings", "Brothers and sisters"], ["ancestors", "Ancestors"]].map(([v, t]) => h("option", { value: v }, t)));
+  return h("section.card.follow-card", h("h2", "About you and who you follow"),
     h("label.field", h("span.lbl", "This is me"), me),
     h("p.muted", "Needed for “I'm newly tagged” and “photos I'm in”. Only you see this choice."),
     h("h3", "Who you follow"),
     chips.length ? h("ul.chips", chips) : h("p.muted", "No one yet. “Someone I follow is tagged” stays quiet until you add someone."),
-    h("div.sync-row", person, group),
-    h("div.sync-row", kind, branch),
-    h("p.muted", `A group follows the people in it now and later: “and descendants” includes children added to the family tree afterwards. Up to ${p.max_follows || 20}.`));
+    full ? h("p.follow-full", { role: "status" }, `You're following ${max} already, which is the most. Stop following someone above to add another.`) : null,
+    adder("Add a person", null, [person], () => ({ kind: "person", id: Number(person.value) }), () => !!person.value),
+    adder("Add a saved group", groups.length ? null : "There are no saved groups yet. People → Select can save one.", [group], () => ({ kind: "group", id: Number(group.value) }), () => !!group.value),
+    adder("Add a lineage", "Pick a person, then which of their relatives to follow. For example “Jill” and “Descendants” follows Jill and her descendants.", [base, kind],
+      () => ({ kind: "rule", rule: { branches: [{ k: kind.value, of: Number(base.value) }] } }), () => !!base.value,
+      [h("label.follow-field", h("span.lbl", "Person to base on"), base), h("label.follow-field", h("span.lbl", "Branches to follow"), kind)]),
+    h("p.muted", `A lineage follows those people now and later: children added to the family tree afterwards are included. You can follow up to ${max}.`));
 }
 
 function emailCard(a, run, again) {

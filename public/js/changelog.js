@@ -2,6 +2,14 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 51, date: "2026-12-14", title: "Alerts: who you follow is easier to follow",
+    items: [
+      "On the Alerts page, “Who you follow” now has three clearly separate parts: Add a person, Add a saved group, and Add a lineage. Each has its own Add button, and nothing is added until you press it.",
+      "A lineage is a person plus which of their relatives to follow (Descendants, Whole family, Brothers and sisters or Ancestors), picked side by side. It follows them now and later, so children added to the family tree are included. When you are following the most allowed, the page says so instead of silently refusing.",
+      "The switches under “What you'll hear about” no longer flicker or un-tick themselves when you click several quickly. They save in order, a small “Saving… / Saved” note shows, and a switch that couldn't be saved goes back with a message.",
+    ],
+  },
+  {
     id: 50, date: "2026-12-14", title: "The “Saving…” note is easier to see",
     items: [
       "While you edit a photo's details, the note that says your changes are being saved (with Undo and Save now) is now bigger and coloured, and sits at the top of the details instead of the bottom. On a phone it takes two lines where “Details” is. After saving it turns green and says Saved, with Undo for a few seconds.",
