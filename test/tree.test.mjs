@@ -156,3 +156,19 @@ test("family view: lines from the person and partners to their children never cr
       assert.ok(!(vx > x1 + 0.5 && vx < x2 - 0.5 && hy > y1 + 0.5 && hy < y2 - 0.5), `big family with ${big}: vertical at ${vx} (${y1} to ${y2}) crosses ${x1}-${x2} at ${hy}`);
   }
 });
+
+test("focus view: groups of friends and neighbours sit in boxes under the friends, each with a line", async () => {
+  const { focusLayout, GW, GH } = await import("../public/js/lib/tree.js");
+  const ix2 = indexLinks([[1, "friend", 1, 2, null, "neighbor", null, null]]);
+  const f = focusLayout(ix2, 1, { groups: [{ id: 7, title: "The Smiths · neighbours", sub: "3 people", faces: [3, 4, 5, 6, 8, 9] }, { id: 8, title: "Church", sub: "tied to them", faces: [] }] });
+  assert.equal(f.groups.length, 2);
+  const friend = f.cards.find((c) => c.role === "friend");
+  const [a, b] = f.groups;
+  assert.ok(a.y > friend.y + 56, "below the friend");
+  assert.ok(b.y >= a.y + GH, "stacked");
+  assert.equal(a.w, GW);
+  assert.equal(a.faces.length, 5, "at most five faces");
+  assert.equal(f.lines.filter((l) => l.kind === "friend").length, 3);
+  assert.ok(f.box.y + f.box.h >= b.y + GH, "the view includes them");
+  assert.deepEqual(focusLayout(ix2, 1).groups, []);
+});
