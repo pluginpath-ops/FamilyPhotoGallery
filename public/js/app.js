@@ -20,13 +20,15 @@ import { onUploaded } from "./uploadnotify.js";
 // Pages not needed for the first screen load when first opened (the browser fetches each once; see src/assets.js).
 const later = {
   upload: () => import("./upload.js"), people: () => import("./people-page.js"), family: () => import("./family-page.js"),
-  admin: () => import("./admin-page.js"), more: () => import("./more-page.js"), alerts: () => import("./alerts-page.js"), access: () => import("./access.js"),
+  admin: () => import("./admin-page.js"), manage: () => import("./manage-page.js"), more: () => import("./more-page.js"), alerts: () => import("./alerts-page.js"), access: () => import("./access.js"),
 };
 import { shareDialog } from "./share.js";
 import { clearShared } from "./lib/sharing.js";
 import { savedSort, saveSort } from "./lib/sortpref.js";
 import { NONE, withTotal, waitingHref, waitingLabel, waitingTitle } from "./lib/waiting.js";
 import { shouldPing } from "./lib/visits.js";
+import { canManage } from "./lib/manage-tabs.js";
+import { nonAdminRoute } from "./lib/admin-tabs.js";
 import { watchViewport } from "./viewport.js";
 
 const app = $("#app");
@@ -113,12 +115,12 @@ function navLinks(cls) {
     h("a", { href: "#/albums", "data-nav": "albums" }, icon("album"), h("span", "Albums")),
     h("a", { href: "#/?needs=1", "data-nav": "needs" }, icon("help"), h("span", "Needs info")),
     me.can_upload || me.is_admin ? h("a", { href: "#/upload", "data-nav": "upload" }, icon("upload"), h("span", "Upload")) : null,
-    h("a", { href: waitingHref(me.admin_waiting), "data-nav": "admin" }, icon("shield"), h("span", me.is_admin ? "Admin" : "More"), waitingBadge(me.admin_waiting)));
+    h("a", { href: waitingHref(me.admin_waiting), "data-nav": "admin" }, icon("shield"), h("span", "More"), waitingBadge(me.admin_waiting)));
 }
 
 /**
  * What needs the admin (access requests, photos flagged for deletion, browsers waiting for trust), as a count on the
- * Admin button (More on a phone). Tapping goes to the tab holding the most urgent item. Admins only: others never get the data.
+ * More button. Tapping goes to the page holding the most urgent item, else to More. Admins only: others never get the data.
  */
 const waitingBadge = (w) => (w?.total ? h(`b.nav-count${waitingLabel(w).length > 2 ? ".wide" : ""}`, { title: waitingTitle(w) }, waitingLabel(w)) : null);
 function setWaiting(w) {
@@ -352,7 +354,7 @@ function renderChips(params) {
     if (needsN) chips.push(h("a.fchip.suggest-chip", { href: "#/?needs=1" }, `${needsN} need info`));
     chips.push(h("a.fchip.suggest-chip", { href: "#/?added=edit" }, "New since your last edits"));
     if (state.facets.downs && (state.me.is_admin || state.me.can_upload)) chips.push(h("a.fchip.suggest-chip", { href: "#/?down=any" }, icon("down"), `${state.facets.downs} voted down`));
-    if (state.facets.requests && (state.me.is_admin || state.me.can_upload)) chips.push(h("a.fchip.suggest-chip", { href: "#/admin/requests" }, icon("wrench"), `${state.facets.requests} request${state.facets.requests === 1 ? "" : "s"}`));
+    if (state.facets.requests && (state.me.is_admin || state.me.can_upload)) chips.push(h("a.fchip.suggest-chip", { href: "#/manage/requests" }, icon("wrench"), `${state.facets.requests} request${state.facets.requests === 1 ? "" : "s"}`));
   }
   // Your questions that someone answered: first, until you've looked at each (so you can ask again if it isn't right).
   const answered = state.me.answered || 0;
@@ -720,7 +722,7 @@ function openPage(view, load, show) {
   load().then((m) => { if (mine === pageToken && view.isConnected) show(m); },
     () => { if (mine === pageToken && view.isConnected) clear(view, h("div.page", h("h1", "Couldn't load this page"), h("p.muted", "Check the connection and try again."), h("a", { href: "#/" }, "Back to photos"))); });
 }
-/** The part of an admin address after #/admin/ ("", "settings", "tools/trash"): lib/admin-tabs.js says where it goes. */
+/** The part of an admin or manage address after #/admin/ ("", "settings", "trash"): lib/admin-tabs.js and lib/manage-tabs.js say where it goes. */
 const adminPath = (path) => path.split("/").slice(2).filter(Boolean).join("/");
 function onRoute() {
   if (!state.me) return;
@@ -731,7 +733,7 @@ function onRoute() {
   updateDots();
   document.querySelectorAll("[data-nav]").forEach((a) => a.classList.toggle("active",
     (a.dataset.nav === "photos" && path === "/" && !isAskedView(params)) || (a.dataset.nav === "needs" && path === "/" && isAskedView(params)) ||
-    (a.dataset.nav === "admin" && (path === "/devices" || path === "/alerts" || path.startsWith("/more"))) || // My devices lives under More
+    (a.dataset.nav === "admin" && (path === "/devices" || path === "/alerts" || path.startsWith("/more") || path.startsWith("/manage"))) || // My devices and Manage live under More
     (a.dataset.nav !== "photos" && a.dataset.nav !== "needs" && path.startsWith(`/${a.dataset.nav}`))));
   const lq = listQuery(params);
   // Coming back to the gallery from another page: ask once whether the counts, people or albums changed (a 304 if not).
@@ -765,8 +767,12 @@ function onRoute() {
       else if (path === "/upload") openPage(view, later.upload, (m) => m.renderUploadPage(view));
       else if (path === "/devices") more("devices");
       else if (path === "/alerts") more("alerts");
-      else if (path.startsWith("/more")) more(path.split("/")[2] || "you");
-      else if (path.startsWith("/admin") && !state.me.is_admin) more({ dupes: "dupes", "tools/dupes": "dupes", requests: "requests" }[adminPath(path)] || "you");
+      else if (path.startsWith("/more")) more(path.split("/")[2] || ""); // "" is the list
+      else if (path === "/manage" || path.startsWith("/manage/")) { // anyone who can upload; for everyone else there is no Manage
+        if (!canManage(state.me)) { location.replace("#/more"); return; }
+        openPage(view, later.manage, (m) => m.renderManagePage(view, adminPath(path)));
+      }
+      else if (path.startsWith("/admin") && !state.me.is_admin) { location.replace(nonAdminRoute(adminPath(path), params.get("open"), state.me)); return; }
       else if (emailLinkRoute(path)) openPage(view, later.alerts, (m) => m.renderEmailLink(view, path.split("/")[2], params, { signedIn: !state.me.viewer }));
       else if (path.startsWith("/admin")) openPage(view, later.admin, (m) => m.renderAdminPage(view, adminPath(path)));
       else clear(view, h("div.page", h("h1", "Not found"), h("a", { href: "#/" }, "Back to photos")));

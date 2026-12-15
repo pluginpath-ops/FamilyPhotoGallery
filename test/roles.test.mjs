@@ -165,8 +165,8 @@ const ROUTES = [
   R("faces: regroup (save groups)", "POST", "/api/faces/regroup", { n: 1, done: true, groups: [] }, trusted, "trusted"),
 
   // --- 11. export ---
-  // CHANGES in PR 2: the full export (GET) opens to uploaders, file names included, output unchanged.
-  R("export: everything (GET)", "GET", "/api/export", undefined, adminOnly, "admin", { changes: 2 }),
+  // Opened to uploaders in PR 2 (file names included, output unchanged).
+  R("export: everything (GET)", "GET", "/api/export", undefined, uploaders, "uploader"),
   // A selection export is open to everyone, view-only visitors too (it is a VIEW route and has no role check).
   R("export: a selection (POST)", "POST", "/api/export", { ids: [1] }, everyone, null),
 
