@@ -41,7 +41,7 @@ Admin today = 4 sidebar groups, 10 pages (`public/js/lib/admin-tabs.js`). "Serve
 | 8 | Library tools → Phone-size copies: **make** the copies (`/api/mid/todo`, `saveMid`) | `requireUploader` | **Contributor** | Maintenance work that runs in the browser; API already open |
 | 9 | Phone-size copies: **change** edge/quality (`/api/admin/settings` `mid_edge`, `mid_quality`; `/api/mid/sample`) | `requireAdmin` | **Admin** | A site-wide setting that makes every contributor's browser redo every photo's copy (R2 writes, battery, time) |
 | 10 | Library tools → Re-check faces in turned photos (`/api/faces/recheck*`) | `requireUploader` | **Contributor** | Same as finding faces on a photo, in bulk; already client-side compute (matches the "browser-side compute" decision) |
-| 11 | Library tools → Export all metadata (`GET /api/export`) | `requireAdmin` | **Contributor** (owner decision, Q8) | Moves to Manage. Original file names and raw-file links are removed from the contributor's copy (see section 5); the admin keeps the full version |
+| 11 | Library tools → Export all metadata (`GET /api/export`) | `requireAdmin` | **Contributor** (owner decision, Q8) | Moves to Manage. Owner: original file names **do** come through in the export, so the full export is simply opened to uploaders, unchanged |
 | 12 | Library tools → Search index rebuild (`/api/admin/reindex`) | `requireAdmin` | **Admin** | Heavy write loop, only after a backup restore. Nobody else needs it |
 | 13 | Family tree: GEDCOM import, undo import (`/api/admin/family/import/*`, `refs`, `imports`) | `requireAdmin` | **Admin** | Bulk creation of people and links from a file. One typo creates hundreds of rows (undoable, but only by batch) |
 | 14 | Family tree: export | reads `/api/family` (any member) | **Everyone** (already) | Check where the Export button lives; if only on the admin page, give it a place on the Family view too |
@@ -55,7 +55,7 @@ Admin today = 4 sidebar groups, 10 pages (`public/js/lib/admin-tabs.js`). "Serve
 | 22 | Appearance (colours, via `/api/admin/settings`) | `requireAdmin` | **Admin** | Site-wide look |
 | 23 | Admin password form (More → Admin) | n/a | **Everyone** (already) | Only the entry point |
 
-**Result.** Move to the contributor UI: rows 3, 5, 8, 10, 11 and the restore half of 6; move to a trusted contributor: row 15. Row 11 (Export) opens to contributors without the file names. Everything else stays admin, for the reasons in the table.
+**Result.** Move to the contributor UI: rows 3, 5, 8, 10, 11 and the restore half of 6; move to a trusted contributor: row 15. Row 11 (Export) opens to contributors as it is, file names included. Everything else stays admin, for the reasons in the table.
 
 ## 4. Where the contributor functions live
 
@@ -92,7 +92,7 @@ Most of the "move" costs no server change because the API already allows uploade
 | `POST /api/admin/photos/:id/purge` | `requireAdmin` | **No change** |
 | Dupes, requests, mid copies, faces recheck | `requireUploader` | **No change** (add tests that pin it) |
 | `/api/admin/settings` (incl. `mid_*`) | `requireAdmin` | **No change** |
-| `GET /api/export` (full) | `requireAdmin` | Open to uploaders (owner, Q8), but for a non-admin the `original_filename`, `raw_filename`, `scanned_at` and `source` fields are left out (the `%ADMIN%` part of the query in `photos.js`). Admin still gets everything |
+| `GET /api/export` (full) | `requireAdmin` | `requireUploader` (owner, Q8). Output unchanged, original file names included. Selection export (`POST`) already open |
 | Everything in rows 1, 2, 4, 7, 12, 13, 16 to 22 | `requireAdmin` | **No change** |
 
 New helper in `src/auth.js`, next to the others:
@@ -109,7 +109,7 @@ export const requireTrustedUploader = (device) => {
 - *Restore* is low risk: it only un-hides a photo, and it is an edit in the log. Restricting contributors to deleted (not flagged) photos stops an untrusted browser from overriding the admin's review of its own flags, and stops a contributor from "un-doing" a flag the admin hasn't looked at.
 - *Purge stays admin* because it erases R2 objects.
 - *Merge* is the riskiest widening: a mistaken merge hides a person and moves faces, tags and points. Photo-tag moves are revertible edits, but un-hiding the person and un-moving faces is not one click. Mitigation: trusted uploaders only, a confirm dialog naming both people, and the merge is logged. If the owner is uneasy, leave it admin plus warm-up (the plan works either way).
-- *Not widened:* settings, alerts, device control, family import. The full export is widened but cannot reveal file names or raw-file links.
+- *Not widened:* settings, alerts, device control, family import. The full export is widened and includes original file names (owner decision); it is read-only.
 - A blocked or untrusted browser gets nothing new, because the checks are on the device row at request time. Revoking uploads removes Manage access at once.
 - Rate limits: the edit rate limiter already applies to non-warm-up contributors; restore and merge go through `applyPhotoEdits` so they are covered. Nothing new needs a limiter.
 
@@ -165,7 +165,7 @@ Order: 1, 2, 3, then 4 and 5 in either order, 6 last. After 2 the owner already 
 5. **Count badge for contributors?** No.
 6. **"My edits" view?** Later (PR 6 stays parked).
 7. **Phone-size copy settings admin-only?** Yes.
-8. **Export all metadata admin-only?** No. It opens to contributors; my reading is that file names and raw-file links are still left out for non-admins (section 5). *Say so if you want them to see those too.*
+8. **Export all metadata admin-only?** No. Opened to uploaders as it is, original file names included.
 9. **Keep old addresses and API paths for a transition?** No: migrate immediately (section 6).
 10. **Name?** "Manage".
 
