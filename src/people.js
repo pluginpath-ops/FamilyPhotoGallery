@@ -2,6 +2,7 @@ import { HttpError, json, rawJson, body, parseJson, cachedJson, cachedRow, cache
 import { createPerson, applyPersonEdit, applyPhotoEdits, bumpRev, editStatus } from "./edits.js";
 import { requireAdmin } from "./auth.js";
 import { editPersonFamily, moveLinks } from "./family.js";
+import { moveCircles } from "./circles.js";
 import { VERIFIED_NAMES } from "./sync.js";
 
 /** GET /api/people — everyone with photo counts and a cover thumbnail. */
@@ -120,6 +121,7 @@ export async function mergePeople(request, env, device) {
   ]);
   // Their family links move to the kept person as edits, after they're hidden (so their own links no longer count).
   const skipped = await moveLinks(env, device, from, into);
+  await moveCircles(env, device, from, into); // and the groups they're in or tied to
   return json({ remaining: 0, ...(skipped.length ? { skipped } : {}) });
 }
 

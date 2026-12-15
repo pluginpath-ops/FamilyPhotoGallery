@@ -5,6 +5,7 @@ import { api, state, loadPeople, matchPeople, untilDone } from "./api.js";
 import { h, clear, toast, confirmDialog, dialog, timeAgo } from "./ui.js";
 import { decodeGedcom, parseGedcom, nearby, suggestMatches, sourceTag, toGedcom } from "./lib/gedcom.js";
 import { anchorDownload } from "./download.js";
+import { circleFriendRows } from "./lib/circles.js";
 
 const CHUNK = 25, PAGE = 100;
 
@@ -32,7 +33,9 @@ export async function renderFamilyAdmin(body) {
     await loadPeople({ fresh: true });
     const [fam, refs] = await Promise.all([api("/api/family"), api("/api/admin/family/refs")]);
     const extra = new Map(fam.people.map(([id, born, died, sex, inTree]) => [id, { born, died, sex, inTree }]));
-    const linked = new Set(fam.links.flatMap((l) => [l[2], l[3]]));
+    // Groups of friends and neighbours go out as friend links (ASSO), and only that: they aren't imported back.
+    const links = [...fam.links, ...circleFriendRows(fam)];
+    const linked = new Set(links.flatMap((l) => [l[2], l[3]]));
     // A person's id in the tree they came from, so that program can match them again (its _UID: long, not an @id@).
     const uid = new Map(refs.map(([id, ref]) => [id, String(ref).split(":").slice(1).join(":")]).filter(([, r]) => /^[0-9a-f-]{16,}$/i.test(r)));
     const people = state.people
@@ -43,7 +46,7 @@ export async function renderFamilyAdmin(body) {
         born: extra.get(p.id)?.born, died: extra.get(p.id)?.died, sex: extra.get(p.id)?.sex, uid: uid.get(p.id) }));
     if (!people.length) { toast(exportWho.value === "linked" ? "Nobody has family links yet." : "Nobody to export."); return; }
     const title = state.site?.title || "Family Photos";
-    const text = toGedcom({ people, links: fam.links, source: "Family Photo Gallery", title });
+    const text = toGedcom({ people, links, source: "Family Photo Gallery", title });
     const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
     anchorDownload(url, `${title.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").toLowerCase() || "family"}-tree_${new Date().toISOString().slice(0, 10)}.ged`);
     setTimeout(() => URL.revokeObjectURL(url), 60000);
