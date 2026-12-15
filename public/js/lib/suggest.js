@@ -17,9 +17,15 @@ export function surnames(p) {
   return out;
 }
 
-/** Linked to anyone by a parent, partner or child link (a friend link alone doesn't put someone in a tree). */
+/** Linked to anyone by a parent, partner or child link. */
 const inATree = (ix, id) => parentsOf(ix, id).length > 0 || childrenOf(ix, id).length > 0 || partnersOf(ix, id).length > 0;
 const friendsOf = (ix, id) => (ix.friends.get(id) || []).map((x) => x.id);
+/**
+ * Placed: linked to anyone at all. A friend link counts: the family has already said who that person is to them, so
+ * they aren't asked about everyone else they're photographed with (answering "Friend" ends the questions). The same
+ * people as the Map's "Not in a tree yet" pool (tree.js overview).
+ */
+const placed = (ix, id) => inATree(ix, id) || friendsOf(ix, id).length > 0;
 const pairKey = (a, b) => (a < b ? `${a}:${b}` : `${b}:${a}`);
 
 /**
@@ -35,22 +41,21 @@ export function guessFromGap(gap) {
 }
 
 /**
- * Suggestions, best first: [{ id, other, score, together, surname, friend, gap, guess }], one per person not in a tree.
+ * Suggestions, best first: [{ id, other, score, together, surname, gap, guess }], one per person not placed yet.
  *  - people: [{ id, name, aliases }] (everyone visible: state.people)
  *  - info: Map id -> { born, inTree } (from /api/family's people)
  *  - ix: indexLinks(links)
  *  - together: [[a, b, n]] from /api/family/together
  *  - dismissed: [[a, b]] answered "Not related"
- * Candidates are in the tree (not pets or places) with no parent, partner or child link; the other person is anyone
- * else in the tree they aren't linked to. A pair needs MIN_TOGETHER photos together or a shared surname; birth years
- * and a friend in common only rank and word it. A pair shows once, under whichever of the two it scores best for.
+ * Candidates are in the tree (not pets or places) with no link at all, friend links included; the other person is
+ * anyone else in the tree. A pair needs MIN_TOGETHER photos together or a shared surname; birth years only rank and
+ * word it. A pair shows once, under whichever of the two it scores best for.
  */
 export function suggestions({ people, info = new Map(), ix, together = [], dismissed = [] }) {
   const byId = new Map(people.map((p) => [p.id, p]));
   const inTree = (id) => byId.has(id) && info.get(id)?.inTree !== false;
-  const candidate = (id) => inTree(id) && !inATree(ix, id);
+  const candidate = (id) => inTree(id) && !placed(ix, id);
   const no = new Set(dismissed.map(([a, b]) => pairKey(a, b)));
-  const linked = (a, b) => [...parentsOf(ix, a), ...childrenOf(ix, a), ...partnersOf(ix, a), ...friendsOf(ix, a)].includes(b);
   const year = (id) => lifeYear(lifeDate(info.get(id)?.born));
   const names = new Map(people.map((p) => [p.id, surnames(p)]));
 
@@ -68,20 +73,18 @@ export function suggestions({ people, info = new Map(), ix, together = [], dismi
   const best = [];
   for (const [c, set] of others) {
     let top = null;
-    const myFriends = new Set(friendsOf(ix, c));
     for (const o of set) {
       const key = pairKey(c, o);
-      if (no.has(key) || linked(c, o)) continue;
+      if (no.has(key)) continue; // (a candidate has no links, so they can't be linked to o already)
       const n = seen.get(key) || 0;
       const surname = [...names.get(c)].some((s) => names.get(o).has(s));
       if (n < MIN_TOGETHER && !surname) continue;
       const yc = year(c), yo = year(o);
       const gap = yc !== null && yo !== null ? yc - yo : null;
       if (gap !== null && Math.abs(gap) > MAX_GAP) continue;
-      const friend = myFriends.size > 0 && [...parentsOf(ix, o), ...childrenOf(ix, o), ...partnersOf(ix, o), ...friendsOf(ix, o)].some((x) => myFriends.has(x));
       const guess = guessFromGap(gap);
-      const score = 3 * Math.log2(1 + n) + (surname ? 3 : 0) + (friend ? 2 : 0) + (guess ? 1 : 0) + (inATree(ix, o) ? 0.5 : 0);
-      const s = { id: c, other: o, score, together: n, surname, friend, gap, guess };
+      const score = 3 * Math.log2(1 + n) + (surname ? 3 : 0) + (guess ? 1 : 0) + (inATree(ix, o) ? 0.5 : 0);
+      const s = { id: c, other: o, score, together: n, surname, gap, guess };
       if (!top || s.score > top.score || (s.score === top.score && o < top.other)) top = s;
     }
     if (top) best.push(top);
@@ -97,12 +100,11 @@ export function suggestions({ people, info = new Map(), ix, together = [], dismi
   return out;
 }
 
-/** Why it's suggested, in words: ["14 photos together", "same surname", "born 24 years later", "a friend in common"]. */
+/** Why it's suggested, in words: ["14 photos together", "same surname", "born 24 years later"]. */
 export function reasons(s) {
   const out = [];
   if (s.together) out.push(`${s.together} photo${s.together === 1 ? "" : "s"} together`);
   if (s.surname) out.push("same surname");
   if (s.gap !== null && s.gap !== undefined) out.push(s.gap === 0 ? "born the same year" : `born ${Math.abs(s.gap)} year${Math.abs(s.gap) === 1 ? "" : "s"} ${s.gap > 0 ? "later" : "earlier"}`);
-  if (s.friend) out.push("a friend in common");
   return out;
 }

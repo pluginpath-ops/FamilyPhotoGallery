@@ -65,11 +65,11 @@ test("only people in no tree are suggested, to someone they aren't linked to, an
   const all = suggestions({ people, info, ix, together });
   const pairs = all.map((s) => [s.id, s.other]);
   // Clara (in no tree) with Ann: 14 photos, born 26 years later: a child, most likely.
-  assert.deepEqual(all[0], { id: 3, other: 1, score: all[0].score, together: 14, surname: false, friend: false, gap: 26, guess: "child" });
+  assert.deepEqual(all[0], { id: 3, other: 1, score: all[0].score, together: 14, surname: false, gap: 26, guess: "child" });
   assert.deepEqual(reasons(all[0]), ["14 photos together", "born 26 years later"]);
   // Rex is not in the tree (a pet): never a candidate, never the other person.
   assert.ok(!pairs.some((p) => p.includes(5)));
-  // Ann and Bob are linked already; Fay is Ann's friend (linked) and only seen once with Dan: no suggestion for Fay.
+  // Ann and Bob are linked already; Fay is Ann's friend, so placed: no suggestion for Fay.
   assert.ok(!pairs.some(([a, b]) => (a === 1 && b === 2) || (a === 7 && b === 1) || (a === 1 && b === 7)));
   assert.ok(!pairs.some(([a]) => a === 7));
   // Eve has no photos with anyone but shares the Palmer surname: suggested with a Palmer.
@@ -85,15 +85,17 @@ test("only people in no tree are suggested, to someone they aren't linked to, an
   assert.ok(!reversed.some((s) => s.id === 3 && s.other === 1));
 });
 
-test("a friend in common ranks a match higher; a huge age gap drops it", () => {
-  const people = [P(1, "Ann Palmer"), P(2, "Bob Palmer"), P(3, "Cat Jones"), P(4, "Old Jones")];
-  const ix = indexLinks([[1, "partner", 1, 2], [2, "friend", 3, 2]]); // Cat's friend is Bob (Ann's husband); Cat has no tree
-  const info = new Map([[3, { born: "1990" }], [4, { born: "1880" }]]);
-  const all = suggestions({ people, info, ix, together: [[1, 3, 2]] });
-  assert.equal(all[0].id, 3);
-  assert.equal(all[0].other, 1);
-  assert.equal(all[0].friend, true);
-  assert.ok(!all.some((s) => s.id === 3 && s.other === 4), "born 110 years apart: not asked");
+test("someone with a friend link is placed: no more questions about them; a huge age gap drops a pair", () => {
+  const people = [P(1, "Ann Palmer"), P(2, "Bob Palmer"), P(3, "Fay Neighbour"), P(4, "Old Jones"), P(5, "Cat Jones")];
+  const ix = indexLinks([[1, "partner", 1, 2], [2, "friend", 3, 1]]); // Fay is Ann's friend (the answer "Friend")
+  const info = new Map([[5, { born: "1990" }], [4, { born: "1880" }]]);
+  const together = [[1, 3, 20], [2, 3, 12], [3, 5, 4], [4, 5, 3]];
+  const all = suggestions({ people, info, ix, together });
+  assert.ok(!all.some((s) => s.id === 3), "Fay isn't asked about Ann, Bob or anyone else");
+  // Cat (no links) can still be asked about Fay; not about Old Jones, born 110 years before her.
+  const cat = all.find((s) => s.id === 5);
+  assert.equal(cat?.other, 3);
+  assert.ok(!all.some((s) => (s.id === 5 && s.other === 4) || (s.id === 4 && s.other === 5)));
 });
 
 // ---------- the Worker ----------

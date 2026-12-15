@@ -4,7 +4,7 @@ People who are tagged in photos but in no tree yet, shown with a question mark: 
 
 ## Who gets suggested
 
-- **Candidates:** people in the map's "Not in a tree yet" pool: visible (`hidden = 0`), part of the family tree (`in_tree = 1`, so pets and places never show), no parent, partner or child link. A candidate with only friend links still counts (they are not in a tree).
+- **Candidates:** people in the map's "Not in a tree yet" pool: visible (`hidden = 0`), part of the family tree (`in_tree = 1`, so pets and places never show), no link at all. A friend link counts as placed (changed after testing: a neighbour seen in many family photos was otherwise asked about everyone in turn, even after "Friend"). Non-tree groups (friends, neighbours) are planned in `docs/plans/non-tree-relations.md`.
 - **Who they may be related to:** anyone else visible and in the tree, linked or not.
 - **Not suggested:** a pair that was dismissed (either order), a pair already linked in any way, a pair where one is a hidden person. The app has no "deceased person" privacy rule (README, `docs/design.md`); the only person-level rules are `hidden` and `in_tree`, and both are honoured.
 
@@ -15,9 +15,8 @@ People who are tagged in photos but in no tree yet, shown with a question mark: 
 | **Seen together**: photos where both are tagged | `photo_people`, one cached SQL aggregation (below) | main signal: `3·log2(1+n)` | Family turns up in the same photos. Photos with more than 10 people tagged (school classes, reunions) are left out: they say little about any one pair. |
 | **Same surname** (last word of the name, or of any other name in `aliases`, so maiden names count) | `state.people` | +3 | Cheap and often right in a family archive. |
 | **Birth years** (both known) | `state.family.people` | used to say *how* (below); a gap over 90 years drops the pair | Ages decide parent vs partner far better than they decide "related". |
-| **A friend in common**: the candidate's friend is the other person or in their immediate family | `state.family.links` | +2 | The one cluster signal that fits people with no tree: a friend link already ties them to that household. |
 
-A pair needs **at least 2 photos together or the same surname**; birth years and friends only rank and phrase it. Each candidate shows their best match only (the strongest question first), and the list shows the top 12 with **Show more**. Everything is computed in the browser from `/api/family`, `/api/people` and the new `/api/family/together`, in one pass over the pairs (tens of milliseconds for thousands of people).
+A pair needs **at least 2 photos together or the same surname**; birth years only rank and phrase it. Each candidate shows their best match only (the strongest question first), and the list shows the top 12 with **Show more**. Everything is computed in the browser from `/api/family`, `/api/people` and the new `/api/family/together`, in one pass over the pairs (tens of milliseconds for thousands of people).
 
 **How the guess is worded** (never applied, only offered as the first button): partner or sibling if born within 12 years; parent or child if 16 to 55 years apart (older one the parent); otherwise no guess, just "Related?".
 

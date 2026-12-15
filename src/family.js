@@ -204,7 +204,7 @@ const TOGETHER_MAX_PAIRS = 5000;
 
 /**
  * GET /api/family/together — [[a, b, n]] (a < b): pairs of visible people tagged together in at least 2 photos (not in
- * the trash, at most 10 people tagged), where at least one of the two is in no tree (no parent, partner or child link).
+ * the trash, at most 10 people tagged), where at least one of the two has no link at all (a friend link counts: lib/suggest.js).
  * Strongest first, at most 5,000. One aggregation, kept until tags or links change (forgetPhotoLists, applyLinks);
  * dismissals are filtered in the browser from /api/family.
  */
@@ -213,14 +213,14 @@ export async function getTogether(request, env) {
 }
 export async function computeTogether(env) {
   const { results } = await env.DB.prepare(`
-    WITH treed AS (SELECT a AS id FROM relations WHERE live = 1 AND kind != 'friend' UNION SELECT b FROM relations WHERE live = 1 AND kind != 'friend'),
+    WITH placed AS (SELECT a AS id FROM relations WHERE live = 1 UNION SELECT b FROM relations WHERE live = 1),
     small AS (SELECT pp.photo_id FROM photo_people pp JOIN photos p ON p.id = pp.photo_id AND p.deleted_at IS NULL
       GROUP BY pp.photo_id HAVING COUNT(*) BETWEEN 2 AND ?1)
     SELECT x.person_id AS a, y.person_id AS b, COUNT(*) AS n
     FROM small s JOIN photo_people x ON x.photo_id = s.photo_id JOIN photo_people y ON y.photo_id = s.photo_id AND y.person_id > x.person_id
     JOIN people pa ON pa.id = x.person_id AND pa.hidden = 0 AND pa.in_tree = 1
     JOIN people pb ON pb.id = y.person_id AND pb.hidden = 0 AND pb.in_tree = 1
-    WHERE x.person_id NOT IN (SELECT id FROM treed) OR y.person_id NOT IN (SELECT id FROM treed)
+    WHERE x.person_id NOT IN (SELECT id FROM placed) OR y.person_id NOT IN (SELECT id FROM placed)
     GROUP BY x.person_id, y.person_id HAVING COUNT(*) >= 2
     ORDER BY n DESC, a, b LIMIT ?2`).bind(TOGETHER_MAX_TAGGED, TOGETHER_MAX_PAIRS).all();
   return JSON.stringify(results.map((r) => [r.a, r.b, r.n]));

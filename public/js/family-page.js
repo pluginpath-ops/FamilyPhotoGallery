@@ -455,7 +455,7 @@ export async function renderFamilyPage(view) {
       h("div.select-head", h("b", sugg.length ? `${plural(sugg.length, "suggestion")}` : "No suggestions"), h("button.sg-close", { type: "button", onclick: () => setSuggesting(false) }, "Close")),
       undoLine,
       h("p.muted.small", sugg.length
-        ? "People not in a tree yet who may be family: seen together in photos, the same surname, or a friend in common. Nothing changes until you say how."
+        ? "People not in a tree yet who may be family: seen together in photos or the same surname. Nothing changes until you say how."
         : "Everyone tagged together often is either in a tree or answered. New ones show here as photos are tagged."),
       sugg.length ? h("ul.sg-list", sugg.slice(0, max).map(suggestionRow)) : null,
       sugg.length > max ? h("button", { type: "button", onclick: () => { suggMax += 12; drawSide(); } }, `Show more (${sugg.length - max})`) : null));
