@@ -435,9 +435,10 @@ async function duplicates(body, onData) {
       const r = await api(`/api/photos/${other.id}/take-over`, { method: "POST", body: { from: p.id, prefer: "keep" } });
       // An untrusted browser's delete is only a flag for the admin to decide on.
       const gone = state.me.is_admin || state.me.status === "trusted" ? "moved to the trash" : `flagged for deletion (${state.site.admin} decides)`;
-      const undo = () => state.me.is_admin ? api(`/api/admin/photos/${p.id}/restore`, { method: "POST" }) : api(`/api/photos/${p.id}/edit`, { method: "POST", body: { deleted: { value: false } } });
+      // Undo brings a trashed photo back: for the admin and trusted uploaders. An untrusted browser's flag is the admin's to review.
+      const undo = () => api(`/api/photos/${p.id}/restore`, { method: "POST" });
       clear(pair, h("p", `#${p.id} ${gone}${r.edits ? `; its details were copied to #${other.id}` : ""}. `,
-        h("button.link", { type: "button", onclick: async () => { try { await undo(); toast("Restored"); again(); } catch (e) { toast(e.message, { error: true }); } } }, "Undo")));
+        state.me.is_admin || state.me.status === "trusted" ? h("button.link", { type: "button", onclick: async () => { try { await undo(); toast("Restored"); again(); } catch (e) { toast(e.message, { error: true }); } } }, "Undo") : null));
     } catch (e) { toast(e.message, { error: true }); }
   };
   const keep = async (x, pair) => {
@@ -479,7 +480,7 @@ async function trash(body, onData) {
         h("a", { href: `#/?photo=${id}&trash=1` }, h("img", { src: thumbUrl(hash), alt: "", loading: "lazy" })),
         h("small", flags & 4 ? "In trash" : "Flagged"),
         h("div",
-          h("button", { onclick: async () => { await api(`/api/admin/photos/${id}/restore`, { method: "POST" }); toast("Restored"); trash(body, onData); } }, flags & 4 ? "Restore" : "Keep"),
+          h("button", { onclick: async () => { await api(`/api/photos/${id}/restore`, { method: "POST" }); toast("Restored"); trash(body, onData); } }, flags & 4 ? "Restore" : "Keep"),
           flags & 4 ? h("button.danger", {
             onclick: async () => {
               if (!(await confirmDialog("Delete permanently?", "The photo and its files are erased from storage. This can't be undone.", "Delete forever", true))) return;

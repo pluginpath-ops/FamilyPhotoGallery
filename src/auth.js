@@ -255,4 +255,9 @@ export async function loadDevice(env, id) {
 export const requireAdmin = (device) => { if (!device.is_admin) throw new HttpError(403, "Admin only"); };
 export const requireMember = (device) => { if (device.viewer) throw new HttpError(403, "View only. Sign in with the family password to make changes."); };
 export const requireUploader = (device) => { if (!device.is_admin && !device.can_upload) throw new HttpError(403, "This browser isn't allowed to upload. Ask the admin."); };
+/** A trusted contributor: can upload AND the admin has not made their edits provisional (an admin always qualifies). */
+export const requireTrustedUploader = (device) => {
+  requireUploader(device);
+  if (!device.is_admin && device.status !== "trusted") throw new HttpError(403, "Only trusted browsers can do this.");
+};
 export { nowIso };
