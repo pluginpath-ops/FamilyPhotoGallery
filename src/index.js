@@ -172,7 +172,7 @@ const routes = [
   ["GET", /^\/api\/admin\/alerts\/preview$/, ({ request, env, device }) => alerts.preview(request, env, device)],
   ["GET", /^\/api\/admin\/settings$/, ({ env, device }) => admin.getSettings(env, device)],
   ["POST", /^\/api\/admin\/settings$/, ({ request, env, device }) => admin.putSettings(request, env, device)],
-  ["POST", /^\/api\/admin\/photos\/(\d+)\/restore$/, ({ env, device }, id) => admin.restorePhoto(env, device, Number(id))],
+  ["POST", /^\/api\/photos\/(\d+)\/restore$/, ({ env, device }, id) => admin.restorePhoto(env, device, Number(id))],
   ["POST", /^\/api\/admin\/photos\/(\d+)\/purge$/, ({ request, env, device }, id) => admin.purgePhoto(request, env, device, Number(id))],
   ["POST", /^\/api\/admin\/reindex$/, ({ request, env, device }) => admin.reindex(request, env, device)],
 ];

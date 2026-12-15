@@ -2,6 +2,7 @@
 // The current value of a field is its latest non-reverted edit (or, if every edit was reverted,
 // the value from before the first edit). Current values are kept on the photos row for speed.
 import { parseDate, dateSearchTerms } from "../public/js/lib/dates.js";
+import { requireTrustedUploader } from "./auth.js";
 import { HttpError, parseJson, placeholders, cleanMidSpec, forgetCachedJson, forgetPhotoLists } from "./util.js";
 import { answerStatements } from "./questions.js";
 import { photoEvent } from "./alertevents.js";
@@ -234,10 +235,15 @@ export async function applyPhotoEdits(env, device, ids, changes, { rateLimit = t
     if (FIELDS[f].uploader && !device.is_admin && !device.can_upload) throw new HttpError(403, "Only uploaders can rotate photos");
   }
   if (ids.length > 100) throw new HttpError(400, "At most 100 photos per request");
+  // Un-deleting (restoring a deleted photo, or clearing a deletion flag) is never provisional, so it is held to the same rule on
+  // every route that can do it: a trusted uploader may bring a deleted photo back; a flag is for the admin to review.
+  const undeleting = "deleted" in changes && !normalize("deleted", changes.deleted.value);
+  if (undeleting) requireTrustedUploader(device);
   if (rateLimit) await checkRate(env, device, ids.length * fields.length);
   if (changes.people) changes = { ...changes, people: await resolveNewPeople(env, device, changes.people) };
 
   const { results: photos } = await env.DB.prepare(`SELECT * FROM photos WHERE id IN (${placeholders(ids.length)})`).bind(...ids).all();
+  if (undeleting) for (const p of photos) if (p.delete_flagged_by && !p.deleted_at && !device.is_admin) throw new HttpError(403, "Admin only: a photo flagged for deletion is for the admin to review.");
   const status = editStatus(device);
   const groups = [], where = []; // where: [statement position, photo, field] of each edit row
   let count = 0, at = 0;

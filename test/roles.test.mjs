@@ -6,7 +6,7 @@
 // Each call gets a fresh site, so state-changing routes (purge, merge, import) never affect each other.
 //
 // Cases that a later PR is expected to change carry a `// CHANGES in PR n:` comment and `changes: n`. When that PR
-// lands it edits exactly those rows.
+// lands it edits exactly those rows. (PR 4's rows, trash and restore, are now on their new behaviour.)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { testDb } from "./d1.mjs";
@@ -33,6 +33,7 @@ const everyone = [...ROLES];
 const members = ROLES.filter((r) => r !== "viewer"); // anyone who signed in with a password
 const trusted = ["trusted", "trustedUploader", "admin", "warmup"]; // device.status = trusted (a warm-up browser is trusted)
 const uploaders = ["untrustedUploader", "trustedUploader", "admin", "warmup"]; // admin, can_upload, or warm-up
+const trustedUploaders = ["trustedUploader", "admin", "warmup"]; // uploaders whose edits count at once (requireTrustedUploader)
 const adminOnly = ["admin"];
 
 // The 403's wording tells which check said no (a viewer is always stopped by the router or requireMember first).
@@ -40,7 +41,8 @@ const WHY = {
   admin: /Admin only/,
   uploader: /isn't allowed to upload/,
   member: /View only/,
-  trusted: /Only trusted/,
+  trusted: /Only trusted/, // the 403 from requireTrustedUploader
+
   maker: /Only the person who made it/,
   rotate: /Only uploaders/,
 };
@@ -104,7 +106,9 @@ async function call(role, { method, path, body }) {
 // ---------- the route table ----------
 // [name, method, path, body, who may, which check says no, ok status (when allowed), extras]
 //   ok: the status the allowed roles get (200 unless the seed can't make the call succeed; the guard is what is pinned).
+//   whyBy: { role: why } where one role's refusal is worded differently (requireTrustedUploader checks upload rights, then trust).
 //   changes: the PR of docs/plans/contributor-vs-admin.md section 8 that is expected to edit this row.
+const UNTRUSTED_UPLOADER = { untrustedUploader: "trusted" };
 const R = (name, method, path, body, who, why, extra = {}) => ({ name, method, path, body, who, why, ok: 200, ...extra });
 const ROUTES = [
   // --- 1. devices and sync groups (admin) ---
@@ -133,14 +137,14 @@ const ROUTES = [
   R("dupes: save a photo's fingerprint and matches", "POST", "/api/photos/1/dupes", { phash: "0".repeat(32), matches: [], source: "scan" }, uploaders, "uploader"),
   R("dupes: keep both", "POST", "/api/dupes/keep", { a: 1, b: 3 }, uploaders, "uploader"),
 
-  // --- 6. trash: list and restore ---
-  // CHANGES in PR 4: a trusted uploader may list *deleted* photos (not flagged ones) and restore a deleted photo
-  // (new route POST /api/photos/:id/restore, with the old /api/admin/... path removed). Admin keeps flagged photos.
-  // (A view-only visitor may read the photo list, so it reaches the admin check itself: "Admin only", not "View only".)
-  R("trash: list (?trash=1)", "GET", "/api/photos?trash=1", undefined, adminOnly, "admin", { changes: 4, viewerWhy: "admin" }),
-  R("trash: count (?trash=1)", "GET", "/api/photos/count?trash=1", undefined, adminOnly, "admin", { changes: 4, viewerWhy: "admin" }),
-  R("trash: restore a deleted photo", "POST", "/api/admin/photos/2/restore", undefined, adminOnly, "admin", { changes: 4 }),
-  R("trash: clear a deletion flag", "POST", "/api/admin/photos/3/restore", undefined, adminOnly, "admin"), // stays admin-only in PR 4
+  // --- 6. trash: list and restore (PR 4) ---
+  // A trusted uploader (and a warm-up browser) lists and restores *deleted* photos; flagged photos and clearing a flag stay
+  // the admin's. requireTrustedUploader checks upload rights first ("uploader"), then trust ("trusted").
+  // (A view-only visitor may read the photo list, so it reaches that check itself: "uploader", not "View only".)
+  R("trash: list (?trash=1)", "GET", "/api/photos?trash=1", undefined, trustedUploaders, "uploader", { viewerWhy: "uploader", whyBy: UNTRUSTED_UPLOADER }),
+  R("trash: count (?trash=1)", "GET", "/api/photos/count?trash=1", undefined, trustedUploaders, "uploader", { viewerWhy: "uploader", whyBy: UNTRUSTED_UPLOADER }),
+  R("trash: restore a deleted photo", "POST", "/api/photos/2/restore", undefined, trustedUploaders, "uploader", { whyBy: UNTRUSTED_UPLOADER }),
+  R("trash: clear a deletion flag", "POST", "/api/photos/3/restore", undefined, adminOnly, "uploader", { whyBy: { ...UNTRUSTED_UPLOADER, trustedUploader: "admin", warmup: "admin" } }),
 
   // --- 7. delete forever (admin, and stays so) ---
   R("trash: delete forever", "POST", "/api/admin/photos/2/purge", { confirm: true }, adminOnly, "admin"),
@@ -224,7 +228,7 @@ for (const route of ROUTES) {
       else {
         assert.equal(r.status, 403, `${label} should get 403: got ${r.status} ${JSON.stringify(r.body).slice(0, 200)}`);
         // A view-only visitor is stopped by the router (or requireMember) with the "View only" message, whatever the route is for.
-        const why = role === "viewer" ? WHY[route.viewerWhy || "member"] : WHY[route.why];
+        const why = WHY[role === "viewer" ? route.viewerWhy || "member" : route.whyBy?.[role] || route.why];
         assert.match(r.body.error, why, `${label}: wrong reason for the 403: ${r.body.error}`);
       }
     }
@@ -252,33 +256,113 @@ test("deleting: an untrusted browser only flags a photo, a trusted one trashes i
   }
 });
 
-// Surprise (not what the plan assumed): the generic edit route takes the "deleted" field in both directions, and an
-// un-delete is never provisional (src/edits.js `columns`: a false value clears deleted_at and the flag at once). So
-// *any* signed-in browser, trusted or not, uploader or not, can bring a trashed photo back today with
-// `{ deleted: { value: false } }`, and can clear a flag the admin has not reviewed. Only the Trash page's own button
-// (POST /api/admin/photos/:id/restore) is admin-only. A viewer is refused.
-// CHANGES in PR 4: decide whether to close this when restore gets its own trusted-uploader route, or the plan's
-// "untrusted browsers cannot override the admin's review of their flags" is not true.
-test("restoring through the ordinary edit route is open to every signed-in browser today", async () => {
-  const undelete = (id) => ({ method: "POST", path: `/api/photos/${id}/edit`, body: { deleted: { value: false } } });
-  assert.equal((await call("viewer", undelete(2))).status, 403);
-  for (const role of members) {
-    const r = await call(role, undelete(2));
-    assert.equal(r.status, 200, role);
-    assert.deepEqual({ ...r.db.prepare("SELECT deleted_at, delete_flagged_by FROM photos WHERE id = 2").get() }, { deleted_at: null, delete_flagged_by: null }, `${role} restored a deleted photo`);
-    const f = await call(role, undelete(3));
-    assert.equal(f.status, 200, role);
-    assert.deepEqual({ ...f.db.prepare("SELECT deleted_at, delete_flagged_by FROM photos WHERE id = 3").get() }, { deleted_at: null, delete_flagged_by: null }, `${role} cleared a flag`);
+// The un-delete gap (found by the first version of this file, closed in PR 4): the generic edit routes take the "deleted"
+// field in both directions, and an un-delete is never provisional (src/edits.js `columns`), so any signed-in browser could
+// bring a trashed photo back or clear a flag the admin had not reviewed. Now applyPhotoEdits holds every un-delete to the
+// restore route's rule: a trusted uploader (or admin) for a deleted photo, the admin for a flagged one.
+test("un-deleting through the ordinary edit routes follows the restore rule, for all seven kinds of browser", async () => {
+  const one = (id) => ({ method: "POST", path: `/api/photos/${id}/edit`, body: { deleted: { value: false } } });
+  const many = (ids) => ({ method: "POST", path: "/api/edit", body: { ids, changes: { deleted: { value: false } } } });
+  const cleared = (r, id) => { const x = r.db.prepare("SELECT deleted_at, delete_flagged_by FROM photos WHERE id = ?").get(id); return !x.deleted_at && !x.delete_flagged_by; };
+  for (const role of ROLES) {
+    for (const [label, req] of [["edit one", one], ["edit many", (id) => many([id])]]) {
+      // photo 2 is deleted: trusted uploaders and the admin may bring it back
+      const d = await call(role, req(2));
+      if (trustedUploaders.includes(role)) { assert.equal(d.status, 200, `${role} ${label} deleted`); assert.ok(cleared(d, 2), `${role} ${label}: restored`); }
+      else {
+        assert.equal(d.status, 403, `${roleName(role)} ${label} deleted: ${JSON.stringify(d.body)}`);
+        assert.match(d.body.error, role === "viewer" ? WHY.member : role === "untrustedUploader" ? WHY.trusted : WHY.uploader, `${role} ${label}`);
+        assert.ok(!cleared(d, 2), `${role} ${label}: still deleted`);
+      }
+      // photo 3 is flagged (an untrusted browser's delete request): only the admin clears it
+      const f = await call(role, req(3));
+      if (role === "admin") { assert.equal(f.status, 200); assert.ok(cleared(f, 3)); }
+      else {
+        assert.equal(f.status, 403, `${roleName(role)} ${label} flagged: ${JSON.stringify(f.body)}`);
+        assert.ok(!cleared(f, 3), `${role} ${label}: flag stays`);
+        if (trustedUploaders.includes(role)) assert.match(f.body.error, WHY.admin, role);
+      }
+    }
   }
 });
 
-test("the trash list holds deleted and flagged photos, and only the admin may open a trashed photo's page", async () => {
+test("a batch that includes a flagged photo is refused whole for a trusted uploader, and nothing in it changes", async () => {
+  const r = await call("trustedUploader", { method: "POST", path: "/api/edit", body: { ids: [2, 3], changes: { deleted: { value: false } } } });
+  assert.equal(r.status, 403);
+  assert.match(r.body.error, WHY.admin);
+  assert.ok(r.db.prepare("SELECT deleted_at FROM photos WHERE id = 2").get().deleted_at, "the deleted photo in the batch is still deleted");
+  assert.equal(r.db.prepare("SELECT COUNT(*) AS n FROM edits WHERE field = 'deleted'").get().n, 0, "no edit was logged");
+  // the admin may do both at once
+  const a = await call("admin", { method: "POST", path: "/api/edit", body: { ids: [2, 3], changes: { deleted: { value: false } } } });
+  assert.equal(a.status, 200);
+  assert.equal(a.db.prepare("SELECT COUNT(*) AS n FROM photos WHERE deleted_at IS NOT NULL OR delete_flagged_by IS NOT NULL").get().n, 0);
+});
+
+test("un-deleting a photo that is not deleted still needs a trusted uploader, and changes nothing", async () => {
+  for (const role of ["untrusted", "trusted", "untrustedUploader"]) assert.equal((await call(role, { method: "POST", path: "/api/photos/1/edit", body: { deleted: { value: false } } })).status, 403, role);
+  const r = await call("trustedUploader", { method: "POST", path: "/api/photos/1/edit", body: { deleted: { value: false } } });
+  assert.equal(r.status, 200);
+  assert.equal(r.db.prepare("SELECT COUNT(*) AS n FROM edits WHERE field = 'deleted'").get().n, 0);
+});
+
+test("restoring is a logged edit by the browser that did it, and bumps rev so other browsers refresh", async () => {
+  for (const [role, id] of [["trustedUploader", 2], ["warmup", 2], ["admin", 2], ["admin", 3]]) {
+    const { env, db, cookie } = await site(role);
+    const rev = () => Number(db.prepare("SELECT value FROM settings WHERE key = 'rev'").get().value);
+    const before = rev();
+    const res = await worker.fetch(new Request(`https://x/api/photos/${id}/restore`, { method: "POST", headers: { cookie: `ph=${cookie}`, "x-requested-with": "photos" } }), env, { waitUntil() {} });
+    assert.equal(res.status, 200, `${role} #${id}`);
+    const e = db.prepare("SELECT * FROM edits WHERE entity = 'photo' AND entity_id = ? AND field = 'deleted'").get(id);
+    assert.ok(e, `${role} #${id}: an edit was logged`);
+    assert.equal(e.new_value, "false");
+    assert.equal(e.old_value, "true");
+    assert.equal(e.status, "accepted");
+    assert.equal(e.device_id, role === "admin" ? "adm2" : role);
+    assert.ok(rev() > before, `${role} #${id}: rev went up`);
+    assert.equal(db.prepare("SELECT rev FROM photos WHERE id = ?").get(id).rev, rev(), "the photo carries the new rev, so /api/changes reports it");
+    // it shows in the admin's Edit log
+    const log = await worker.fetch(new Request("https://x/api/admin/edits", { headers: { cookie: `ph=${await sign(env, { d: "adm", t: 1 })}`, "x-requested-with": "photos" } }), env, { waitUntil() {} });
+    assert.ok((await log.json()).some((x) => x.field === "deleted" && x.entity_id === id), `${role} #${id}: in the Edit log`);
+  }
+});
+
+test("the old restore path is gone (no alias)", async () => {
+  const r = await call("admin", { method: "POST", path: "/api/admin/photos/2/restore" });
+  assert.equal(r.status, 404);
+  assert.ok(r.db.prepare("SELECT deleted_at FROM photos WHERE id = 2").get().deleted_at, "nothing was restored");
+});
+
+test("the Undo pill still takes back a browser's own delete, flagged or trashed", async () => {
+  for (const [role, kind] of [["untrusted", "flagged"], ["untrustedUploader", "flagged"], ["trusted", "trashed"], ["trustedUploader", "trashed"], ["admin", "trashed"]]) {
+    const { env, db, cookie } = await site(role);
+    const send = (path, body) => worker.fetch(new Request(`https://x${path}`, { method: "POST", headers: { cookie: `ph=${cookie}`, "x-requested-with": "photos", "content-type": "application/json" }, body: JSON.stringify(body) }), env, { waitUntil() {} });
+    const del = await send("/api/photos/1/edit", { deleted: { value: true } });
+    assert.equal(del.status, 200, role);
+    const mine = (await del.json()).mine;
+    assert.ok(mine?.deleted, `${role}: the save pill got the edit id`);
+    const state = () => db.prepare("SELECT deleted_at, delete_flagged_by FROM photos WHERE id = 1").get();
+    assert.ok(kind === "trashed" ? state().deleted_at : state().delete_flagged_by, `${role}: ${kind}`);
+    const undo = await send("/api/edits/undo", { ids: [mine.deleted] });
+    assert.equal(undo.status, 200, `${role}: undo ${JSON.stringify(await undo.clone().json())}`);
+    assert.deepEqual({ ...state() }, { deleted_at: null, delete_flagged_by: null }, `${role}: back`);
+  }
+});
+
+test("the trash list: the admin sees deleted and flagged photos, a trusted uploader only the deleted ones", async () => {
+  const ids = (r) => r.body.photos.map((x) => x[0]).sort();
   const list = await call("admin", { method: "GET", path: "/api/photos?trash=1" });
   assert.equal(list.status, 200);
-  assert.equal(list.body.photos.length, 2, "photo 2 (deleted) and photo 3 (flagged)");
-  assert.deepEqual((await call("admin", { method: "GET", path: "/api/photos/count?trash=1" })).body.n, 2);
+  assert.deepEqual(ids(list), [2, 3], "photo 2 (deleted) and photo 3 (flagged)");
+  assert.equal((await call("admin", { method: "GET", path: "/api/photos/count?trash=1" })).body.n, 2);
+  for (const role of ["trustedUploader", "warmup"]) {
+    const l = await call(role, { method: "GET", path: "/api/photos?trash=1" });
+    assert.equal(l.status, 200, role);
+    assert.deepEqual(ids(l), [2], `${role}: deleted only, never the flagged photo`);
+    assert.equal((await call(role, { method: "GET", path: "/api/photos/count?trash=1" })).body.n, 1, `${role}: count`);
+  }
   // the ordinary list leaves out the deleted photo only: a flagged photo (deleted_at still empty) stays in the library until the admin reviews it
   assert.equal((await call("trustedUploader", { method: "GET", path: "/api/photos" })).body.photos.length, 2);
+  // a deleted photo's own page is still the admin's (the trusted uploader's Trash row comes with the Manage page)
   for (const role of ROLES.filter((r) => r !== "admin")) assert.equal((await call(role, { method: "GET", path: "/api/photos/2" })).status, 404, `${role}: a deleted photo's page`);
   assert.equal((await call("admin", { method: "GET", path: "/api/photos/2" })).status, 200);
 });

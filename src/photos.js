@@ -1,5 +1,5 @@
 import { HttpError, json, rawJson, body, parseJson, placeholders, randomId, cleanMidSpec, cachedResponse, cachedRow, computeCached, forgetCachedJson } from "./util.js";
-import { requireUploader, requireAdmin, requireDevice, canView, uploadExif, midSpec } from "./auth.js";
+import { requireUploader, requireAdmin, requireTrustedUploader, requireDevice, canView, uploadExif, midSpec } from "./auth.js";
 import { buildFtsQuery, applyPhotoEdits, ftsStatements, bumpRev, currentValue } from "./edits.js";
 import { buildHeader, pointRegion } from "./metadata.js";
 import { checkStripped, stripJpeg, swapsAxes } from "../public/js/lib/jpeg.js";
@@ -75,8 +75,10 @@ async function visiblePeople(env) {
 async function filters(env, device, sp) {
   const where = [], binds = [];
   if (sp.get("trash") === "1") {
-    requireAdmin(device);
-    where.push("(p.deleted_at IS NOT NULL OR p.delete_flagged_by IS NOT NULL)");
+    // The admin reviews deleted and flagged photos. A trusted uploader sees only the deleted ones (they may restore those, not
+    // flagged ones: a flag is an untrusted browser's delete request and the admin decides it). Everyone else is refused.
+    requireTrustedUploader(device);
+    where.push(device.is_admin ? "(p.deleted_at IS NOT NULL OR p.delete_flagged_by IS NOT NULL)" : "p.deleted_at IS NOT NULL");
   } else where.push("p.deleted_at IS NULL");
   const q = (sp.get("q") || "").trim();
   if (q) {

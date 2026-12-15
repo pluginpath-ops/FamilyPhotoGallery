@@ -240,9 +240,11 @@ export async function putSettings(request, env, device) {
   return json({ ok: true });
 }
 
-/** POST /api/admin/photos/:id/restore — take a photo out of the trash (or clear a deletion flag). */
+/**
+ * POST /api/photos/:id/restore — take a photo out of the trash (a trusted uploader or the admin) or clear a deletion flag
+ * (the admin only). applyPhotoEdits makes both checks for every un-delete, so the ordinary edit route is held to the same rule.
+ */
 export async function restorePhoto(env, device, id) {
-  requireAdmin(device);
   await applyPhotoEdits(env, device, [id], { deleted: { value: false } });
   return json({ ok: true });
 }
