@@ -2,7 +2,7 @@
 
 How this app should look and behave, and why. The aim is **usable and consistent, not fancy**: every rule here answers can you read it, can you hit it, does the same thing look the same everywhere, and does each site's own colour carry through. New UI follows these rules; when a rule doesn't fit, change the rule here first.
 
-Decided in the December 2026 design pass (#2, #3, #59, #60, #61). The tokens and the contrast rule landed first; the theme toggle, per-site colours, save pill, admin and editing-pane layouts and icons follow in their own PRs, so until those are merged parts of this guide describe where the app is heading.
+Decided in the December 2026 design pass (#2, #3, #59, #60, #61). All of it is merged (#62–#70, #73) except the tap-target and focus pass, #61. The owner's decisions and the reasons behind them are in the [decision log](#decision-log-december-2026) at the end.
 
 ## Colour: every colour has one job
 
@@ -64,3 +64,30 @@ A site sets its **action** and **attention** colours (Admin → Site → Appeara
 - **Admin navigation:** grouped sidebar on desktop; on phones a list you tap into, with "‹ Admin" to go back. Each page has its own `#/admin/<page>` address.
 - **Editing pane order:** the details you fill in (When, Who and faces, Where, Caption, Tags, Albums), then "This photo" (Rotate ↺ ↻, Delete, copies), then "Around then", then a "More" list (requests, history, file info).
 - **Words:** plain and short (see the voice pass, #23). "See dismissed faces", not "Set-aside faces".
+
+## Decision log (December 2026)
+
+Why the rules above are what they are. The audit screenshots and HTML mockups were thrown away once the work merged; this is what they decided.
+
+**What the audit found.** The old accent blue `#3a6ff7` reached only 4.38:1 on white, so it failed AA everywhere it was used as text. The CSS used 19 font sizes. The save countdown was a 111×32 px pill squeezed into a 22 px row. The search focus ring was 1.29:1, effectively invisible. Dark-theme CSS already existed; only the toggle was missing.
+
+**Owner's decisions.**
+- **Colours carry meaning, and each site can tweak the hues.** Blue = action, red = danger, neutral = navigation, info and dismiss, yellow = "look here", faded = unavailable, dashed = missing.
+- **The action colour defaults to the site's icon colour, but it must pass contrast** in both themes. If it doesn't, the nearest passing shade is used automatically and Appearance says so; a failing colour is never saved as is.
+- **Yellow must not look sickly.** Darkening yellow in sRGB turns it olive, so the fit uses OKLCH lightness and leans yellows toward amber. The default attention colour became `#f5a524`.
+- **Text and lines are fitted against `--bg-2`, not `--bg`.** Fitting against white alone left links at about 4.3:1 on the grey panels.
+- **Emoji:** keep 🏆 🥇 🥈 🥉; use 🎂 instead of 🎉; stars only where they earn their place; everything else becomes an SVG icon.
+- **The save countdown was too large, not too loud.** It became one muted pill per pane. Undo was added because some edits, such as accidentally accepting a face suggestion, are otherwise hard to reverse.
+- **Undo of a saved field** is allowed for a person's own edits from the same browser within 10 minutes (`POST /api/edits/undo`), and only if nobody has changed the field since. Viewers can't use it.
+- **Rotate** is a "Rotate" label followed by ↺ and ↻ buttons, not a single button.
+- **Wording:** "See dismissed faces", not "Set-aside faces".
+- **Switches** read **Off [switch] On**, because a lone coloured switch doesn't say whether its label is the current state or the next one.
+- **Every number box gets a visible label.**
+- **On a phone, Browsers & devices** uses a card per device with a "⋯" menu, because the table was unreadable.
+- **On a phone, the People grid** gets more columns as text gets smaller, never fewer.
+- **The Family view on a phone** shows only a face and a name per card, with icon-only tools in one slim row and details in a bottom sheet. The top bar is hidden in portrait and the bottom tabs in short landscape.
+- **Dialogs with a text field:** while the keyboard is up, instructions hide and thumbnails shrink, so the field stays in view at large text sizes.
+
+**Method, if this is repeated.** Drive headless Chrome over CDP and read the computed size and contrast of every visible control, at desktop and phone sizes, in light and dark. Use a throwaway local `wrangler dev` for admin and editor screens, so the live site never changes. Mock the layouts up before building them. The fitting rule's reference implementation is `public/js/lib/colors.js`, and `test/colors.test.mjs` pins its values.
+
+**Still to do.** #61 covers the remaining 44 px touch targets, the logo's hit area, the "More ↓" bubble, the search focus ring, and moving the theme toggle onto the shared segmented control. #71 covers the phone landscape layout at large scaling and a vertical navigation rail.
