@@ -11,6 +11,7 @@ import * as questions from "./questions.js";
 import * as faces from "./faces.js";
 import * as points from "./points.js";
 import * as family from "./family.js";
+import * as circles from "./circles.js";
 import * as dupes from "./dupes.js";
 import * as coll from "./collections.js";
 import * as share from "./share.js";
@@ -121,6 +122,7 @@ const routes = [
   ["POST", /^\/api\/people\/(\d+)\/delete$/, ({ env, device }, id) => people.deletePerson(env, device, Number(id))],
   ["GET", /^\/api\/family$/, ({ request, env }) => family.getFamily(request, env), VIEW],
   ["POST", /^\/api\/family\/links$/, ({ request, env, device }) => family.setLink(request, env, device)],
+  ["POST", /^\/api\/family\/circle$/, ({ request, env, device }) => circles.saveCircle(request, env, device)],
   ["GET", /^\/api\/family\/together$/, ({ request, env }) => family.getTogether(request, env)],
   ["POST", /^\/api\/family\/dismiss$/, ({ request, env, device }) => family.dismissSuggestion(request, env, device)],
   ["GET", /^\/api\/admin\/family\/refs$/, ({ env, device }) => family.importedRefs(env, device)],

@@ -9,6 +9,7 @@ import { bumpRev, editStatus, checkRate, recomputePeople } from "./edits.js";
 import { requireAdmin } from "./auth.js";
 import { indexLinks, parentLinkProblem, orderPair, KINDS, SUBTYPES, lifeDate } from "../public/js/lib/family.js";
 import { resolveRule, ruleClauses, cleanRule } from "../public/js/lib/group.js";
+import { familyCircles, recomputeCircles, CIRCLE_ENTITIES } from "./circles.js";
 
 export const FAMILY_MS = 5 * 60_000;
 const PERSON_FIELDS = ["born", "died", "sex", "in_tree"];
@@ -21,25 +22,28 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 /**
  * GET /api/family — { links: [[id, kind, a, b, subtype, label, start, end]], people: [[id, born, died, sex, in_tree]],
- * dismissed: [[a, b]] }: every live link between visible people, the people with any family detail set, and the pairs
- * answered "Not related" to a suggestion. Cached like the people list.
+ * dismissed: [[a, b]], circles, members, ties }: every live link between visible people, the people with any family
+ * detail set, the pairs answered "Not related" to a suggestion, and the groups of friends and neighbours
+ * (circles.js familyCircles). Cached like the people list.
  */
 export async function getFamily(request, env) {
   return cachedResponse(request, env, "family", FAMILY_MS, () => computeFamily(env));
 }
 export async function computeFamily(env) {
-  const [{ results: links }, { results: people }, { results: dismissed }] = await Promise.all([
+  const [{ results: links }, { results: people }, { results: dismissed }, groups] = await Promise.all([
     env.DB.prepare(`SELECT r.id, r.kind, r.a, r.b, r.subtype, r.label, r.start_text, r.end_text FROM relations r
       JOIN people pa ON pa.id = r.a AND pa.hidden = 0 JOIN people pb ON pb.id = r.b AND pb.hidden = 0
       WHERE r.live = 1 ORDER BY r.id`).all(),
     env.DB.prepare(`SELECT id, born_text, died_text, sex, in_tree FROM people
       WHERE hidden = 0 AND (born_text IS NOT NULL OR died_text IS NOT NULL OR sex IS NOT NULL OR in_tree = 0)`).all(),
     env.DB.prepare("SELECT a, b FROM family_dismissals WHERE live = 1 ORDER BY id").all(),
+    familyCircles(env.DB),
   ]);
   return JSON.stringify({
     links: links.map((r) => [r.id, r.kind, r.a, r.b, r.subtype, r.label, r.start_text, r.end_text]),
     people: people.map((p) => [p.id, p.born_text, p.died_text, p.sex, p.in_tree]),
     dismissed: dismissed.map((r) => [r.a, r.b]), // suggested pairs answered "Not related" (lib/suggest.js)
+    ...groups,
   });
 }
 
@@ -408,8 +412,11 @@ export async function undoImport(request, env, device) {
   const stmts = [];
   if (people.length) stmts.push(db.prepare(`UPDATE edits SET status = 'reverted' WHERE batch = ? AND entity = 'person' AND entity_id IN (${placeholders(people.length)})`).bind(batch, ...people));
   if (links.length) stmts.push(db.prepare(`UPDATE edits SET status = 'reverted' WHERE batch = ? AND entity = 'relation' AND entity_id IN (${placeholders(links.length)})`).bind(batch, ...links));
+  const circles = CIRCLE_ENTITIES.map((entity) => [entity, results.filter((r) => r.entity === entity).map((r) => r.entity_id)]).filter(([, ids]) => ids.length);
+  for (const [entity, ids] of circles) stmts.push(db.prepare(`UPDATE edits SET status = 'reverted' WHERE batch = ? AND entity = ? AND entity_id IN (${placeholders(ids.length)})`).bind(batch, entity, ...ids));
   if (stmts.length) await db.batch(stmts);
   await recomputeRelations(env, links);
+  for (const [entity, ids] of circles) await recomputeCircles(env, entity, ids);
   await recomputePeople(env, people);
   const left = await db.prepare("SELECT COUNT(*) AS n FROM edits WHERE batch = ? AND status != 'reverted'").bind(batch).first();
   return json({ remaining: left.n });

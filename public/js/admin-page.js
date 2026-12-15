@@ -333,6 +333,29 @@ async function edits(body) {
   };
   // A suggested pair answered "Not related" (or the answer taken back): "said Ann & Bob aren't related".
   const dismissalText = (e) => (e.new_value === "true" ? [` said ${e.rel_a} & ${e.rel_b} aren't related (family suggestion)`] : [` took back “not related” for ${e.rel_a} & ${e.rel_b}`]);
+  // Groups of friends and neighbours: "made the group “The Smiths” (neighbours)", "added Bob to “The Smiths”",
+  // "tied “The Smiths” to Ann's household". Ending one never touches the people.
+  const circleText = (e) => {
+    const parse = (v) => { try { return JSON.parse(v); } catch { return null; } };
+    const was = parse(e.old_value), now = parse(e.new_value);
+    const g = `“${e.circle_name || e.circle_label || "a group"}”`;
+    if (e.entity === "circle") {
+      const say = (v) => [v.n, v.l].filter(Boolean).join(" · ");
+      if (!was) return [` made the group `, h("span.new", say(now))];
+      if (!now) return [` removed the group ${g} (the people stay as they are)`];
+      return [` changed the group: `, h("span.old", say(was)), " → ", h("span.new", say(now))];
+    }
+    if (e.entity === "circle_member") {
+      const who = e.circle_member || "someone";
+      if (!was) return [` added ${who} to ${g}${now.r ? ` as ${now.r}` : ""}`];
+      if (!now) return [` took ${who} out of ${g}`];
+      return [` changed ${who}'s part in ${g}: `, h("span.old", was.r || "—"), " → ", h("span.new", now.r || "—")];
+    }
+    const to = `${e.circle_person || "someone"}${(now || was)?.h ? "'s household" : ""}`, from = e.circle_member ? ` (${e.circle_member})` : "";
+    if (!was) return [` tied ${g}${from} to ${to}`];
+    if (!now) return [` untied ${g}${from} from ${to}`];
+    return [` changed how ${g}${from} is tied to ${e.circle_person || "someone"}: `, h("span.new", now.h ? "their household" : "just them")];
+  };
   // One save of the family editor ("fam-…" batch) is a group: a heading over its edits, undone together.
   const savedTogether = (e) => /^fam-/.test(e.batch || "");
   const saveHead = (e, i) => {
@@ -348,7 +371,7 @@ async function edits(body) {
     list.length ? h("ul.edit-log", list.flatMap((e, i) => [saveHead(e, i), h(`li.${e.status}${savedTogether(e) ? ".in-save" : ""}`,
       e.thumb_key ? h("a", { href: `#/?photo=${e.photo_id}` }, h("img", { src: `/img/${e.thumb_key}`, alt: "", loading: "lazy" })) : h("span.ph", "👤"),
       h("div",
-        h("strong", e.author_name || e.device_name || "Someone"), ...(e.entity === "relation" ? relationText(e) : e.entity === "dismissal" ? dismissalText(e) : e.entity === "person" && e.field === "create" ? [` added “${val(e.new_value, e.field)}” as a person`] : [e.entity === "point" ? ` changed where ${e.person_name || "someone"} is: ` : ` changed ${e.entity === "person" ? `person “${e.person_name}” ` : e.entity === "face" ? "a face" : ""}${e.entity === "face" ? "" : e.field}: `,
+        h("strong", e.author_name || e.device_name || "Someone"), ...(e.entity === "relation" ? relationText(e) : /^circle/.test(e.entity) ? circleText(e) : e.entity === "dismissal" ? dismissalText(e) : e.entity === "person" && e.field === "create" ? [` added “${val(e.new_value, e.field)}” as a person`] : [e.entity === "point" ? ` changed where ${e.person_name || "someone"} is: ` : ` changed ${e.entity === "person" ? `person “${e.person_name}” ` : e.entity === "face" ? "a face" : ""}${e.entity === "face" ? "" : e.field}: `,
         h("span.old", val(e.old_value, e.field)), " → ", h("span.new", val(e.new_value, e.field))]),
         h("br"), h("small", `${timeAgo(e.created_at)} · ${e.status}`)),
       e.status !== "reverted" ? h("button", {
