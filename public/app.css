@@ -1046,7 +1046,8 @@ body.fam-open { overflow: hidden; padding-bottom: 0; overscroll-behavior: none; 
   .family-tools .icon { display: block; }
   .family-tools .btn-t { display: none; }
   .family-tools .find-toggle { display: inline-flex; }
-  .family-tools .select-toggle, .family-tools .fit-btn { min-width: var(--control-h); min-height: var(--control-h); padding: 0 var(--s2); justify-content: center; }
+  .family-tools .select-toggle, .family-tools .sugg-toggle, .family-tools .fit-btn { min-width: var(--control-h); min-height: var(--control-h); padding: 0 var(--s2); justify-content: center; }
+  .family-bar.finding .sugg-toggle { display: none; }
   .family-find { display: none; }
   .family-bar.finding > h1, .family-bar.finding > .people-views, .family-bar.finding .select-toggle, .family-bar.finding .family-zoom { display: none; }
   .family-bar.finding .family-tools { flex: 1 1 auto; }
@@ -1149,6 +1150,28 @@ body.fam-open { overflow: hidden; padding-bottom: 0; overscroll-behavior: none; 
 .family-svg .pk-badge text { font-size: 11px; font-weight: 700; fill: var(--attention-on); } /* "0" on the attention dot */
 .page.selecting .family-svg .dot:hover circle:not(.ring):not(.hit) { stroke-width: 3; }
 .family-svg g.dot > circle.hit { fill: transparent; stroke: transparent; stroke-width: 26px; vector-effect: non-scaling-stroke; pointer-events: all; stroke-dasharray: none; }
+/* Family suggestions: people in no tree yet who may be family, each a question (amber = "look here"). */
+.sugg-toggle { display: inline-flex; align-items: center; gap: var(--s1); }
+.sugg-toggle[aria-pressed="true"] { background: var(--attention-tint); color: var(--attention-on-tint); border-color: var(--attention-line); }
+.sugg-count:empty { display: none; }
+.sugg-count { min-width: 1.25rem; padding: 0 var(--s1); border-radius: var(--r-pill); background: var(--attention-fill); color: var(--attention-on); font-size: var(--text-xs); font-weight: 700; line-height: 1.25rem; text-align: center; }
+.sugg-panel { display: grid; gap: var(--s2); }
+.sugg-panel p { margin: 0; }
+.sugg-panel .select-head { justify-content: space-between; align-items: center; }
+.sg-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s2); }
+.sg-row { display: grid; gap: var(--s2); padding: var(--s3); border: 1px solid var(--line); border-radius: var(--r); background: var(--bg); }
+.sg-who { display: flex; gap: var(--s2); align-items: center; }
+.sg-who p { margin: 0; }
+.sg-q { font-size: var(--text-md); }
+.family-side .avatar.sg-face { width: 2.5rem; height: 2.5rem; font-size: var(--text-lg); flex: none; color: var(--attention-text); }
+.avatar.sg-face.blank { background: var(--bg); border: 1.5px dashed var(--line-strong); }
+.sg-actions, .sg-choices { flex-wrap: wrap; gap: var(--s1); }
+.sg-actions button, .sg-choices button, .sg-undone button, .sg-close { min-height: var(--control-h); }
+.sg-choices[hidden] { display: none; }
+.sg-undone { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); padding: var(--s2) var(--s3); border-radius: var(--r); background: var(--success-tint); color: var(--success-on-tint); }
+.sg-mine { display: grid; gap: var(--s1); margin: var(--s2) 0; }
+.family-svg .sg-badge circle { fill: var(--attention-fill); stroke: var(--bg); stroke-width: 1.2; }
+.family-svg .sg-badge text { font-size: 8px; font-weight: 700; fill: var(--attention-on); pointer-events: none; }
 .select-panel { display: grid; gap: 0.5rem; }
 .select-head { display: flex; flex-wrap: wrap; gap: 0.125rem 0.5rem; align-items: baseline; }
 .select-panel p { margin: 0; }

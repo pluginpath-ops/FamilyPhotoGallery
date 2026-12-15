@@ -242,6 +242,8 @@ async function edits(body) {
     if (!on(e.new_value)) return [` unlinked ${who} (was `, h("span.old", val(e.old_value, e.field)), ")"];
     return [` changed ${who}: `, h("span.old", val(e.old_value, e.field)), " → ", h("span.new", val(e.new_value, e.field))];
   };
+  // A suggested pair answered "Not related" (or the answer taken back): "said Ann & Bob aren't related".
+  const dismissalText = (e) => (e.new_value === "true" ? [` said ${e.rel_a} & ${e.rel_b} aren't related (family suggestion)`] : [` took back “not related” for ${e.rel_a} & ${e.rel_b}`]);
   // One save of the family editor ("fam-…" batch) is a group: a heading over its edits, undone together.
   const savedTogether = (e) => /^fam-/.test(e.batch || "");
   const saveHead = (e, i) => {
@@ -257,7 +259,7 @@ async function edits(body) {
     list.length ? h("ul.edit-log", list.flatMap((e, i) => [saveHead(e, i), h(`li.${e.status}${savedTogether(e) ? ".in-save" : ""}`,
       e.thumb_key ? h("a", { href: `#/?photo=${e.photo_id}` }, h("img", { src: `/img/${e.thumb_key}`, alt: "", loading: "lazy" })) : h("span.ph", "👤"),
       h("div",
-        h("strong", e.author_name || e.device_name || "Someone"), ...(e.entity === "relation" ? relationText(e) : e.entity === "person" && e.field === "create" ? [` added “${val(e.new_value, e.field)}” as a person`] : [e.entity === "point" ? ` changed where ${e.person_name || "someone"} is: ` : ` changed ${e.entity === "person" ? `person “${e.person_name}” ` : e.entity === "face" ? "a face" : ""}${e.entity === "face" ? "" : e.field}: `,
+        h("strong", e.author_name || e.device_name || "Someone"), ...(e.entity === "relation" ? relationText(e) : e.entity === "dismissal" ? dismissalText(e) : e.entity === "person" && e.field === "create" ? [` added “${val(e.new_value, e.field)}” as a person`] : [e.entity === "point" ? ` changed where ${e.person_name || "someone"} is: ` : ` changed ${e.entity === "person" ? `person “${e.person_name}” ` : e.entity === "face" ? "a face" : ""}${e.entity === "face" ? "" : e.field}: `,
         h("span.old", val(e.old_value, e.field)), " → ", h("span.new", val(e.new_value, e.field))]),
         h("br"), h("small", `${timeAgo(e.created_at)} · ${e.status}`)),
       e.status !== "reverted" ? h("button", {

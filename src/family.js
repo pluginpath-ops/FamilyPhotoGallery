@@ -20,23 +20,26 @@ const editStmt = (db, device, entity, id, field, old, next, batch = null) =>
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 /**
- * GET /api/family — { links: [[id, kind, a, b, subtype, label, start, end]], people: [[id, born, died, sex, in_tree]] }:
- * every live link between visible people, and the people with any family detail set. Cached like the people list.
+ * GET /api/family — { links: [[id, kind, a, b, subtype, label, start, end]], people: [[id, born, died, sex, in_tree]],
+ * dismissed: [[a, b]] }: every live link between visible people, the people with any family detail set, and the pairs
+ * answered "Not related" to a suggestion. Cached like the people list.
  */
 export async function getFamily(request, env) {
   return cachedResponse(request, env, "family", FAMILY_MS, () => computeFamily(env));
 }
 export async function computeFamily(env) {
-  const [{ results: links }, { results: people }] = await Promise.all([
+  const [{ results: links }, { results: people }, { results: dismissed }] = await Promise.all([
     env.DB.prepare(`SELECT r.id, r.kind, r.a, r.b, r.subtype, r.label, r.start_text, r.end_text FROM relations r
       JOIN people pa ON pa.id = r.a AND pa.hidden = 0 JOIN people pb ON pb.id = r.b AND pb.hidden = 0
       WHERE r.live = 1 ORDER BY r.id`).all(),
     env.DB.prepare(`SELECT id, born_text, died_text, sex, in_tree FROM people
       WHERE hidden = 0 AND (born_text IS NOT NULL OR died_text IS NOT NULL OR sex IS NOT NULL OR in_tree = 0)`).all(),
+    env.DB.prepare("SELECT a, b FROM family_dismissals WHERE live = 1 ORDER BY id").all(),
   ]);
   return JSON.stringify({
     links: links.map((r) => [r.id, r.kind, r.a, r.b, r.subtype, r.label, r.start_text, r.end_text]),
     people: people.map((p) => [p.id, p.born_text, p.died_text, p.sex, p.in_tree]),
+    dismissed: dismissed.map((r) => [r.a, r.b]), // suggested pairs answered "Not related" (lib/suggest.js)
   });
 }
 
@@ -118,7 +121,7 @@ export async function applyLinks(env, device, list, { batch = null, rateLimit = 
       db.prepare("UPDATE relations SET live = ?, subtype = ?, label = ?, start_text = ?, end_text = ? WHERE id = ?")
         .bind(l.value ? 1 : 0, l.value?.s ?? row.subtype ?? null, l.value?.l ?? null, l.value?.st ?? null, l.value?.en ?? null, row.id),
     ]);
-    const all = [...stmts, bumpRev(db), forgetCachedJson(db, "family")];
+    const all = [...stmts, bumpRev(db), forgetCachedJson(db, "family"), forgetCachedJson(db, "together")];
     if (atomic) await db.batch(all); else await runBatches(db, all, 50);
   }
   return { changed: changes.length, skipped, ids: todo.map((t) => t.row?.id ?? rows.get(key(t.l))?.id ?? null) };
@@ -189,6 +192,80 @@ export async function recomputeRelations(env, ids) {
       ? db.prepare("UPDATE relations SET live = 1, subtype = ?, label = ?, start_text = ?, end_text = ? WHERE id = ?").bind(v.s ?? null, v.l ?? null, v.st ?? null, v.en ?? null, id)
       : db.prepare("UPDATE relations SET live = 0 WHERE id = ?").bind(id));
   }
+  await runBatches(db, [...stmts, bumpRev(db), forgetCachedJson(db, "family"), forgetCachedJson(db, "together")], 50);
+}
+
+// ---------- suggestions (lib/suggest.js works them out in the browser) ----------
+// A safety net only: tagging (forgetPhotoLists) and link changes clear it, so a list worked out before people were tagged
+// together (an empty one, on a new site) never hides their suggestion for hours.
+export const TOGETHER_MS = 6 * 60 * 60_000;
+const TOGETHER_MAX_TAGGED = 10; // a photo with more people tagged (a class, a reunion) says little about any one pair
+const TOGETHER_MAX_PAIRS = 5000;
+
+/**
+ * GET /api/family/together — [[a, b, n]] (a < b): pairs of visible people tagged together in at least 2 photos (not in
+ * the trash, at most 10 people tagged), where at least one of the two has no link at all (a friend link counts: lib/suggest.js).
+ * Strongest first, at most 5,000. One aggregation, kept until tags or links change (forgetPhotoLists, applyLinks);
+ * dismissals are filtered in the browser from /api/family.
+ */
+export async function getTogether(request, env) {
+  return cachedResponse(request, env, "together", TOGETHER_MS, () => computeTogether(env));
+}
+export async function computeTogether(env) {
+  const { results } = await env.DB.prepare(`
+    WITH placed AS (SELECT a AS id FROM relations WHERE live = 1 UNION SELECT b FROM relations WHERE live = 1),
+    small AS (SELECT pp.photo_id FROM photo_people pp JOIN photos p ON p.id = pp.photo_id AND p.deleted_at IS NULL
+      GROUP BY pp.photo_id HAVING COUNT(*) BETWEEN 2 AND ?1)
+    SELECT x.person_id AS a, y.person_id AS b, COUNT(*) AS n
+    FROM small s JOIN photo_people x ON x.photo_id = s.photo_id JOIN photo_people y ON y.photo_id = s.photo_id AND y.person_id > x.person_id
+    JOIN people pa ON pa.id = x.person_id AND pa.hidden = 0 AND pa.in_tree = 1
+    JOIN people pb ON pb.id = y.person_id AND pb.hidden = 0 AND pb.in_tree = 1
+    WHERE x.person_id NOT IN (SELECT id FROM placed) OR y.person_id NOT IN (SELECT id FROM placed)
+    GROUP BY x.person_id, y.person_id HAVING COUNT(*) >= 2
+    ORDER BY n DESC, a, b LIMIT ?2`).bind(TOGETHER_MAX_TAGGED, TOGETHER_MAX_PAIRS).all();
+  return JSON.stringify(results.map((r) => [r.a, r.b, r.n]));
+}
+
+/**
+ * POST /api/family/dismiss { a, b, undo? } — answer a suggestion "Not related" (or take that back: the toast's Undo), for
+ * everyone on the site. One edit (entity 'dismissal', field 'dismissed', true or null) on a row kept for the pair, so
+ * the Edit log shows it and Revert brings the suggestion back. Anyone who can tag, as with links.
+ */
+export async function dismissSuggestion(request, env, device) {
+  const b = await body(request);
+  let x = Number(b.a), y = Number(b.b);
+  if (!Number.isInteger(x) || !Number.isInteger(y) || x === y) throw new HttpError(400, "Pick two different people");
+  if (x > y) [x, y] = [y, x];
+  const db = env.DB;
+  const { results: found } = await db.prepare("SELECT id FROM people WHERE hidden = 0 AND id IN (?, ?)").bind(x, y).all();
+  if (found.length !== 2) throw new HttpError(404, "No such person");
+  const next = b.undo ? null : true;
+  let row = await db.prepare("SELECT * FROM family_dismissals WHERE a = ? AND b = ?").bind(x, y).first();
+  const old = row?.live ? true : null;
+  if (old === next) return json({ ok: true, changed: false });
+  await checkRate(env, device, 1);
+  if (!row) row = await db.prepare("INSERT INTO family_dismissals (a, b, live, created_by) VALUES (?, ?, 0, ?) ON CONFLICT (a, b) DO UPDATE SET a = a RETURNING *").bind(x, y, device.id).first();
+  const [edit] = await db.batch([
+    db.prepare("INSERT INTO edits (entity, entity_id, field, old_value, new_value, device_id, author_name, status) VALUES ('dismissal', ?, 'dismissed', ?, ?, ?, ?, ?) RETURNING id")
+      .bind(row.id, JSON.stringify(old), JSON.stringify(next), device.id, device.name, editStatus(device)),
+    db.prepare("UPDATE family_dismissals SET live = ? WHERE id = ?").bind(next ? 1 : 0, row.id),
+    bumpRev(db), forgetCachedJson(db, "family"),
+  ]);
+  return json({ ok: true, changed: true, edit: edit.results[0]?.id ?? null });
+}
+
+/** After a revert: each dismissal is what its latest edit not reverted says, else what its first edit found. */
+export async function recomputeDismissals(env, ids) {
+  if (!ids.length) return;
+  const db = env.DB;
+  const { results } = await db.prepare(`SELECT entity_id, old_value, new_value, status FROM edits WHERE entity = 'dismissal' AND entity_id IN (${placeholders(ids.length)}) ORDER BY id`).bind(...ids).all();
+  const state = new Map();
+  for (const e of results) {
+    const s = state.get(e.entity_id) || { first: e, last: null };
+    if (e.status !== "reverted") s.last = e;
+    state.set(e.entity_id, s);
+  }
+  const stmts = [...state].map(([id, s]) => db.prepare("UPDATE family_dismissals SET live = ? WHERE id = ?").bind(parseJson(s.last ? s.last.new_value : s.first.old_value, null) ? 1 : 0, id));
   await runBatches(db, [...stmts, bumpRev(db), forgetCachedJson(db, "family")], 50);
 }
 

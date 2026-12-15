@@ -17,8 +17,12 @@ const norm = (v) => (v == null || String(v).trim() === "" ? null : String(v).tri
 const sameLink = (x, y) => !!x === !!y && (!x || (x.subtype || SUBTYPES[x.kind][0] || null) === (y.subtype || SUBTYPES[y.kind][0] || null)
   && norm(x.label) === norm(y.label) && norm(x.start) === norm(y.start) && norm(x.end) === norm(y.end));
 
-/** Resolves true if anything was saved. Clicking a name in it moves the dialog on to that person's family. */
-export async function editFamilyDialog(id) {
+/**
+ * Resolves true if anything was saved. Clicking a name in it moves the dialog on to that person's family. `propose`:
+ * links to start with as unsaved changes (a family suggestion's answer), checked against the parent rules like any
+ * other; one that breaks them is left out with a message, and nothing is kept unless Save is pressed.
+ */
+export async function editFamilyDialog(id, { propose = [] } = {}) {
   await Promise.all([loadPeople(), loadFamily()]);
   let changed = false;
   /** Changes not saved yet, by pair: the link as it should be, or { kind, a, b, remove: true }. */
@@ -160,6 +164,10 @@ export async function editFamilyDialog(id) {
     }
   }
 
+  for (const l of propose) {
+    const problem = l.kind === "parent" && !l.remove ? parentLinkProblem(indexLinks(working().rows), l.a, l.b) : null;
+    if (problem) toast(`${personName(l.a)} and ${personName(l.b)}: ${problem}`, { error: true }); else stage(l);
+  }
   draw();
   await dialog(`${personName(id)}'s family`, body, [{ label: "Cancel", value: false }, { label: "Save", value: true, primary: true }], { beforeClose });
   return changed;

@@ -5,7 +5,7 @@ import { requireAdmin, forgetSetting, siteSetting, viewMode, uploadMode, uploadE
 import { recomputePhotos, recomputePeople, applyPhotoEdits, ftsStatements, bumpRev, FIELDS } from "./edits.js";
 import { recomputeFaces, bumpFaces } from "./faces.js";
 import { recomputePoints } from "./points.js";
-import { recomputeRelations } from "./family.js";
+import { recomputeRelations, recomputeDismissals } from "./family.js";
 import { revokeDeviceShares } from "./shares.js";
 import { undoReplace } from "./photos.js";
 import { LIMITS } from "./access.js";
@@ -42,14 +42,15 @@ async function processDeviceEdits(env, deviceId, action) {
     const { results: files } = await db.prepare("SELECT * FROM edits WHERE device_id = ? AND entity = 'photo' AND field = 'file' AND status != 'reverted' ORDER BY id DESC").bind(deviceId).all();
     for (const e of files) await undoReplace(env, e).catch(() => stuck.push(e.entity_id));
   }
-  const [{ results: photos }, { results: people }, { results: faces }, { results: points }, { results: relations }] = await db.batch([
+  const [{ results: photos }, { results: people }, { results: faces }, { results: points }, { results: relations }, { results: dismissals }] = await db.batch([
     db.prepare(`SELECT DISTINCT entity_id AS id FROM edits WHERE device_id = ? AND entity = 'photo' AND ${statusFilter} LIMIT ${CHUNK}`).bind(deviceId),
     db.prepare(`SELECT DISTINCT entity_id AS id FROM edits WHERE device_id = ? AND entity = 'person' AND ${statusFilter} LIMIT ${CHUNK}`).bind(deviceId),
     db.prepare(`SELECT DISTINCT entity_id AS id FROM edits WHERE device_id = ? AND entity = 'face' AND ${statusFilter} LIMIT ${CHUNK * 4}`).bind(deviceId),
     db.prepare(`SELECT DISTINCT entity_id AS id FROM edits WHERE device_id = ? AND entity = 'point' AND ${statusFilter} LIMIT ${CHUNK * 4}`).bind(deviceId),
     db.prepare(`SELECT DISTINCT entity_id AS id FROM edits WHERE device_id = ? AND entity = 'relation' AND ${statusFilter} LIMIT ${CHUNK * 4}`).bind(deviceId),
+    db.prepare(`SELECT DISTINCT entity_id AS id FROM edits WHERE device_id = ? AND entity = 'dismissal' AND ${statusFilter} LIMIT ${CHUNK * 4}`).bind(deviceId),
   ]);
-  const photoIds = photos.map((r) => r.id), personIds = people.map((r) => r.id), faceIds = faces.map((r) => r.id), pointIds = points.map((r) => r.id), relationIds = relations.map((r) => r.id);
+  const photoIds = photos.map((r) => r.id), personIds = people.map((r) => r.id), faceIds = faces.map((r) => r.id), pointIds = points.map((r) => r.id), relationIds = relations.map((r) => r.id), dismissalIds = dismissals.map((r) => r.id);
   // Alerts: a tag the admin accepts NOW is news (it was provisional until now). Read before the statuses change; written after.
   const accepted = [];
   if (action === "accept" && photoIds.length) {
@@ -62,6 +63,7 @@ async function processDeviceEdits(env, deviceId, action) {
   const stmts = [];
   if (faceIds.length) stmts.push(db.prepare(`UPDATE edits SET status = ? WHERE device_id = ? AND entity = 'face' AND ${statusFilter} AND entity_id IN (${placeholders(faceIds.length)})`).bind(newStatus, deviceId, ...faceIds));
   if (relationIds.length) stmts.push(db.prepare(`UPDATE edits SET status = ? WHERE device_id = ? AND entity = 'relation' AND ${statusFilter} AND entity_id IN (${placeholders(relationIds.length)})`).bind(newStatus, deviceId, ...relationIds));
+  if (dismissalIds.length) stmts.push(db.prepare(`UPDATE edits SET status = ? WHERE device_id = ? AND entity = 'dismissal' AND ${statusFilter} AND entity_id IN (${placeholders(dismissalIds.length)})`).bind(newStatus, deviceId, ...dismissalIds));
   if (pointIds.length) stmts.push(db.prepare(`UPDATE edits SET status = ? WHERE device_id = ? AND entity = 'point' AND ${statusFilter} AND entity_id IN (${placeholders(pointIds.length)})`).bind(newStatus, deviceId, ...pointIds));
   if (photoIds.length) stmts.push(db.prepare(`UPDATE edits SET status = ? WHERE device_id = ? AND entity = 'photo' AND ${statusFilter} AND entity_id IN (${placeholders(photoIds.length)})`).bind(newStatus, deviceId, ...photoIds));
   if (personIds.length) stmts.push(db.prepare(`UPDATE edits SET status = ? WHERE device_id = ? AND entity = 'person' AND ${statusFilter} AND entity_id IN (${placeholders(personIds.length)})`).bind(newStatus, deviceId, ...personIds));
@@ -72,6 +74,7 @@ async function processDeviceEdits(env, deviceId, action) {
   if (action === "revert") await recomputeFaces(env, faceIds);
   if (action === "revert") await recomputePoints(env, pointIds);
   if (action === "revert") await recomputeRelations(env, relationIds);
+  if (action === "revert") await recomputeDismissals(env, dismissalIds);
   const left = await db.prepare(`SELECT COUNT(DISTINCT entity || entity_id) AS n FROM edits WHERE device_id = ? AND ${statusFilter}`).bind(deviceId).first();
   return { remaining: left.n, ...(stuck.length ? { stuck: [...new Set(stuck)] } : {}) };
 }
@@ -121,8 +124,9 @@ export async function listEdits(env, device, url) {
     LEFT JOIN photos ptp ON ptp.id = pt.photo_id
     LEFT JOIN people ptpe ON ptpe.id = pt.person_id
     LEFT JOIN relations rl ON e.entity = 'relation' AND rl.id = e.entity_id
-    LEFT JOIN people rla ON rla.id = rl.a
-    LEFT JOIN people rlb ON rlb.id = rl.b
+    LEFT JOIN family_dismissals fd ON e.entity = 'dismissal' AND fd.id = e.entity_id
+    LEFT JOIN people rla ON rla.id = COALESCE(rl.a, fd.a)
+    LEFT JOIN people rlb ON rlb.id = COALESCE(rl.b, fd.b)
     WHERE ${where.join(" AND ")} ORDER BY e.id DESC LIMIT 100`).bind(...binds).all();
   return json(results);
 }
@@ -158,6 +162,7 @@ async function revertEdits(env, edits) {
   if (of("face").length) { await recomputeFaces(env, of("face")); await bumpFaces(env.DB).run(); } // the face groups learn from names
   if (of("point").length) await recomputePoints(env, of("point"));
   if (of("relation").length) await recomputeRelations(env, of("relation"));
+  if (of("dismissal").length) await recomputeDismissals(env, of("dismissal"));
   await recomputePeople(env, of("person"));
 }
 
