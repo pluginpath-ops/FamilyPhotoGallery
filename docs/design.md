@@ -2,7 +2,7 @@
 
 How this app should look and behave, and why. The aim is **usable and consistent, not fancy**: every rule here answers can you read it, can you hit it, does the same thing look the same everywhere, and does each site's own colour carry through. New UI follows these rules; when a rule doesn't fit, change the rule here first.
 
-Decided in the December 2026 design pass (#2, #3, #59, #60, #61). All of it is merged (#62–#70, #73) except the tap-target and focus pass, #61. The owner's decisions and the reasons behind them are in the [decision log](#decision-log-december-2026) at the end.
+Decided in the December 2026 design pass (#2, #3, #59, #60, #61). All of it is merged (#62–#70, #73, #61). The owner's decisions and the reasons behind them are in the [decision log](#decision-log-december-2026) at the end.
 
 ## Colour: every colour has one job
 
@@ -47,7 +47,8 @@ A site sets its **action** and **attention** colours (Admin → Site → Appeara
 - **Radius:** `--r-sm` 6 (buttons, fields), `--r` 10 (cards), `--r-pill` (chips, pills).
 - **Control height:** `--control-h` 38 px and `--control-h-sm` 30 px with a mouse; **44 / 40 px on touch screens**. A text link on a phone gets a 44 px tall tap area even if it looks small.
 - On touch screens the whole interface scales to about 1.19× (rem), and inputs stay at least 16 px so iPhones don't zoom.
-- **Focus** is always visible: a 2 px `--action-line` outline (≥ 3:1).
+- **Focus** is always visible: one `:focus-visible` rule gives every control a 2 px `--action-line` outline (≥ 3:1), and text fields always show it (a field's own border can't carry it: the search field's is transparent). Don't write a second ring.
+- **Tap areas** are in the "touch targets" block at the end of `app.css`: chips, decade buttons, jump links, the People views switch and the logo are 44 px tall; text links, face ✕ and chip ✕ keep their look and get a 44 px `::after`. A new small link is added to that list.
 
 ## Icons and emoji
 
@@ -90,4 +91,4 @@ Why the rules above are what they are. The audit screenshots and HTML mockups we
 
 **Method, if this is repeated.** Drive headless Chrome over CDP and read the computed size and contrast of every visible control, at desktop and phone sizes, in light and dark. Use a throwaway local `wrangler dev` for admin and editor screens, so the live site never changes. Mock the layouts up before building them. The fitting rule's reference implementation is `public/js/lib/colors.js`, and `test/colors.test.mjs` pins its values.
 
-**Still to do.** #61 covers the remaining 44 px touch targets, the logo's hit area, the "More ↓" bubble, the search focus ring, and moving the theme toggle onto the shared segmented control. #71 covers the phone landscape layout at large scaling and a vertical navigation rail.
+**Still to do.** #71 covers the phone landscape layout at large scaling and a vertical navigation rail.

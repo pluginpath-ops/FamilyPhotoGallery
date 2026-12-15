@@ -136,7 +136,14 @@ function moreBubble(box) {
   const btn = h("button.more-bubble", { type: "button", tabindex: -1, "aria-hidden": "true", hidden: true,
     onclick: () => box.scrollBy({ top: box.clientHeight * 0.8, behavior: "smooth" }) }, "More ↓");
   let queued = false;
-  const check = () => { queued = false; btn.hidden = box.scrollHeight - box.scrollTop - box.clientHeight < 8; };
+  // A scrolling box also gets room under its last line (class "scrolls" on its wrapper, see .dlg-scroll in app.css), and the
+  // bubble goes as soon as the last line is fully in view, so it never sits over the last field's text.
+  const check = () => {
+    queued = false;
+    const room = parseFloat(getComputedStyle(box).paddingBottom) || 0;
+    btn.hidden = box.scrollHeight - box.scrollTop - box.clientHeight < Math.max(8, room);
+    btn.parentElement?.classList.toggle("scrolls", box.scrollHeight - room > box.clientHeight + 1);
+  };
   const soon = () => { if (!queued) { queued = true; requestAnimationFrame(check); } };
   box.addEventListener("scroll", soon, { passive: true });
   new ResizeObserver(soon).observe(box);

@@ -8,21 +8,20 @@ import { drawMyDevices } from "./devices-page.js";
 import { elevateForm, drawDuplicates } from "./admin-page.js";
 import { renderRequests } from "./requests.js";
 import { shareDialog } from "./share.js";
+import { segmented } from "./lib/rows.js";
 
 // Theme: System / Light / Dark, kept in this browser. The inline script in index.html applies it (and fires on "themechange").
 const THEMES = [["system", "System"], ["light", "Light"], ["dark", "Dark"]];
 const savedTheme = () => { try { const t = localStorage.getItem("theme"); return t === "light" || t === "dark" ? t : "system"; } catch { return "system"; } };
 function themeCard() {
-  const btns = THEMES.map(([v, label]) => h("button.seg-btn", { type: "button", "data-theme-choice": v, onclick: () => {
+  const labelId = "theme-label";
+  const seg = segmented({ options: THEMES, value: savedTheme(), labelledBy: labelId, onChange: (v) => {
     try { if (v === "system") localStorage.removeItem("theme"); else localStorage.setItem("theme", v); } catch { /* private mode: applies for this visit only */ }
     window.dispatchEvent(new Event("themechange"));
-    mark(v);
-  } }, label));
-  const mark = (cur) => btns.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.themeChoice === cur)));
-  mark(savedTheme());
-  return h("section.card", h("h2", "Theme"),
+  } });
+  return h("section.card", h("h2", { id: labelId }, "Theme"),
     h("p.muted", "System follows your device's light or dark setting. This is kept on this browser only."),
-    h("div.theme-seg", { role: "group", "aria-label": "Theme" }, btns));
+    seg);
 }
 
 const tabHref = { you: "#/more", alerts: "#/alerts", devices: "#/devices" };
