@@ -1,19 +1,15 @@
 // Admin: a grouped sidebar (desktop) or a list you tap into (phone), and its pages: browsers & devices, access requests,
-// copy requests, the edit log, Library tools (duplicates, trash, phone-size copies, face re-check, export, search index),
-// family tree import & export, and the site's settings (General, Sharing, Alerts & email, Appearance). Addresses: lib/admin-tabs.js.
-import { api, state, thumbUrl, imgUrl, untilDone } from "./api.js";
+// the edit log, Trash, Library tools (the search index), family tree import & export, and the site's settings (General,
+// Sharing, Alerts & email, Appearance). What anyone who can upload may do (duplicates, copy requests, phone-size copies,
+// face re-check, export) is on the Manage page instead (manage-page.js). Addresses: lib/admin-tabs.js.
+import { api, state, thumbUrl, untilDone } from "./api.js";
 import { h, clear, toast, confirmDialog, timeAgo, fmtBytes, icon } from "./ui.js";
-import { downloadAllMetadata } from "./download.js";
-import { phoneCopiesCard } from "./midcopies.js";
-import { renderRequests } from "./requests.js";
 import { pickName } from "./devices-page.js";
 import { renderFamilyAdmin } from "./family-import.js";
 import { renderAlertsAdmin } from "./alerts-admin.js";
 import { renderAppearance } from "./appearance.js";
-import { recheckAll, recheckCount, onScanProgress, isScanning } from "./faces.js";
 import { ADMIN_GROUPS, FIRST_PAGE, adminRoute, pageLabel } from "./lib/admin-tabs.js";
 import { rowsCard, settingRow, segmented, toggleSwitch, statusRow, statusChip } from "./lib/rows.js";
-import { checkAll, onCheckProgress, isChecking, closeness, reasons, BACKFILL_SOURCES, backfillSource, setBackfillSource } from "./dupes.js";
 
 /** Wide enough for the sidebar beside the page; narrower, #/admin is the list and each page has "‹ Admin" (as the bottom nav, app.css). */
 const wideQuery = typeof matchMedia === "function" ? matchMedia("(min-width: 861px)") : null;
@@ -23,16 +19,15 @@ const wide = () => !!wideQuery?.matches;
 const LEADS = {
   devices: "Every browser that has signed in: trust, uploads, and undoing what one did.",
   access: "People without the password who asked to be let in.",
-  requests: "Photos someone asked about: a better copy, or keep the slide.",
   edits: "Every change, newest first. Revert one that was a mistake.",
-  tools: "Jobs for the whole library. Most run in this browser while the page is open.",
+  trash: "Photos people deleted (hidden) or flagged (still visible). Restore them, or delete them for good.",
+  tools: "Rarely needed jobs for the whole site.",
   family: "Bring in a family tree from a GEDCOM file, or take one out.",
   settings: "Who can do what on this site.",
   sharing: "Who can view the photos, and the view-only links.",
   alerts: "Email alerts: the switch, mail status, previews, and requests to be linked.",
   appearance: "The site's own colours, kept readable in light and dark.",
 };
-const TOOL_TITLES = { dupes: "Duplicates", trash: "Trash", copies: "Phone-size copies" };
 
 let lastRoot = null;
 export async function renderAdminPage(root, name = "") {
@@ -45,9 +40,9 @@ export async function renderAdminPage(root, name = "") {
   const page = r.page || (wide() ? FIRST_PAGE : null);
   const body = h("div.admin-body", h("p.muted", "Loading…"));
   const main = h("div.admin-main", page ? [
-    r.tool ? h("a.admin-back.always", { href: "#/admin/tools" }, icon("left"), "Library tools") : h("a.admin-back", { href: "#/admin" }, icon("left"), "Admin"),
-    h("h1", r.tool ? TOOL_TITLES[r.tool] : pageLabel(page)),
-    r.tool ? null : h("p.admin-lead", LEADS[page]),
+    h("a.admin-back", { href: "#/admin" }, icon("left"), "Admin"),
+    h("h1", pageLabel(page)),
+    h("p.admin-lead", LEADS[page]),
     body] : null);
   clear(root, h(`div.page.wide.admin${home ? ".admin-home" : ""}`, adminNav(page), main));
   fetchWaiting(); // the counts may have changed since the page loaded (and the sidebar's counts follow them)
@@ -57,9 +52,9 @@ export async function renderAdminPage(root, name = "") {
     if (page === "devices") await devicesPage(body);
     else if (page === "access") await accessRequests(body);
     else if (page === "edits") await edits(body);
-    else if (page === "requests") await renderRequests(body);
+    else if (page === "trash") await trash(body);
     else if (page === "family") await renderFamilyAdmin(body);
-    else if (page === "tools") await (r.tool ? toolView(body, r.tool) : tools(body, r.row));
+    else if (page === "tools") await tools(body, r.row);
     else if (page === "settings") await settings(body, r.row);
     else if (page === "sharing") await sharing(body);
     else if (page === "alerts") await renderAlertsAdmin(body, (on) => setNavStatus("alerts", on ? "On" : "Off"));
@@ -73,15 +68,15 @@ wideQuery?.addEventListener?.("change", () => {
 
 // ---------- navigation: the sidebar, and the list on a phone ----------
 // The numbers that say something waits there (attention colour): browsers waiting for trust (when trust is manual), people
-// asking in, open copy requests, people asking to be linked to a person, and photos flagged for deletion (in Trash).
+// asking in, people asking to be linked to a person, and photos flagged for deletion (in Trash).
 const WAITING = {
   devices: ["untrusted", "Waiting for you to trust them"], access: ["access", "Waiting for an answer"],
-  alerts: ["links", "Asking to be linked to a person"], tools: ["flagged", "Photos flagged for deletion (see Trash)"],
+  alerts: ["links", "Asking to be linked to a person"], trash: ["flagged", "Photos flagged for deletion"],
 };
 function navCount(k) {
   const [key, title] = WAITING[k] || [];
-  const n = key ? state.me.admin_waiting?.[key] : k === "requests" ? state.facets?.requests : 0;
-  return n ? h("span.count-badge", { title: title || "Photos with open requests" }, n) : null;
+  const n = key ? state.me.admin_waiting?.[key] : 0;
+  return n ? h("span.count-badge", { title }, n) : null;
 }
 /** What the phone list shows on the right of a row ("2 links", "Off"), from the last time it was asked. */
 const navStatus = {};
@@ -90,10 +85,9 @@ function setNavStatus(k, text) {
   document.querySelectorAll(`.admin-nav a[data-page="${k}"] .nav-status`).forEach((el) => (el.textContent = text || ""));
 }
 async function navStatuses() {
-  const [shares, alerts, dupes] = await Promise.allSettled(["/api/admin/shares", "/api/admin/alerts", "/api/dupes"].map((u) => api(u, { quiet: true })));
+  const [shares, alerts] = await Promise.allSettled(["/api/admin/shares", "/api/admin/alerts"].map((u) => api(u, { quiet: true })));
   if (shares.status === "fulfilled") { const n = shares.value.filter((l) => !l.revoked_at).length; setNavStatus("sharing", `${n} link${n === 1 ? "" : "s"}`); }
   if (alerts.status === "fulfilled") setNavStatus("alerts", alerts.value.enabled ? "On" : "Off");
-  if (dupes.status === "fulfilled") setNavStatus("tools", dupes.value.open ? `${dupes.value.open} to check` : "");
 }
 function adminNav(page) {
   return h("nav.admin-nav", { "aria-label": "Admin" },
@@ -122,7 +116,6 @@ async function saveSetting(key, value, done = "Saved") {
   try { await api("/api/admin/settings", { method: "POST", body: { [key]: value } }); toast(done); return true; } catch (e) { toast(e.message, { error: true }); return false; }
 }
 
-/** Duplicates for browsers that can upload but aren't admins: the same page, without the other admin tabs. */
 /** The form that makes this browser an admin (shown on the More page's Admin tab). */
 export function elevateForm() {
   const pw = h("input", { type: "password", autocomplete: "current-password", placeholder: "Admin password" });
@@ -138,8 +131,6 @@ export function elevateForm() {
     },
   }, h("p", "Enter the admin password to make this browser an admin."), pw, h("button.primary", "Continue"));
 }
-export { duplicates as drawDuplicates };
-
 async function devicesPage(body) {
   const { devices, me } = await api("/api/admin/devices");
   const act = async (d, action, confirmText) => {
@@ -392,102 +383,25 @@ async function sharing(body) {
         : h("p.muted", "Nobody has made a link yet."))));
 }
 
-// Pairs of photos that look alike (lib/phash.js): keep both, or delete one (an ordinary delete: it goes to the trash).
-async function duplicates(body, onData) {
-  const r = await api("/api/dupes");
-  onData?.(r);
-  const again = () => duplicates(body, onData).catch((e) => clear(body, h("p.error", e.message)));
-  let off = null;
-  const watch = () => { off?.(); off = onCheckProgress((s) => { if (!s.running) { off(); again(); } }); };
-  if (isChecking()) watch();
-  const size = h("span");
-  const showSize = () => (size.textContent = `about ${Math.max(1, Math.round((r.unchecked * BACKFILL_SOURCES[backfillSource()].kb) / 1000))} MB`);
-  const source = h("select", { disabled: isChecking(), onchange: () => { setBackfillSource(source.value); showSize(); } },
-    Object.entries(BACKFILL_SOURCES).map(([v, s]) => h("option", { value: v, selected: v === backfillSource() }, `${s.label}, about ${s.kb} KB each`)));
-  showSize();
-  const check = r.unchecked ? h("section.card",
-    h("h2", "Check older photos"),
-    h("p.muted", `${r.unchecked} photo${r.unchecked === 1 ? " hasn't" : "s haven't"} been checked for look-alikes yet (new uploads are checked as they go up). ` +
-      "This runs in this browser: it downloads a copy of each photo and compares it with every other photo. Keep the tab open; you can stop and carry on later."),
-    h("label.field", h("span.lbl", "Check from"), source),
-    h("div.row-buttons",
-      h("button.primary", { type: "button", disabled: isChecking(), onclick: (e) => { e.target.disabled = true; source.disabled = true; watch(); checkAll({ from: source.value }); } },
-        isChecking() ? "Checking…" : `Check ${r.unchecked} photo${r.unchecked === 1 ? "" : "s"}`),
-      h("small.muted", size)))
-    : null;
-  const photoBox = (p, other, pair) => {
-    const bigger = p.width * p.height > other.width * other.height ? "larger" : p.width * p.height < other.width * other.height ? null : p.bytes > other.bytes ? "larger file" : null;
-    const facts = [p.date_text, p.place].filter(Boolean).join(" · ");
-    const box = h("div.dupe-photo",
-      h("a", { href: `#/?photo=${p.id}`, target: "_blank", title: "Open in a new tab" }, h("img", { src: imgUrl(p.thumb_key), alt: "", loading: "lazy" })),
-      h("div.dupe-facts",
-        h("strong", `#${p.id}`), bigger ? h("span.tag", bigger) : null, p.flagged ? h("span.tag", `flagged by ${p.flagged}`) : null,
-        h("br"), h("small", `${p.width} × ${p.height} · ${fmtBytes(p.bytes)} · added ${timeAgo(p.uploaded_at.replace(" ", "T") + "Z")}`),
-        p.original_filename ? [h("br"), h("small.muted", p.original_filename)] : null,
-        facts ? [h("br"), h("small", facts)] : null,
-        p.people || p.tags || p.caption ? [h("br"), h("small.muted", [p.people && `${p.people} ${p.people === 1 ? "person" : "people"}`, p.tags && `${p.tags} tag${p.tags === 1 ? "" : "s"}`, p.caption && "caption"].filter(Boolean).join(", "))] : null),
-      h("button.danger", { type: "button", onclick: () => deleteOne(p, other, pair) }, "Delete this one"));
-    return box;
-  };
-  // The one kept gets what only the deleted one knew (date, place, caption where it has none; people and tags added).
-  const deleteOne = async (p, other, pair) => {
-    try {
-      const r = await api(`/api/photos/${other.id}/take-over`, { method: "POST", body: { from: p.id, prefer: "keep" } });
-      // An untrusted browser's delete is only a flag for the admin to decide on.
-      const gone = state.me.is_admin || state.me.status === "trusted" ? "moved to the trash" : `flagged for deletion (${state.site.admin} decides)`;
-      const undo = () => state.me.is_admin ? api(`/api/admin/photos/${p.id}/restore`, { method: "POST" }) : api(`/api/photos/${p.id}/edit`, { method: "POST", body: { deleted: { value: false } } });
-      clear(pair, h("p", `#${p.id} ${gone}${r.edits ? `; its details were copied to #${other.id}` : ""}. `,
-        h("button.link", { type: "button", onclick: async () => { try { await undo(); toast("Restored"); again(); } catch (e) { toast(e.message, { error: true }); } } }, "Undo")));
-    } catch (e) { toast(e.message, { error: true }); }
-  };
-  const keep = async (x, pair) => {
-    try {
-      await api("/api/dupes/keep", { method: "POST", body: { a: x.a.id, b: x.b.id } });
-      clear(pair, h("p.muted", `Kept both #${x.a.id} and #${x.b.id}.`));
-    } catch (e) { toast(e.message, { error: true }); }
-  };
-  clear(body,
-    h("p.muted", "Pairs of photos that may be the same picture: the same shot edited, cropped, re-exported or scanned twice, or uploaded anyway with a file name that was already here. " +
-      "Closest look-alikes come first; the last of those are often just two shots of the same scene, and pairs that only share a file name come after them. " +
-      "Delete the one you don't want (it goes to the trash, so it can be restored), or keep both if they're different photos. " +
-      "Whatever only the deleted one had (date, place, caption, people, tags) is copied to the one you keep."),
-    check,
-    r.pairs.length
-      ? h("div.dupe-list", r.pairs.map((x) => {
-          const pair = h("section.card.dupe-pair");
-          clear(pair,
-            h("p.dupe-head", h("strong", (x.source === "name" ? reasons({ name: true, dist: x.dist }) : closeness(x.dist)).replace(/^./, (c) => c.toUpperCase())),
-              h("small.muted", ` · ${x.source !== "scan" ? `#${x.b.id} was uploaded anyway after a warning` : "found by the duplicate check"} · ${timeAgo(x.created_at.replace(" ", "T") + "Z")}`)),
-            h("div.dupe-photos", photoBox(x.a, x.b, pair), photoBox(x.b, x.a, pair)),
-            h("div.row-buttons", h("button", { type: "button", onclick: () => keep(x, pair) }, "Keep both")));
-          return pair;
-        }))
-      : h("p.muted", r.unchecked ? "No possible duplicates among the photos checked so far." : "No possible duplicates."),
-    r.open > r.pairs.length ? h("p.muted", `Showing the closest ${r.pairs.length} of ${r.open}.`) : null,
-    r.kept ? h("p.muted", `${r.kept} pair${r.kept === 1 ? "" : "s"} marked “keep both”.`) : null);
-}
-
-async function trash(body, onData) {
+async function trash(body) {
   const { photos } = await api("/api/photos?trash=1&sort=added");
-  onData?.(photos);
   fetchWaiting();
   clear(body,
-    h("p.muted", "Photos people deleted (hidden) or flagged (still visible). Restore them, or delete them permanently."),
     photos.length ? h("div.trash", photos.map((r) => {
       const [id, hash, , , , , , flags] = r;
       return h("div.trash-item",
         h("a", { href: `#/?photo=${id}&trash=1` }, h("img", { src: thumbUrl(hash), alt: "", loading: "lazy" })),
         h("small", flags & 4 ? "In trash" : "Flagged"),
         h("div",
-          h("button", { onclick: async () => { await api(`/api/admin/photos/${id}/restore`, { method: "POST" }); toast("Restored"); trash(body, onData); } }, flags & 4 ? "Restore" : "Keep"),
+          h("button", { onclick: async () => { await api(`/api/admin/photos/${id}/restore`, { method: "POST" }); toast("Restored"); trash(body); } }, flags & 4 ? "Restore" : "Keep"),
           flags & 4 ? h("button.danger", {
             onclick: async () => {
               if (!(await confirmDialog("Delete permanently?", "The photo and its files are erased from storage. This can't be undone.", "Delete forever", true))) return;
-              try { await api(`/api/admin/photos/${id}/purge`, { method: "POST", body: { confirm: true } }); toast("Deleted permanently"); trash(body, onData); }
+              try { await api(`/api/admin/photos/${id}/purge`, { method: "POST", body: { confirm: true } }); toast("Deleted permanently"); trash(body); }
               catch (e) { toast(e.message, { error: true }); }
             },
           }, "Delete forever") : h("button.danger", {
-            onclick: async () => { await api(`/api/photos/${id}/edit`, { method: "POST", body: { deleted: { value: true } } }); toast("Moved to trash"); trash(body, onData); },
+            onclick: async () => { await api(`/api/photos/${id}/edit`, { method: "POST", body: { deleted: { value: true } } }); toast("Moved to trash"); trash(body); },
           }, "Move to trash")));
     })) : h("p.muted", "The trash is empty."));
 }
@@ -546,56 +460,8 @@ async function settings(body, row) {
 }
 
 // ---------- Photos → Library tools ----------
-// One row per tool: what it does in a line, how much there is to do (coloured by role), and its button. Duplicates, Trash
-// and Phone-size copies open a view of their own (#/admin/tools/<tool>) with the long lists and explanations.
+// Only what the admin alone needs. (Duplicates, copy requests, phone-size copies, face re-check and the export are on Manage.)
 async function tools(body, row) {
-  const go = (tool, label, enabled = true) => enabled ? h("a.button", { href: `#/admin/tools/${tool}` }, label) : h("button", { type: "button", disabled: true }, label);
-  const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-  const [dupes, trash, copies, faces] = await Promise.allSettled([api("/api/dupes"), api("/api/photos?trash=1&sort=added"), api("/api/mid/todo?after=1e15"), recheckCount()]);
-  const failed = (r) => r.status === "rejected" ? ["Couldn't check", "neutral"] : null;
-
-  const d = dupes.value;
-  if (d) setNavStatus("tools", d.open ? `${d.open} to check` : "");
-  const dupesRow = statusRow({ key: "dupes", name: "Duplicates", hint: "Photos that look alike: keep both, or delete one.",
-    status: failed(dupes) || (d.open ? [`${d.open} to check`, "attention"] : d.unchecked ? [`${d.unchecked} not checked yet`, "neutral"] : ["None", "neutral"]),
-    actions: [go("dupes", d?.open ? "Review" : "Open", !!(d?.open || d?.unchecked))] });
-
-  const photos = trash.value?.photos || [];
-  const flagged = photos.filter((p) => !(p[7] & 4)).length, binned = photos.length - flagged;
-  const trashRow = statusRow({ key: "trash", name: "Trash", hint: "Deleted or flagged photos: restore, or delete for good.",
-    status: failed(trash) || (flagged ? [`${flagged} flagged`, "attention"] : binned ? [plural(binned, "photo"), "neutral"] : ["Empty", "neutral"]),
-    actions: [go("trash", "Open", photos.length > 0)] });
-
-  const t = copies.value;
-  const have = t ? t.total - t.missing - t.outdated : 0;
-  const copiesRow = statusRow({ key: "copies", name: "Phone-size copies",
-    hint: t ? [`${t.spec.edge} px at quality ${t.spec.quality}. `, h("a", { href: "#/admin/tools/copies" }, "Try other settings")] : "The smaller copy the viewer shows first.",
-    status: failed(copies) || (t.missing || t.outdated ? [`${have} of ${t.total} done`, "attention"] : [`${t.total} of ${t.total} done`, "success"]),
-    actions: t && (t.missing || t.outdated) ? [go("copies", "Make copies")] : [] });
-
-  // Re-check faces runs here (its progress is on the pill at the bottom); the button follows it.
-  let n = faces.value || 0;
-  const start = h("button", { type: "button", onclick: async () => { await recheckAll(); redraw(); } });
-  const facesStatus = h("span");
-  const facesRow = statusRow({ key: "faces", name: "Re-check faces in turned photos", hint: "Runs in this browser; the face finder loads once (about 13 MB).",
-    more: [h("p", "These photos were turned after their faces were found, which can miss faces and weaken matching. Re-checking adds missed faces and refreshes how each face is matched. Names and dismissed faces stay as they are."),
-      h("p", "It runs a few photos at a time, and only while this page is open; the first photo takes about a minute. Stop any time with Stop on the pill at the bottom, and start again later: it carries on with the photos still flagged.")],
-    status: facesStatus, actions: [start] });
-  const redraw = async (sc = null) => {
-    if (!sc) { try { n = await recheckCount(); } catch {} }
-    const running = sc ? sc.running : isScanning();
-    start.disabled = running || !n;
-    start.textContent = running ? "Re-checking…" : "Start";
-    clear(facesStatus, statusChipFor(running && sc ? [`${sc.done} of ${sc.total} done`, "neutral"] : n ? [`${n} to re-check`, "attention"] : ["Nothing to re-check", "neutral"]));
-  };
-  const off = onScanProgress((sc) => { if (!start.isConnected) return off(); redraw(sc); }); // the page was left: stop listening
-  if (faces.status === "rejected") clear(facesStatus, statusChipFor(["Couldn't check", "neutral"]));
-  else redraw({ running: isScanning(), done: 0, total: n });
-
-  const exportRow = statusRow({ key: "export", name: "Export all metadata", hint: "Every photo's details, not the image files.",
-    more: "For a full archive with the files, run the archive script on the Mac (see README).",
-    actions: [h("button", { type: "button", onclick: () => downloadAllMetadata("json") }, icon("download"), "JSON"), h("button", { type: "button", onclick: () => downloadAllMetadata("csv") }, icon("download"), "CSV")] });
-
   const rebuildStatus = h("span");
   const rebuild = h("button", { type: "button", onclick: async () => {
     let after = 0, done = 0;
@@ -604,22 +470,13 @@ async function tools(body, row) {
       while (after !== null) {
         const r = await api("/api/admin/reindex", { method: "POST", body: { after } });
         done += r.done; after = r.next;
-        clear(rebuildStatus, statusChipFor([`Rebuilt ${done}…`, "neutral"]));
+        clear(rebuildStatus, statusChip(`Rebuilt ${done}…`, "neutral"));
       }
-      clear(rebuildStatus, statusChipFor([`Rebuilt ${done} entries`, "success"]));
+      clear(rebuildStatus, statusChip(`Rebuilt ${done} entries`, "success"));
     } catch (e) { toast(e.message, { error: true }); }
     rebuild.disabled = false;
   } }, "Rebuild");
   const searchRow = statusRow({ key: "search", name: "Search index", hint: "Only needed after restoring the database from a backup.", status: rebuildStatus, actions: [rebuild] });
-
-  clear(body, rowsCard(null, dupesRow, trashRow, copiesRow, facesRow, exportRow, searchRow));
+  clear(body, rowsCard(null, searchRow));
   if (row) body.querySelector(`[data-row="${row}"]`)?.scrollIntoView({ block: "start" });
-}
-const statusChipFor = ([text, role]) => statusChip(text, role);
-
-/** A Library tool's own view: Duplicates, Trash, or Phone-size copies with its comparison. */
-async function toolView(body, tool) {
-  if (tool === "dupes") return duplicates(body);
-  if (tool === "trash") return trash(body);
-  clear(body, await phoneCopiesCard());
 }

@@ -717,7 +717,7 @@ export function renderUploadPage(root) {
   clear(root, h("div.page",
     h("div.up-head", h("h1", "Upload"), clearBtn),
     h("p.muted", "JPEG (full size), HEIC, PNG, GIF, WebP or AVIF. ",
-      h("a", { href: state.me.is_admin ? "#/admin/tools?open=dupes" : "#/more/dupes" }, "Possible duplicates")),
+      h("a", { href: "#/manage/dupes" }, "Possible duplicates")),
     stopped,
     shareNote,
     askEl,

@@ -335,7 +335,7 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
     if (await save(id, { deleted: { value: true } })) { toast(me.status === "trusted" ? "Moved to trash" : "Flagged for deletion"); onDeleted(); }
   } }, icon("trash"), "Delete");
   const dupes = photo.dupes?.length ? h("p.hint.dupe-hint", "Possibly the same photo as ",
-    photo.dupes.map((d, i) => [i ? ", " : "", h("a", { href: `#/?photo=${d.id}` }, `#${d.id}`)]), me.is_admin || me.can_upload ? [" (", h("a", { href: me.is_admin ? "#/admin/tools?open=dupes" : "#/more/dupes" }, "sort it out"), ")"] : null) : null;
+    photo.dupes.map((d, i) => [i ? ", " : "", h("a", { href: `#/?photo=${d.id}` }, `#${d.id}`)]), me.is_admin || me.can_upload ? [" (", h("a", { href: "#/manage/dupes" }, "sort it out"), ")"] : null) : null;
   const thisPhoto = h("section.info-group", h("h3.lbl", "This photo"),
     canRotate || del ? h("div.photo-tools",
       canRotate ? [h("span.tool-lbl", "Rotate"), iconButton("rotl", "Turn left", turn(-1), ".tool-btn"), iconButton("rotr", "Turn right", turn(1), ".tool-btn")] : null,

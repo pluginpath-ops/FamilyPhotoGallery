@@ -1,14 +1,14 @@
 // More: everything about you and this browser, as tabs like Admin's: You, Alerts, My devices, Share links, (for browsers that
-// can upload) Duplicates and Requests, and Admin (the admin password, or a way into the admin pages). It holds what the
-// menu under your initial holds. Paths: #/more/<tab>; #/alerts and #/devices open the matching tab too.
+// can upload) Manage, and Admin (the admin password, or a way into the admin pages). It holds what the menu under your
+// initial holds. Paths: #/more/<tab>; #/alerts and #/devices open the matching tab too, and Manage is its own page (#/manage).
 import { api, state } from "./api.js";
 import { h, clear } from "./ui.js";
 import { drawAlerts } from "./alerts-page.js";
 import { drawMyDevices } from "./devices-page.js";
-import { elevateForm, drawDuplicates } from "./admin-page.js";
-import { renderRequests } from "./requests.js";
+import { elevateForm } from "./admin-page.js";
 import { shareDialog } from "./share.js";
 import { segmented } from "./lib/rows.js";
+import { canManage } from "./lib/manage-tabs.js";
 
 // Theme: System / Light / Dark, kept in this browser. The inline script in index.html applies it (and fires on "themechange").
 const THEMES = [["system", "System"], ["light", "Light"], ["dark", "Dark"]];
@@ -24,26 +24,26 @@ function themeCard() {
     seg);
 }
 
-const tabHref = { you: "#/more", alerts: "#/alerts", devices: "#/devices" };
+const tabHref = { you: "#/more", alerts: "#/alerts", devices: "#/devices", manage: "#/manage" };
+
+/** The tab strip of More (and of Manage, which sits in it): Manage is there for anyone who can upload, and for admins. */
+export function moreTabs(me, tab) {
+  const tabs = [["you", "You"], ["alerts", "Alerts"], ["devices", "My devices"], ["share", "Share links"]];
+  if (canManage(me)) tabs.push(["manage", "Manage"]);
+  tabs.push(["admin", "Admin"]);
+  return h("nav.subtabs", tabs.map(([k, label]) => h(`a${k === tab ? ".active" : ""}`, { href: k === "admin" && me.is_admin ? "#/admin" : (tabHref[k] || `#/more/${k}`), "data-tab": k }, label)));
+}
 
 export async function renderMore(root, tab = "you") {
   const me = state.me;
-  const tabs = [["you", "You"], ["alerts", "Alerts"], ["devices", "My devices"], ["share", "Share links"]];
-  if (!me.is_admin && me.can_upload) tabs.push(["dupes", "Duplicates"], ["requests", "Requests"]);
-  tabs.push(["admin", "Admin"]);
-  if (!tabs.some(([k]) => k === tab)) tab = "you";
+  if (!["you", "alerts", "devices", "share", "admin"].includes(tab)) tab = "you";
   const body = h("div.more-body", h("p.muted", "Loading…"));
-  clear(root, h("div.page.wide",
-    h("h1", "More"),
-    h("nav.subtabs", tabs.map(([k, label]) => h(`a${k === tab ? ".active" : ""}`, { href: k === "admin" && me.is_admin ? "#/admin" : (tabHref[k] || `#/more/${k}`), "data-tab": k }, label))),
-    body));
+  clear(root, h("div.page.wide", h("h1", "More"), moreTabs(me, tab), body));
   root.querySelector(".subtabs a.active")?.scrollIntoView({ inline: "center", block: "nearest" });
   const act = (what) => window.dispatchEvent(new CustomEvent("user-action", { detail: what }));
   try {
     if (tab === "alerts") await drawAlerts(body);
     else if (tab === "devices") { clear(body, h("p.muted", "Loading…")); await drawMyDevices(body); }
-    else if (tab === "dupes") await drawDuplicates(body);
-    else if (tab === "requests") await renderRequests(body);
     else if (tab === "share") clear(body, h("section.card", h("h2", "Share a view-only link"),
       h("p.muted", "Let someone look at the photos without the family password. You can see and turn off your links here."),
       h("button.primary", { type: "button", onclick: () => shareDialog() }, "Share a view-only link…")));

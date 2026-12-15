@@ -985,7 +985,7 @@ const EXPORT_SQL = `SELECT json_group_array(json_object(
   'ext', CASE WHEN p.orig_key LIKE '%.png' THEN 'png' WHEN p.orig_key LIKE '%.gif' THEN 'gif' WHEN p.orig_key LIKE '%.webp' THEN 'webp' WHEN p.orig_key LIKE '%.avif' THEN 'avif' ELSE 'jpg' END%ADMIN%
 )) AS j FROM (SELECT * FROM photos p WHERE %WHERE% ORDER BY p.id) p`;
 
-/** GET /api/export (admin: everything) or POST /api/export { ids } (anyone: a selection). JSON records; clients add file names. */
+/** GET /api/export (admin or anyone who can upload: everything, file names included) or POST /api/export { ids } (anyone: a selection). JSON records; clients add file names. */
 export async function exportMetadata(request, env, device) {
   let where = "p.deleted_at IS NULL", binds = [];
   if (request.method === "POST") {
@@ -994,8 +994,8 @@ export async function exportMetadata(request, env, device) {
     if (!list.length) return rawJson("[]");
     // D1 allows 100 bound parameters per statement, so inline the (validated integer) ids.
     where += ` AND p.id IN (${list.join(",")})`;
-  } else requireAdmin(device);
-  // The full export (admin only) also says where each photo came from: file names and the raw-file link.
+  } else requireUploader(device);
+  // The full export (admin and uploaders only) also says where each photo came from: file names and the raw-file link.
   const admin = request.method === "GET" ? `, 'original_filename', p.original_filename, 'raw_filename', p.raw_filename,
     'scanned_at', p.scanned_at, 'source', json(p.source_json)` : "";
   const row = await env.DB.prepare(EXPORT_SQL.replace("%WHERE%", where).replace("%ADMIN%", admin)).bind(...binds).first();

@@ -8,7 +8,7 @@ export function withTotal(w) {
   const access = w.access || 0, untrusted = w.untrusted || 0, links = w.links || 0, flagged = w.flagged || 0;
   return { access, untrusted, links, flagged, total: access + untrusted + links + flagged, tab: access ? "access" : untrusted ? "devices" : links ? "settings" : flagged ? "tools" : null };
 }
-/** The part of a waiting tab to open (adminHref maps settings + alerts to #/admin/alerts, tools + trash to #/admin/tools/trash). */
+/** The part of a waiting tab to open (adminHref maps settings + alerts to #/admin/alerts, tools + trash to #/admin/trash). */
 const WAITING_SECTION = { settings: "alerts", tools: "trash" };
 /** Where the Admin button goes: straight to the tab with the most urgent item, else the Admin page. */
 export const waitingHref = (w) => (w?.total && w.tab ? adminHref(w.tab, WAITING_SECTION[w.tab]) : "#/admin");
