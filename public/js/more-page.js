@@ -1,14 +1,16 @@
-// More: everything about you and this browser, as tabs like Admin's: You, Alerts, My devices, Share links, (for browsers that
-// can upload) Duplicates and Requests, and Admin (the admin password, or a way into the admin pages). It holds what the
-// menu under your initial holds. Paths: #/more/<tab>; #/alerts and #/devices open the matching tab too.
-import { api, state } from "./api.js";
+// More: one list (a sidebar on a wide screen) of everything about you and the site, drawn by hub.js: your own pages (You,
+// Alerts, My devices, Share links) here, then Manage and the admin's pages for the browsers that may use them, and "Admin
+// sign-in" for the rest. Paths: #/more (the list), #/more/<page>; #/alerts and #/devices open their pages too.
+import { state } from "./api.js";
 import { h, clear } from "./ui.js";
+import { drawHub } from "./hub.js";
 import { drawAlerts } from "./alerts-page.js";
 import { drawMyDevices } from "./devices-page.js";
-import { elevateForm, drawDuplicates } from "./admin-page.js";
-import { renderRequests } from "./requests.js";
+import { elevateForm } from "./admin-page.js";
 import { shareDialog } from "./share.js";
 import { segmented } from "./lib/rows.js";
+import { moreRoute } from "./lib/more-tabs.js";
+import { movedFromMore } from "./lib/manage-tabs.js";
 
 // Theme: System / Light / Dark, kept in this browser. The inline script in index.html applies it (and fires on "themechange").
 const THEMES = [["system", "System"], ["light", "Light"], ["dark", "Dark"]];
@@ -24,31 +26,21 @@ function themeCard() {
     seg);
 }
 
-const tabHref = { you: "#/more", alerts: "#/alerts", devices: "#/devices" };
-
-export async function renderMore(root, tab = "you") {
+/** Draw a page of More. `tab` is the path after #/more/ ("" is the list, or the You page beside the sidebar on a wide screen). */
+export async function renderMore(root, tab = "") {
   const me = state.me;
-  const tabs = [["you", "You"], ["alerts", "Alerts"], ["devices", "My devices"], ["share", "Share links"]];
-  if (!me.is_admin && me.can_upload) tabs.push(["dupes", "Duplicates"], ["requests", "Requests"]);
-  tabs.push(["admin", "Admin"]);
-  if (!tabs.some(([k]) => k === tab)) tab = "you";
-  const body = h("div.more-body", h("p.muted", "Loading…"));
-  clear(root, h("div.page.wide",
-    h("h1", "More"),
-    h("nav.subtabs", tabs.map(([k, label]) => h(`a${k === tab ? ".active" : ""}`, { href: k === "admin" && me.is_admin ? "#/admin" : (tabHref[k] || `#/more/${k}`), "data-tab": k }, label))),
-    body));
-  root.querySelector(".subtabs a.active")?.scrollIntoView({ inline: "center", block: "nearest" });
+  const r = moreRoute(tab, me, movedFromMore(tab));
+  if (r.redirect) { location.replace(r.redirect); return; }
+  const { body, page } = drawHub(root, { active: r.page, bodyClass: ".more-body", again: () => renderMore(root, tab) });
   const act = (what) => window.dispatchEvent(new CustomEvent("user-action", { detail: what }));
   try {
-    if (tab === "alerts") await drawAlerts(body);
-    else if (tab === "devices") { clear(body, h("p.muted", "Loading…")); await drawMyDevices(body); }
-    else if (tab === "dupes") await drawDuplicates(body);
-    else if (tab === "requests") await renderRequests(body);
-    else if (tab === "share") clear(body, h("section.card", h("h2", "Share a view-only link"),
+    if (page === "alerts-me") await drawAlerts(body);
+    else if (page === "devices-me") await drawMyDevices(body);
+    else if (page === "share") clear(body, h("section.card", h("h2", "Share a view-only link"),
       h("p.muted", "Let someone look at the photos without the family password. You can see and turn off your links here."),
       h("button.primary", { type: "button", onclick: () => shareDialog() }, "Share a view-only link…")));
-    else if (tab === "admin") clear(body, h("section.card", h("h2", "Admin"), elevateForm()));
-    else clear(body,
+    else if (page === "elevate") clear(body, h("section.card", h("h2", "Admin"), elevateForm()));
+    else if (page === "me") clear(body,
       h("section.card", h("h2", me.name || "You"),
         h("p.muted", `This browser: ${me.is_admin ? "admin" : me.status}${me.can_upload ? ", can upload" : ""}.`),
         h("button", { type: "button", onclick: () => act("name") }, "Change name")),
