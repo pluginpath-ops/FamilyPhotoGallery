@@ -84,3 +84,10 @@ test("CSS: with the keyboard up the viewer sits over the visible area and the pa
   // phones upright only: the rules sit inside the portrait media query
   assert.match(css, /@media \(max-width: 860px\) and \(orientation: portrait\) \{\n  html\.kb-up \.lb \{/);
 });
+
+test("keyboard up: a dialog's buttons wrap, never run off the side where the left ones can't be reached", () => {
+  const css = readFileSync(new URL("../public/app.css", import.meta.url), "utf8");
+  const rules = css.split("\n").filter((l) => /^html\.kb-up dialog\.dlg \.dlg-actions/.test(l));
+  assert.ok(rules.length >= 2);
+  for (const r of rules) assert.doesNotMatch(r, /nowrap|overflow-x/);
+});
