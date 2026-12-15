@@ -152,3 +152,21 @@ test("viewers can't change groups: the route is not marked view-ok, so the route
   assert.ok(line);
   assert.doesNotMatch(line, /VIEW\]/);
 });
+
+test("“Make a group…” replaces friend links in the same save, and one undo brings them back", async () => {
+  const { env, id, family, save, link } = site();
+  await link({ kind: "friend", a: id.Ann, b: id.Dan, label: "neighbor" });
+  await link({ kind: "friend", a: id.Ann, b: id.Eve, label: "neighbor" });
+  const r = await save({ circle: { label: "neighbours" }, members: [{ person: id.Dan }, { person: id.Eve }], ties: [{ person: id.Ann }], unfriend: [[id.Ann, id.Dan], [id.Eve, id.Ann]] });
+  assert.equal(r.changed, 6);
+  let f = await family();
+  assert.deepEqual(f.links.filter((l) => l[1] === "friend"), []);
+  assert.equal(groups(f).length, 1);
+  await undoImport(req({ batch: r.batch }), env, admin);
+  f = await family();
+  assert.equal(f.links.filter((l) => l[1] === "friend").length, 2);
+  assert.deepEqual(groups(f), []);
+  // A group that's refused touches no link.
+  await assert.rejects(save({ circle: { label: "x" }, members: [], unfriend: [[id.Ann, id.Dan]] }), /at least one person/);
+  assert.equal((await family()).links.filter((l) => l[1] === "friend").length, 2);
+});

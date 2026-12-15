@@ -7,6 +7,8 @@ import { h, clear, toast, icon } from "./ui.js";
 import { indexLinks, parentsOf, childrenOf, partnersOf, siblingsOf, lifeDate, lifeYear } from "./lib/family.js";
 import { focusLayout, overview, treeDots, partnersInOrder, CW, CH } from "./lib/tree.js";
 import { editFamilyDialog } from "./family-edit.js";
+import { circleSheet } from "./circle-edit.js";
+import { indexCircles, circlesFor, circleTitle } from "./lib/circles.js";
 import { editPerson } from "./people-page.js";
 import { groupDialog } from "./collections.js";
 import { Gesture, MIN_K, MAX_K } from "./lib/gesture.js";
@@ -113,7 +115,7 @@ export async function renderFamilyPage(view) {
   clear(view, page);
 
   // ---- data ----
-  let ix, info, sel = null, focus = null, box = null, open = new Set();
+  let ix, cx, info, sel = null, focus = null, box = null, open = new Set();
   const byId = () => new Map(state.people.map((p) => [p.id, p]));
   let people = byId();
   let together = [], sugg = [], suggesting = false, undone = null, suggMax = 12; // undone: the last "Not related", for its Undo
@@ -121,6 +123,7 @@ export async function renderFamilyPage(view) {
   function load() {
     people = byId();
     ix = indexLinks(state.family.links.filter((l) => people.has(l[2]) && people.has(l[3])));
+    cx = indexCircles({ ...state.family, members: (state.family.members || []).filter((m) => people.has(m[2])) });
     info = new Map(state.family.people.map(([id, born, died, sex, inTree]) => [id, { born, died, sex, inTree: inTree !== 0 }]));
     sugg = canEdit ? findSuggestions({ people: state.people, info, ix, together, dismissed: state.family.dismissed || [] }) : [];
     suggBtn.hidden = !canEdit || (!sugg.length && !suggesting);
@@ -239,14 +242,35 @@ export async function renderFamilyPage(view) {
       badge(c.id, CW - 4, 4, 10));
   }
 
+  /** The groups of friends and neighbours someone belongs with, as the focus view's boxes. */
+  const groupsFor = (id) => circlesFor(ix, cx, id).map((c) => {
+    const g = cx.circles.get(c.circle), role = g.members.find((m) => m.id === id)?.role;
+    const sub = c.why === "member" ? `${plural(g.members.length, "person", "people")}${role ? ` · ${role}` : ""}` : c.why === "tied" ? "tied to them" : `${personName(c.via).split(" ")[0]}'s household`;
+    return { id: g.id, title: circleTitle(g), sub, faces: g.members.map((m) => m.id).filter((m) => m !== id) };
+  });
+  async function openCircle(cid) {
+    if (await circleSheet(cid, { canEdit })) { await loadFamily(); load(); draw(false); drawSide(); }
+  }
+  function groupBox(b) {
+    const title = b.title.length > 30 ? `${b.title.slice(0, 29)}…` : b.title;
+    return s("g", { class: "circle-box", transform: `translate(${b.x},${b.y})`, tabindex: 0, role: "button", "aria-label": `Group: ${b.title}, ${b.sub}`,
+      onclick: clickable(() => openCircle(b.id)), onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openCircle(b.id); } } },
+      s("title", `${b.title}\n${b.sub}`),
+      s("rect", { class: "bg", width: b.w, height: b.h, rx: 12 }),
+      s("text", { x: 12, y: 22, class: "nm" }, title),
+      // Phones: faces and the name only (the rest is in the sheet).
+      compact.matches ? null : s("text", { x: 12, y: 40, class: "sub" }, b.sub.length > 34 ? `${b.sub.slice(0, 33)}…` : b.sub),
+      b.faces.map((m, i) => avatar(m, 12 + i * 36, compact.matches ? 36 : 50, 32, true)));
+  }
   function drawFocus(id) {
-    const f = focusLayout(ix, id, { year });
+    const f = focusLayout(ix, id, { year, groups: groupsFor(id) });
     box = f.box;
     title.textContent = `${personName(id)}'s family`;
     clear(world,
       f.lines.map((l) => s("path", { d: l.d, class: `ln ${l.kind}` })),
       f.labels.map((l) => s("text", { x: l.x, y: l.y, class: `lb ${l.kind}`, "text-anchor": l.anchor }, l.text)),
       f.cards.map(card),
+      f.groups.map(groupBox),
       f.actions.map((a) => a.link
         ? s("text", { x: a.x + a.w / 2, y: a.y + 14, class: "act-link", "text-anchor": "middle", onclick: clickable(() => onAction(a.act)) }, a.text)
         : s("g", { class: "act", transform: `translate(${a.x},${a.y})`, onclick: clickable(() => onAction(a.act)) },
@@ -640,7 +664,8 @@ export async function renderFamilyPage(view) {
         list("Parents", parentsOf(ix, sel)),
         prt.length ? h("li", h("b", "Partners"), prt.map((x) => [h("a", { href: `#/people/family?focus=${x.id}` }, personName(x.id)), x.word !== "spouse" ? ` (${x.word})` : ""]).flatMap((a, n) => (n ? [", ", ...a] : a))) : null,
         list("Children", childrenOf(ix, sel)), list("Brothers and sisters", full), list("Half-siblings", half),
-        list("Friends", (ix.friends.get(sel) || []).map((x) => x.id))),
+        list("Friends", (ix.friends.get(sel) || []).map((x) => x.id)),
+        circlesFor(ix, cx, sel).length ? h("li", h("b", "Groups"), circlesFor(ix, cx, sel).map((c) => h("a.ce-link", { href: "#", onclick: (e) => { e.preventDefault(); openCircle(c.circle); } }, circleTitle(cx.circles.get(c.circle)))).flatMap((a, n) => (n ? [", ", a] : [a]))) : null),
       h("div.row-buttons",
         sel !== focus ? h("button.primary", { type: "button", onclick: () => go(sel) }, "Show their family") : null,
         state.me.viewer ? null : h("button", { type: "button", title: "Name, other names, born, died, picture", onclick: () => details(sel) }, "Edit details…"),

@@ -9,6 +9,7 @@
 // touches the people, their photos or their tags. Anyone who can tag can change groups, as with links.
 import { HttpError, json, body, placeholders, parseJson, forgetCachedJson, runBatches } from "./util.js";
 import { bumpRev, editStatus, checkRate } from "./edits.js";
+import { applyLinks, cleanLink } from "./family.js";
 
 export const MAX_CIRCLE_SET = 60;
 const text = (v, max) => { const s = String(v ?? "").trim().replace(/\s+/g, " ").slice(0, max); return s || null; };
@@ -143,12 +144,20 @@ const UPDATES = { circle: circleUpdate, circle_member: memberUpdate, circle_tie:
 /** The edit-log entities groups write, for revert and undo. */
 export const CIRCLE_ENTITIES = Object.keys(UPDATES);
 
-/** POST /api/family/circle — one group's changes (cleanCircleSet), saved together as one batch in the edit log. */
+/**
+ * POST /api/family/circle — one group's changes (cleanCircleSet), saved together as one batch in the edit log; with
+ * unfriend: [[a, b]], the friend links the group replaces ("Make a group…" from someone's friends) are removed in the
+ * same batch, so "Undo this save" takes back both. The group goes first: if it is refused, no link is touched.
+ */
 export async function saveCircle(request, env, device) {
-  const set = cleanCircleSet(await body(request));
+  const b = await body(request);
+  const set = cleanCircleSet(b);
+  const unfriend = (Array.isArray(b.unfriend) ? b.unfriend : []).slice(0, MAX_CIRCLE_SET).map((pair) => cleanLink({ kind: "friend", a: pair?.[0], b: pair?.[1], remove: true }));
   const batch = `fam-${crypto.randomUUID()}`;
   const r = await applyCircleSet(env, device, set, { batch });
-  return json({ ok: true, id: r.id, changed: r.changed, batch: r.changed ? batch : null });
+  const l = unfriend.length ? await applyLinks(env, device, unfriend, { batch, skipBad: true }) : { changed: 0 };
+  const changed = r.changed + l.changed;
+  return json({ ok: true, id: r.id, changed, batch: changed ? batch : null });
 }
 
 /** After a revert: each row is what its latest edit not reverted says, else what its first edit found. */

@@ -6,6 +6,8 @@ import { api, state, loadPeople, loadFamily, matchPeople, personName } from "./a
 import { h, clear, toast, dialog, confirmDialog, icon } from "./ui.js";
 import { indexLinks, SUBTYPES, parentLinkProblem, orderPair } from "./lib/family.js";
 import { partnersInOrder } from "./lib/tree.js";
+import { indexCircles, circlesFor, circleTitle } from "./lib/circles.js";
+import { editCircleDialog } from "./circle-edit.js";
 
 const WORDS = {
   parent: { birth: "birth", adopted: "adopted", step: "step", foster: "foster" },
@@ -80,7 +82,7 @@ export async function editFamilyDialog(id, { propose = [] } = {}) {
     return [
       h("section", head("Parents", parents.length >= 2 ? h("span.muted.small", "Two parents · remove one to add another") : null),
         parents.map(({ id: p, link }) => h("div.fe-row", name(p), sub("parent", link, (v) => save(full(link, { subtype: v }))), remove(link, personName(p), `${me}'s parent`))),
-        parents.length < 2 ? picker("Add a parent", taken, (p) => {
+        parents.length < 2 ? personPicker("Add a parent", taken, (p) => {
           const problem = parentLinkProblem(ix, p, id);
           if (problem) { toast(problem, { error: true }); return; }
           save({ kind: "parent", a: p, b: id, subtype: "birth" });
@@ -90,10 +92,10 @@ export async function editFamilyDialog(id, { propose = [] } = {}) {
           remove(link, personName(p), `${me}'s partner`),
           h("div.fe-dates", field("From", link.start, (v) => save(full(link, { start: v }))),
             link.subtype === "former" || link.subtype === "widowed" || link.end ? field("Until", link.end, (v) => save(full(link, { end: v }))) : null))),
-        picker("Add a partner or spouse", taken, (p) => save({ kind: "partner", a: id, b: p, subtype: "married" }))),
+        personPicker("Add a partner or spouse", taken, (p) => save({ kind: "partner", a: id, b: p, subtype: "married" }))),
       h("section", head("Children", withWhom(ix)),
         children.map(({ id: c, link }) => h("div.fe-row", name(c), sub("parent", link, (v) => save(full(link, { subtype: v }))), remove(link, personName(c), `${me}'s child`))),
-        picker("Add a child", taken, async (c) => {
+        personPicker("Add a child", taken, async (c) => {
           const other = Number(state.familyChildWith?.[id]) || null;
           for (const p of other ? [id, other] : [id]) {
             const problem = parentLinkProblem(ix, p, c);
@@ -103,13 +105,65 @@ export async function editFamilyDialog(id, { propose = [] } = {}) {
           if (other) stage({ kind: "parent", a: other, b: c, subtype: "birth" });
           save({ kind: "parent", a: id, b: c, subtype: "birth" });
         })),
-      h("section", head("Friends"),
+      h("section", head("Friends", friends.length ? makeGroupButton() : null),
         friends.map(({ id: f, link }) => h("div.fe-row", name(f), field("As", link.label, (v) => save(full(link, { label: v })), "friend"), remove(link, personName(f), `${me}'s friend`))),
-        picker("Add a friend", taken, (f) => save({ kind: "friend", a: id, b: f }))),
+        personPicker("Add a friend", taken, (f) => save({ kind: "friend", a: id, b: f }))),
+      groupsSection(),
       h("p.muted.small.fe-status", pending.size
         ? `${pending.size} change${pending.size === 1 ? "" : "s"} not saved yet. Save keeps ${pending.size === 1 ? "it" : "them all"}; Cancel drops ${pending.size === 1 ? "it" : "them"}.`
         : "Changes are kept here until you save; one save can be undone from the edit log."),
     ];
+  }
+
+  /**
+   * Groups of friends and neighbours this person is in or tied to. They save on their own (their own dialog), so they
+   * are opened only while nothing here is waiting to be saved.
+   */
+  function groupsSection() {
+    const ix = indexLinks(state.family.links), cx = indexCircles(state.family);
+    const mine = circlesFor(ix, cx, id);
+    const busy = pending.size > 0, me = personName(id);
+    const head = (title, extra) => h("div.fe-head", h("h3", title), extra);
+    const why = (c) => {
+      const role = cx.circles.get(c.circle).members.find((m) => m.id === id)?.role;
+      return c.why === "member" ? role || "in the group" : c.why === "tied" ? "tied to them" : `through ${personName(c.via)}'s household`;
+    };
+    const others = [...cx.circles.values()].filter((g) => !g.members.some((m) => m.id === id));
+    const add = h("select", { "aria-label": "Add to a group", disabled: busy, onchange: (e) => {
+      const v = e.target.value;
+      e.target.value = "";
+      if (v) openGroup(v === "new" ? null : Number(v), { members: [id] });
+    } }, h("option", { value: "" }, "Add to a group…"), others.map((g) => h("option", { value: g.id }, circleTitle(g))), h("option", { value: "new" }, "New group…"));
+    return h("section", head("Groups", busy ? h("span.muted.small", "Save or cancel the changes above first") : null),
+      mine.map((c) => h("div.fe-row.ce-row", h("button.link.ce-open", { type: "button", disabled: busy, onclick: () => openGroup(c.circle) }, circleTitle(cx.circles.get(c.circle))),
+        h("span.muted.small", why(c)),
+        c.why === "member" ? h("button.x-btn", { type: "button", disabled: busy, title: `Remove ${me} from the group`, "aria-label": `Remove ${me} from the group`, onclick: () => leave(c.circle) }, icon("close")) : h("span"))),
+      mine.length ? null : h("p.muted.small", "Neighbours, church, school friends: a group keeps several people together under one name."),
+      h("div.fe-add", add));
+  }
+  /** "Make a group…" from this person's saved friends: the group tied to them, the friend links it replaces removed in the same save. */
+  function makeGroupButton() {
+    const saved = indexLinks(state.family.links).friends.get(id) || [];
+    if (!saved.length) return null;
+    const labels = saved.map((f) => f.link.label).filter(Boolean);
+    const label = labels.sort((a, b) => labels.filter((x) => x === b).length - labels.filter((x) => x === a).length)[0] || "friends";
+    return h("button.small", { type: "button", disabled: pending.size > 0, title: pending.size ? "Save or cancel the changes here first" : "Put these friends in one group, tied to them",
+      onclick: () => openGroup(null, { label, members: saved.map((f) => f.id), ties: [{ person: id }], unfriend: saved.map((f) => [f.link.a, f.link.b]) }) }, "Make a group…");
+  }
+  async function openGroup(circleId, start) {
+    if (await editCircleDialog(circleId, start)) { changed = true; await loadFamily().catch(() => {}); draw(); }
+  }
+  async function leave(circleId) {
+    const me = personName(id);
+    const g = indexCircles(state.family).circles.get(circleId);
+    if (!(await confirmDialog(`Remove ${me} from “${circleTitle(g)}”?`, `${me}, their photos and their tags stay as they are. The edit log can bring it back.`, "Remove from group", true))) return;
+    try {
+      await api("/api/family/circle", { method: "POST", body: { circle: { id: circleId }, members: [{ person: id, remove: true }] } });
+      changed = true;
+      toast("Removed from the group");
+      await loadFamily().catch(() => {});
+      draw();
+    } catch (e) { toast(e.message, { error: true }); }
   }
 
   /** For a new child: which partner they're with (remembered while the page is open). */
@@ -121,30 +175,6 @@ export async function editFamilyDialog(id, { propose = [] } = {}) {
     return h("label.inline.fe-with", h("span", "New children are with"), h("select", { onchange: (e) => { state.familyChildWith[id] = e.target.value; } },
       options.map((p) => h("option", { value: String(p.id), selected: String(p.id) === state.familyChildWith[id] }, personName(p.id))),
       h("option", { value: "", selected: state.familyChildWith[id] === "" }, "nobody else here")));
-  }
-
-  /** A search box: someone already here, or a new person with this name (no photo yet). */
-  function picker(placeholder, taken, onpick) {
-    const list = h("div.fe-results");
-    const input = h("input", { type: "search", placeholder, autocomplete: "off", "aria-label": placeholder });
-    const pick = async (pid) => { input.value = ""; clear(list); await onpick(pid); };
-    input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); list.querySelector("button")?.click(); } });
-    input.addEventListener("input", () => {
-      const q = input.value.trim();
-      if (!q) { clear(list); return; }
-      const found = matchPeople(q).filter((p) => !taken.has(p.id));
-      const exact = state.people.some((p) => p.name.toLowerCase() === q.toLowerCase());
-      clear(list,
-        found.map((p) => h("button", { type: "button", onclick: () => pick(p.id) }, p.name, h("small.muted", ` ${p.n} photo${p.n === 1 ? "" : "s"}`))),
-        exact ? null : h("button.new", { type: "button", onclick: async () => {
-          try {
-            const r = await api("/api/people", { method: "POST", body: { name: q } });
-            await loadPeople({ fresh: true });
-            await pick(r.id);
-          } catch (e) { toast(e.message, { error: true }); }
-        } }, `+ Add “${q}” as a new person (no photo yet)`));
-    });
-    return h("div.fe-add", input, list);
   }
 
   /** Save sends every change at once; Cancel or Escape asks before dropping any. */
@@ -173,3 +203,26 @@ export async function editFamilyDialog(id, { propose = [] } = {}) {
   return changed;
 }
 
+/** A search box: someone already here, or a new person with this name (no photo yet). */
+export function personPicker(placeholder, taken, onpick) {
+  const list = h("div.fe-results");
+  const input = h("input", { type: "search", placeholder, autocomplete: "off", "aria-label": placeholder });
+  const pick = async (pid) => { input.value = ""; clear(list); await onpick(pid); };
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); list.querySelector("button")?.click(); } });
+  input.addEventListener("input", () => {
+    const q = input.value.trim();
+    if (!q) { clear(list); return; }
+    const found = matchPeople(q).filter((p) => !taken.has(p.id));
+    const exact = state.people.some((p) => p.name.toLowerCase() === q.toLowerCase());
+    clear(list,
+      found.map((p) => h("button", { type: "button", onclick: () => pick(p.id) }, p.name, h("small.muted", ` ${p.n} photo${p.n === 1 ? "" : "s"}`))),
+      exact ? null : h("button.new", { type: "button", onclick: async () => {
+        try {
+          const r = await api("/api/people", { method: "POST", body: { name: q } });
+          await loadPeople({ fresh: true });
+          await pick(r.id);
+        } catch (e) { toast(e.message, { error: true }); }
+      } }, `+ Add “${q}” as a new person (no photo yet)`));
+  });
+  return h("div.fe-add", input, list);
+}

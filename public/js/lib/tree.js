@@ -53,10 +53,14 @@ const byYear = (year) => (a, b) => (year(a) ?? 9999) - (year(b) ?? 9999) || a - 
  * siblings above and their partners stacked below (each later one indented), children to the right grouped by the
  * partner they're with, grandchildren beyond, friends below the partners.
  * Returns { cards: [{ id, x, y, role, dim?, sub? }], lines: [{ d, kind: 'blood'|'partner'|'friend' }],
- *   labels: [{ x, y, text, kind, anchor }], actions: [{ x, y, w, h, text, act: { type, id, kind? } }], box }.
- * x, y are a card's top-left corner. `year(id)` is a birth year or null, for ordering.
+ *   labels: [{ x, y, text, kind, anchor }], actions: [{ x, y, w, h, text, act: { type, id, kind? } }],
+ *   groups: [{ id, x, y, w, h, title, sub, faces }], box }.
+ * x, y are a card's top-left corner. `year(id)` is a birth year or null, for ordering. `groups` are the groups of
+ * friends and neighbours they belong with ([{ id, title, sub, faces: [person ids] }]), each a box under the friends.
  */
-export function focusLayout(ix, id, { year = () => null } = {}) {
+export const GW = CW + 56, GH = 92; // a group's box
+export function focusLayout(ix, id, { year = () => null, groups: circles = [] } = {}) {
+  const boxes = [];
   const cards = [], lines = [], labels = [], actions = [];
   const colX = (k) => k * (CW + GAP);
   const card = (cid, x, y, role, extra = {}) => cards.push({ id: cid, x, y, role, ...extra });
@@ -161,11 +165,20 @@ export function focusLayout(ix, id, { year = () => null } = {}) {
     card(f, colX(0), y, "friend");
   });
 
+  // Groups of friends and neighbours, below the friends: a box each, in the friends' colour.
+  const gy0 = fy0 + fr.length * (CH + 32) + (fr.length ? 8 : 0);
+  if (circles.length) label(colX(0) + 8, gy0 - 8, circles.length === 1 ? "group" : "groups", "friend", "start");
+  circles.forEach((g, i) => {
+    const y = gy0 + i * (GH + 16);
+    line(`M${colX(0)},${16}H${colX(0) - 22}V${y + GH / 2}H${colX(0)}`, "friend");
+    boxes.push({ id: g.id, x: colX(0), y, w: GW, h: GH, title: g.title, sub: g.sub || "", faces: (g.faces || []).slice(0, 5) });
+  });
+
   const top = Math.min(...cards.map((c) => c.y), ...actions.map((a) => a.y)) - 30;
   for (const [t, k, role] of [["Grandparents", -2, "grandparent"], ["Parents", -1, "parent"]])
     if (cards.some((c) => c.role === role)) label(colX(k) + CW / 2, top, t);
   for (let d = 1; cards.some((c) => c.depth === d); d++) label(colX(d) + CW / 2, top, descendantHeading(d));
-  return { cards, lines, labels, actions, box: bounds(cards, actions, labels) };
+  return { cards, lines, labels, actions, groups: boxes, box: bounds(cards, [...actions, ...boxes], labels) };
 }
 
 function bounds(cards, actions = [], labels = []) {
