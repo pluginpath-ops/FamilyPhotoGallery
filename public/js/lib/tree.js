@@ -366,9 +366,14 @@ export function treeDots(ix, group, { year = () => null, photos = () => 0, dx = 
  * The overview map's pieces: every tree (people joined by parent or partner links, two or more), biggest first; for
  * each smaller tree, the friend link that ties it to a bigger one (to hang it from); and the unplaced pool: people in
  * the tree with no links at all, most photos first.
- * people: [{ id, photos, inTree }]. Returns { trees: [{ ids, root, name, tie: { from, to, label } | null }], pool: [ids] }.
+ * people: [{ id, photos, inTree }]. Returns { trees: [{ ids, root, name, tie: { from, to, label } | null }], pool: [ids],
+ * circles: [...] }.
+ * With `circles` (lib/circles.js indexCircles), each group of friends and neighbours is a bubble of its own:
+ * { id, members, own: [members in no tree outside the group], elsewhere: [members in a tree], tie: { from, label,
+ * household } | null (its first tie to someone in a tree) }. Its members aren't in the pool, and a tree made only of one
+ * group's members (the start of a friend family tree) is drawn in the group's bubble, not as a tree of its own.
  */
-export function overview(ix, people, { year = () => null, name = (id) => String(id) } = {}) {
+export function overview(ix, people, { year = () => null, name = (id) => String(id), circles = null } = {}) {
   const photos = new Map(people.map((p) => [p.id, p.photos || 0]));
   const ids = people.filter((p) => p.inTree !== false).map((p) => p.id);
   const linked = (x) => parentsOf(ix, x).length || childrenOf(ix, x).length || partnersOf(ix, x).length || (ix.friends.get(x) || []).length;
@@ -386,6 +391,31 @@ export function overview(ix, people, { year = () => null, name = (id) => String(
       if (j !== undefined && j < i && !t.tie) t.tie = { from: f, to: x, label: link.label || "friend", tree: j };
     }
   });
-  const pool = ids.filter((x) => !linked(x)).sort((a, b) => (photos.get(b) || 0) - (photos.get(a) || 0) || a - b);
-  return { trees: list, pool };
+  const inGroup = (x) => (circles?.of.get(x) || []).length > 0;
+  const pool = ids.filter((x) => !linked(x) && !inGroup(x)).sort((a, b) => (photos.get(b) || 0) - (photos.get(a) || 0) || a - b);
+  const bubbles = [];
+  if (circles) {
+    const visible = new Set(ids);
+    // A tree whose people are all in one group belongs to that group's bubble.
+    const inside = new Map(); // tree index -> group id
+    list.forEach((t, i) => {
+      const shared = (circles.of.get(t.ids[0]) || []).filter((g) => t.ids.every((x) => (circles.of.get(x) || []).includes(g)));
+      if (shared.length) inside.set(i, shared[0]);
+    });
+    const treeOf = new Map();
+    list.forEach((t, i) => { if (!inside.has(i)) t.ids.forEach((x) => treeOf.set(x, i)); });
+    for (const g of circles.circles.values()) {
+      const members = g.members.map((m) => m.id).filter((x) => visible.has(x));
+      if (!members.length) continue;
+      const t = g.ties.find((x) => treeOf.has(x.person));
+      bubbles.push({ id: g.id, members, own: members.filter((x) => !treeOf.has(x)), elsewhere: members.filter((x) => treeOf.has(x)),
+        tie: t ? { from: t.person, label: g.label || "friends", household: t.household, member: t.member } : null });
+    }
+    const keep = list.filter((t, i) => !inside.has(i));
+    // Ties between trees point at indexes; recount them over the trees kept.
+    const at = new Map(keep.map((t, i) => [t, i]));
+    for (const t of keep) if (t.tie && !at.has(list[t.tie.tree])) t.tie = null; else if (t.tie) t.tie.tree = at.get(list[t.tie.tree]);
+    return { trees: keep, pool, circles: bubbles };
+  }
+  return { trees: list, pool, circles: bubbles };
 }

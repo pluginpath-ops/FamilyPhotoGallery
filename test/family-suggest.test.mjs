@@ -186,3 +186,22 @@ test("suggestions are for editors only: the routes need the password, and the pa
   assert.match(page, /const canEdit = !state\.me\.viewer/);
   assert.match(page, /sugg = canEdit \?/);
 });
+
+test("someone in a group of friends or neighbours is asked only about the others in their group", () => {
+  const people = [
+    { id: 1, name: "Ann Palmer" }, { id: 2, name: "Bob Palmer" },
+    { id: 3, name: "Dan Smith" }, { id: 4, name: "Eve Smith" }, { id: 5, name: "Fay Palmer" }, { id: 6, name: "Gus Smith" },
+  ];
+  const ix = indexLinks([[1, "partner", 1, 2]]);
+  // Dan and Eve are both in group 9 (the Smiths, neighbours); Gus is in no group and has no link; Fay neither.
+  const circles = new Map([[3, [9]], [4, [9]]]);
+  const together = [[3, 1, 6], [3, 4, 3], [6, 3, 2]];
+  const got = suggestions({ people, ix, together, circles }).map((s) => [s.id, s.other].sort((a, b) => a - b).join(":"));
+  assert.ok(!got.includes("1:3"), "Dan isn't asked about Ann, however many photos they share");
+  assert.ok(got.includes("3:4"), "Dan and Eve are asked about each other (same surname, photos together)");
+  assert.ok(got.some((k) => k === "3:6" || k === "4:6"), "Gus (in no group) may still be asked about a Smith");
+  assert.ok(got.includes("1:5") || got.includes("2:5"), "Fay is still asked about the Palmers");
+  // A friend link still places someone completely, group or not (55cdc68).
+  const ix2 = indexLinks([[1, "partner", 1, 2], [2, "friend", 3, 1]]);
+  assert.deepEqual(suggestions({ people, ix: ix2, together, circles }).filter((s) => s.id === 3), []);
+});

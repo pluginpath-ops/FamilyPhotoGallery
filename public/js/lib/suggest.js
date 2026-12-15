@@ -47,14 +47,20 @@ export function guessFromGap(gap) {
  *  - ix: indexLinks(links)
  *  - together: [[a, b, n]] from /api/family/together
  *  - dismissed: [[a, b]] answered "Not related"
+ *  - circles: Map person -> [group ids] (lib/circles.js indexCircles(...).of): groups of friends and neighbours
  * Candidates are in the tree (not pets or places) with no link at all, friend links included; the other person is
- * anyone else in the tree. A pair needs MIN_TOGETHER photos together or a shared surname; birth years only rank and
+ * anyone else in the tree. Someone in a group of friends or neighbours is placed too, with one difference: they are
+ * still asked about the others in their own group ("Is Bob Smith related to Jane Smith?"), so a group can grow its own
+ * family tree, always as a question. A pair needs MIN_TOGETHER photos together or a shared surname; birth years only rank and
  * word it. A pair shows once, under whichever of the two it scores best for.
  */
-export function suggestions({ people, info = new Map(), ix, together = [], dismissed = [] }) {
+export function suggestions({ people, info = new Map(), ix, together = [], dismissed = [], circles = new Map() }) {
   const byId = new Map(people.map((p) => [p.id, p]));
   const inTree = (id) => byId.has(id) && info.get(id)?.inTree !== false;
   const candidate = (id) => inTree(id) && !placed(ix, id);
+  const groupsOf = (id) => circles.get(id) || [];
+  // A group member is only asked about the others in their group; anyone else unplaced may be asked about anyone.
+  const mayAsk = (c, o) => !groupsOf(c).length || groupsOf(c).some((g) => groupsOf(o).includes(g));
   const no = new Set(dismissed.map(([a, b]) => pairKey(a, b)));
   const year = (id) => lifeYear(lifeDate(info.get(id)?.born));
   const names = new Map(people.map((p) => [p.id, surnames(p)]));
@@ -66,7 +72,7 @@ export function suggestions({ people, info = new Map(), ix, together = [], dismi
 
   // Everyone each candidate might be related to: those seen with them, and those sharing a surname.
   const others = new Map();
-  const add = (c, o) => { if (candidate(c) && inTree(o) && c !== o) { if (!others.has(c)) others.set(c, new Set()); others.get(c).add(o); } };
+  const add = (c, o) => { if (candidate(c) && inTree(o) && c !== o && mayAsk(c, o)) { if (!others.has(c)) others.set(c, new Set()); others.get(c).add(o); } };
   for (const [a, b, n] of together) if (n >= MIN_TOGETHER) { add(a, b); add(b, a); }
   for (const ids of bySurname.values()) if (ids.length > 1 && ids.length <= 400) for (const c of ids) for (const o of ids) add(c, o);
 
