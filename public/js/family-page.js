@@ -664,7 +664,9 @@ export async function renderFamilyPage(view) {
     show();
     const before = state.family;
     try { await loadFamily(); } catch { return; }
-    if (state.family !== before && JSON.stringify(state.family) !== JSON.stringify(before)) { load(); draw(false); drawSide(); }
+    let more = false; // who is tagged with whom may have changed too (a 304 when it hasn't)
+    if (canEdit) try { const t = await api("/api/family/together"); if (Array.isArray(t) && JSON.stringify(t) !== JSON.stringify(together)) { together = t; more = true; } } catch {}
+    if (more || (state.family !== before && JSON.stringify(state.family) !== JSON.stringify(before))) { load(); draw(false); drawSide(); }
   };
   // The page is as tall as the visible area under the top bar and above the bottom nav (see .family-page in app.css).
   // Measured, not assumed: the bar's real height, the nav with the phone's safe area, and the visual viewport (which

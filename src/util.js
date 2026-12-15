@@ -76,8 +76,8 @@ export async function storeCached(env, key, value, rev) {
     .bind(...(guarded ? [key, at, value, rev] : [key, at, value])).run().catch(() => {});
   return { at, value };
 }
-/** Statements that drop the cached lists built from photos: search chips, the admin's flagged count, people and their photo counts, albums. */
-export const forgetPhotoLists = (db) => ["facets", "flagged", "people", "collections"].map((k) => forgetCachedJson(db, k));
+/** Statements that drop the cached lists built from photos: search chips, the admin's flagged count, people and their photo counts, albums, who is tagged with whom (family suggestions). */
+export const forgetPhotoLists = (db) => ["facets", "flagged", "people", "collections", "together"].map((k) => forgetCachedJson(db, k));
 export const cachedJson = async (env, key, maxAgeMs, compute) => (await cachedRow(env, key, maxAgeMs, compute)).value;
 
 /** The version of a cached answer, as an ETag: it changes when the answer is recomputed or cleared. */

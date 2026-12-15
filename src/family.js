@@ -121,7 +121,7 @@ export async function applyLinks(env, device, list, { batch = null, rateLimit = 
       db.prepare("UPDATE relations SET live = ?, subtype = ?, label = ?, start_text = ?, end_text = ? WHERE id = ?")
         .bind(l.value ? 1 : 0, l.value?.s ?? row.subtype ?? null, l.value?.l ?? null, l.value?.st ?? null, l.value?.en ?? null, row.id),
     ]);
-    const all = [...stmts, bumpRev(db), forgetCachedJson(db, "family")];
+    const all = [...stmts, bumpRev(db), forgetCachedJson(db, "family"), forgetCachedJson(db, "together")];
     if (atomic) await db.batch(all); else await runBatches(db, all, 50);
   }
   return { changed: changes.length, skipped, ids: todo.map((t) => t.row?.id ?? rows.get(key(t.l))?.id ?? null) };
@@ -192,19 +192,21 @@ export async function recomputeRelations(env, ids) {
       ? db.prepare("UPDATE relations SET live = 1, subtype = ?, label = ?, start_text = ?, end_text = ? WHERE id = ?").bind(v.s ?? null, v.l ?? null, v.st ?? null, v.en ?? null, id)
       : db.prepare("UPDATE relations SET live = 0 WHERE id = ?").bind(id));
   }
-  await runBatches(db, [...stmts, bumpRev(db), forgetCachedJson(db, "family")], 50);
+  await runBatches(db, [...stmts, bumpRev(db), forgetCachedJson(db, "family"), forgetCachedJson(db, "together")], 50);
 }
 
 // ---------- suggestions (lib/suggest.js works them out in the browser) ----------
-export const TOGETHER_MS = 6 * 60 * 60_000; // not cleared by tagging: a suggestion a few hours behind is fine
+// A safety net only: tagging (forgetPhotoLists) and link changes clear it, so a list worked out before people were tagged
+// together (an empty one, on a new site) never hides their suggestion for hours.
+export const TOGETHER_MS = 6 * 60 * 60_000;
 const TOGETHER_MAX_TAGGED = 10; // a photo with more people tagged (a class, a reunion) says little about any one pair
 const TOGETHER_MAX_PAIRS = 5000;
 
 /**
  * GET /api/family/together — [[a, b, n]] (a < b): pairs of visible people tagged together in at least 2 photos (not in
  * the trash, at most 10 people tagged), where at least one of the two is in no tree (no parent, partner or child link).
- * Strongest first, at most 5,000. One aggregation, kept for hours; links and dismissals are filtered in the browser
- * from fresh data, so a stale answer never brings back a pair that was linked or dismissed since.
+ * Strongest first, at most 5,000. One aggregation, kept until tags or links change (forgetPhotoLists, applyLinks);
+ * dismissals are filtered in the browser from /api/family.
  */
 export async function getTogether(request, env) {
   return cachedResponse(request, env, "together", TOGETHER_MS, () => computeTogether(env));

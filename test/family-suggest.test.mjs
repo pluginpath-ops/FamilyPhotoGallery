@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { testDb } from "./d1.mjs";
 import { setLink, getFamily, getTogether, dismissSuggestion } from "../src/family.js";
 import { revertEdit, deviceAction, listEdits } from "../src/admin.js";
+import { applyPhotoEdits } from "../src/edits.js";
 import { indexLinks } from "../public/js/lib/family.js";
 import { suggestions, reasons, surnames, guessFromGap } from "../public/js/lib/suggest.js";
 
@@ -96,6 +97,7 @@ test("a friend in common ranks a match higher; a huge age gap drops it", () => {
 });
 
 // ---------- the Worker ----------
+const db0 = (env) => env.DB.raw;
 test("together: pairs seen in two or more photos, not deleted ones or crowds, only where someone is in no tree", async () => {
   const { id, photo, together, link } = site(["Ann Palmer", "Bob Palmer", "Cat Jones", "Dan Smith", "Eve X", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9"]);
   await link({ kind: "parent", a: id.Ann, b: id.Bob });
@@ -106,6 +108,34 @@ test("together: pairs seen in two or more photos, not deleted ones or crowds, on
   const crowd = [id.Dan, id.Eve, id.F1, id.F2, id.F3, id.F4, id.F5, id.F6, id.F7, id.F8, id.F9];
   photo(crowd); photo(crowd);
   assert.deepEqual(await together(), [[Math.min(id.Ann, id.Cat), Math.max(id.Ann, id.Cat), 2]]);
+});
+
+test("a list worked out before people were tagged together doesn't hide their suggestion (dog site: Barley and Marzen)", async () => {
+  // Barley: a partner and children, in a tree; Marzen: no links. Four photos of the two of them with two of the pups.
+  const { env, id, photo, together, link, family } = site(["Barley", "Maple", "Pup1", "Pup2", "Pup3", "Marzen"]);
+  await link({ kind: "partner", a: id.Barley, b: id.Maple });
+  for (const c of [id.Pup1, id.Pup2, id.Pup3]) await link({ kind: "parent", a: id.Barley, b: c });
+  db0(env).prepare("UPDATE people SET born_text = '1988' WHERE id = ?").run(id.Barley);
+  const shots = [photo([id.Pup1, id.Pup2]), photo([id.Pup1, id.Pup2]), photo([id.Pup1, id.Pup3]), photo([id.Pup2, id.Pup3])];
+  photo([id.Marzen]); // a photo of Marzen alone
+  // The Map is opened before anyone tags them together: the list is empty, and kept.
+  assert.deepEqual(await together(), []);
+  // Then Barley and Marzen are tagged in the four photos (as the editing pane does).
+  await applyPhotoEdits(env, helper, shots, { people: { add: [id.Barley, id.Marzen] } });
+  const t = await together();
+  assert.deepEqual(t, [[id.Barley, id.Marzen, 4]], "tagging clears the kept list");
+  const f = await family();
+  const people = ["Barley", "Maple", "Pup1", "Pup2", "Pup3", "Marzen"].map((n) => ({ id: id[n], name: n, aliases: "" }));
+  const info = new Map(f.people.map(([pid, born, died, sex, inTree]) => [pid, { born, inTree: inTree !== 0 }]));
+  const all = suggestions({ people, info, ix: indexLinks(f.links), together: t, dismissed: f.dismissed });
+  const marzen = all.find((s) => s.id === id.Marzen);
+  assert.ok(marzen, "Marzen gets a suggestion");
+  assert.equal(marzen.other, id.Barley, "with Barley, who is in a tree (anyone in the tree counts, not only unlinked people)");
+  assert.equal(marzen.together, 4);
+  // Linking someone also clears it (the list only keeps pairs where one of the two is in no tree).
+  await together();
+  await link({ kind: "friend", a: id.Marzen, b: id.Maple });
+  assert.equal(db0(env).prepare("SELECT COUNT(*) AS n FROM cached WHERE key = 'together'").get().n, 0);
 });
 
 test("Not related: stored per site, in /api/family, in the edit log, undoable, revertible, and checked", async () => {

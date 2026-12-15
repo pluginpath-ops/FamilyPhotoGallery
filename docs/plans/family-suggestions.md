@@ -23,7 +23,7 @@ A pair needs **at least 2 photos together or the same surname**; birth years and
 
 ### The one server query
 
-`GET /api/family/together` → `[[a, b, n]]`, pairs (a < b) seen together in at least 2 photos, where at least one of the two has no parent, partner or child link. One `GROUP BY` over `photo_people` (skipping deleted photos and photos with more than 10 people), the result kept in the `cached` table for 6 hours. It is deliberately not dropped on every tag change (tags change all the time and a few hours stale is fine for a suggestion); links and dismissals are filtered in the browser from fresh data, so a stale answer never brings back a linked or dismissed pair. This is a database read, not Worker compute; it replaces fetching every photo's tags into the browser, which would cost far more. Capped at 5,000 pairs, strongest first.
+`GET /api/family/together` → `[[a, b, n]]`, pairs (a < b) seen together in at least 2 photos, where at least one of the two has no parent, partner or child link. One `GROUP BY` over `photo_people` (skipping deleted photos and photos with more than 10 people), the result kept in the `cached` table and dropped whenever tags or links change (with the other photo lists, `forgetPhotoLists`), with 6 hours as a safety net. (The first version kept it for 6 hours regardless; on the dog site a list worked out before Barley and Marzen were tagged together stayed empty, so their suggestion never showed.) Dismissals are filtered in the browser from `/api/family`. This is a database read, not Worker compute; it replaces fetching every photo's tags into the browser, which would cost far more. Capped at 5,000 pairs, strongest first.
 
 ## Data model
 
