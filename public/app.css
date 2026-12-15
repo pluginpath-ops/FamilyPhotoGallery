@@ -395,15 +395,15 @@ body.has-selbar { --bottom-h: 0px; }
 }
 /* Dialogs (native, centred in the layout viewport) fit above the keyboard too. While typing a dialog is one scroller
    (its body stops scrolling on its own), compacted: the long hints go, faces shrink into one row beside or above the
-   field, and the buttons stay in a row stuck to its bottom edge, scrolling sideways if they must. js/viewport.js keeps
+   field, and the buttons stay stuck to its bottom edge, wrapping onto more lines rather than running off the side. js/viewport.js keeps
    the field and its suggestions in view. */
 html.kb-up dialog.dlg { margin: 0.5rem auto 0; inset-block: var(--vv-top, 0px) auto; max-height: calc(var(--vv-h, 100dvh) - 1rem); overflow-y: auto; overscroll-behavior: contain; }
 html.kb-up dialog.dlg form { padding: var(--s3) var(--s4) 0; gap: var(--s2); }
 html.kb-up dialog.dlg h2 { font-size: var(--text-md); }
 html.kb-up dialog.dlg .dlg-body { max-height: none; overflow: visible; gap: var(--s2); }
 html.kb-up dialog.dlg .dlg-actions { position: sticky; bottom: 0; z-index: 2; margin: 0 calc(-1 * var(--s4)); padding: var(--s2) var(--s4); background: var(--bg); border-top: 1px solid var(--line); }
-html.kb-up dialog.dlg .dlg-actions:not(.dlg-rows) { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
-html.kb-up dialog.dlg .dlg-actions:not(.dlg-rows) > button { flex: none; }
+html.kb-up dialog.dlg .dlg-actions:not(.dlg-rows) { gap: var(--s1) var(--s2); }
+html.kb-up dialog.dlg .dlg-actions:not(.dlg-rows) > button { flex: 1 1 auto; min-width: 0; padding-inline: var(--s2); }
 html.kb-up dialog.dlg .dlg-hint, html.kb-up dialog.dlg .face-photo { display: none; }
 html.kb-up dialog.dlg .face-grid { grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: 3rem; overflow: auto hidden; max-height: none; }
 html.kb-up dialog.dlg .face-dialog { grid-template-columns: auto minmax(0, 1fr); align-items: center; justify-items: stretch; }
