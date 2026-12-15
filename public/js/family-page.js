@@ -7,7 +7,7 @@ import { h, clear, toast, icon } from "./ui.js";
 import { indexLinks, parentsOf, childrenOf, partnersOf, siblingsOf, lifeDate, lifeYear } from "./lib/family.js";
 import { focusLayout, overview, treeDots, partnersInOrder, CW, CH } from "./lib/tree.js";
 import { editFamilyDialog } from "./family-edit.js";
-import { circleSheet } from "./circle-edit.js";
+import { circleSheet, editCircleDialog } from "./circle-edit.js";
 import { indexCircles, circlesFor, circleTitle } from "./lib/circles.js";
 import { editPerson } from "./people-page.js";
 import { groupDialog } from "./collections.js";
@@ -125,7 +125,7 @@ export async function renderFamilyPage(view) {
     ix = indexLinks(state.family.links.filter((l) => people.has(l[2]) && people.has(l[3])));
     cx = indexCircles({ ...state.family, members: (state.family.members || []).filter((m) => people.has(m[2])) });
     info = new Map(state.family.people.map(([id, born, died, sex, inTree]) => [id, { born, died, sex, inTree: inTree !== 0 }]));
-    sugg = canEdit ? findSuggestions({ people: state.people, info, ix, together, dismissed: state.family.dismissed || [] }) : [];
+    sugg = canEdit ? findSuggestions({ people: state.people, info, ix, together, dismissed: state.family.dismissed || [], circles: cx.of }) : [];
     suggBtn.hidden = !canEdit || (!sugg.length && !suggesting);
     suggCount.textContent = sugg.length ? String(sugg.length) : "";
     suggBtn.setAttribute("aria-label", `Suggestions${sugg.length ? `, ${sugg.length} waiting` : ""}`);
@@ -280,7 +280,7 @@ export async function renderFamilyPage(view) {
   function drawMap() {
     title.textContent = "People";
     const pp = state.people.map((p) => ({ id: p.id, photos: p.n, inTree: info.get(p.id)?.inTree !== false }));
-    const o = overview(ix, pp, { year, name: personName });
+    const o = overview(ix, pp, { year, name: personName, circles: cx });
     const out = [];
     const extent = { x1: 0, y1: 0, x2: 0, y2: 0 };
     const grow = (x1, y1, x2, y2) => { extent.x1 = Math.min(extent.x1, x1); extent.y1 = Math.min(extent.y1, y1); extent.x2 = Math.max(extent.x2, x2); extent.y2 = Math.max(extent.y2, y2); };
@@ -357,7 +357,7 @@ export async function renderFamilyPage(view) {
     };
     const short = (n) => (n.length > 15 ? `${n.slice(0, 14)}…` : n);
 
-    let bottom = 0;
+    let bottom = 0, by = 0, bx = 360;
     if (o.trees.length) {
       // The biggest tree as dots; every other tree a bubble beside it, tied by its friend link if it has one.
       const main = o.trees[0];
@@ -365,8 +365,7 @@ export async function renderFamilyPage(view) {
       const m = dotsOf(main, 0, 0);
       out.push(m.g);
       bottom = m.h;
-      let by = 0;
-      const bx = Math.max(m.w, 200) + 160;
+      bx = Math.max(m.w, 200) + 160;
       o.trees.slice(1).forEach((t, i) => {
         const isOpen = open.has(t.root);
         const ids = t.ids;
@@ -396,7 +395,48 @@ export async function renderFamilyPage(view) {
         grow(bx, by, bx + 280, by + h2);
         by += h2 + 24;
       });
-    } else {
+    }
+    // Each group of friends and neighbours: a bubble in the same column, tied to the person (or household) it belongs
+    // with. Open, it shows its own people as dots (with their parent and partner links: a friend family tree) and names
+    // the members who are drawn in a tree already.
+    for (const c of o.circles) {
+      const g = cx.circles.get(c.id), key = `c${c.id}`, isOpen = open.has(key);
+      const n = c.members.reduce((a, x) => a + photos(x), 0);
+      const toggle = () => { isOpen ? open.delete(key) : open.add(key); draw(); };
+      const bub = s("g", { class: "bubble group", transform: `translate(${bx},${by})`, tabindex: 0, role: "button", "aria-expanded": String(isOpen), "aria-label": `Group: ${circleTitle(g)}, ${plural(c.members.length, "person", "people")}`,
+        onclick: clickable(toggle), onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } } },
+        s("rect", { width: 260, height: 0, rx: 14 }),
+        s("text", { x: 14, y: 24, class: "nm" }, circleTitle(g).length > 30 ? `${circleTitle(g).slice(0, 29)}…` : circleTitle(g)),
+        s("text", { x: 14, y: 44, class: "sub" }, `group · ${plural(c.members.length, "person", "people")} · ${n} photos · ${isOpen ? "close" : "open"}`));
+      let h2 = 58, w2 = 260;
+      if (isOpen) {
+        let y = by + 74;
+        if (c.own.length) {
+          const inner = dotsOf({ ids: c.own }, bx + 40, y + 16);
+          out.push(inner.g);
+          y += inner.h + 70;
+          w2 = Math.max(w2, inner.w + 80);
+        }
+        if (c.elsewhere.length) {
+          const names = c.elsewhere.map(personName).join(", ");
+          out.push(s("text", { x: bx + 14, y: y + 4, class: "sub" }, `Also: ${names.length > 60 ? `${names.slice(0, 59)}…` : names}`));
+          y += 22;
+        }
+        out.push(s("text", { x: bx + 14, y: y + 8, class: "act-link", onclick: clickable(() => openCircle(c.id)) }, canEdit ? "Who's in it · Edit group…" : "Who's in it"));
+        h2 = y + 24 - by;
+      }
+      bub.querySelector("rect").setAttribute("width", w2);
+      bub.querySelector("rect").setAttribute("height", h2);
+      out.unshift(bub);
+      if (c.tie && where.has(c.tie.from)) {
+        const [ax, ay] = where.get(c.tie.from);
+        out.unshift(s("path", { class: "ln friend", d: `M${ax},${ay}C${(ax + bx) / 2},${ay} ${(ax + bx) / 2},${by + 24} ${bx},${by + 24}` }));
+        out.push(s("text", { x: bx - 8, y: by + 18, class: "lb friend", "text-anchor": "end" }, `${c.tie.label} of ${personName(c.tie.from)}${c.tie.household ? "'s household" : ""}`));
+      }
+      grow(bx, by, bx + w2 + 20, by + h2);
+      by += h2 + 24;
+    }
+    if (!o.trees.length) {
       out.push(s("text", { x: 0, y: -10, class: "lb head" }, "No family links yet."),
         s("text", { x: 0, y: 14, class: "lb" }, "Import a tree (Admin → Family tree), or pick anyone below and add their parents, partners and children."));
       grow(0, -30, 600, 20);
@@ -550,6 +590,12 @@ export async function renderFamilyPage(view) {
     toast("Group saved. Find it on the People page and in the gallery's Filters.");
     drawSide();
   }
+  /** Select mode: the people picked become a group of friends or neighbours (the editor opens; nothing is saved until Save). */
+  async function makeCircle() {
+    const ids = [...chosen].filter((id) => people.has(id));
+    if (!ids.length) return;
+    if (await editCircleDialog(null, { members: ids.slice(0, 50) })) { await loadFamily(); load(); draw(false); drawSide(); }
+  }
   function drawSelect() {
     const rule = pickRule(), empty = isEmptyRule(rule);
     const n = chosen.size, none = [...chosen].filter((id) => !photos(id)).length;
@@ -566,6 +612,7 @@ export async function renderFamilyPage(view) {
       none && !empty ? h("p.muted.small.none-note", none === 1 ? "1 has no photos yet." : `${none} have no photos yet.`) : null,
       h("div.row-buttons.pk-actions", empty ? h("button.primary", { type: "button", disabled: true }, "Show photos") : h("a.button.primary", { href: `#/?${q}` }, "Show photos"),
         state.me.viewer ? null : h("button", { type: "button", disabled: empty, onclick: saveGroup }, "Save group"),
+        state.me.viewer ? null : h("button", { type: "button", disabled: empty, title: "Make a group of friends or neighbours of the people picked (not a saved filter)", onclick: makeCircle }, "Friends group…"),
         h("button", { type: "button", disabled: empty, onclick: () => { pick.people = []; pick.branches = []; pick.anchor = null; changed("Selection cleared"); } }, "Clear"))),
       empty ? h("p.muted", "Tap people to pick them. Then add their descendants, ancestors, brothers and sisters, or whole family in one go.") : null,
       h("div.row-buttons.pk-opts",

@@ -172,3 +172,24 @@ test("focus view: groups of friends and neighbours sit in boxes under the friend
   assert.ok(f.box.y + f.box.h >= b.y + GH, "the view includes them");
   assert.deepEqual(focusLayout(ix2, 1).groups, []);
 });
+
+test("map overview: a group of friends and neighbours is a bubble of its own, tied into a tree, its people out of the pool", async () => {
+  const { indexCircles } = await import("../public/js/lib/circles.js");
+  // Ann+Bob (a couple, the main tree); Dan, Eve and Gus Smith in the group "neighbours", Gus Eve's child (their own
+  // little tree); Cat in the group too but also Ann's child; Fay in nothing.
+  const ix2 = indexLinks([[1, "partner", 1, 2], [2, "parent", 1, 3], [3, "parent", 5, 7]]);
+  const cx = indexCircles({ circles: [[9, "The Smiths", "neighbours"]], members: [[1, 9, 4, null], [2, 9, 5, null], [3, 9, 7, null], [4, 9, 3, "babysat"]], ties: [[1, 9, null, 1, 1]] });
+  const people = [1, 2, 3, 4, 5, 6, 7].map((id) => ({ id, photos: 1 }));
+  const o = overview(ix2, people, { circles: cx });
+  assert.deepEqual(o.trees.map((t) => t.ids.slice().sort()), [[1, 2, 3]], "Eve and Gus's tree is drawn in the group, not as a tree");
+  assert.deepEqual(o.pool, [6], "group members leave the pool");
+  assert.equal(o.circles.length, 1);
+  const c = o.circles[0];
+  assert.deepEqual(c.own.slice().sort(), [4, 5, 7]);
+  assert.deepEqual(c.elsewhere, [3], "Cat is drawn in the Palmer tree; the group names her");
+  assert.deepEqual(c.tie, { from: 1, label: "neighbours", household: true, member: null });
+  // Without groups, nothing changes.
+  const plain = overview(ix2, people);
+  assert.deepEqual(plain.circles, []);
+  assert.equal(plain.trees.length, 2);
+});
