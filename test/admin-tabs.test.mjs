@@ -15,9 +15,9 @@ test("four groups; My settings and the contributor tools are no longer Admin pag
 test("Library tools lists only the search index", () => {
   assert.deepEqual(TOOL_ROWS, ["search"]);
 });
-test("#/admin is the home (the list on a phone)", () => {
-  assert.deepEqual(adminRoute(""), { page: null, row: null, redirect: null });
-  assert.equal(adminHref(""), "#/admin");
+test("#/admin on its own is More (the list and the sidebar live there)", () => {
+  assert.deepEqual(adminRoute(""), { page: null, row: null, redirect: "#/more" });
+  assert.equal(adminHref(""), "#/more");
 });
 test("every page has its own address", () => {
   for (const p of ADMIN_PAGES) {
@@ -58,8 +58,8 @@ test("the search index stays on Library tools, scrolled to its row", () => {
   assert.equal(adminRoute("tools/nope").redirect, "#/admin/tools");
   assert.equal(adminRoute("devices/trash").redirect, "#/admin/devices");
 });
-test("unknown names go to the Admin home; ?open= on another page is ignored", () => {
-  for (const k of ["whatever", "faces", "export"]) assert.equal(adminRoute(k).redirect, "#/admin");
+test("unknown names go to More; ?open= on another page is ignored", () => {
+  for (const k of ["whatever", "faces", "export"]) assert.equal(adminRoute(k).redirect, "#/more");
   assert.deepEqual(adminRoute("devices", "alerts"), { page: "devices", row: null, redirect: null });
   assert.deepEqual(adminRoute("settings", "trash"), { page: "settings", row: null, redirect: null });
   assert.equal(adminRoute("settings", "access").row, "access"); // General's Access requests card
@@ -78,10 +78,10 @@ test("a browser that isn't an admin goes to the Manage page that holds the tool,
   assert.equal(nonAdminRoute("requests", null, viewer), "#/more");
   assert.equal(nonAdminRoute("requests", null, null), "#/more");
 });
-test("the Admin button lands on the right page (the server still names Site settings and Library tools)", () => {
+test("the More button lands on the right page (the server still names Site settings and Library tools)", () => {
   assert.equal(waitingHref(withTotal({ flagged: 2 })), "#/admin/trash");
   assert.equal(waitingHref(withTotal({ links: 1 })), "#/admin/alerts");
   assert.equal(waitingHref(withTotal({ access: 1 })), "#/admin/access");
   assert.equal(waitingHref(withTotal({ untrusted: 1 })), "#/admin/devices");
-  assert.equal(waitingHref(withTotal({})), "#/admin");
+  assert.equal(waitingHref(withTotal({})), "#/more");
 });

@@ -169,7 +169,6 @@ export async function phoneCopiesCard() {
   run.listeners.add(draw);
   await draw();
   return h("section.card",
-    h("h2", "Phone-size copies"),
     h("p.muted", "The viewer shows a smaller copy of each photo first (about 100 KB at the default 1024 px, quality 0.75), " +
       "then the 2048 px display copy when the photo is zoomed, shown big on a large screen, or the viewer's HD button is on. " +
       "New uploads get one as they go up; changing the setting applies to new uploads, and older copies can be remade here."),

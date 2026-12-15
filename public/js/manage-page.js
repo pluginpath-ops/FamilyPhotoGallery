@@ -1,4 +1,4 @@
-// Manage: the tools anyone who can upload may use, as a tab of More (#/manage; addresses and old redirects: lib/manage-tabs.js).
+// Manage: the tools anyone who can upload may use, a page of More (#/manage; addresses and old redirects: lib/manage-tabs.js).
 // One row per tool, in the same shape as Admin's tool rows: what it does, how much there is to do (coloured by role), a button.
 // Duplicates, Copy requests and Phone-size copies open a page of their own (#/manage/<tool>) with the long lists. Admins use
 // this page too; the few parts only an admin may change (the phone-size copy setting) say so for everyone else.
@@ -8,7 +8,7 @@ import { downloadAllMetadata } from "./download.js";
 import { phoneCopiesCard } from "./midcopies.js";
 import { renderRequests } from "./requests.js";
 import { recheckAll, recheckCount, onScanProgress, isScanning } from "./faces.js";
-import { moreTabs } from "./more-page.js";
+import { drawHub } from "./hub.js";
 import { MANAGE_TITLES, manageRoute, canManage } from "./lib/manage-tabs.js";
 import { rowsCard, statusRow, statusChip } from "./lib/rows.js";
 import { checkAll, onCheckProgress, isChecking, closeness, reasons, BACKFILL_SOURCES, backfillSource, setBackfillSource } from "./dupes.js";
@@ -16,21 +16,14 @@ import { checkAll, onCheckProgress, isChecking, closeness, reasons, BACKFILL_SOU
 export async function renderManagePage(root, name = "") {
   const r = manageRoute(name, new URLSearchParams(location.hash.split("?")[1] || "").get("open"));
   if (r.redirect) { location.replace(r.redirect); return; }
-  const me = state.me;
-  const body = h("div.more-body", h("p.muted", "Loading…"));
-  clear(root, h("div.page.wide", h("h1", "More"), moreTabs(me, "manage"), body));
-  root.querySelector(".subtabs a.active")?.scrollIntoView({ inline: "center", block: "nearest" });
-  if (!canManage(me)) return clear(body, h("section.card", h("h2", "Manage"), h("p.muted", "Only browsers that can upload can manage the library. Ask the admin to allow uploads on this one.")));
+  if (!canManage(state.me)) { location.replace("#/more"); return; }
+  const sub = r.view && { title: MANAGE_TITLES[r.view], lead: "", back: { href: "#/manage", label: "Manage" } };
+  const { body } = drawHub(root, { active: "manage", bodyClass: ".more-body", ...sub });
   try {
     if (!r.view) return await tools(body, r.row);
-    clear(body,
-      h("a.admin-back.always", { href: "#/manage" }, icon("left"), "Manage"),
-      r.view === "copies" ? null : h("h2.manage-title", MANAGE_TITLES[r.view]),
-      h("div.manage-view"));
-    const view = body.querySelector(".manage-view");
-    if (r.view === "dupes") await duplicates(view);
-    else if (r.view === "requests") await renderRequests(view);
-    else clear(view, await phoneCopiesCard());
+    if (r.view === "dupes") await duplicates(body);
+    else if (r.view === "requests") await renderRequests(body);
+    else clear(body, await phoneCopiesCard());
   } catch (e) { clear(body, h("p.error", e.message)); }
 }
 

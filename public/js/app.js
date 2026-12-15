@@ -27,7 +27,7 @@ import { clearShared } from "./lib/sharing.js";
 import { savedSort, saveSort } from "./lib/sortpref.js";
 import { NONE, withTotal, waitingHref, waitingLabel, waitingTitle } from "./lib/waiting.js";
 import { shouldPing } from "./lib/visits.js";
-import { canManage, movedFromMore } from "./lib/manage-tabs.js";
+import { canManage } from "./lib/manage-tabs.js";
 import { nonAdminRoute } from "./lib/admin-tabs.js";
 import { watchViewport } from "./viewport.js";
 
@@ -115,12 +115,12 @@ function navLinks(cls) {
     h("a", { href: "#/albums", "data-nav": "albums" }, icon("album"), h("span", "Albums")),
     h("a", { href: "#/?needs=1", "data-nav": "needs" }, icon("help"), h("span", "Needs info")),
     me.can_upload || me.is_admin ? h("a", { href: "#/upload", "data-nav": "upload" }, icon("upload"), h("span", "Upload")) : null,
-    h("a", { href: waitingHref(me.admin_waiting), "data-nav": "admin" }, icon("shield"), h("span", me.is_admin ? "Admin" : "More"), waitingBadge(me.admin_waiting)));
+    h("a", { href: waitingHref(me.admin_waiting), "data-nav": "admin" }, icon("shield"), h("span", "More"), waitingBadge(me.admin_waiting)));
 }
 
 /**
  * What needs the admin (access requests, photos flagged for deletion, browsers waiting for trust), as a count on the
- * Admin button (More on a phone). Tapping goes to the tab holding the most urgent item. Admins only: others never get the data.
+ * More button. Tapping goes to the page holding the most urgent item, else to More. Admins only: others never get the data.
  */
 const waitingBadge = (w) => (w?.total ? h(`b.nav-count${waitingLabel(w).length > 2 ? ".wide" : ""}`, { title: waitingTitle(w) }, waitingLabel(w)) : null);
 function setWaiting(w) {
@@ -767,8 +767,7 @@ function onRoute() {
       else if (path === "/upload") openPage(view, later.upload, (m) => m.renderUploadPage(view));
       else if (path === "/devices") more("devices");
       else if (path === "/alerts") more("alerts");
-      else if (path.startsWith("/more") && movedFromMore(path.split("/")[2])) { location.replace(movedFromMore(path.split("/")[2])); return; } // the old Duplicates and Requests tabs
-      else if (path.startsWith("/more")) more(path.split("/")[2] || "you");
+      else if (path.startsWith("/more")) more(path.split("/")[2] || ""); // "" is the list
       else if (path === "/manage" || path.startsWith("/manage/")) { // anyone who can upload; for everyone else there is no Manage
         if (!canManage(state.me)) { location.replace("#/more"); return; }
         openPage(view, later.manage, (m) => m.renderManagePage(view, adminPath(path)));

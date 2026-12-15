@@ -1,5 +1,5 @@
-// Admin's pages, in the groups the sidebar (desktop) and the list (phone) show, and where an address goes. Pure, so the
-// tests can run it. Each page has its own address, #/admin/<page>. Older addresses (the tab strip's ?open= sections, "My
+// Admin's pages, in the groups More's sidebar (desktop) and list (phone) show them in (lib/more-tabs.js), and where an address goes.
+// Pure, so the tests can run it. Each page has its own address, #/admin/<page>; #/admin on its own is More. Older addresses (the tab strip's ?open= sections, "My
 // settings", and the tools that moved to Manage, lib/manage-tabs.js) still work: adminRoute() says where they went.
 import { movedFromAdmin, canManage } from "./manage-tabs.js";
 
@@ -11,8 +11,6 @@ export const ADMIN_GROUPS = [
   ["Site", [["settings", "General", "gear"], ["sharing", "Sharing", "link"], ["alerts", "Alerts & email", "mail"], ["appearance", "Appearance", "eye"]]],
 ];
 export const ADMIN_PAGES = ADMIN_GROUPS.flatMap(([, items]) => items.map(([k]) => k));
-/** The page opened on a wide screen when the address is just #/admin (a phone shows the list instead). */
-export const FIRST_PAGE = "devices";
 /** The rows of the Library tools list (?open= scrolls to one). Duplicates, copy requests, phone-size copies, re-checking faces and the export moved to Manage. */
 export const TOOL_ROWS = ["search"];
 /** Parts of a page an address can scroll to (?open=<row>). */
@@ -22,19 +20,19 @@ export const pageLabel = (page) => ADMIN_GROUPS.flatMap(([, items]) => items).fi
 
 /**
  * Where an admin address goes. `name` is the path after #/admin/ ("", "settings", "trash"), `open` the old ?open= value.
- * Returns { page, row, redirect }: page null is the Admin home (the list); `redirect`, when set, is the address to
+ * Returns { page, row, redirect }: page null with no redirect never happens (#/admin is More); `redirect`, when set, is the address to
  * replace this one with (an old tab or section, a tool that moved to Manage, or a name that isn't a page).
  */
 export function adminRoute(name = "", open = null) {
   const [page = "", tool = ""] = String(name || "").split("/");
   const go = (redirect) => ({ page: null, row: null, redirect });
-  if (!page) return { page: null, row: null, redirect: null };
-  if (page === "me") return go("#/more"); // "My settings" was a tab; it lives under your initial
+  if (!page) return go("#/more"); // Admin's list is part of More now
+  if (page === "me") return go("#/more"); // "My settings" was a tab; it lives in More
   if (page === "settings" && (open === "sharing" || open === "alerts")) return go(`#/admin/${open}`); // were sections of Site settings
   const moved = movedFromAdmin(page, tool, open);
   if (moved) return go(moved);
   if (page === "tools" && (tool === "trash" || (!tool && open === "trash"))) return go("#/admin/trash"); // Trash was a Library tool
-  if (!ADMIN_PAGES.includes(page)) return go("#/admin");
+  if (!ADMIN_PAGES.includes(page)) return go("#/more");
   if (tool) return go(`#/admin/${page}`);
   return { page, row: PAGE_ROWS[page]?.includes(open) ? open : null, redirect: null };
 }
@@ -43,7 +41,7 @@ export function adminRoute(name = "", open = null) {
 export function adminHref(name, open = null) {
   const r = adminRoute(name, open);
   if (r.redirect) return r.redirect;
-  if (!r.page) return "#/admin";
+  if (!r.page) return "#/more";
   return `#/admin/${r.page}${r.row ? `?open=${r.row}` : ""}`;
 }
 

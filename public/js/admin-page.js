@@ -1,4 +1,4 @@
-// Admin: a grouped sidebar (desktop) or a list you tap into (phone), and its pages: browsers & devices, access requests,
+// Admin's pages, drawn in More's frame (hub.js; which pages a browser has: lib/more-tabs.js): browsers & devices, access requests,
 // the edit log, Trash, Library tools (the search index), family tree import & export, and the site's settings (General,
 // Sharing, Alerts & email, Appearance). What anyone who can upload may do (duplicates, copy requests, phone-size copies,
 // face re-check, export) is on the Manage page instead (manage-page.js). Addresses: lib/admin-tabs.js.
@@ -8,46 +8,15 @@ import { pickName } from "./devices-page.js";
 import { renderFamilyAdmin } from "./family-import.js";
 import { renderAlertsAdmin } from "./alerts-admin.js";
 import { renderAppearance } from "./appearance.js";
-import { ADMIN_GROUPS, FIRST_PAGE, adminRoute, pageLabel } from "./lib/admin-tabs.js";
+import { adminRoute } from "./lib/admin-tabs.js";
+import { drawHub, setNavStatus, fetchWaiting, wide, wideQuery } from "./hub.js";
 import { rowsCard, settingRow, segmented, toggleSwitch, statusRow, statusChip } from "./lib/rows.js";
 
-/** Wide enough for the sidebar beside the page; narrower, #/admin is the list and each page has "‹ Admin" (as the bottom nav, app.css). */
-const wideQuery = typeof matchMedia === "function" ? matchMedia("(min-width: 861px)") : null;
-const wide = () => !!wideQuery?.matches;
-
-/** One line under each page's title. */
-const LEADS = {
-  devices: "Every browser that has signed in: trust, uploads, and undoing what one did.",
-  access: "People without the password who asked to be let in.",
-  edits: "Every change, newest first. Revert one that was a mistake.",
-  trash: "Photos people deleted (hidden) or flagged (still visible). Restore them, or delete them for good.",
-  tools: "Rarely needed jobs for the whole site.",
-  family: "Bring in a family tree from a GEDCOM file, or take one out.",
-  settings: "Who can do what on this site.",
-  sharing: "Who can view the photos, and the view-only links.",
-  alerts: "Email alerts: the switch, mail status, previews, and requests to be linked.",
-  appearance: "The site's own colours, kept readable in light and dark.",
-};
-
-let lastRoot = null;
 export async function renderAdminPage(root, name = "") {
   const r = adminRoute(name, new URLSearchParams(location.hash.split("?")[1] || "").get("open"));
   if (r.redirect) { location.replace(r.redirect); return; }
   if (!state.me.is_admin) return clear(root, h("div.page", h("h1", "Admin"), h("p.muted", "This browser isn't an admin."), h("a", { href: "#/more/admin" }, "Make it one")));
-  lastRoot = root;
-  // #/admin: the list on a phone; on a wide screen the sidebar with the first page open.
-  const home = !r.page;
-  const page = r.page || (wide() ? FIRST_PAGE : null);
-  const body = h("div.admin-body", h("p.muted", "Loading…"));
-  const main = h("div.admin-main", page ? [
-    h("a.admin-back", { href: "#/admin" }, icon("left"), "Admin"),
-    h("h1", pageLabel(page)),
-    h("p.admin-lead", LEADS[page]),
-    body] : null);
-  clear(root, h(`div.page.wide.admin${home ? ".admin-home" : ""}`, adminNav(page), main));
-  fetchWaiting(); // the counts may have changed since the page loaded (and the sidebar's counts follow them)
-  if (home && !wide()) navStatuses();
-  if (!page) return;
+  const { body, page } = drawHub(root, { active: r.page });
   try {
     if (page === "devices") await devicesPage(body);
     else if (page === "access") await accessRequests(body);
@@ -60,55 +29,6 @@ export async function renderAdminPage(root, name = "") {
     else if (page === "alerts") await renderAlertsAdmin(body, (on) => setNavStatus("alerts", on ? "On" : "Off"));
     else if (page === "appearance") await renderAppearance(body);
   } catch (e) { clear(body, h("p.error", e.message)); }
-}
-// Turning a phone sideways (or widening the window) on #/admin: the list becomes the sidebar, with the first page beside it.
-wideQuery?.addEventListener?.("change", () => {
-  if (lastRoot?.isConnected && /^#\/admin\/?$/.test(location.hash) && lastRoot.querySelector(".admin-home")) renderAdminPage(lastRoot, "");
-});
-
-// ---------- navigation: the sidebar, and the list on a phone ----------
-// The numbers that say something waits there (attention colour): browsers waiting for trust (when trust is manual), people
-// asking in, people asking to be linked to a person, and photos flagged for deletion (in Trash).
-const WAITING = {
-  devices: ["untrusted", "Waiting for you to trust them"], access: ["access", "Waiting for an answer"],
-  alerts: ["links", "Asking to be linked to a person"], trash: ["flagged", "Photos flagged for deletion"],
-};
-function navCount(k) {
-  const [key, title] = WAITING[k] || [];
-  const n = key ? state.me.admin_waiting?.[key] : 0;
-  return n ? h("span.count-badge", { title }, n) : null;
-}
-/** What the phone list shows on the right of a row ("2 links", "Off"), from the last time it was asked. */
-const navStatus = {};
-function setNavStatus(k, text) {
-  navStatus[k] = text;
-  document.querySelectorAll(`.admin-nav a[data-page="${k}"] .nav-status`).forEach((el) => (el.textContent = text || ""));
-}
-async function navStatuses() {
-  const [shares, alerts] = await Promise.allSettled(["/api/admin/shares", "/api/admin/alerts"].map((u) => api(u, { quiet: true })));
-  if (shares.status === "fulfilled") { const n = shares.value.filter((l) => !l.revoked_at).length; setNavStatus("sharing", `${n} link${n === 1 ? "" : "s"}`); }
-  if (alerts.status === "fulfilled") setNavStatus("alerts", alerts.value.enabled ? "On" : "Off");
-}
-function adminNav(page) {
-  return h("nav.admin-nav", { "aria-label": "Admin" },
-    h("h2.admin-nav-title", "Admin"),
-    ADMIN_GROUPS.map(([group, items]) => h("div.admin-group",
-      h("h3.admin-group-name", group),
-      h("ul", items.map(([k, label, ic]) => h("li", h("a", { href: `#/admin/${k}`, "data-page": k, "aria-current": k === page ? "page" : null },
-        icon(ic), h("span.nav-label", label), h("span.nav-end", h("span.nav-status", navStatus[k] || ""), navCount(k), icon("right")))))))),
-    h("p.admin-foot", "Your own name, theme and devices are under your initial, top right (", h("a", { href: "#/more" }, "My settings"), ")."));
-}
-window.addEventListener("admin-waiting-changed", () => {
-  document.querySelectorAll(".admin-nav a[data-page]").forEach((a) => {
-    const end = a.querySelector(".nav-end");
-    end.querySelector(".count-badge")?.remove();
-    const badge = navCount(a.dataset.page);
-    if (badge) end.lastElementChild.before(badge);
-  });
-});
-/** Ask the server what is waiting for the admin now, and let the Admin button and the sidebar's counts follow. */
-async function fetchWaiting() {
-  try { const { waiting } = await api("/api/admin/access/count", { quiet: true }); window.dispatchEvent(new CustomEvent("admin-waiting", { detail: { access: waiting.access, untrusted: waiting.untrusted, flagged: waiting.flagged, links: waiting.links } })); } catch {}
 }
 
 /** Save one site setting; says so, or why not. Resolves false when it didn't save (a switch or choice then flips back). */

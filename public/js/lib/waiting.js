@@ -10,9 +10,9 @@ export function withTotal(w) {
 }
 /** The part of a waiting tab to open (adminHref maps settings + alerts to #/admin/alerts, tools + trash to #/admin/trash). */
 const WAITING_SECTION = { settings: "alerts", tools: "trash" };
-/** Where the Admin button goes: straight to the tab with the most urgent item, else the Admin page. */
-export const waitingHref = (w) => (w?.total && w.tab ? adminHref(w.tab, WAITING_SECTION[w.tab]) : "#/admin");
-/** The number on the Admin button: the count while it fits, then 99+. Empty when nothing waits. */
+/** Where the More button goes: straight to the admin page with the most urgent item, else More. */
+export const waitingHref = (w) => (w?.total && w.tab ? adminHref(w.tab, WAITING_SECTION[w.tab]) : "#/more");
+/** The number on the More button: the count while it fits, then 99+. Empty when nothing waits. */
 export const waitingLabel = (w) => (w?.total ? (w.total > 99 ? "99+" : String(w.total)) : "");
 /** The hover/screen-reader text for it. */
 export const waitingTitle = (w) => (w?.total ? `${w.total} thing${w.total === 1 ? "" : "s"} waiting for you` : "");
