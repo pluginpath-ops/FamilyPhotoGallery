@@ -10,6 +10,7 @@ import { downloadOne } from "./download.js";
 import { nameFace, acceptSuggestion, rejectFace, faceLabel, scanAll, fixCrops, redetect, setAsideDialog, needsRecheck } from "./faces.js";
 import { addToAlbumDialog } from "./collections.js";
 import { requestRows } from "./requests.js";
+import { canFix } from "./lib/manage-tabs.js";
 import { askable, noteAnswersSeen } from "./questions.js";
 
 const FIELD_LABELS = { file: "picture (a better copy)", caption: "caption", date_text: "date", place: "place", city: "city", state: "state", country: "country", geo: "coordinates", people: "people", tags: "tags", rotation: "rotation", deleted: "deletion" };
@@ -273,7 +274,7 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
       : null;
   // Look again (after turning the photo, or when faces were missed) and bring back dismissed faces.
   const turned = needsRecheck(photo);
-  const facesAgain = canScan && !me.viewer ? h("p.hint",
+  const facesAgain = canFix(me) ? h("p.hint",
     turned ? h("span", "Turned since faces were found, so checking again is a good idea. ") : null,
     h("button.link", { type: "button", title: "Adds faces that were missed and refreshes the rest. Names stay as they are.", onclick: async () => { if (await redetect([id])) onChange(); } }, turned ? "Re-check faces" : "Look for faces again"),
     turned ? h("small.muted", " (about a minute the first time)") : null,

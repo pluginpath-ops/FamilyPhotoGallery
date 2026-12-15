@@ -5,6 +5,7 @@ import { peopleViews } from "./family-page.js";
 import { indexLinks, parentsOf, childrenOf, siblingsOf } from "./lib/family.js";
 import { h, clear, dialog, toast, confirmDialog, chipInput } from "./ui.js";
 import { nameLikeness, possibleDuplicates } from "./lib/names.js";
+import { canFix } from "./lib/manage-tabs.js";
 import { reviewGroup, scanAll, onScanProgress, regroupNow, canRegroup, choosePicture, recheckAll } from "./faces.js";
 import { groupsSection, groupDialog } from "./collections.js";
 
@@ -76,7 +77,7 @@ export async function drawFaces(el, onNamed, { batch = null } = {}) {
     ? h("p.muted", `${data.unscanned} photo${data.unscanned === 1 ? " hasn't" : "s haven't"} been checked for faces yet. `,
         h("button.link", { type: "button", onclick: () => scanAll() }, "Find faces now"), " (runs in this browser; keep the tab open)")
     : null;
-  const recheckNote = data.recheck && canScan && !batch
+  const recheckNote = data.recheck && canFix(state.me) && !batch
     ? h("p.muted", `${data.recheck} photo${data.recheck === 1 ? " was" : "s were"} turned since faces were found in them. `,
         h("button.link", { type: "button", onclick: async () => { if (await recheckAll()) { await loadPeople({ fresh: true }); onNamed(); drawFaces(el, onNamed, { batch }); } } }, "Re-check faces"),
         " (about a minute the first time; keep the tab open)")

@@ -5,7 +5,7 @@
 // 'person', value { p: personId|null, s: status }) and also adds the person to the photo through a normal
 // photo edit, so revert and trust work exactly as for typed edits.
 import { HttpError, json, rawJson, body, placeholders, forgetCachedJson } from "./util.js";
-import { requireUploader } from "./auth.js";
+import { requireUploader, requireTrustedUploader } from "./auth.js";
 import { applyPhotoEdits, createPerson, bumpRev, editStatus, checkRate } from "./edits.js";
 import { hexToF32, bytesToF32, addToCentroid, removeFromCentroid, matchFaces } from "../public/js/lib/faces.js";
 
@@ -61,6 +61,7 @@ export async function saveFaces(request, env, device, photoId) {
   const photo = await env.DB.prepare("SELECT id, faces_scanned, faces_scan_o, orientation, deleted_at FROM photos WHERE id = ?").bind(photoId).first();
   if (!photo) throw new HttpError(404, "No such photo");
   const again = b.again === true;
+  if (again) requireTrustedUploader(device); // looking again REPLACES the boxes, descriptors and crops of faces already there; the first scan of a new photo stays open to uploaders
   if (again && photo.deleted_at) throw new HttpError(404, "No such photo");
   if (photo.faces_scanned && !again) return json({ already: true, clusters: [] }, { status: 409 });
 
@@ -235,7 +236,7 @@ export async function recropTodo(env, device) {
  * if the photo has been turned again meanwhile. The old crops are deleted from storage.
  */
 export async function saveRecrop(request, env, device) {
-  requireUploader(device);
+  requireTrustedUploader(device); // swaps the crop picture of faces already stored
   const b = await body(request);
   const photoId = Number(b.photo), o = Number(b.orientation);
   const crops = (Array.isArray(b.crops) ? b.crops : []).filter((c) => Number.isInteger(c?.id) && CROP_RE.test(c.crop_key || "")).slice(0, MAX_FACES_PER_PHOTO);

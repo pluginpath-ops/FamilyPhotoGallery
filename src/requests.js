@@ -2,7 +2,7 @@
 // the original). Anyone signed in can ask; anyone who can upload works through them on the Requests page.
 // They don't change what a photo is, so they aren't logged in `edits`; they bump `rev` so open lists catch up.
 import { HttpError, json, body, parseJson, placeholders, forgetCachedJson } from "./util.js";
-import { requireUploader } from "./auth.js";
+import { requireUploader, requireTrustedUploader } from "./auth.js";
 import { bumpRev } from "./edits.js";
 import { whoKey } from "./collections.js";
 import { photoEvent } from "./alertevents.js";
@@ -52,12 +52,12 @@ export async function addRequest(request, env, device, id) {
   return json({ ok: true, requests: await openRequests(env, device, id) });
 }
 
-/** POST /api/requests/:rid/withdraw — take back your own request (anyone who can upload may take back anyone's). */
+/** POST /api/requests/:rid/withdraw — take back your own request (the admin and trusted uploaders may take back anyone's). */
 export async function withdrawRequest(env, device, rid) {
   if (device.viewer) throw new HttpError(403, "Not allowed");
   const r = await env.DB.prepare("SELECT id, photo_id, who FROM photo_requests WHERE id = ?").bind(rid).first();
   if (!r) throw new HttpError(404, "No such request");
-  if (r.who !== whoKey(device) && !device.is_admin && !device.can_upload) throw new HttpError(403, "That's someone else's request");
+  if (r.who !== whoKey(device) && !device.is_admin && !(device.can_upload && device.status === "trusted")) throw new HttpError(403, "That's someone else's request");
   await env.DB.batch([env.DB.prepare("DELETE FROM photo_requests WHERE id = ?").bind(rid), ...recount(env.DB, r.photo_id)]);
   return json({ ok: true });
 }
@@ -68,7 +68,7 @@ export async function withdrawRequest(env, device, rid) {
  * done: the slide or print was found and kept (a better copy is marked done by uploading it; see replacePhoto).
  */
 export async function setRequestState(request, env, device, id) {
-  requireUploader(device);
+  requireTrustedUploader(device); // closing a request tells the person who asked it was answered
   const b = await body(request);
   const db = env.DB;
   const kinds = KINDS.includes(b.kind) ? [b.kind] : KINDS;
