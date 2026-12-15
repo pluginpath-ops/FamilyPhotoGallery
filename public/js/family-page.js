@@ -11,6 +11,7 @@ import { editPerson } from "./people-page.js";
 import { groupDialog } from "./collections.js";
 import { Gesture, MIN_K, MAX_K } from "./lib/gesture.js";
 import { resolveRule, ruleQuery, isEmptyRule, branchLabel, BRANCHES } from "./lib/group.js";
+import { suggestions as findSuggestions, reasons } from "./lib/suggest.js";
 
 const NS = "http://www.w3.org/2000/svg";
 /** An SVG element: s("g", { transform: … }, ...children). */
@@ -91,7 +92,11 @@ export async function renderFamilyPage(view) {
   const setSelectLabel = (on) => { selectText.textContent = on ? "Done selecting" : "Select"; selectBtn.setAttribute("aria-pressed", String(on)); };
   // Find: a field on a desktop; on phones a search button that opens the field over the toolbar.
   const findBtn = h("button.icon-btn.find-toggle", { type: "button", title: "Find someone", "aria-label": "Find someone", "aria-expanded": "false", onclick: () => finding(!bar.classList.contains("finding")) }, icon("search"));
-  const bar = h("div.family-bar", title, views, h("div.family-tools", findBtn, h("div.family-find", find, findList), selectBtn,
+  // Suggestions: people in no tree yet who are probably family, each offered as a question (never linked on its own).
+  // Only for those who can edit the family; the amber count says how many are waiting.
+  const suggCount = h("span.sugg-count");
+  const suggBtn = h("button.sugg-toggle", { type: "button", "aria-pressed": "false", hidden: true, title: "People not in a tree yet who may be family", onclick: () => setSuggesting(!suggesting) }, icon("help"), h("span.btn-t", "Suggestions"), suggCount);
+  const bar = h("div.family-bar", title, views, h("div.family-tools", findBtn, h("div.family-find", find, findList), suggBtn, selectBtn,
     h("div.family-zoom", h("button.fit-btn", { type: "button", title: "Fit the whole drawing on screen", "aria-label": "Fit", onclick: () => fit() }, icon("fit"), h("span.btn-t", "Fit")), h("button", { type: "button", title: "Zoom out", "aria-label": "Zoom out", onclick: () => zoomBy(1 / 1.3) }, "−"), h("button", { type: "button", title: "Zoom in", "aria-label": "Zoom in", onclick: () => zoomBy(1.3) }, "+"))));
   function finding(on) {
     bar.classList.toggle("finding", on);
@@ -111,10 +116,16 @@ export async function renderFamilyPage(view) {
   let ix, info, sel = null, focus = null, box = null, open = new Set();
   const byId = () => new Map(state.people.map((p) => [p.id, p]));
   let people = byId();
+  let together = [], sugg = [], suggesting = false, undone = null, suggMax = 12; // undone: the last "Not related", for its Undo
+  const canEdit = !state.me.viewer;
   function load() {
     people = byId();
     ix = indexLinks(state.family.links.filter((l) => people.has(l[2]) && people.has(l[3])));
     info = new Map(state.family.people.map(([id, born, died, sex, inTree]) => [id, { born, died, sex, inTree: inTree !== 0 }]));
+    sugg = canEdit ? findSuggestions({ people: state.people, info, ix, together, dismissed: state.family.dismissed || [] }) : [];
+    suggBtn.hidden = !canEdit || (!sugg.length && !suggesting);
+    suggCount.textContent = sugg.length ? String(sugg.length) : "";
+    suggBtn.setAttribute("aria-label", `Suggestions${sugg.length ? `, ${sugg.length} waiting` : ""}`);
   }
   load();
   let chosen = new Set(); // everyone the selection stands for (the same rule the gallery will use)
@@ -308,7 +319,9 @@ export async function renderFamilyPage(view) {
       photos(id) ? null : s("text", { x, y: y + 4, class: "q", "text-anchor": "middle" }, "?"),
       ...face(id, x, y, r),
       named ? s("text", { x, y: y + r + 14, class: "dn", "text-anchor": "middle" }, short(personName(id))) : null,
-      badge(id, x + r * 0.75, y - r * 0.75, Math.max(8, r * 0.5)));
+      badge(id, x + r * 0.75, y - r * 0.75, Math.max(8, r * 0.5)),
+      // Someone a suggestion is about: a small amber "?" (tap them to answer it in their panel).
+      !pick.on && suggested(id) ? s("g", { class: "sg-badge", transform: `translate(${x + r * 0.8},${y - r * 0.8})` }, s("circle", { r: 5.5 }), s("text", { y: 3.5, "text-anchor": "middle" }, "?")) : null);
     // Their picture in the dot, under a ring (the outline stays on top); if it can't load, the plain dot shows.
     const face = (id, x, y, r) => {
       const cover = people.get(id)?.cover;
@@ -384,6 +397,70 @@ export async function renderFamilyPage(view) {
     clear(world, out);
   }
 
+  const suggested = (id) => sugg.some((x) => x.id === id);
+
+  // ---- suggestions ----
+  function setSuggesting(on) {
+    suggesting = on;
+    if (on && pick.on) setSelecting(false);
+    suggBtn.setAttribute("aria-pressed", String(on));
+    if (on) openSheet(true);
+    load();
+    drawSide();
+  }
+  /** One suggestion: "Clara Example · related to Ann Palmer?", why, then How? (the choices) and Not related. */
+  function suggestionRow(sg) {
+    const c = sg.id, o = sg.other, first = personName(o).split(" ")[0];
+    const open = (propose) => async () => {
+      if (!(await editFamilyDialog(c, { propose }))) return;
+      try { await loadFamily(); } catch {}
+      load(); draw(false); drawSide();
+    };
+    const sibs = parentsOf(ix, o);
+    const all = {
+      child: [`${first}'s child`, [{ kind: "parent", a: o, b: c, subtype: "birth" }]],
+      parent: [`${first}'s parent`, [{ kind: "parent", a: c, b: o, subtype: "birth" }]],
+      partner: ["Partner or spouse", [{ kind: "partner", a: c, b: o, subtype: "married" }]],
+      sibling: sibs.length ? ["Brother or sister", sibs.map((p) => ({ kind: "parent", a: p, b: c, subtype: "birth" }))] : null,
+      friend: ["Friend", [{ kind: "friend", a: c, b: o }]],
+    };
+    const order = sg.guess === "child" ? ["child", "parent"] : sg.guess === "parent" ? ["parent", "child"] : sg.guess === "partner" ? ["partner", "sibling", "child", "parent"] : ["child", "parent", "partner"];
+    const keys = [...new Set([...order, "partner", "sibling", "friend"])].filter((k) => all[k]);
+    const choices = h("div.row-buttons.sg-choices", { hidden: true, role: "group", "aria-label": `How is ${personName(c)} related to ${personName(o)}?` },
+      keys.map((k) => h("button", { type: "button", onclick: open(all[k][1]) }, all[k][0])),
+      h("button", { type: "button", title: `Open ${personName(c)}'s family`, onclick: open([]) }, "Something else…"));
+    const how = h("button", { type: "button", "aria-expanded": "false", onclick: () => { choices.hidden = !choices.hidden; how.setAttribute("aria-expanded", String(!choices.hidden)); } }, "How?");
+    const face = (id) => h("span.avatar.sg-face" + (photos(id) ? "" : ".blank"), people.get(id)?.cover ? h("img", { src: imgUrl(people.get(id).cover), alt: "", onerror: (e) => e.target.replaceWith(h("span", "?")) }) : h("span", "?"));
+    const who = (id) => h("a", { href: `#/people/family?focus=${id}`, onclick: (e) => { e.preventDefault(); select(id); } }, personName(id));
+    return h("li.sg-row",
+      h("div.sg-who", face(c), h("div", h("p.sg-q", who(c), " · related to ", who(o), "?"), h("p.muted.small", reasons(sg).join(" · ")))),
+      h("div.row-buttons.sg-actions", how, h("button", { type: "button", title: `${personName(c)} and ${personName(o)} aren't family: don't ask again`, onclick: () => dismiss(c, o) }, "Not related")),
+      choices);
+  }
+  async function dismiss(a, b, undo = false) {
+    try {
+      await api("/api/family/dismiss", { method: "POST", body: { a, b, undo } });
+      await loadFamily();
+    } catch (e) { toast(e.message, { error: true }); return; }
+    clearTimeout(undone?.timer);
+    undone = undo ? null : { a, b, timer: setTimeout(() => { undone = null; if (suggesting) drawSide(); }, 10_000) };
+    status.textContent = undo ? "Suggestion brought back" : `${personName(a)} and ${personName(b)}: not related`;
+    load(); draw(false); drawSide();
+  }
+  function drawSuggestions() {
+    const undoLine = undone ? h("p.sg-undone", `${personName(undone.a)} and ${personName(undone.b)}: not related. `,
+      h("button", { type: "button", onclick: () => dismiss(undone.a, undone.b, true) }, "Undo")) : null;
+    const max = suggMax;
+    clear(sideBody, h("div.sugg-panel",
+      h("div.select-head", h("b", sugg.length ? `${plural(sugg.length, "suggestion")}` : "No suggestions"), h("button.sg-close", { type: "button", onclick: () => setSuggesting(false) }, "Close")),
+      undoLine,
+      h("p.muted.small", sugg.length
+        ? "People not in a tree yet who may be family: seen together in photos, the same surname, or a friend in common. Nothing changes until you say how."
+        : "Everyone tagged together often is either in a tree or answered. New ones show here as photos are tagged."),
+      sugg.length ? h("ul.sg-list", sugg.slice(0, max).map(suggestionRow)) : null,
+      sugg.length > max ? h("button", { type: "button", onclick: () => { suggMax += 12; drawSide(); } }, `Show more (${sugg.length - max})`) : null));
+  }
+
   // ---- interaction ----
   function onCard(c) {
     // Partners are selected where they are, so the view stays anchored; everyone else becomes the focus.
@@ -395,6 +472,7 @@ export async function renderFamilyPage(view) {
     else if (a.type === "add") edit(a.id);
   }
   function select(id) {
+    if (suggesting) { suggesting = false; suggBtn.setAttribute("aria-pressed", "false"); load(); }
     sel = id;
     draw(false);
     drawSide();
@@ -404,6 +482,7 @@ export async function renderFamilyPage(view) {
   const counts = new Map(); // gallery query -> Promise of { n, people }: how many photos a group has, asked once per page
   const countOf = (q) => { if (!counts.has(q)) counts.set(q, api(`/api/photos/count?${q}`).catch(() => null)); return counts.get(q); };
   function setSelecting(on) {
+    if (on && suggesting) { suggesting = false; suggBtn.setAttribute("aria-pressed", "false"); }
     pick.on = on; keepPick();
     if (on && sel && !pick.anchor) pick.anchor = sel;
     page.classList.toggle("selecting", on);
@@ -546,6 +625,7 @@ export async function renderFamilyPage(view) {
 
   function drawSide() {
     if (pick.on) return drawSelect();
+    if (suggesting) return drawSuggestions();
     if (!sel || !people.has(sel)) { clear(sideBody, h("div.side-empty", h("p.muted", focus ? "" : "Click anyone to see who they are to the family; double-click to see their family around them."))); return; }
     const p = people.get(sel), i = info.get(sel) || {};
     const list = (label, ids) => ids.length ? h("li", h("b", label), ids.map((x) => h("a", { href: `#/people/family?focus=${x}` }, personName(x))).flatMap((a, n) => (n ? [", ", a] : [a]))) : null;
@@ -554,6 +634,7 @@ export async function renderFamilyPage(view) {
     clear(sideBody,
       h("div.side-head", h("span.avatar", p.cover ? h("img", { src: imgUrl(p.cover), alt: "", onerror: (e) => e.target.replaceWith(h("span", p.name[0])) }) : h("span", p.name[0])),
         h("div", h("h2", p.name), h("p.muted", [i.born || i.died ? `${i.born || "?"} – ${i.died || ""}` : null, i.inTree === false ? "not in the family tree" : null].filter(Boolean).join(" · ") || "No dates yet"))),
+      sugg.some((x) => x.id === sel || x.other === sel) ? h("div.sg-mine", h("b", "Maybe family"), h("ul.sg-list", sugg.filter((x) => x.id === sel || x.other === sel).slice(0, 3).map(suggestionRow))) : null,
       shortcuts(sel),
       h("ul.family-list",
         list("Parents", parentsOf(ix, sel)),
@@ -615,4 +696,6 @@ export async function renderFamilyPage(view) {
   setSelectLabel(pick.on);
   loadCollections().then(() => pick.on && drawSide()).catch(() => {});
   show();
+  // Who is seen with whom: one cached list, asked once per visit, then the suggestions are worked out here.
+  if (canEdit) api("/api/family/together").then((t) => { if (!Array.isArray(t)) return; together = t; load(); draw(false); drawSide(); }).catch(() => {});
 }
