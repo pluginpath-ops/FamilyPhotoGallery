@@ -1649,3 +1649,9 @@ button.switch:hover:not(:disabled) { background: none; }
 .story-conflict { margin: var(--s2) 0 var(--s3); }
 .story-conflict p { margin: 0 0 var(--s2); }
 .conflict-acts { display: flex; flex-wrap: wrap; gap: var(--s2); margin-bottom: var(--s2); }
+.search-matches { margin: 0 0 var(--s3); }
+.matches-title { margin: 0 0 var(--s2); font-size: var(--text-sm); font-weight: 600; color: var(--fg-2); }
+.matches-row { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.chip.match small { margin-right: 0.375rem; color: var(--fg-2); }
+body.has-selbar .search-matches { display: none; }
+.chip.match { padding-right: 0.625rem; color: var(--fg); text-decoration: none; }

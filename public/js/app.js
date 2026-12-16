@@ -253,6 +253,7 @@ const withoutSort = (params) => { const p = new URLSearchParams(params); p.delet
 
 function renderPhotosView(params) {
   chipsBar = h("div.chips-bar");
+  matchesBox = h("section.search-matches", { hidden: true, "aria-label": "Stories, albums and people matching your search" });
   jumpBar = h("div.jump-bar");
   countEl = h("span.count");
   const sort = sortOf(params);
@@ -276,7 +277,7 @@ function renderPhotosView(params) {
     h("button", { type: "button", onclick: () => later.people().then((m) => m.leaderboardDialog()) }, "🏆 Leaderboard")) : null;
   const container = h("div.grid-wrap");
   // The selection bar takes the place of the count/sort/select row while selecting, so it's right where you tapped Select.
-  clear(view, h("div.photos-head", chipsBar, tools, selBar, jumpBar), needs, container);
+  clear(view, h("div.photos-head", chipsBar, tools, selBar, jumpBar), matchesBox, needs, container);
   grid?.destroy();
   grid = new Grid(container, { onOpen: (id) => setParams({ photo: id }, { histState: { lb: true } }), onSelect: renderSelBar, askedFirst: isAskedView(params),
     empty: params.get("asked") === "open" ? "No questions right now. Use “Ask for help” in any photo's details to ask one."
@@ -300,6 +301,7 @@ const isAskedView = (params) => !!(params.get("needs") || params.get("asked"));
 
 const storyTitles = new Map(); // story id -> headline, for the story= filter chip
 let foundStories = { q: "", list: [] }; // the stories matching the current search words
+let matchesBox = null; // the Stories, Albums, and People found by a search, above the photos
 function renderChips(params) {
   const chips = [];
   const chip = (label, key, value, ico) => chips.push(h("span.fchip", ico ? icon(ico) : null, label, h("button", { type: "button", "aria-label": "Remove filter",
@@ -377,17 +379,31 @@ function renderChips(params) {
   const answered = state.me.answered || 0;
   if (answered && params.get("asked") !== "answered") chips.unshift(h("a.fchip.suggest-chip.answered-chip", { href: "#/?asked=answered" },
     icon("check"), `${answered === 1 ? "One of your questions was" : `${answered} of your questions were`} answered`));
-  // A search also finds stories: the few that match come after the search chip, each opening the story.
+  clear(chipsBar, chips);
+  chipsBar.hidden = !chips.length;
+  renderMatches(params);
+}
+
+/** Under a search: the stories, albums and people whose names or words match, above the photos. Each opens its own page or list. */
+function renderMatches(params) {
+  if (!matchesBox) return;
   const q = (params.get("q") || "").trim();
+  let stories = [];
   if (q.length >= 2 && !state.me.viewer) {
     if (foundStories.q !== q) {
       foundStories = { q, list: [] };
-      api(`/api/stories?q=${encodeURIComponent(q)}`).then((r) => { foundStories = { q, list: r.stories.slice(0, 5) }; if ((route().params.get("q") || "").trim() === q) renderChips(route().params); }, () => {});
+      api(`/api/stories?q=${encodeURIComponent(q)}`).then((r) => { foundStories = { q, list: r.stories }; if ((route().params.get("q") || "").trim() === q) renderMatches(route().params); }, () => {});
     }
-    for (const s of foundStories.list) chips.push(h("a.fchip.suggest-chip", { href: `#/story/${s.id}` }, icon("edit"), `Story: ${s.title}`));
+    stories = foundStories.list;
   }
-  clear(chipsBar, chips);
-  chipsBar.hidden = !chips.length;
+  const low = q.toLowerCase();
+  const found = q.length < 2 ? [] : [
+    ...stories.slice(0, 6).map((s) => ["Story", s.title, `#/story/${s.id}`]),
+    ...state.collections.albums.filter((a) => a.name.toLowerCase().includes(low)).slice(0, 6).map((a) => ["Album", a.name, `#/?album=${a.id}`]),
+    ...matchPeople(low).slice(0, 6).map((p) => ["Person", p.name, `#/?person=${p.id}`])];
+  clear(matchesBox, found.length ? [h("h2.matches-title", "Stories, Albums, and People"),
+    h("div.matches-row", found.map(([kind, label, href]) => h("a.chip.match", { href }, h("small", kind), label)))] : []);
+  matchesBox.hidden = !found.length;
 }
 
 const ADDED = [["edit", "Since my last edits"], ["1d", "In the last day"], ["7d", "In the last week"], ["30d", "In the last month"], ["90d", "In the last 3 months"], ["365d", "In the last year"]];
