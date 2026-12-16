@@ -19,7 +19,7 @@ import { downloadZip, downloadFiles } from "./download.js";
 import { onUploaded } from "./uploadnotify.js";
 // Pages not needed for the first screen load when first opened (the browser fetches each once; see src/assets.js).
 const later = {
-  stories: () => import("./stories-page.js"),
+  stories: () => import("./stories-page.js"), about: () => import("./bio-page.js"),
   upload: () => import("./upload.js"), people: () => import("./people-page.js"), family: () => import("./family-page.js"),
   admin: () => import("./admin-page.js"), manage: () => import("./manage-page.js"), more: () => import("./more-page.js"), alerts: () => import("./alerts-page.js"), access: () => import("./access.js"),
 };
@@ -300,6 +300,7 @@ function fitSelect(sel) {
 const isAskedView = (params) => !!(params.get("needs") || params.get("asked"));
 
 const storyTitles = new Map(); // story id -> headline, for the story= filter chip
+let foundBios = { q: "", list: [] }; // people whose biography matches the search, for the matches row
 let foundStories = { q: "", list: [] }; // the stories matching the current search words
 let matchesBox = null; // the Stories, Albums, and People found by a search, above the photos
 function renderChips(params) {
@@ -331,6 +332,7 @@ function renderChips(params) {
     if (!(await (await later.people()).editPerson(one))) return;
     if (state.people.some((p) => p.id === one.id)) renderChips(route().params); else setParams({ person: null, pmode: null });
   } }, "Edit person"));
+  if (one) chips.push(h("a.fchip.add-chip", { href: `#/people/${one.id}/about`, title: `What's written about ${one.name}` }, "About"));
   for (const g of params.getAll("group")) chip(groupName(g), "group", g, "people");
   if (params.get("album")) {
     const a = state.collections.albums.find((x) => x.id === Number(params.get("album")));
@@ -396,12 +398,17 @@ function renderMatches(params) {
       api(`/api/stories?q=${encodeURIComponent(q)}`).then((r) => { foundStories = { q, list: r.stories }; if ((route().params.get("q") || "").trim() === q) renderMatches(route().params); }, () => {});
     }
     stories = foundStories.list;
+    if (foundBios.q !== q) {
+      foundBios = { q, list: [] };
+      api(`/api/bios?q=${encodeURIComponent(q)}`).then((r) => { foundBios = { q, list: r.people }; if ((route().params.get("q") || "").trim() === q) renderMatches(route().params); }, () => {});
+    }
   }
   const low = q.toLowerCase();
   const found = q.length < 2 ? [] : [
     ...stories.slice(0, 6).map((s) => ["Story", s.title, `#/story/${s.id}`]),
     ...state.collections.albums.filter((a) => a.name.toLowerCase().includes(low)).slice(0, 6).map((a) => ["Album", a.name, `#/?album=${a.id}`]),
-    ...matchPeople(low).slice(0, 6).map((p) => ["Person", p.name, `#/?person=${p.id}`])];
+    ...matchPeople(low).slice(0, 6).map((p) => ["Person", p.name, `#/?person=${p.id}`]),
+    ...(q.length >= 2 && !state.me.viewer ? foundBios.list.filter((b) => foundBios.q === q && !matchPeople(low).slice(0, 6).some((p) => p.id === b.id)).slice(0, 4).map((b) => ["Biography", b.name, `#/people/${b.id}/about`]) : [])];
   clear(matchesBox, found.length ? [h("h2.matches-title", "Stories, Albums, and People"),
     h("div.matches-row", found.map(([kind, label, href]) => h("a.chip.match", { href }, h("small", kind), label)))] : []);
   matchesBox.hidden = !found.length;
@@ -812,6 +819,10 @@ function onRoute() {
       if (path === "/people") openPage(view, later.people, (m) => m.renderPeoplePage(view));
       else if (familyView(path)) openPage(view, later.family, (m) => m.renderFamilyPage(view));
       else if (path === "/albums") renderAlbumsPage(view);
+      else if (/^\/people\/\d+\/about(\/edit)?$/.test(path)) {
+        if (state.me.viewer) { location.replace("#/people"); return; } // a biography is for people who signed in
+        openPage(view, later.about, (m) => (path.endsWith("/edit") ? m.renderBioEditor : m.renderAboutPage)(view, Number(path.split("/")[2])));
+      }
       else if (path === "/stories") openPage(view, later.stories, (m) => m.renderStoriesPage(view));
       else if (path === "/story/new") openPage(view, later.stories, (m) => m.renderStoryEditor(view, null, { photos: (route().params.get("photos") || "").split(",").map(Number).filter((n) => Number.isInteger(n) && n > 0) }));
       else if (/^\/story\/\d+\/edit$/.test(path)) openPage(view, later.stories, (m) => m.renderStoryEditor(view, Number(path.split("/")[2])));

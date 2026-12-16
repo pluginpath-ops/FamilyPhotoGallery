@@ -208,7 +208,7 @@ async function myEdits(body) {
       const to = e.file_target_kind === "photo" ? "a photo" : e.file_target_kind === "story" ? `the story “${e.file_target_name || "untitled"}”` : `${e.file_target_name || "someone"}'s page`;
       return on ? `Attached ${v.r === "raw" ? "the RAW file " : ""}“${e.file_name || "a file"}” to ${to}` : `Took “${e.file_name || "a file"}” off ${to}`; })()
     : e.entity === "person" && e.field === "merged" ? (() => { let v = null; try { v = JSON.parse(e.new_value); } catch {} return `Merged ${v?.from_name || e.person_name || "someone"} into ${v?.name || "someone else"}`; })()
-    : e.entity === "person" ? `${e.person_name || "A person"}: ${e.field === "aliases" ? "also known as" : e.field}`
+    : e.entity === "person" ? `${e.person_name || "A person"}: ${e.field === "aliases" ? "also known as" : e.field === "bio" ? "biography" : e.field}`
     : `${e.entity.replace("_", " ")} ${e.field}`;
   const undo = async (e, btn) => {
     btn.disabled = true;

@@ -54,7 +54,9 @@ export async function renderPeoplePage(root) {
       h("button.person-link", { type: "button", "aria-pressed": String(on), onclick: () => { on ? picked.splice(picked.indexOf(p.id), 1) : picked.push(p.id); draw(); } }, inner));
     return h("div.person",
       h("a.person-link", { href: `#/?person=${p.id}` }, inner),
-      state.me.viewer ? null : h("button.link", { type: "button", onclick: () => editPerson(p).then(() => { draw(); dupesEl?.refresh(); }) }, "Edit"));
+      state.me.viewer ? null : h("span.person-links",
+        h("a.link", { href: `#/people/${p.id}/about`, title: `What's written about ${p.name}` }, "About"),
+        h("button.link", { type: "button", onclick: () => editPerson(p).then(() => { draw(); dupesEl?.refresh(); }) }, "Edit")));
   }
   draw();
 }

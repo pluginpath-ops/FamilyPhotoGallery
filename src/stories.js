@@ -10,13 +10,13 @@
 // Who: anyone who can upload, and trusted browsers, may write (an untrusted uploader's edits are provisional, as everywhere);
 // members who can't upload and aren't trusted may only read; view-only visitors see nothing yet (the share-link PR).
 import { HttpError, json, body, placeholders, parseJson, runBatches } from "./util.js";
-import { editStatus, checkRate, bumpRev } from "./edits.js";
+import { editStatus, checkRate, bumpRev, refreshBioIndex } from "./edits.js";
 import { parseDate } from "../public/js/lib/dates.js";
 import { MAX_LEN, internalLinks, plainText, firstParagraph } from "../public/js/lib/markdown.js";
 
 export const STORY_ENTITIES = ["story", "text_link"];
 export const MAX_TITLE = 120;
-const LINK_KINDS = ["photo", "person", "album", "story"]; // files join with the files PR
+export const LINK_KINDS = ["photo", "person", "album", "story"]; // files join with the files PR
 const MAX_LINKS_PER_SAVE = 200;
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -63,7 +63,9 @@ export async function listStories(env, device, url) {
   }
   for (const kind of ["person", "photo"]) {
     const id = Number(sp.get(kind));
-    if (id) { where.push("s.id IN (SELECT src_id FROM text_links WHERE src_kind = 'story' AND target_kind = ? AND target_id = ? AND live = 1)"); binds.push(kind, id); }
+    // A person merged into another is still what older stories link to: asking for the kept person finds those stories too.
+    if (id && kind === "person") { where.push("s.id IN (SELECT src_id FROM text_links WHERE src_kind = 'story' AND target_kind = 'person' AND target_id IN (SELECT id FROM people WHERE id = ? OR merged_into = ?) AND live = 1)"); binds.push(id, id); }
+    else if (id) { where.push("s.id IN (SELECT src_id FROM text_links WHERE src_kind = 'story' AND target_kind = ? AND target_id = ? AND live = 1)"); binds.push(kind, id); }
   }
   const { results } = await env.DB.prepare(`SELECT ${ROW}, substr(s.body, 1, 1500) AS body FROM stories s LEFT JOIN devices d ON d.id = s.created_by
     WHERE ${where.join(" AND ")} ORDER BY s.updated_at DESC, s.id DESC LIMIT 200`).bind(...binds).all();
@@ -85,8 +87,8 @@ async function linksOf(env, device, id) {
   const [photos, people, albums, stories] = await db.batch([
     db.prepare(`SELECT p.id, substr(p.thumb_key, 3, 20) AS thumb, p.thumb_w AS w, p.thumb_h AS h, p.caption, l.inline FROM text_links l JOIN photos p ON p.id = l.target_id AND p.deleted_at IS NULL
       WHERE l.src_kind = 'story' AND l.src_id = ? AND l.target_kind = 'photo' AND l.live = 1 ORDER BY l.id`).bind(id),
-    db.prepare(`SELECT pe.id, pe.name, l.inline FROM text_links l JOIN people pe ON pe.id = l.target_id AND pe.hidden = 0
-      WHERE l.src_kind = 'story' AND l.src_id = ? AND l.target_kind = 'person' AND l.live = 1 ORDER BY l.id`).bind(id),
+    db.prepare(`SELECT pe.id, pe.name, l.inline FROM text_links l JOIN people p0 ON p0.id = l.target_id JOIN people pe ON pe.id = COALESCE(p0.merged_into, p0.id) AND pe.hidden = 0
+      WHERE l.src_kind = 'story' AND l.src_id = ? AND l.target_kind = 'person' AND l.live = 1 GROUP BY pe.id ORDER BY MIN(l.id)`).bind(id),
     db.prepare(`SELECT a.id, a.name, l.inline FROM text_links l JOIN albums a ON a.id = l.target_id
       WHERE l.src_kind = 'story' AND l.src_id = ? AND l.target_kind = 'album' AND l.live = 1 ORDER BY l.id`).bind(id),
     db.prepare(`SELECT s.id, s.title, l.inline FROM text_links l JOIN stories s ON s.id = l.target_id AND ${vis.sql}
@@ -108,7 +110,7 @@ export async function getStory(env, device, id) {
 }
 
 // ---------- writing ----------
-const editStmt = (db, device, entity, id, field, old, next, batch) =>
+export const editStmt = (db, device, entity, id, field, old, next, batch) =>
   db.prepare("INSERT INTO edits (entity, entity_id, field, old_value, new_value, device_id, author_name, status, batch) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id")
     .bind(entity, id, field, JSON.stringify(old), JSON.stringify(next), device.id, device.name, editStatus(device), batch);
 
@@ -123,7 +125,7 @@ const storyValue = (s, field) => {
   }
 };
 
-function cleanLinkList(list) {
+export function cleanLinkList(list) {
   const out = [];
   for (const x of Array.isArray(list) ? list : []) {
     const kind = String(x?.kind || ""), id = Number(x?.id);
@@ -135,7 +137,7 @@ function cleanLinkList(list) {
 }
 
 /** Which of these targets exist (and may be linked): photos not in the Trash, people not hidden, albums, stories not hidden or deleted. */
-async function existing(db, links) {
+export async function existing(db, links) {
   const ok = new Set();
   for (const kind of LINK_KINDS) {
     const ids = [...new Set(links.filter((l) => l.kind === kind).map((l) => l.id))];
@@ -147,6 +149,47 @@ async function existing(db, links) {
     }
   }
   return ok;
+}
+
+/**
+ * The link changes a save makes to what `srcKind` `srcId` (a story, or a person's biography; null id = new) links to: the ones asked for
+ * (`add`, `remove`), the ones the text mentions ([Ann](person:12)) and the mentions that are gone. `self` can't be linked to itself.
+ * Returns { linkChanges: [{ kind, id, old, next }], linkRow: Map of the existing rows by "kind:id" }.
+ */
+export async function planLinks(db, srcKind, srcId, { add, remove, body, self = null }) {
+  const rows = srcId ? (await db.prepare("SELECT * FROM text_links WHERE src_kind = ? AND src_id = ?").bind(srcKind, srcId).all()).results : [];
+  const linkRow = new Map(rows.map((r) => [`${r.target_kind}:${r.target_id}`, r]));
+  const isSelf = (l) => self && l.kind === self.kind && l.id === self.id;
+  const wanted = new Map(); // key -> { kind, id, value: { i } | null }
+  for (const l of add) wanted.set(`${l.kind}:${l.id}`, { ...l, value: { i: 0 } });
+  for (const l of remove) wanted.set(`${l.kind}:${l.id}`, { ...l, value: null });
+  if (body !== undefined) {
+    const mentioned = internalLinks(body).filter((l) => LINK_KINDS.includes(l.kind) && !isSelf(l));
+    const keys = new Set(mentioned.map((l) => `${l.kind}:${l.id}`));
+    for (const l of mentioned) { const k = `${l.kind}:${l.id}`; if (!wanted.has(k) && !linkRow.get(k)?.live) wanted.set(k, { ...l, value: { i: 1 } }); }
+    for (const r of rows) { const k = `${r.target_kind}:${r.target_id}`; if (r.live && r.inline && !keys.has(k) && !wanted.has(k)) wanted.set(k, { kind: r.target_kind, id: r.target_id, value: null }); }
+  }
+  const alive = await existing(db, [...wanted.values()].filter((l) => l.value));
+  const linkChanges = [];
+  for (const [k, l] of wanted) {
+    const r = linkRow.get(k);
+    const old = r?.live ? { i: r.inline } : null;
+    if (l.value && !alive.has(k)) { if (add.some((x) => `${x.kind}:${x.id}` === k)) throw new HttpError(404, "One of the things you linked isn't there any more"); continue; }
+    if (!same(old, l.value)) linkChanges.push({ kind: l.kind, id: l.id, old, next: l.value });
+  }
+  return { linkChanges, linkRow };
+}
+
+/** Make the (not yet live) rows for new links and answer each change's row id ("kind:id" -> id); the edits that follow switch them on. */
+export async function insertFreshLinks(db, device, srcKind, srcId, linkChanges, linkRow) {
+  const fresh = linkChanges.filter((c) => !linkRow.has(`${c.kind}:${c.id}`));
+  if (fresh.length) await runBatches(db, fresh.map((c) => db.prepare("INSERT OR IGNORE INTO text_links (src_kind, src_id, target_kind, target_id, inline, live, added_by) VALUES (?, ?, ?, ?, ?, 0, ?)").bind(srcKind, srcId, c.kind, c.id, c.next?.i ?? 0, device.id)));
+  const linkIds = new Map();
+  if (linkChanges.length) {
+    const { results } = await db.prepare("SELECT id, target_kind, target_id FROM text_links WHERE src_kind = ? AND src_id = ?").bind(srcKind, srcId).all();
+    for (const r of results) linkIds.set(`${r.target_kind}:${r.target_id}`, r.id);
+  }
+  return linkIds;
 }
 
 /**
@@ -185,26 +228,7 @@ export async function saveStory(env, device, id, b) {
     }
   }
 
-  // Links: the ones asked for, plus the ones the text mentions (and the mentions that are gone).
-  const rows = row ? (await db.prepare("SELECT * FROM text_links WHERE src_kind = 'story' AND src_id = ?").bind(row.id).all()).results : [];
-  const linkRow = new Map(rows.map((r) => [`${r.target_kind}:${r.target_id}`, r]));
-  const wanted = new Map(); // key -> { kind, id, value: { i } | null, inline }
-  for (const l of add) wanted.set(`${l.kind}:${l.id}`, { ...l, value: { i: 0 } });
-  for (const l of remove) wanted.set(`${l.kind}:${l.id}`, { ...l, value: null });
-  if (next.body !== undefined) {
-    const mentioned = internalLinks(next.body).filter((l) => LINK_KINDS.includes(l.kind) && !(row && l.kind === "story" && l.id === row.id));
-    const keys = new Set(mentioned.map((l) => `${l.kind}:${l.id}`));
-    for (const l of mentioned) { const k = `${l.kind}:${l.id}`; if (!wanted.has(k) && !linkRow.get(k)?.live) wanted.set(k, { ...l, value: { i: 1 } }); }
-    for (const r of rows) { const k = `${r.target_kind}:${r.target_id}`; if (r.live && r.inline && !keys.has(k) && !wanted.has(k)) wanted.set(k, { kind: r.target_kind, id: r.target_id, value: null }); }
-  }
-  const alive = await existing(db, [...wanted.values()].filter((l) => l.value));
-  const linkChanges = [];
-  for (const [k, l] of wanted) {
-    const r = linkRow.get(k);
-    const old = r?.live ? { i: r.inline } : null;
-    if (l.value && !alive.has(k)) { if (add.some((a) => `${a.kind}:${a.id}` === k)) throw new HttpError(404, "One of the things you linked isn't there any more"); continue; }
-    if (!same(old, l.value)) linkChanges.push({ kind: l.kind, id: l.id, old, next: l.value });
-  }
+  const { linkChanges, linkRow } = await planLinks(db, "story", row?.id ?? null, { add, remove, body: next.body, self: row ? { kind: "story", id: row.id } : null });
   if (row && b.ver !== undefined && changes.length && Number(b.ver) !== row.ver) {
     throw new HttpError(409, "This story was changed by someone else since you opened it, so nothing was saved.");
   }
@@ -215,13 +239,7 @@ export async function saveStory(env, device, id, b) {
   let storyId = row?.id ?? null;
   if (!row) storyId = (await db.prepare("INSERT INTO stories (title, body, draft, hidden, created_by) VALUES (?, ?, 1, 1, ?) RETURNING id").bind(next.title, next.body ?? "", device.id).first()).id;
   // Rows for new links, made not live: the edit that follows (and the recompute) switches them on.
-  const fresh = linkChanges.filter((c) => !linkRow.has(`${c.kind}:${c.id}`));
-  if (fresh.length) await runBatches(db, fresh.map((c) => db.prepare("INSERT OR IGNORE INTO text_links (src_kind, src_id, target_kind, target_id, inline, live, added_by) VALUES ('story', ?, ?, ?, ?, 0, ?)").bind(storyId, c.kind, c.id, c.next?.i ?? 0, device.id)));
-  const linkIds = new Map();
-  if (linkChanges.length) {
-    const { results } = await db.prepare("SELECT id, target_kind, target_id FROM text_links WHERE src_kind = 'story' AND src_id = ?").bind(storyId).all();
-    for (const r of results) linkIds.set(`${r.target_kind}:${r.target_id}`, r.id);
-  }
+  const linkIds = await insertFreshLinks(db, device, "story", storyId, linkChanges, linkRow);
   const stmts = [
     ...changes.map((c) => editStmt(db, device, "story", storyId, c.field, c.old, c.next, batch)),
     ...linkChanges.map((c) => editStmt(db, device, "text_link", linkIds.get(`${c.kind}:${c.id}`), "link", c.old, c.next, batch)),
@@ -251,7 +269,7 @@ export async function editStory(request, env, device, id) {
 
 // ---------- rebuilding rows from the edit log ----------
 /** Per entity id, per field: the latest edit not reverted (`last`), and the first edit (`first`, whose old value is the baseline). */
-async function editState(db, entity, ids) {
+export async function editState(db, entity, ids) {
   const state = new Map();
   for (let i = 0; i < ids.length; i += 90) {
     const part = ids.slice(i, i + 90);
@@ -266,7 +284,7 @@ async function editState(db, entity, ids) {
   }
   return state;
 }
-const valueOf = (s) => parseJson(s.last ? s.last.new_value : s.first.old_value, null);
+export const valueOf = (s) => parseJson(s.last ? s.last.new_value : s.first.old_value, null);
 
 /** After a save, an undo, a revert or an accept: the stories rows say what their latest edits say, and the search index follows. */
 export async function recomputeStories(env, ids) {
@@ -317,13 +335,14 @@ export async function recomputeTextLinks(env, ids) {
     stmts.push(v ? db.prepare("UPDATE text_links SET live = 1, inline = ? WHERE id = ?").bind(v.i ? 1 : 0, id) : db.prepare("UPDATE text_links SET live = 0 WHERE id = ?").bind(id));
   }
   await runBatches(db, stmts, 50);
-  const stories = [];
+  const stories = [], bios = [];
   for (let i = 0; i < ids.length; i += 90) {
     const part = ids.slice(i, i + 90);
-    const { results } = await db.prepare(`SELECT DISTINCT src_id FROM text_links WHERE src_kind = 'story' AND id IN (${placeholders(part.length)})`).bind(...part).all();
-    stories.push(...results.map((r) => r.src_id));
+    const { results } = await db.prepare(`SELECT DISTINCT src_kind, src_id FROM text_links WHERE id IN (${placeholders(part.length)})`).bind(...part).all();
+    for (const r of results) (r.src_kind === "story" ? stories : bios).push(r.src_id);
   }
   if (stories.length) await refreshStoryIndex(env, stories);
+  if (bios.length) await refreshBioIndex(env, bios);
   await bumpRev(db).run();
 }
 
