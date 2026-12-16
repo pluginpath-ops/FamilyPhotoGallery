@@ -1649,7 +1649,8 @@ button.switch:hover:not(:disabled) { background: none; }
 .story-conflict { margin: var(--s2) 0 var(--s3); }
 .story-conflict p { margin: 0 0 var(--s2); }
 .conflict-acts { display: flex; flex-wrap: wrap; gap: var(--s2); margin-bottom: var(--s2); }
-.search-matches { margin: 0 0 var(--s3); }
+.search-matches { margin: 0; padding: var(--s2) 1rem var(--s3); } /* the same side padding as the filter row above it */
+@media (max-width: 600px) { .search-matches { padding-left: 0.625rem; padding-right: 0.625rem; } }
 .matches-title { margin: 0 0 var(--s2); font-size: var(--text-sm); font-weight: 600; color: var(--fg-2); }
 .matches-row { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .chip.match small { margin-right: 0.375rem; color: var(--fg-2); }
