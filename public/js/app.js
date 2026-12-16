@@ -34,7 +34,7 @@ import { watchViewport } from "./viewport.js";
 
 const app = $("#app");
 watchViewport(); // on-screen keyboard: keep the viewer and dialogs inside what is visible (see app.css, html.kb-up)
-const LIST_PARAMS = ["q", "newer", "near", "dnear", "when", "person", "pmode", "descendants_of", "ancestors_of", "siblings_of", "tree_of", "partners", "group", "album", "starred", "down", "uploaded", "requests", "asked", "with", "added", "tag", "place", "decade", "needs", "batch", "sort", "trash"];
+const LIST_PARAMS = ["q", "newer", "near", "dnear", "when", "person", "pmode", "descendants_of", "ancestors_of", "siblings_of", "tree_of", "partners", "group", "album", "story", "starred", "down", "uploaded", "requests", "asked", "with", "added", "tag", "place", "decade", "needs", "batch", "sort", "trash"];
 let listSince = null; // where the "uploaded since" filter starts, as the server worked it out
 let grid, lightbox, view, listKey = null, listRows = [], pollTimer, searchInput, selBar, chipsBar, jumpBar, countEl, toolsEl;
 
@@ -142,7 +142,7 @@ window.addEventListener("admin-waiting", (e) => setWaiting(withTotal({ ...(state
 function renderShell() {
   searchInput = h("input", { type: "search", placeholder: "Search people, places, years, tags…", "aria-label": "Search", enterkeyhint: "search" });
   const suggest = h("ul.suggest", { hidden: true });
-  let t;
+  let t, storyTimer = 0, storySeq = 0;
   const showSuggest = () => {
     const q = searchInput.value.trim().toLowerCase();
     const items = [];
@@ -162,6 +162,14 @@ function renderShell() {
     }
     clear(suggest, items.map((it) => h("li", { onmousedown: (e) => { e.preventDefault(); searchInput.value = ""; suggest.hidden = true; setParams(it.set); } }, h("small", it.kind), it.label)));
     suggest.hidden = !items.length;
+    // Stories match by their words too (asked of the server, so a little later than the rest).
+    clearTimeout(storyTimer);
+    const mine = ++storySeq;
+    if (q.length >= 2 && !state.me.viewer) storyTimer = setTimeout(() => api(`/api/stories?q=${encodeURIComponent(q)}`).then((r) => {
+      if (mine !== storySeq || searchInput.value.trim().toLowerCase() !== q) return;
+      for (const s of r.stories.slice(0, 3)) suggest.append(h("li", { onmousedown: (e) => { e.preventDefault(); searchInput.value = ""; suggest.hidden = true; location.hash = `#/story/${s.id}`; } }, h("small", "Story"), s.title));
+      suggest.hidden = !suggest.children.length;
+    }).catch(() => {}), 250);
   };
   searchInput.addEventListener("input", () => {
     showSuggest();
@@ -290,6 +298,8 @@ function fitSelect(sel) {
 /** The lists made for answering questions: open a photo there and its asked details are shown straight away. */
 const isAskedView = (params) => !!(params.get("needs") || params.get("asked"));
 
+const storyTitles = new Map(); // story id -> headline, for the story= filter chip
+let foundStories = { q: "", list: [] }; // the stories matching the current search words
 function renderChips(params) {
   const chips = [];
   const chip = (label, key, value, ico) => chips.push(h("span.fchip", ico ? icon(ico) : null, label, h("button", { type: "button", "aria-label": "Remove filter",
@@ -324,6 +334,12 @@ function renderChips(params) {
     const a = state.collections.albums.find((x) => x.id === Number(params.get("album")));
     chip(albumName(params.get("album")), "album", undefined, "album");
     if (a && !state.me.viewer) chips.push(h("button.fchip.add-chip", { type: "button", onclick: async () => { const r = await editAlbumDialog(a); if (r === "deleted") setParams({ album: null }); else if (r) renderChips(route().params); } }, "Edit album"));
+  }
+  if (params.get("story")) {
+    const sid = Number(params.get("story"));
+    chip(`Story: ${storyTitles.get(sid) || "…"}`, "story", undefined, "edit");
+    if (!storyTitles.has(sid)) api(`/api/stories/${sid}`).then((r) => storyTitles.set(sid, r.story.title), () => storyTitles.set(sid, "Story")).then(() => { if (route().params.get("story") === String(sid)) renderChips(route().params); });
+    else chips.push(h("a.fchip.add-chip", { href: `#/story/${sid}` }, "Read the story"));
   }
   if (params.get("starred") === "me") chip("My stars", "starred", undefined, "star");
   if (params.get("starred") === "any") chip("Starred by anyone", "starred", undefined, "star");
@@ -361,6 +377,15 @@ function renderChips(params) {
   const answered = state.me.answered || 0;
   if (answered && params.get("asked") !== "answered") chips.unshift(h("a.fchip.suggest-chip.answered-chip", { href: "#/?asked=answered" },
     icon("check"), `${answered === 1 ? "One of your questions was" : `${answered} of your questions were`} answered`));
+  // A search also finds stories: the few that match come after the search chip, each opening the story.
+  const q = (params.get("q") || "").trim();
+  if (q.length >= 2 && !state.me.viewer) {
+    if (foundStories.q !== q) {
+      foundStories = { q, list: [] };
+      api(`/api/stories?q=${encodeURIComponent(q)}`).then((r) => { foundStories = { q, list: r.stories.slice(0, 5) }; if ((route().params.get("q") || "").trim() === q) renderChips(route().params); }, () => {});
+    }
+    for (const s of foundStories.list) chips.push(h("a.fchip.suggest-chip", { href: `#/story/${s.id}` }, icon("edit"), `Story: ${s.title}`));
+  }
   clear(chipsBar, chips);
   chipsBar.hidden = !chips.length;
 }
@@ -422,7 +447,7 @@ async function filtersDialog() {
     state.me.viewer || !(state.me.is_admin || state.me.can_upload) ? null : h("label.field", h("span.lbl", "Uploaded by"), upSel),
     h("p.muted", "“Since my last edits” counts from your last edit made more than a day ago, on any browser signed in with your name.")),
   [{ label: "Clear all", value: "clear" }, { label: "Cancel", value: false }, { label: "Show photos", value: true, primary: true }]);
-  if (r === "clear") return setParams({ person: null, pmode: null, descendants_of: null, ancestors_of: null, siblings_of: null, tree_of: null, partners: null, group: null, album: null, starred: null, down: null, uploaded: null, requests: null, asked: null, with: null, place: null, when: null, dnear: null, added: null, tag: null, decade: null, needs: null, q: null });
+  if (r === "clear") return setParams({ person: null, pmode: null, descendants_of: null, ancestors_of: null, siblings_of: null, tree_of: null, partners: null, group: null, album: null, story: null, starred: null, down: null, uploaded: null, requests: null, asked: null, with: null, place: null, when: null, dnear: null, added: null, tag: null, decade: null, needs: null, q: null });
   if (r !== true) return;
   setParams({ person: people.map((p) => p.id), pmode: people.length + BRANCHES.reduce((n, k) => n + params.getAll(PARAM[k]).length, 0) > 1 ? modeSel.value || null : null, group: groupSel.value || null, album: albumSel.value || null,
     starred: starSel.value || null, down: downSel.value || null, uploaded: upSel.value || null, with: withSel.value || null, place: placeSel.value || null,
@@ -603,6 +628,10 @@ function renderSelBar(selected) {
       if (r) { toast(`Gave ${selected.size} photo${selected.size === 1 ? "" : "s"} a thumbs down`); poll(); }
     } }, icon("down"), h("span", "Nobody needs")),
     state.me.viewer ? null : h("button", { type: "button", disabled: none, onclick: async () => { if (await addToAlbumDialog(ids())) { grid.setSelecting(false); poll(); } } }, icon("album"), h("span", "Album")),
+    !state.me.viewer && (state.me.can_upload || state.me.is_admin || state.me.status === "trusted") ? h("button", { type: "button", disabled: none, title: "Add these to a story, or start one", onclick: async () => {
+      const r = await (await later.stories()).addToStoryDialog(ids());
+      if (r && !r.made) { grid.setSelecting(false); poll(); }
+    } }, icon("edit"), h("span", "Story")) : null,
     state.me.can_upload || state.me.is_admin ? h("button", { type: "button", disabled: none, title: "Rotate these", onclick: () => rotateSelected(ids()) }, icon("rotr"), h("span", "Rotate")) : null,
     canFix(state.me) ? h("button", { type: "button", disabled: none, title: "Look for faces again, or bring back dismissed faces", onclick: () => facesSelected(ids()) }, icon("people"), h("span", "Faces")) : null,
     !state.me.viewer && route().params.get("album") ? h("button", { type: "button", disabled: none, onclick: async () => {
@@ -767,7 +796,7 @@ function onRoute() {
       else if (familyView(path)) openPage(view, later.family, (m) => m.renderFamilyPage(view));
       else if (path === "/albums") renderAlbumsPage(view);
       else if (path === "/stories") openPage(view, later.stories, (m) => m.renderStoriesPage(view));
-      else if (path === "/story/new") openPage(view, later.stories, (m) => m.renderStoryEditor(view, null));
+      else if (path === "/story/new") openPage(view, later.stories, (m) => m.renderStoryEditor(view, null, { photos: (route().params.get("photos") || "").split(",").map(Number).filter((n) => Number.isInteger(n) && n > 0) }));
       else if (/^\/story\/\d+\/edit$/.test(path)) openPage(view, later.stories, (m) => m.renderStoryEditor(view, Number(path.split("/")[2])));
       else if (/^\/story\/\d+$/.test(path)) openPage(view, later.stories, (m) => m.renderStoryPage(view, Number(path.split("/")[2])));
       else if (path === "/upload") openPage(view, later.upload, (m) => m.renderUploadPage(view));

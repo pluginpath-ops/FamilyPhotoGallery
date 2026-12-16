@@ -10,7 +10,7 @@
 // Who: anyone who can upload, and trusted browsers, may write (an untrusted uploader's edits are provisional, as everywhere);
 // members who can't upload and aren't trusted may only read; view-only visitors see nothing yet (the share-link PR).
 import { HttpError, json, body, placeholders, parseJson, runBatches } from "./util.js";
-import { editStatus, checkRate } from "./edits.js";
+import { editStatus, checkRate, bumpRev } from "./edits.js";
 import { parseDate } from "../public/js/lib/dates.js";
 import { MAX_LEN, internalLinks, plainText, firstParagraph } from "../public/js/lib/markdown.js";
 
@@ -30,19 +30,19 @@ const requireMember = (device) => { if (device.viewer) throw new HttpError(403, 
 /** SQL for "this story's author is me, or in my sync group". Binds: device id twice. */
 const MINE = "s.created_by IN (SELECT ? UNION SELECT device_id FROM device_sync_members WHERE sync_id = (SELECT sync_id FROM device_sync_members WHERE device_id = ?))";
 /** The visibility rule for a list or a read: not reverted, not deleted, and a draft only for its author (their browsers in a sync group), not even the admin. */
-const visible = (device) => ({ sql: `s.hidden = 0 AND s.deleted_at IS NULL AND (s.draft = 0 OR ${MINE})`, binds: [device.id, device.id] });
+export const storyVisibility = (device) => ({ sql: `s.hidden = 0 AND s.deleted_at IS NULL AND (s.draft = 0 OR ${MINE})`, binds: [device.id, device.id] });
 
 const fold = (s) => String(s || "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 const cleanTitle = (v) => String(v ?? "").replace(/\s+/g, " ").trim();
 const cleanWhen = (v) => { const t = String(v ?? "").trim().replace(/\s+/g, " ").slice(0, 80); return t || null; };
 
 // ---------- reading ----------
-const ROW = `s.id, s.title, s.date_text, s.draft, s.provisional_json, s.delete_flagged_by, s.updated_at, s.created_by, d.name AS author,
+const ROW = `s.id, s.title, s.date_text, s.draft, s.provisional_json, s.delete_flagged_by, s.updated_at, s.published_at, s.created_by, d.name AS author,
   (SELECT COUNT(*) FROM text_links l JOIN photos p ON p.id = l.target_id AND p.deleted_at IS NULL WHERE l.src_kind = 'story' AND l.src_id = s.id AND l.target_kind = 'photo' AND l.live = 1) AS photos,
   (SELECT substr(p.thumb_key, 3, 20) FROM text_links l JOIN photos p ON p.id = l.target_id AND p.deleted_at IS NULL WHERE l.src_kind = 'story' AND l.src_id = s.id AND l.target_kind = 'photo' AND l.live = 1 ORDER BY l.id LIMIT 1) AS cover`;
 
 const listItem = (r, device) => ({
-  id: r.id, title: r.title, when: r.date_text, draft: !!r.draft, photos: r.photos, cover: r.cover, author: r.author || null, updated: r.updated_at,
+  id: r.id, title: r.title, when: r.date_text, draft: !!r.draft, photos: r.photos, cover: r.cover, author: r.author || null, updated: r.updated_at, published: r.published_at,
   snippet: firstParagraph(r.body || "", 180), provisional: Object.keys(parseJson(r.provisional_json, {})).length > 0, flagged: !!r.delete_flagged_by,
   mine: r.created_by === device.id,
 });
@@ -54,7 +54,7 @@ const listItem = (r, device) => ({
 export async function listStories(env, device, url) {
   requireMember(device);
   const sp = url.searchParams;
-  const vis = visible(device);
+  const vis = storyVisibility(device);
   const where = [vis.sql], binds = [...vis.binds];
   const q = sp.get("q")?.trim();
   if (q) {
@@ -72,7 +72,7 @@ export async function listStories(env, device, url) {
 const canWrite = (device) => !device.viewer && (!!device.is_admin || !!device.can_upload || device.status === "trusted");
 
 async function loadStory(env, device, id) {
-  const vis = visible(device);
+  const vis = storyVisibility(device);
   const row = await env.DB.prepare(`SELECT s.*, d.name AS author FROM stories s LEFT JOIN devices d ON d.id = s.created_by WHERE s.id = ? AND ${vis.sql}`).bind(id, ...vis.binds).first();
   if (!row) throw new HttpError(404, "No such story");
   return row;
@@ -81,7 +81,7 @@ async function loadStory(env, device, id) {
 /** What a story links to, as the page needs it: photos (with thumbnails), people, albums and other stories, each with whether the text itself mentions it. */
 async function linksOf(env, device, id) {
   const db = env.DB;
-  const vis = visible(device);
+  const vis = storyVisibility(device);
   const [photos, people, albums, stories] = await db.batch([
     db.prepare(`SELECT p.id, substr(p.thumb_key, 3, 20) AS thumb, p.thumb_w AS w, p.thumb_h AS h, p.caption, l.inline FROM text_links l JOIN photos p ON p.id = l.target_id AND p.deleted_at IS NULL
       WHERE l.src_kind = 'story' AND l.src_id = ? AND l.target_kind = 'photo' AND l.live = 1 ORDER BY l.id`).bind(id),
@@ -101,7 +101,7 @@ export async function getStory(env, device, id) {
   const s = await loadStory(env, device, id);
   const { results: history } = await env.DB.prepare(`SELECT e.created_at, e.author_name, e.field, e.status FROM edits e WHERE e.entity = 'story' AND e.entity_id = ? AND e.field != 'created' ORDER BY e.id DESC LIMIT 5`).bind(id).all();
   return json({
-    story: { id: s.id, ver: s.ver, title: s.title, body: s.body, when: s.date_text, draft: !!s.draft, author: s.author || null, created: s.created_at, updated: s.updated_at, mine: s.created_by === device.id,
+    story: { id: s.id, ver: s.ver, title: s.title, body: s.body, when: s.date_text, draft: !!s.draft, author: s.author || null, created: s.created_at, published: s.published_at, updated: s.updated_at, edited_by: history.find((e) => e.status !== "reverted" && e.field !== "draft")?.author_name ?? null, mine: s.created_by === device.id,
       provisional: parseJson(s.provisional_json, {}), flagged: s.delete_flagged_by || null },
     links: await linksOf(env, device, id), history, can_write: canWrite(device),
   });
@@ -231,6 +231,9 @@ export async function saveStory(env, device, id, b) {
   await recomputeTextLinks(env, linkChanges.map((c) => linkIds.get(`${c.kind}:${c.id}`)));
   if (changes.length) await recomputeStories(env, [storyId]);
   else await refreshStoryIndex(env, [storyId]);
+  // A gallery of this story's photos (story=<id>) is a list other browsers hold: link changes bump the revision in
+  // recomputeTextLinks; publishing, hiding as a draft and deleting change who may see it, so they do too.
+  if (changes.some((c) => c.field === "draft" || c.field === "deleted")) await bumpRev(db).run();
   const { ver } = await db.prepare("SELECT ver FROM stories WHERE id = ?").bind(storyId).first();
   return { id: storyId, edits, changed: changes.length + linkChanges.length, moved: changes.length > 0, ver };
 }
@@ -283,7 +286,7 @@ export async function recomputeStories(env, ids) {
         case "title": if (typeof v === "string" && v) set("title", v); break;
         case "body": set("body", typeof v === "string" ? v : ""); break;
         case "when": { const d = v?.t ? parseDate(v.t) : null; set("date_text", v?.t ?? null); set("date_from", d?.from ?? null); set("date_to", d?.to ?? null); break; }
-        case "draft": set("draft", v === false ? 0 : 1); break;
+        case "draft": set("draft", v === false ? 0 : 1); if (v === false) sets.push("published_at = COALESCE(published_at, datetime('now'))"); break;
         case "viewers": set("viewers", v ? 1 : 0); break;
         case "created": set("hidden", v ? 0 : 1); break;
         case "deleted":
@@ -321,6 +324,7 @@ export async function recomputeTextLinks(env, ids) {
     stories.push(...results.map((r) => r.src_id));
   }
   if (stories.length) await refreshStoryIndex(env, stories);
+  await bumpRev(db).run();
 }
 
 /** The search document of each story: headline, the words of the text, and the names (and aliases) of the people it links to. */
