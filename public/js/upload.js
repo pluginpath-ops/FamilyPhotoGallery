@@ -5,6 +5,8 @@
 import { api, state, loadCollections } from "./api.js";
 import { h, clear, toast, fmtBytes, dialog } from "./ui.js";
 import { stripJpeg, isJpeg } from "./lib/jpeg.js";
+import { isRawName, stemKey, pairRaws } from "./lib/raw-pairs.js";
+import { FILE_TYPES } from "./lib/filetypes.js";
 import { sniff, stripPhoto, looksUploadable as looksOk, EXT, MIME, LABEL } from "./lib/formats.js";
 import { nameKey } from "./lib/names.js";
 import { prepare, findMatches, words } from "./lib/phash.js";
@@ -55,7 +57,7 @@ const JPEG_ONLY_KEY = "upload-jpeg-only";
 export const jpegOnly = () => { try { return localStorage.getItem(JPEG_ONLY_KEY) === "1"; } catch { return false; } };
 const setJpegOnly = (on) => { try { localStorage.setItem(JPEG_ONLY_KEY, on ? "1" : "0"); } catch {} };
 export const looksUploadable = (file, onlyJpeg = jpegOnly()) => looksOk(file, onlyJpeg);
-const WRONG_FILE = "Not a JPEG, HEIC, PNG, GIF, WebP or AVIF photo. Export JPEG from Lightroom (RAW and other files aren't accepted).";
+const WRONG_FILE = "Not a JPEG, HEIC, PNG, GIF, WebP or AVIF photo. Export JPEG from Lightroom (a RAW file is kept beside its photo instead: drop it with the photo).";
 const cantOpen = (format) => Object.assign(new Error(`This browser can't open ${LABEL[format]} photos. Try another browser, or export it as JPEG.`), { final: true });
 
 /**
@@ -260,10 +262,56 @@ function renderLeftOut() {
     h("button.link", { type: "button", onclick: () => { leftOut = { n: 0, kinds: new Map() }; renderLeftOut(); } }, "Dismiss")] : []);
 }
 
+/**
+ * RAW files dropped with (or after) their photos are kept beside them, not uploaded as photos: each is matched to the photo with the
+ * same name (IMG_1234.CR2 with IMG_1234.JPG), from this page's uploads or the photos already on the site, then stored as a file and
+ * linked as that photo's RAW. Only one photo may have the name, or the RAW is listed as unpaired. Says how it went in `rawEl`.
+ */
+let rawEl = null, rawStats = { done: 0, left: [], failed: [], busy: 0 };
+function renderRaw() {
+  if (!rawEl) return;
+  const { done, left, failed, busy } = rawStats;
+  const parts = [busy ? `Attaching ${busy} RAW file${busy === 1 ? "" : "s"} to their photos…` : null, done ? `${done} RAW file${done === 1 ? "" : "s"} attached to their photos.` : null,
+    left.length ? `${left.length} RAW file${left.length === 1 ? "" : "s"} had no single photo with the same name (${left.slice(0, 4).join(", ")}${left.length > 4 ? ", …" : ""}); attach them from the photo's details.` : null,
+    ...failed.slice(0, 3)].filter(Boolean);
+  rawEl.hidden = !parts.length;
+  clear(rawEl, parts.length ? [parts.join(" "), " ", busy ? null : h("button.link", { type: "button", onclick: () => { rawStats = { done: 0, left: [], failed: [], busy: 0 }; renderRaw(); } }, "Dismiss")] : []);
+}
+async function attachRaws(raws) {
+  if (!raws.length) return;
+  rawStats.busy += raws.length; renderRaw();
+  try {
+    // First the photos in this page's uploads; for RAWs with none, photos with that name already on the site (one request for them all).
+    const inQueue = queue.map((item) => ({ name: item.file.name, item }));
+    const stems = new Set(inQueue.map((c) => stemKey(c.name)));
+    const unmatched = raws.filter((f) => !stems.has(stemKey(f.name)));
+    const asJpg = new Map(unmatched.map((f) => [f, `${stemKey(f.name)}.jpg`]));
+    const known = unmatched.length ? await api("/api/upload/check-names", { method: "POST", body: { names: [...new Set(asJpg.values())] } }).then((r) => r.matches, () => ({})) : {};
+    const onSite = [];
+    for (const f of unmatched) for (const p of known[asJpg.get(f)] || []) if (!p.trashed) onSite.push({ name: `${stemKey(f.name)}.jpg`, id: p.id });
+    const { pairs, left } = pairRaws(raws, [...inQueue, ...onSite]);
+    for (const f of left) { rawStats.left.push(f.name); rawStats.busy--; }
+    const { uploadOne } = await import("./files.js");
+    for (const { raw, photo } of pairs) {
+      try {
+        const photoId = photo.id ?? await photo.item.idP;
+        if (!photoId) { rawStats.left.push(raw.name); continue; } // the photo wasn't kept (a duplicate, or it failed)
+        const up = await uploadOne(raw);
+        await api("/api/file-links", { method: "POST", body: { target: { kind: "photo", id: photoId }, add: [up.id] } });
+        rawStats.done++;
+      } catch (e) { rawStats.failed.push(e.message.startsWith(raw.name) ? e.message : `${raw.name}: ${e.message}`); }
+      finally { rawStats.busy--; renderRaw(); }
+    }
+  } catch (e) { rawStats.failed.push(e.message); rawStats.busy = 0; }
+  renderRaw();
+}
+
 export async function enqueue(files) {
+  const raws = files.filter(isRawName);
+  files = files.filter((f) => !isRawName(f.name));
   const skipped = files.filter((f) => !looksUploadable(f));
   if (skipped.length) { noteLeftOut(skipped); files = files.filter((f) => looksUploadable(f)); }
-  if (!files.length) return;
+  if (!files.length) { if (raws.length) attachRaws(raws); return; }
   // Too many for a phone at once: offer to take the first ones, and say which to choose next.
   const waiting = queue.filter((i) => ["wait", "busy"].includes(i.state)).length;
   if (COPY_FIRST && waiting + files.length > PHONE_MAX) {
@@ -294,6 +342,7 @@ export async function enqueue(files) {
   pump();
   renderSummary();
   renderDetails();
+  if (raws.length) attachRaws(raws);
 }
 
 function setStatus(item, text, st) {
@@ -673,7 +722,9 @@ export function renderUploadPage(root) {
   }
   const stopped = COPY_FIRST && !inFlight() ? stoppedNote() : null; // before renderSummary, which clears the note
   const shareNote = h("section.card.share-note", { hidden: true, role: "status" });
-  const acceptTypes = () => (jpegOnly() ? "image/jpeg,.jpg,.jpeg" : "image/jpeg,image/heic,image/heif,image/png,image/gif,image/webp,image/avif,.jpg,.jpeg,.heic,.heif,.png,.gif,.webp,.avif");
+  // A computer's picker also offers RAW files, which are kept beside the photo with the same name; a phone's doesn't (its picker would hide the photos).
+  const rawTypes = COPY_FIRST ? "" : `,${Object.keys(FILE_TYPES).filter((e) => FILE_TYPES[e].kind === "raw").map((e) => `.${e}`).join(",")}`;
+  const acceptTypes = () => (jpegOnly() ? `image/jpeg,.jpg,.jpeg${rawTypes}` : `image/jpeg,image/heic,image/heif,image/png,image/gif,image/webp,image/avif,.jpg,.jpeg,.heic,.heif,.png,.gif,.webp,.avif${rawTypes}`);
   const input = h("input", { type: "file", multiple: true, accept: acceptTypes(), hidden: true, onchange: () => { enqueue([...input.files]); input.value = ""; } });
   const drop = h("div.drop", { tabIndex: 0, role: "button", onclick: () => input.click(), onkeydown: (e) => (e.key === "Enter" || e.key === " ") && input.click() },
     COPY_FIRST ? h("p.big", "Tap to choose photos") : h("p.big", "Drop photos here"),
@@ -682,7 +733,8 @@ export function renderUploadPage(root) {
   const onlyJpeg = h("input", { type: "checkbox", checked: jpegOnly(), onchange: () => { setJpegOnly(onlyJpeg.checked); input.accept = acceptTypes(); renderLeftOut(); } });
   const jpegOnlyRow = h("label.jpeg-only", onlyJpeg, h("span", " Only JPEG: leave out HEIC, PNG and every other format when I choose or drop files"));
   leftOutEl = h("p.muted.up-left-out", { hidden: true, role: "status" });
-  renderLeftOut();
+  rawEl = h("p.muted.up-left-out", { hidden: true, role: "status" });
+  renderLeftOut(); renderRaw();
   for (const ev of ["dragenter", "dragover"]) drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("over"); });
   for (const ev of ["dragleave", "drop"]) drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove("over"); });
   drop.addEventListener("drop", (e) => enqueue([...e.dataTransfer.files]));
@@ -723,7 +775,7 @@ export function renderUploadPage(root) {
     askEl,
     drop,
     h("section.card.batch-card", detailsEl, cameraCard), // both are for the current batch
-    jpegOnlyRow, leftOutEl, summaryEl, listEl,
+    jpegOnlyRow, leftOutEl, rawEl, summaryEl, listEl,
     shareCard()));
   renderAsk();
   // Photos shared from the phone's Share Sheet (Android app, iPhone Shortcut) join this batch, at most PHONE_MAX at a time.

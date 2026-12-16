@@ -2,6 +2,15 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 57, date: "2026-12-16", title: "RAW files beside photos",
+    items: [
+      "A photo can keep its RAW file (from the camera) beside it. Drop the RAW files on Upload together with the photos: each one is matched to the photo with the same name (IMG_1234.CR2 goes with IMG_1234.JPG).",
+      "Open a photo's details and use Attach RAW to add one by hand, Replace to swap it, or Remove. Download offers the RAW next to the other sizes.",
+      "Photos that have a RAW are under Admin → Library → Files (See the photos that have a RAW file). The ZIP of a selection never includes RAW files, and the backup script has --skip-raw to leave them out.",
+      "People who aren't signed in (view-only links) don't get RAW files unless the admin turns that on in Settings.",
+    ],
+  },
+  {
     id: 56, date: "2026-12-16", title: "Files",
     items: [
       "A story can now have files attached: a scanned letter, a PDF, a document, a spreadsheet, or a RAW photo file. Open a story and press Attach a file.",

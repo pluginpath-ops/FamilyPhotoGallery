@@ -246,6 +246,18 @@ async function edits(body) {
     if (!on(e.new_value)) return [` unlinked ${who} (was `, h("span.old", val(e.old_value, e.field)), ")"];
     return [` changed ${who}: `, h("span.old", val(e.old_value, e.field)), " → ", h("span.new", val(e.new_value, e.field))];
   };
+  // Files and links to stories: "attached the RAW file “IMG_2261.CR2” to this photo", "took “Letter.pdf” off the story “The farm”". The photo, if any, is the picture on the left.
+  const linkedOn = (e) => { try { const v = JSON.parse(e.new_value); return !!v && typeof v === "object"; } catch { return false; } };
+  const fileLinkText = (e) => {
+    const where = e.file_target_kind === "photo" ? "this photo" : e.file_target_kind === "story" ? `the story “${e.file_target_name || "untitled"}”` : e.file_target_kind === "person" ? `${e.file_target_name || "someone"}'s page` : "something";
+    let raw = false; try { raw = JSON.parse(linkedOn(e) ? e.new_value : e.old_value)?.r === "raw"; } catch {}
+    const name = h("span.new", `“${e.file_name || "a file"}”`);
+    return linkedOn(e) ? [` attached ${raw ? "the RAW file " : ""}`, name, ` to ${where}`] : [" took ", name, ` off ${where}`];
+  };
+  const textLinkText = (e) => {
+    const what = { photo: "a photo", person: "a person", album: "an album", story: "a story", file: "a file" }[e.link_kind] || "something";
+    return [linkedOn(e) ? ` linked ${what} to ` : ` took ${what} off `, e.story_title ? h("span.new", `the story “${e.story_title}”`) : "a story or biography"];
+  };
   // A suggested pair answered "Not related" (or the answer taken back): "said Ann & Bob aren't related".
   const dismissalText = (e) => (e.new_value === "true" ? [` said ${e.rel_a} & ${e.rel_b} aren't related (family suggestion)`] : [` took back “not related” for ${e.rel_a} & ${e.rel_b}`]);
   // Groups of friends and neighbours: "made the group “The Smiths” (neighbours)", "added Bob to “The Smiths”",
@@ -291,7 +303,7 @@ async function edits(body) {
     list.length ? h("ul.edit-log", list.flatMap((e, i) => [saveHead(e, i), h(`li.${e.status}${savedTogether(e) ? ".in-save" : ""}`,
       e.thumb_key ? h("a", { href: `#/?photo=${e.photo_id}` }, h("img", { src: `/img/${e.thumb_key}`, alt: "", loading: "lazy" })) : h("span.ph", "👤"),
       h("div",
-        h("strong", e.author_name || e.device_name || "Someone"), ...(e.entity === "relation" ? relationText(e) : /^circle/.test(e.entity) ? circleText(e) : e.entity === "dismissal" ? dismissalText(e) : e.entity === "person" && e.field === "create" ? [` added “${val(e.new_value, e.field)}” as a person`] : e.entity === "person" && e.field === "merged" ? mergeText(e) : [e.entity === "point" ? ` changed where ${e.person_name || "someone"} is: ` : ` changed ${e.entity === "person" ? `person “${e.person_name}” ` : e.entity === "face" ? "a face" : ""}${e.entity === "face" ? "" : e.field}: `,
+        h("strong", e.author_name || e.device_name || "Someone"), ...(e.entity === "relation" ? relationText(e) : /^circle/.test(e.entity) ? circleText(e) : e.entity === "dismissal" ? dismissalText(e) : e.entity === "file_link" ? fileLinkText(e) : e.entity === "text_link" ? textLinkText(e) : e.entity === "person" && e.field === "create" ? [` added “${val(e.new_value, e.field)}” as a person`] : e.entity === "person" && e.field === "merged" ? mergeText(e) : [e.entity === "point" ? ` changed where ${e.person_name || "someone"} is: ` : ` changed ${e.entity === "person" ? `person “${e.person_name}” ` : e.entity === "face" ? "a face" : ""}${e.entity === "face" ? "" : e.field}: `,
         h("span.old", val(e.old_value, e.field)), " → ", h("span.new", val(e.new_value, e.field))]),
         h("br"), h("small", `${timeAgo(e.created_at)} · ${e.status}`)),
       e.status !== "reverted" ? h("button", {
@@ -414,6 +426,9 @@ async function settings(body, row) {
       settingRow({ name: "File attachments", hint: "PDFs, scans, documents and RAW files kept with stories. Only people who can upload can add them.",
         more: "Files are stored with the photos, so they count toward storage (about $0.02 per GB a month after the free 10 GB). An untrusted browser's files wait for your OK. Turning this off stops new files; the ones already here stay.",
         control: onOff("files_enabled") }),
+      settingRow({ name: "RAW downloads for view-only visitors", hint: "Off: only people who sign in can download a photo's RAW file.",
+        more: "A RAW file is a big working file, not a keepsake, so view-only links and a public site don't offer it unless you turn this on.",
+        control: onOff("files_raw_viewers") }),
       settingRow({ name: "File storage limit (GB)", hint: "Stop new files once they add up to this much. Empty means no limit.",
         control: gbIn })),
     h("div", { "data-row": "access" }, rowsCard("Access requests",

@@ -7,6 +7,7 @@ import { queueEdit, dropField, flush, pendingFor, fieldStatus, isSending, onSave
 import { rotateOrientation } from "./lib/jpeg.js";
 import { renderTurned } from "./imaging.js";
 import { downloadOne } from "./download.js";
+import { rawField } from "./files.js";
 import { nameFace, acceptSuggestion, rejectFace, faceLabel, scanAll, fixCrops, redetect, setAsideDialog, needsRecheck } from "./faces.js";
 import { addToAlbumDialog } from "./collections.js";
 import { requestRows } from "./requests.js";
@@ -351,7 +352,7 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
     canRotate || del ? h("div.photo-tools",
       canRotate ? [h("span.tool-lbl", "Rotate"), iconButton("rotl", "Turn left", turn(-1), ".tool-btn"), iconButton("rotr", "Turn right", turn(1), ".tool-btn")] : null,
       h("span.spacer"), del) : null,
-    otherSizes(photo), dupes);
+    otherSizes(photo), rawField(photo, { canAttach: !me.viewer && (me.can_upload || me.is_admin), canRemove: !me.viewer && (me.can_upload || me.is_admin || me.status === "trusted"), onChange }), dupes);
 
   const strips = nearbyStrip(photo).filter(Boolean);
   const around = strips.length ? h("section.info-group", strips) : null;
@@ -456,7 +457,9 @@ function otherSizes(photo, { primary = false } = {}) {
     h("div.dl-group",
       h(`button.dl-btn${primary ? ".primary" : ""}`, { type: "button", onclick: () => downloadOne(photo.id, "original") }, h("span", icon("download"), "Download"), s.original ? h("small", fmtBytes(s.original)) : null),
       kind ? null : view("original", "Original", s.original),
-      s.display && (kind || Math.max(photo.width, photo.height) > 2048) ? view("display", "HD", s.display) : null),
+      s.display && (kind || Math.max(photo.width, photo.height) > 2048) ? view("display", "HD", s.display) : null,
+      photo.raw ? h("a.button.dl-view", { href: `/api/files/${photo.raw.id}/download`, "aria-label": `Download the RAW file, ${photo.raw.name}, ${fmtBytes(photo.raw.bytes)}`, title: `Download ${photo.raw.name}, as it came off the camera` },
+        h("span", `RAW (${photo.raw.ext.toUpperCase()})`), h("small", fmtBytes(photo.raw.bytes))) : null),
     photo.source_ext ? h("small.muted.dl-note",
       `The ${photo.source_ext.toUpperCase()} file is kept exactly as taken, but it can't carry the details (date, people, place); the JPEGs have them written in. `,
       h("button.link", { type: "button", onclick: () => downloadOne(photo.id, "source") }, `Download the ${photo.source_ext.toUpperCase()}${photo.source_bytes ? ` (${fmtBytes(photo.source_bytes)})` : ""}`))

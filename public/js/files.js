@@ -7,6 +7,9 @@ import { FILE_TYPES, MAX_FILE_BYTES, KIND_LABEL, fileExt } from "./lib/filetypes
 /** For an <input type=file accept=…>: every allowed extension. */
 export const ACCEPT = Object.keys(FILE_TYPES).map((e) => `.${e}`).join(",");
 
+/** For choosing a photo's RAW file: just the RAW extensions. */
+export const RAW_ACCEPT = Object.keys(FILE_TYPES).filter((e) => FILE_TYPES[e].kind === "raw").map((e) => `.${e}`).join(",");
+
 const hex = (buf) => [...new Uint8Array(buf)].map((x) => x.toString(16).padStart(2, "0")).join("");
 
 /** Upload one file (checked here first, so a big wrong file isn't sent for nothing). Resolves { id, status, existed, name }; throws a sentence. */
@@ -21,6 +24,45 @@ export async function uploadOne(file) {
     return { ...r, name: file.name };
   } catch (e) { throw new Error(`${file.name}: ${e.message}`); }
 }
+
+/**
+ * The RAW file kept beside a photo, in its details: the name and size with Replace and Remove, or "Attach RAW…" when there is none.
+ * `canAttach` (people who can upload) adds and replaces; `canRemove` (also trusted browsers) takes it off. `onChange` redraws the details.
+ */
+export function rawField(photo, { canAttach, canRemove, onChange }) {
+  const raw = photo.raw;
+  if (!raw && !canAttach) return null;
+  const target = { kind: "photo", id: photo.id };
+  const status = h("small.muted", { role: "status", "aria-live": "polite" });
+  const input = h("input", { type: "file", accept: RAW_ACCEPT, hidden: true, "aria-label": "Choose the RAW file" });
+  const attach = h("button", { type: "button", onclick: () => input.click() }, raw ? "Replace…" : "Attach RAW…");
+  const mayReplace = !raw || canReplaceFiles();
+  input.addEventListener("change", async () => {
+    const file = input.files[0];
+    input.value = "";
+    if (!file) return;
+    attach.disabled = true;
+    status.textContent = `Uploading ${file.name}…`;
+    try {
+      if (FILE_TYPES[fileExt(file.name)]?.kind !== "raw") throw new Error(`${file.name} isn't a RAW file. Other files go in a story's Files.`);
+      const up = await uploadOne(file);
+      await api("/api/file-links", { method: "POST", body: { target, add: [up.id] } });
+      toast(raw ? "RAW replaced" : "RAW attached");
+      onChange();
+    } catch (e) { status.textContent = ""; attach.disabled = false; toast(e.message, { error: true, ms: 7000 }); }
+  });
+  return h("div.field.raw-field", h("span.lbl", "RAW file"),
+    raw ? h("div.raw-row", h("a.file-name", { href: `/api/files/${raw.id}/download`, "aria-label": `Download ${raw.name}, RAW, ${fmtBytes(raw.bytes)}` }, raw.name), h("small.muted", fmtBytes(raw.bytes)),
+      raw.pending ? h("span.status-chip.attention", "Waiting for the admin") : null) : h("small.muted", "No RAW file kept with this photo."),
+    !mayReplace && canAttach ? h("small.muted", "Only a trusted browser or the admin can replace a RAW file.") : null,
+    h("div.raw-row", canAttach && mayReplace ? attach : null, raw && canRemove ? h("button", { type: "button", onclick: async () => {
+      try { await api("/api/file-links", { method: "POST", body: { target, remove: [raw.id] } }); toast("RAW taken off this photo (it is still under Files)"); onChange(); }
+      catch (e) { toast(e.message, { error: true }); }
+    } }, "Remove") : null, input, status));
+}
+
+/** Whether this browser's changes are taken at face value (the admin, or a trusted browser): only those may swap one file for another. */
+export const canReplaceFiles = () => !!(state.me.is_admin || state.me.status === "trusted");
 
 /** One file as a row: its name (a download), what it is, and the buttons its caller wants (`actions`). */
 export function fileRow(f, actions = []) {
@@ -136,7 +178,7 @@ export async function filesSection(target, { canWrite, heading = "Files" } = {})
     const again = () => draw();
     const rows = r.files.map((f) => fileRow(f, canWrite ? [
       h("button", { type: "button", onclick: async () => { if (await editFileDialog(f)) again(); } }, "Edit"),
-      h("button", { type: "button", onclick: async () => { if (await replaceFileDialog(target, f)) again(); } }, "Replace"),
+      canReplaceFiles() ? h("button", { type: "button", onclick: async () => { if (await replaceFileDialog(target, f)) again(); } }, "Replace") : null,
       h("button", { type: "button", "aria-label": `Take ${f.name} off`, onclick: async () => {
         try { await api("/api/file-links", { method: "POST", body: { target, remove: [f.id] } }); toast("Taken off"); again(); } catch (e) { toast(e.message, { error: true }); }
       } }, "Remove")] : []));
@@ -214,7 +256,7 @@ export async function renderFilesPage(body) {
     for (const file of files) { try { const r = await uploadOne(file); toast(r.existed ? `${file.name} is already here` : `Added ${file.name}`); } catch (e) { toast(e.message, { error: true, ms: 7000 }); } }
     load();
   });
-  clear(body, state.me.can_upload || admin ? h("label.field", h("span.lbl", "Add a file"), upload, h("small.muted", "PDFs, documents, scans, ZIP and RAW files, up to 90 MB each. Attach it to a story from the story.")) : null,
-    sum, tabs, h("label.field.story-search", h("span.sr-only", "Search files"), search), list);
+  clear(body, state.me.can_upload || admin ? h("label.field", h("span.lbl", "Add a file"), upload, h("small.muted", "PDFs, documents, scans, ZIP and RAW files, up to 90 MB each. Attach it to a story from the story. A RAW file goes with its photo: drop it on Upload with the photos, or use Attach RAW in the photo's details.")) : null,
+    sum, h("p.muted", h("a", { href: "#/?has=raw" }, "See the photos that have a RAW file")), tabs, h("label.field.story-search", h("span.sr-only", "Search files"), search), list);
   await load();
 }

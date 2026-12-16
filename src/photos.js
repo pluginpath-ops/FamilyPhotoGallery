@@ -11,6 +11,7 @@ import { photoPoints, photoPointsStatement } from "./points.js";
 import { cleanFingerprint, cleanMatches, pairStatements, lookalikesStatement } from "./dupes.js";
 import { whoKey } from "./collections.js";
 import { storyVisibility } from "./stories.js";
+import { fileVisibility, rawViewersOn } from "./files.js";
 import { DATE_ORDER, datedAroundSql } from "./dateorder.js";
 import { betterCopyDone, openRequests, openRequestsStatement, shapeRequests } from "./requests.js";
 import { photoQuestions, photoQuestionsStatement, shapeQuestions, askedFilter } from "./questions.js";
@@ -124,6 +125,11 @@ async function filters(env, device, sp) {
       where.push(`p.id IN (SELECT l.target_id FROM text_links l JOIN stories s ON s.id = l.src_id WHERE l.src_kind = 'story' AND l.src_id = ? AND l.target_kind = 'photo' AND l.live = 1 AND ${vis.sql})`);
       binds.push(Number(sp.get("story")) || 0, ...vis.binds);
     }
+  }
+  // has=raw: photos with a RAW file kept beside them (view-only visitors only when the admin lets them have RAWs).
+  if (sp.get("has") === "raw") {
+    if (device.viewer && !(await rawViewersOn(env))) where.push("0");
+    else where.push("p.id IN (SELECT l.target_id FROM file_links l JOIN files f ON f.id = l.file_id WHERE l.target_kind = 'photo' AND l.role = 'raw' AND l.live = 1 AND f.deleted_at IS NULL AND f.status = 'live')");
   }
   if (sp.get("starred") === "any") where.push("p.stars > 0");
   if (sp.get("starred") === "me" && !device.viewer) { where.push("p.id IN (SELECT photo_id FROM stars WHERE who = ?)"); binds.push(whoKey(device)); }
@@ -381,6 +387,10 @@ export async function getPhoto(env, device, id) {
   const vis = storyVisibility(device);
   add("stories", device.viewer ? null : db.prepare(`SELECT s.id, s.title, s.draft FROM text_links l JOIN stories s ON s.id = l.src_id
       WHERE l.src_kind = 'story' AND l.target_kind = 'photo' AND l.target_id = ? AND l.live = 1 AND ${vis.sql} ORDER BY s.title COLLATE NOCASE`).bind(id, ...vis.binds));
+  // The RAW file kept beside this photo, if any (a view-only visitor sees it only when the admin allows RAW downloads).
+  const fvis = fileVisibility(device);
+  add("raw", device.viewer && !(await rawViewersOn(env)) ? null : db.prepare(`SELECT f.id, f.name, f.ext, f.bytes, f.status FROM file_links l JOIN files f ON f.id = l.file_id
+      WHERE l.target_kind = 'photo' AND l.target_id = ? AND l.role = 'raw' AND l.live = 1 AND ${fvis.sql} LIMIT 1`).bind(id, ...fvis.binds));
   add("mine", device.viewer ? null : db.prepare("SELECT EXISTS (SELECT 1 FROM stars WHERE photo_id = ?1 AND who = ?2) AS star, EXISTS (SELECT 1 FROM downs WHERE photo_id = ?1 AND who = ?2) AS down").bind(id, whoKey(device)));
   // Uploaded around the same time: the photos just before and after this one in upload order (compact rows).
   add("nearby", db.prepare(`SELECT json_group_array(json(r)) AS j FROM (SELECT ${ROW} AS r FROM photos p WHERE p.id IN (
@@ -409,13 +419,13 @@ export async function getPhoto(env, device, id) {
   };
   const [displaySize, midSize] = await Promise.all([sizeOf(p.display_key), sizeOf(p.mid_key)]);
   if (found.length) await db.batch(found).catch(() => {});
-  const history = { results: rows("history") }, faces = { results: rows("faces") }, dupes = rows("dupes"), albums = { results: rows("albums") }, storyRows = rows("stories");
+  const history = { results: rows("history") }, faces = { results: rows("faces") }, dupes = rows("dupes"), albums = { results: rows("albums") }, storyRows = rows("stories"), rawRows = rows("raw");
   const mine = rows("mine")[0], nearby = rows("nearby")[0], taken = rows("taken")[0], points = rows("points");
   const requests = shapeRequests(device, rows("requests")), questions = shapeQuestions(device, rows("questions"));
   const heads = [{ size: displaySize }, { size: midSize }];
   const out = {
     ...coreFields(p, people),
-    history: shapeHistory(device, history.results), faces: faces.results, points, dupes, albums: albums.results, stories: storyRows.map((r) => ({ id: r.id, title: r.title, draft: !!r.draft })), starred: !!mine?.star, downed: !!mine?.down,
+    history: shapeHistory(device, history.results), faces: faces.results, points, dupes, albums: albums.results, stories: storyRows.map((r) => ({ id: r.id, title: r.title, draft: !!r.draft })), raw: rawRows[0] ? { id: rawRows[0].id, name: rawRows[0].name, ext: rawRows[0].ext, bytes: rawRows[0].bytes, pending: rawRows[0].status === "pending" } : null, starred: !!mine?.star, downed: !!mine?.down,
     sizes: { original: p.bytes, display: heads[0]?.size ?? null, mid: heads[1]?.size ?? null },
     nearby: parseJson(nearby?.j, []), taken: parseJson(taken?.j, []),
     requests, questions,
@@ -1016,7 +1026,9 @@ export async function exportMetadata(request, env, device) {
   } else requireUploader(device);
   // The full export (admin and uploaders only) also says where each photo came from: file names and the raw-file link.
   const admin = request.method === "GET" ? `, 'original_filename', p.original_filename, 'raw_filename', p.raw_filename,
-    'scanned_at', p.scanned_at, 'source', json(p.source_json)` : "";
+    'scanned_at', p.scanned_at, 'source', json(p.source_json),
+    'raw_file', json((SELECT json_object('id', f.id, 'name', f.name, 'bytes', f.bytes, 'ext', f.ext) FROM file_links l JOIN files f ON f.id = l.file_id
+      WHERE l.target_kind = 'photo' AND l.target_id = p.id AND l.role = 'raw' AND l.live = 1 AND f.deleted_at IS NULL AND f.status = 'live' LIMIT 1))` : "";
   const row = await env.DB.prepare(EXPORT_SQL.replace("%WHERE%", where).replace("%ADMIN%", admin)).bind(...binds).first();
   return rawJson(row.j);
 }

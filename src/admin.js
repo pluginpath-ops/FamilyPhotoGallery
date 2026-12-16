@@ -140,10 +140,12 @@ export async function listEdits(env, device, url) {
   if (sp.get("before")) { where.push("e.id < ?"); binds.push(Number(sp.get("before"))); }
   if (sp.get("status")) { where.push("e.status = ?"); binds.push(sp.get("status")); }
   const { results } = await env.DB.prepare(`
-    SELECT e.*, d.name AS device_name, rl.kind AS rel_kind, rla.name AS rel_a, rlb.name AS rel_b, COALESCE(p.thumb_key, fc.crop_key, ptp.thumb_key) AS thumb_key, COALESCE(pe.name, ptpe.name) AS person_name,
+    SELECT e.*, d.name AS device_name, rl.kind AS rel_kind, rla.name AS rel_a, rlb.name AS rel_b, COALESCE(p.thumb_key, fc.crop_key, ptp.thumb_key, flp.thumb_key, tlp.thumb_key) AS thumb_key, COALESCE(pe.name, ptpe.name) AS person_name,
       cc.name AS circle_name, cc.label AS circle_label, ccm.name AS circle_member, cct.name AS circle_person, COALESCE(st.title, tst.title) AS story_title, COALESCE(fi.name, fli.name) AS file_name,
       CASE WHEN e.entity = 'text_link' THEN tl.target_kind END AS link_kind, CASE WHEN e.entity = 'text_link' THEN tl.target_id END AS link_id,
-      CASE WHEN e.entity = 'face' THEN fc.photo_id WHEN e.entity = 'point' THEN pt.photo_id ELSE e.entity_id END AS photo_id
+      fl.target_kind AS file_target_kind, COALESCE(fls.title, flpe.name) AS file_target_name,
+      CASE WHEN e.entity = 'face' THEN fc.photo_id WHEN e.entity = 'point' THEN pt.photo_id WHEN e.entity = 'file_link' THEN CASE WHEN fl.target_kind = 'photo' THEN fl.target_id END
+        WHEN e.entity = 'text_link' THEN CASE WHEN tl.target_kind = 'photo' THEN tl.target_id END ELSE e.entity_id END AS photo_id
     FROM edits e LEFT JOIN devices d ON d.id = e.device_id
     LEFT JOIN photos p ON e.entity = 'photo' AND p.id = e.entity_id
     LEFT JOIN faces fc ON e.entity = 'face' AND fc.id = e.entity_id
@@ -166,6 +168,10 @@ export async function listEdits(env, device, url) {
     LEFT JOIN files fi ON e.entity = 'file' AND fi.id = e.entity_id
     LEFT JOIN file_links fl ON e.entity = 'file_link' AND fl.id = e.entity_id
     LEFT JOIN files fli ON fli.id = fl.file_id
+    LEFT JOIN photos flp ON flp.id = fl.target_id AND fl.target_kind = 'photo'
+    LEFT JOIN stories fls ON fls.id = fl.target_id AND fl.target_kind = 'story'
+    LEFT JOIN people flpe ON flpe.id = fl.target_id AND fl.target_kind = 'person'
+    LEFT JOIN photos tlp ON tlp.id = tl.target_id AND tl.target_kind = 'photo'
     WHERE ${where.join(" AND ")} ORDER BY e.id DESC LIMIT 100`).bind(...binds).all();
   return json(results);
 }
@@ -262,8 +268,10 @@ export async function listOwnEdits(env, device) {
   const fields = Object.keys(FIELDS);
   const { results } = await env.DB.prepare(`
     SELECT e.id, e.entity, e.entity_id, e.field, e.old_value, e.new_value, e.status, e.created_at,
-      CASE WHEN e.entity = 'face' THEN fc.photo_id WHEN e.entity = 'photo' THEN e.entity_id END AS photo_id,
-      COALESCE(p.thumb_key, fc.crop_key) AS thumb_key, pe.name AS person_name, COALESCE(st.title, tst.title) AS story_title, COALESCE(fi.name, fli.name) AS file_name,
+      CASE WHEN e.entity = 'face' THEN fc.photo_id WHEN e.entity = 'photo' THEN e.entity_id WHEN e.entity = 'file_link' THEN CASE WHEN fl.target_kind = 'photo' THEN fl.target_id END
+        WHEN e.entity = 'text_link' THEN CASE WHEN tl.target_kind = 'photo' THEN tl.target_id END END AS photo_id,
+      fl.target_kind AS file_target_kind, COALESCE(fls.title, flpe.name) AS file_target_name,
+      COALESCE(p.thumb_key, fc.crop_key, flp.thumb_key, tlp.thumb_key) AS thumb_key, pe.name AS person_name, COALESCE(st.title, tst.title) AS story_title, COALESCE(fi.name, fli.name) AS file_name,
       (e.status != 'reverted' AND e.created_at > datetime('now', ?)
         AND ((e.entity = 'photo' AND e.field IN (SELECT value FROM json_each(?))) OR (e.entity = 'face' AND e.field = 'person') OR e.entity IN ('story', 'text_link', 'file', 'file_link'))
         AND NOT EXISTS (SELECT 1 FROM edits l WHERE l.entity = e.entity AND l.entity_id = e.entity_id AND l.field = e.field AND l.id > e.id AND l.status != 'reverted')
@@ -278,6 +286,10 @@ export async function listOwnEdits(env, device) {
     LEFT JOIN files fi ON e.entity = 'file' AND fi.id = e.entity_id
     LEFT JOIN file_links fl ON e.entity = 'file_link' AND fl.id = e.entity_id
     LEFT JOIN files fli ON fli.id = fl.file_id
+    LEFT JOIN photos flp ON flp.id = fl.target_id AND fl.target_kind = 'photo'
+    LEFT JOIN stories fls ON fls.id = fl.target_id AND fl.target_kind = 'story'
+    LEFT JOIN people flpe ON flpe.id = fl.target_id AND fl.target_kind = 'person'
+    LEFT JOIN photos tlp ON tlp.id = tl.target_id AND tl.target_kind = 'photo'
     WHERE e.device_id = ? AND e.created_at > datetime('now', '-1 day')
     ORDER BY e.id DESC LIMIT 100`).bind(`-${UNDO_MINUTES} minutes`, JSON.stringify(fields), device.id).all();
   return json({ edits: results, minutes: UNDO_MINUTES });
@@ -288,7 +300,7 @@ export async function getSettings(env, device) {
   const { results } = await env.DB.prepare("SELECT key, value FROM settings").all();
   // colors: what Appearance starts from, and what "Reset" goes back to.
   const colors = { ...(await colorSettings(env)), default_action: defaultAction(env), default_attention: ROLE_DEFAULTS.attention, default_is_icon: !!colorSetting(env.SITE_COLOR) };
-  return json({ ...Object.fromEntries(results.map((r) => [r.key, r.value])), view_mode: await viewMode(env), upload_mode: await uploadMode(env), upload_exif: await uploadExif(env), warmup: await warmup(env), request_access: await requestAccess(env), files_enabled: await siteSetting(env, "files_enabled", "on"), files_max_gb: await siteSetting(env, "files_max_gb", "0"), mid: await midSpec(env), colors });
+  return json({ ...Object.fromEntries(results.map((r) => [r.key, r.value])), view_mode: await viewMode(env), upload_mode: await uploadMode(env), upload_exif: await uploadExif(env), warmup: await warmup(env), request_access: await requestAccess(env), files_enabled: await siteSetting(env, "files_enabled", "on"), files_raw_viewers: await siteSetting(env, "files_raw_viewers", "off"), files_max_gb: await siteSetting(env, "files_max_gb", "0"), mid: await midSpec(env), colors });
 }
 
 export async function putSettings(request, env, device) {
@@ -312,7 +324,7 @@ export async function putSettings(request, env, device) {
     await env.DB.prepare("INSERT INTO settings (key, value) VALUES ('files_max_gb', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(String(n)).run();
     forgetSetting("files_max_gb");
   }
-  const choices = { view_mode: ["link", "public"], upload_mode: ["allowed", "everyone"], upload_exif: ["ignore", "use"], warmup: ["off", "on"], request_access: ["off", "on"], files_enabled: ["on", "off"], mid_edge: MID_EDGES, mid_quality: MID_QUALITIES };
+  const choices = { view_mode: ["link", "public"], upload_mode: ["allowed", "everyone"], upload_exif: ["ignore", "use"], warmup: ["off", "on"], request_access: ["off", "on"], files_enabled: ["on", "off"], files_raw_viewers: ["off", "on"], mid_edge: MID_EDGES, mid_quality: MID_QUALITIES };
   for (const [key, allowed] of Object.entries(choices)) {
     if (b[key] === undefined) continue;
     if (!allowed.includes(b[key])) throw new HttpError(400, `${key} must be ${allowed.join(" or ")}`);
