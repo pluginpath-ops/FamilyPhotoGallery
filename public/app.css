@@ -1674,3 +1674,7 @@ body.has-selbar .search-matches { display: none; }
 .trash-head { margin: var(--s4) 0 var(--s2); font-size: var(--text-sm); font-weight: 600; color: var(--fg-2); }
 .raw-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 .raw-field .file-name { overflow-wrap: anywhere; }
+.person-links { display: flex; justify-content: center; gap: var(--s3); }
+.person-links a.link { font-size: var(--text-sm); }
+.about-link { margin: var(--s2) 0 0; font-size: var(--text-sm); }
+.about-stories { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s1); }

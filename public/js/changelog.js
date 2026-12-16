@@ -2,6 +2,15 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 58, date: "2026-12-16", title: "Biographies",
+    items: [
+      "Every person can have a page about them: who they were, written in the same simple editor as stories. Open People and press About under a name, or press About next to a person in the gallery.",
+      "Press Write about … to start. Add other people, photos and files to it, and it saves by itself. If someone else changes it at the same time, you're asked which version to keep.",
+      "A person's page also lists the stories about them. Searching finds people whose page has the words you typed.",
+      "Merging two people brings their pages together, with a heading for the merged name. Undoing the merge takes it apart again.",
+    ],
+  },
+  {
     id: 57, date: "2026-12-16", title: "RAW files beside photos",
     items: [
       "A photo can keep its RAW file (from the camera) beside it. Drop the RAW files on Upload together with the photos: each one is matched to the photo with the same name (IMG_1234.CR2 goes with IMG_1234.JPG).",

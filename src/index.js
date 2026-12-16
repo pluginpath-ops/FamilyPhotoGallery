@@ -13,6 +13,7 @@ import * as points from "./points.js";
 import * as family from "./family.js";
 import * as circles from "./circles.js";
 import * as stories from "./stories.js";
+import * as bios from "./bios.js";
 import * as files from "./files.js";
 import * as dupes from "./dupes.js";
 import * as coll from "./collections.js";
@@ -122,6 +123,10 @@ const routes = [
   ["POST", /^\/api\/stories$/, ({ request, env, device }) => stories.createStory(request, env, device)],
   ["GET", /^\/api\/stories\/(\d+)$/, ({ env, device }, id) => stories.getStory(env, device, Number(id))],
   ["POST", /^\/api\/stories\/(\d+)$/, ({ request, env, device }, id) => stories.editStory(request, env, device, Number(id))],
+  // A person's biography (bios.js): a field of the person, saved through the edit log.
+  ["GET", /^\/api\/people\/(\d+)\/about$/, ({ env, device }, id) => bios.getAbout(env, device, Number(id))],
+  ["POST", /^\/api\/people\/(\d+)\/bio$/, ({ request, env, device }, id) => bios.editBio(request, env, device, Number(id))],
+  ["GET", /^\/api\/bios$/, ({ env, device, url }) => bios.searchBios(env, device, url)],
   // Files that aren't photos (files.js): the bytes are PUT once, then attached to stories (and people) as edits.
   ["PUT", /^\/api\/files\/([0-9a-f]{64})$/, ({ request, env, device }, sha) => files.uploadFile(request, env, device, sha)],
   ["GET", /^\/api\/files$/, ({ env, device, url }) => files.listFiles(env, device, url)],

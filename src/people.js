@@ -1,4 +1,6 @@
 import { HttpError, json, rawJson, body, parseJson, cachedJson, cachedRow, cacheTag, tagMatches, cachedResponse, forgetCachedJson } from "./util.js";
+import { saveBio } from "./bios.js";
+import { MAX_LEN } from "../public/js/lib/markdown.js";
 import { createPerson, applyPersonEdit, applyPhotoEdits, bumpRev, editStatus } from "./edits.js";
 import { requireTrustedUploader } from "./auth.js";
 import { editPersonFamily, moveLinks } from "./family.js";
@@ -124,6 +126,11 @@ export async function mergePeople(request, env, device) {
   const aliases = [...new Set([...(b.aliases ? b.aliases.split(/\s*,\s*/) : []), a.name, ...(a.aliases ? a.aliases.split(/\s*,\s*/) : [])])]
     .filter((x) => x && x.toLowerCase() !== b.name.toLowerCase()).join(", ");
   await applyPersonEdit(env, device, into, "aliases", aliases);
+  // Their biography goes with them: it becomes the kept person's, or is added to theirs under "From <name>" (an edit after `mark`, so a revert of the merge takes it back).
+  if (a.bio?.trim()) {
+    const merged = b.bio?.trim() ? `${b.bio.trimEnd()}\n\n## From ${a.name}\n\n${a.bio.trim()}` : a.bio;
+    if (merged.length <= MAX_LEN) await saveBio(env, device, into, { body: merged });
+  }
   await env.DB.batch([
     env.DB.prepare("UPDATE people SET hidden = 1, merged_into = ? WHERE id = ?").bind(into, from),
     env.DB.prepare("UPDATE faces SET person_id = ? WHERE person_id = ?").bind(into, from),

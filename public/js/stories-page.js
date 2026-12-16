@@ -11,7 +11,7 @@ import { filesSection } from "./files.js";
 
 const SAVE_DELAY = 10000; // ms after the last change, as for photo details
 // A stored UTC time ("2026-12-16 09:30:00") as a short date in the reader's language.
-const when = (iso) => {
+export const when = (iso) => {
   const d = iso ? new Date(String(iso).replace(" ", "T") + (/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? "" : "Z")) : null;
   return d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "";
 };
@@ -131,8 +131,25 @@ function applyEdit(ta, r) {
 const wrapSelection = (ta, marker) => applyEdit(ta, wrapText(ta.value, ta.selectionStart, ta.selectionEnd, marker));
 const prefixLines = (ta, make) => applyEdit(ta, prefixText(ta.value, ta.selectionStart, ta.selectionEnd, make));
 
+/** The formatting buttons (and Ctrl/⌘+B, +I) for a markdown textarea, shared by the story editor and a person's biography editor. */
+export function markdownToolbar(ta) {
+  const tool = (label, name, fn, key = null) => h("button.tool", { type: "button", "aria-label": label, title: key ? `${label} (${key})` : label, onclick: fn }, name);
+  const toolbar = h("div.story-tools", { role: "toolbar", "aria-label": "Formatting" },
+    tool("Bold", h("strong", "B"), () => wrapSelection(ta, "**"), "Ctrl+B"), tool("Italic", h("em", "I"), () => wrapSelection(ta, "*"), "Ctrl+I"),
+    tool("Heading", "H", () => prefixLines(ta, (ln) => (/^#{1,3} /.test(ln) ? ln.replace(/^#+ /, "") : `## ${ln}`))),
+    tool("Bulleted list", "•", () => prefixLines(ta, (ln) => (/^- /.test(ln) ? ln.slice(2) : `- ${ln}`))),
+    tool("Numbered list", "1.", () => prefixLines(ta, (ln, i) => (/^\d+\. /.test(ln) ? ln.replace(/^\d+\. /, "") : `${i + 1}. ${ln}`))),
+    tool("Quote", "“", () => prefixLines(ta, (ln) => (/^> /.test(ln) ? ln.slice(2) : `> ${ln}`))),
+    tool("Link", "Link", () => applyEdit(ta, linkText(ta.value, ta.selectionStart, ta.selectionEnd))));
+  ta.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "b") { e.preventDefault(); wrapSelection(ta, "**"); }
+    else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "i") { e.preventDefault(); wrapSelection(ta, "*"); }
+  });
+  return toolbar;
+}
+
 /** A dialog to choose photos by searching the gallery. Resolves a list of photo ids (or []). */
-async function pickPhotosDialog(already = []) {
+export async function pickPhotosDialog(already = [], title = "Link photos to this story") {
   const chosen = new Set();
   const grid = h("div.pick-grid", { role: "group", "aria-label": "Photos" });
   const q = h("input", { type: "search", placeholder: "Search photos (a name, place, year…)", "aria-label": "Search photos", autocomplete: "off" });
@@ -154,7 +171,7 @@ async function pickPhotosDialog(already = []) {
     } catch (e) { clear(grid, h("p.muted", e.message)); }
   };
   q.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(load, 350); });
-  const ok = await dialog("Link photos to this story", h("div", h("label.field", h("span.lbl", "Find photos"), q), count, grid), [{ label: "Cancel", value: false }, { label: "Add photos", value: true, primary: true }], { onOpen: load });
+  const ok = await dialog(title, h("div", h("label.field", h("span.lbl", "Find photos"), q), count, grid), [{ label: "Cancel", value: false }, { label: "Add photos", value: true, primary: true }], { onOpen: load });
   return ok ? [...chosen] : [];
 }
 
@@ -311,18 +328,7 @@ export async function renderStoryEditor(root, id, { photos: startWith = [] } = {
       h("button", { type: "button", "aria-label": `Take photo ${p.id} out of this story`, onclick: () => change({ remove: [{ kind: "photo", id: p.id }] }) }, icon("close")))), addPhotos);
   }
 
-  const tool = (label, name, fn, key = null) => h("button.tool", { type: "button", "aria-label": label, title: key ? `${label} (${key})` : label, onclick: fn }, name);
-  const toolbar = h("div.story-tools", { role: "toolbar", "aria-label": "Formatting" },
-    tool("Bold", h("strong", "B"), () => wrapSelection(ta, "**"), "Ctrl+B"), tool("Italic", h("em", "I"), () => wrapSelection(ta, "*"), "Ctrl+I"),
-    tool("Heading", "H", () => prefixLines(ta, (ln) => (/^#{1,3} /.test(ln) ? ln.replace(/^#+ /, "") : `## ${ln}`))),
-    tool("Bulleted list", "•", () => prefixLines(ta, (ln) => (/^- /.test(ln) ? ln.slice(2) : `- ${ln}`))),
-    tool("Numbered list", "1.", () => prefixLines(ta, (ln, i) => (/^\d+\. /.test(ln) ? ln.replace(/^\d+\. /, "") : `${i + 1}. ${ln}`))),
-    tool("Quote", "“", () => prefixLines(ta, (ln) => (/^> /.test(ln) ? ln.slice(2) : `> ${ln}`))),
-    tool("Link", "Link", () => applyEdit(ta, linkText(ta.value, ta.selectionStart, ta.selectionEnd))));
-  ta.addEventListener("keydown", (e) => {
-    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "b") { e.preventDefault(); wrapSelection(ta, "**"); }
-    else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "i") { e.preventDefault(); wrapSelection(ta, "*"); }
-  });
+  const toolbar = markdownToolbar(ta);
 
   const pane = h("div.story-edit");
   const writeTab = h("button", { type: "button", "aria-pressed": "true" }, "Write"), viewTab = h("button", { type: "button", "aria-pressed": "false" }, "Preview");

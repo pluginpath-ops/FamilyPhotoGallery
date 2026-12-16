@@ -7,6 +7,7 @@ import { HttpError, parseJson, placeholders, cleanMidSpec, forgetCachedJson, for
 import { answerStatements } from "./questions.js";
 import { photoEvent } from "./alertevents.js";
 import { lifeDate } from "../public/js/lib/family.js";
+import { plainText } from "../public/js/lib/markdown.js";
 
 export const FIELDS = {
   caption: { kind: "text", max: 5000 },
@@ -325,7 +326,7 @@ export async function recomputePeople(env, ids) {
     if (e.status !== "reverted") f.last = e;
     s[e.field] = f;
   }
-  const stmts = [];
+  const stmts = [], bios = [];
   for (const [id, s] of state) {
     const val = (f) => (f.last ? parseJson(f.last.new_value, null) : parseJson(f.first.old_value, null));
     const createdName = s.create ? parseJson(s.create.first.new_value, null) : null;
@@ -339,10 +340,28 @@ export async function recomputePeople(env, ids) {
     if (s.sex) { sets.push("sex = ?"); binds.push(val(s.sex)); }
     if (s.ext_ref) { sets.push("ext_ref = ?"); binds.push(val(s.ext_ref)); }
     if (s.in_tree) { sets.push("in_tree = ?"); binds.push(val(s.in_tree) === false ? 0 : 1); }
+    // A biography: the text is what its latest edit not reverted says. Its version moves only when the text did, so an unrelated person edit doesn't make an open editor think someone else changed it.
+    if (s.bio) { const text = val(s.bio); sets.push("bio_ver = bio_ver + CASE WHEN COALESCE(bio, '') != ? THEN 1 ELSE 0 END", "bio = ?"); binds.push(typeof text === "string" ? text : "", typeof text === "string" && text.trim() ? text : null); bios.push(id); }
     stmts.push(db.prepare(`UPDATE people SET ${sets.join(", ")} WHERE id = ?`).bind(...binds, id));
   }
   stmts.push(bumpRev(db), forgetCachedJson(db, "people"), forgetCachedJson(db, "family"));
   await db.batch(stmts);
+  if (bios.length) await refreshBioIndex(env, bios);
+}
+
+/** The search document of each person's biography (bios_fts, rowid = person id): the words of the text and the names of the people it links to. */
+export async function refreshBioIndex(env, ids) {
+  const db = env.DB;
+  const stmts = [];
+  for (const id of [...new Set(ids)].filter(Number.isInteger)) {
+    const p = await db.prepare("SELECT bio, hidden FROM people WHERE id = ?").bind(id).first();
+    stmts.push(db.prepare("DELETE FROM bios_fts WHERE rowid = ?").bind(id));
+    if (!p || p.hidden || !p.bio?.trim()) continue;
+    const { results: names } = await db.prepare(`SELECT pe.name, pe.aliases FROM text_links l JOIN people pe ON pe.id = l.target_id AND pe.hidden = 0
+      WHERE l.src_kind = 'person' AND l.src_id = ? AND l.target_kind = 'person' AND l.live = 1`).bind(id).all();
+    stmts.push(db.prepare("INSERT INTO bios_fts (rowid, body) VALUES (?, ?)").bind(id, [plainText(p.bio), ...names.map((n) => `${n.name} ${n.aliases || ""}`)].join("\n").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()));
+  }
+  if (stmts.length) await db.batch(stmts);
 }
 
 /** Apply a person field edit: name, aliases, or cover (one of their named faces; null = automatic). */

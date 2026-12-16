@@ -205,7 +205,7 @@ async function myEdits(body) {
   const what = (e) => e.entity === "face" ? (e.field === "person" ? "Named or dismissed a face" : `Face: ${e.field}`)
     : e.entity === "photo" ? (e.field === "people" ? "Changed who is in a photo" : `Photo ${DESCRIBE[e.field] || e.field}: ${short(e.new_value)}`)
     : e.entity === "person" && e.field === "merged" ? (() => { let v = null; try { v = JSON.parse(e.new_value); } catch {} return `Merged ${v?.from_name || e.person_name || "someone"} into ${v?.name || "someone else"}`; })()
-    : e.entity === "person" ? `${e.person_name || "A person"}: ${e.field === "aliases" ? "also known as" : e.field}`
+    : e.entity === "person" ? `${e.person_name || "A person"}: ${e.field === "aliases" ? "also known as" : e.field === "bio" ? "biography" : e.field}`
     : `${e.entity.replace("_", " ")} ${e.field}`;
   const undo = async (e, btn) => {
     btn.disabled = true;

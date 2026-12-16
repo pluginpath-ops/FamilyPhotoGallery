@@ -657,6 +657,7 @@ export async function renderFamilyPage(view) {
       h("ul", photos(id) ? h("li", h("a", { href: `#/?person=${id}` }, `Just ${personName(id).split(" ")[0]}`), h("small.muted", ` ${plural(photos(id), "photo")}`)) : h("li.muted", "Nothing tagged for them yet"),
         link("Them and their descendants", one("descendants"), true), link("Them and their ancestors", one("ancestors"), true),
         link("Them and their brothers and sisters", one("siblings"), true), link("Their whole family", one("tree"), true)),
+      state.me.viewer ? null : h("p.about-link", h("a", { href: `#/people/${id}/about` }, `Read about ${personName(id).split(" ")[0]}`)),
       h("label.inline.partners-opt", h("input", { type: "checkbox", checked: pick.partners, onchange: (e) => { pick.partners = e.target.checked; keepPick(); drawSide(); } }), "Include partners"));
   }
 
