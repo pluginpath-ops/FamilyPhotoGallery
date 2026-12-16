@@ -6,6 +6,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { roleLines } from "./gen-role-css.mjs";
+import { parse } from "./css-parse.mjs";
 
 const root = new URL("..", import.meta.url).pathname;
 const css = readFileSync(join(root, "public/app.css"), "utf8");
@@ -17,27 +18,6 @@ const OVERLAYS = [".lb", ".lb-top", ".lb-nav", ".lb-caption", ".lb-fact", ".lb-e
   ".badge", ".check", ".mid-view", ".face-outline", ".point-marker", ".photo-peek", ".photo-peek-box", ".photo-peek-bar", ".q-pill", ".cover-face small"];
 const isOverlay = (sel) => OVERLAYS.some((p) => sel === p || (sel.startsWith(p) && /^[\s.:[>]/.test(sel.slice(p.length))));
 const isTokenBlock = (prelude) => prelude.split(",").every((s) => s.trim().startsWith(":root"));
-
-/** Parse into blocks: { prelude, parents, decls, line }. Comments are dropped; strings are kept whole. */
-function parse(text) {
-  const blocks = [], stack = [{ prelude: "", decls: "", line: 1, parents: [] }];
-  let buf = "", line = 1, bufLine = 1;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (c === "/" && text[i + 1] === "*") { const end = text.indexOf("*/", i + 2); line += (text.slice(i, end).match(/\n/g) || []).length; i = end + 1; continue; }
-    if (c === '"' || c === "'") { const end = text.indexOf(c, i + 1); buf += text.slice(i, end + 1); i = end; continue; }
-    if (c === "\n") line++;
-    if (!buf.trim()) bufLine = line;
-    if (c === "{") {
-      const top = stack.at(-1);
-      stack.push({ prelude: buf.trim(), decls: "", line: bufLine, parents: [...top.parents, top.prelude].filter(Boolean) });
-      buf = "";
-    } else if (c === "}") {
-      const b = stack.pop(); b.decls += buf; buf = ""; blocks.push(b);
-    } else if (c === ";") { stack.at(-1).decls += buf + ";"; buf = ""; } else buf += c;
-  }
-  return blocks;
-}
 
 const blocks = parse(css);
 const problems = [];

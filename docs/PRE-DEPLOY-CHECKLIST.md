@@ -46,6 +46,10 @@ Mark each item done or "not applicable, because…" in the PR or commit notes.
 - [ ] Deploy to one live site first; watch `wrangler tail --env <site>` (or Observability in the dashboard) for errors while you click through; then the next site.
 - [ ] Keep the previous deploy's version ID (`npx wrangler deployments list`) in case you need to roll back the code (see rollback note above for data).
 
+## 4. Layout (any change to a screen)
+
+- [ ] **Left and right edges of every block on the page line up** (check at 312 px wide and on desktop). Filter row, search field, result lists, cards and headings all start and end at the same lines. `npm run check` catches the common causes (`scripts/check-edges.mjs`) but not all of them, so look. See "Page edges" in `docs/design.md`.
+
 ## Reviewed so far
 
 **HEIC and photo formats (branch `claude/heic-support-be742d`).** Found and fixed in review: purge left a photo's HEIC source in storage after "permanent delete"; the upload-exists check could exceed D1's 100-parameter limit; HEIC conversion read up to 90 MB into memory (now capped at 20 MB); discarding an upload could remove a file the edit log still needed (undo of a replacement); stored PNG, GIF, WebP and AVIF originals had no `nosniff` header. Open: the 256 KB limit on the metadata check; conversion cost is unmeasured (Images pricing not confirmed); orientation of the Cloudflare output is assumed upright, to confirm on the test site.
