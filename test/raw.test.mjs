@@ -176,3 +176,31 @@ test("pairing by name: IMG_1234.CR2 with IMG_1234.JPG, only when one photo has t
   assert.equal(isRawName("x.jpg"), false);
   assert.equal(isRawName("x.pdf"), false);
 });
+
+test("an untrusted browser can't push a trusted browser's RAW out, or replace a file: only trusted browsers and the admin swap one file for another", async () => {
+  const { db, env, photo, put, attach, details } = site();
+  const [a, b] = [photo(1), photo(2)];
+  const mine = await put(cr2(1), { name: "IMG_1.CR2" }), theirs = await put(cr2(2), { name: "IMG_1-other.CR2", d: joe });
+  await attach(a, mine.id, ann);
+  // Joe's RAW for a photo that already has one is refused, and nothing changes
+  await assert.rejects(attach(a, theirs.id, joe), (e) => e.status === 403 && /already has a RAW file/.test(e.message));
+  assert.equal((await details(a)).raw.id, mine.id);
+  assert.equal(db.raw.prepare("SELECT purge_marked_at FROM files WHERE id = ?").get(mine.id).purge_marked_at, null, "the trusted browser's file isn't queued for deletion");
+  assert.equal(db.raw.prepare("SELECT COUNT(*) AS n FROM edits WHERE entity = 'file_link' AND device_id = 'd3'").get().n, 0);
+  // ...but he can give a photo with none its RAW (it waits for review), and re-attach the one already there without changing anything
+  assert.equal((await attach(b, theirs.id, joe)).changed, 1);
+  assert.equal((await attach(a, mine.id, joe)).changed, 0);
+  // a trusted browser may replace it (once the admin has accepted the file; others can't see a pending one)
+  db.raw.prepare("UPDATE files SET status = 'live' WHERE id = ?").run(theirs.id);
+  await attach(a, theirs.id, ann);
+  assert.equal((await details(a)).raw.id, theirs.id);
+  // the same for Replace inside a story
+  const { createStory } = await import("../src/stories.js");
+  const { linkFiles } = await import("../src/files.js");
+  const s = (await (await createStory(post({ title: "S", draft: false }), env, ann)).json()).id;
+  const f1 = await put(new TextEncoder().encode("%PDF-1.4 one"), { ext: "pdf", name: "One.pdf" }), f2 = await put(new TextEncoder().encode("%PDF-1.4 two"), { ext: "pdf", name: "Two.pdf" });
+  await linkFiles(post({ target: { kind: "story", id: s }, add: [f1.id] }), env, ann);
+  await assert.rejects(linkFiles(post({ target: { kind: "story", id: s }, replace: { from: f1.id, to: f2.id } }), env, joe), (e) => e.status === 403 && /replace a file/.test(e.message));
+  assert.equal(db.raw.prepare("SELECT live FROM file_links WHERE file_id = ? AND target_kind = 'story'").get(f1.id).live, 1);
+  assert.equal((await (await linkFiles(post({ target: { kind: "story", id: s }, replace: { from: f1.id, to: f2.id } }), env, ann)).json()).changed, 2);
+});

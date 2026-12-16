@@ -299,7 +299,7 @@ async function attachRaws(raws) {
         const up = await uploadOne(raw);
         await api("/api/file-links", { method: "POST", body: { target: { kind: "photo", id: photoId }, add: [up.id] } });
         rawStats.done++;
-      } catch (e) { rawStats.failed.push(e.message); }
+      } catch (e) { rawStats.failed.push(e.message.startsWith(raw.name) ? e.message : `${raw.name}: ${e.message}`); }
       finally { rawStats.busy--; renderRaw(); }
     }
   } catch (e) { rawStats.failed.push(e.message); rawStats.busy = 0; }
