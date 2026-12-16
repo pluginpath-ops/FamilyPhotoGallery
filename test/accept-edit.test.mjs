@@ -43,3 +43,22 @@ test("'Accept N edits' on a browser accepts all of its edits and leaves it untru
   assert.deepEqual(edits().map((e) => e.status), ["accepted", "accepted"]);
   assert.equal(db.raw.prepare("SELECT status FROM devices WHERE id = 'uu1'").get().status, "untrusted");
 });
+
+test("a biography and a story written by an untrusted browser wait, are counted, and can be accepted one by one", async () => {
+  const { saveBio } = await import("../src/bios.js");
+  const { createStory } = await import("../src/stories.js");
+  const { adminWaiting } = await import("../src/nudge.js");
+  const { env, db, joe } = site();
+  db.raw.prepare("UPDATE devices SET can_upload = 1 WHERE id = 'uu1'").run();
+  const writer = { ...untrusted, can_upload: 1 };
+  await saveBio(env, writer, joe, { body: "Joe built the cabin." });
+  const s = await createStory(req({ title: "Cabin" }), env, writer);
+  assert.ok(s);
+  const waiting = () => db.raw.prepare("SELECT entity, status FROM edits WHERE device_id = 'uu1' AND status = 'provisional'").all();
+  assert.ok(waiting().some((e) => e.entity === "person") && waiting().some((e) => e.entity === "story"));
+  assert.equal((await adminWaiting(env)).review, 1, "one browser with edits waiting");
+  for (const e of db.raw.prepare("SELECT id FROM edits WHERE device_id = 'uu1' AND status = 'provisional'").all()) await acceptEdit(env, admin, e.id);
+  assert.deepEqual(waiting(), []);
+  assert.equal((await adminWaiting(env)).review, 0);
+  assert.equal(db.raw.prepare("SELECT bio FROM people WHERE id = ?").get(joe).bio, "Joe built the cabin.");
+});

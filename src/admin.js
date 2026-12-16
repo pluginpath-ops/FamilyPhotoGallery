@@ -213,6 +213,10 @@ export async function acceptEdit(env, device, id) {
   else if (e.entity === "relation") await recomputeRelations(env, one);
   else if (e.entity === "dismissal") await recomputeDismissals(env, one);
   else if (CIRCLE_ENTITIES.includes(e.entity)) await recomputeCircles(env, e.entity, one);
+  else if (e.entity === "story") await recomputeStories(env, one); // accepting matters: a flag becomes a deletion, a draft's text becomes the story's
+  else if (e.entity === "text_link") await recomputeTextLinks(env, one);
+  else if (e.entity === "file") await recomputeFiles(env, one);
+  else if (e.entity === "file_link") await recomputeFileLinks(env, one);
   return json({ ok: true });
 }
 
