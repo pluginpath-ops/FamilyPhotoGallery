@@ -109,18 +109,36 @@ test("scheduled: the daily cron runs the daily job; an unlisted or missing cron 
   assert.equal(other, 1);
 });
 
-test("link-me requests are counted, open the Alerts tab, and ignore hidden people", async () => {
+test("link-me requests are counted, open Access requests, and ignore hidden people", async () => {
   const env = setup();
   const d = env.DB.raw;
   d.prepare("INSERT INTO device_syncs (id, name) VALUES ('s1', 'x'), ('s2', 'y')").run();
   const ann = d.prepare("INSERT INTO people (name) VALUES ('Ann') RETURNING id").get().id;
   const gone = d.prepare("INSERT INTO people (name, hidden) VALUES ('Gone', 1) RETURNING id").get().id;
   d.prepare("INSERT INTO alert_me_requests (sync_id, person_id) VALUES ('s1', ?), ('s2', ?)").run(ann, gone);
-  assert.deepEqual(await adminWaiting(env), { access: 0, untrusted: 0, links: 1, flagged: 0, total: 1, tab: "settings" });
+  assert.deepEqual(await adminWaiting(env), { access: 0, untrusted: 0, links: 1, flagged: 0, total: 1, tab: "access" });
   addPhoto(env, "a", "Pat");
-  assert.equal((await adminWaiting(env)).tab, "settings", "ahead of the trash");
+  assert.equal((await adminWaiting(env)).tab, "access", "ahead of the trash");
   addDevice(env, "r1", "requested");
   assert.equal((await adminWaiting(env)).tab, "access", "an access request is still first");
   assert.equal((await meInfo(env, dev(env, "adm"))).admin_waiting.links, 1);
-  assert.deepEqual(summarize({ links: 2 }), { access: 0, untrusted: 0, links: 2, flagged: 0, total: 2, tab: "settings" });
+  assert.deepEqual(summarize({ links: 2 }), { access: 0, untrusted: 0, links: 2, flagged: 0, total: 2, tab: "access" });
+});
+
+test("More → You: who this browser says it is, whether it can choose itself or must ask an admin", async () => {
+  const { myPerson } = await import("../src/alertme.js");
+  const env = setup();
+  const d = env.DB.raw;
+  const ann = d.prepare("INSERT INTO people (name) VALUES ('Ann') RETURNING id").get().id;
+  const me = dev(env, "adm");
+  assert.deepEqual(await (await myPerson(env, me)).json(), { me: null, request: null, can_choose: false });
+  const syncId = d.prepare("SELECT sync_id FROM device_sync_members WHERE device_id = 'adm'").get()?.sync_id;
+  assert.ok(syncId, "asking made the group");
+  d.prepare("INSERT INTO alert_me_requests (sync_id, person_id) VALUES (?, ?)").run(syncId, ann);
+  assert.deepEqual((await (await myPerson(env, me)).json()).request, { person_id: ann, name: "Ann" });
+  d.prepare("DELETE FROM alert_me_requests").run();
+  d.prepare("INSERT OR IGNORE INTO alert_prefs (sync_id) VALUES (?)").run(syncId);
+  d.prepare("UPDATE alert_prefs SET me_person_id = ? WHERE sync_id = ?").run(ann, syncId);
+  assert.deepEqual((await (await myPerson(env, me)).json()).me, { id: ann, name: "Ann" });
+  await assert.rejects(myPerson(env, { viewer: true }), (e) => e.status === 403);
 });

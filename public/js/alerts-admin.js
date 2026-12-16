@@ -78,9 +78,7 @@ export async function renderAlertsAdmin(body, onEnabled) {
   input.addEventListener("keydown", (e) => { if (e.key === "Enter") run(); });
 
   const fact = (name, value, missing) => settingRow({ name, hint: value || h("span.muted", missing) });
-  const links = await linkRequests(again);
   clear(body,
-    links,
     rowsCard("Alerts",
       settingRow({ name: "Email alerts", hint: a.enabled ? "On. Messages go out from the hourly run." : "Off (the default). Nobody can add an address and nothing is sent.",
         more: "Email alerts for family members, always off until each person turns them on. With this on, people can add an email address (Alerts, under their initial), confirm it with a link, and choose what to hear about: new photos, and for admins, other admin news and quick alerts.",
@@ -114,8 +112,8 @@ function statusBox(st) {
 
 const providerLabel = (p) => ({ cloudflare: "Cloudflare Email Service", resend: "Resend", fake: "Nothing (local development: messages are kept in memory)", unknown: "an unknown provider (check MAIL_PROVIDER)" }[p] || p);
 
-/** People without a confirmed email who asked to be linked to a person ("this is me"): approve or deny. Nothing here is an address. */
-async function linkRequests(again) {
+/** People without a confirmed email who asked to be linked to a person ("this is me"): approve or deny. Nothing here is an address. Shown on Admin → Access requests (People). */
+export async function linkRequests(again) {
   const { requests } = await api("/api/admin/alerts/links");
   window.dispatchEvent(new CustomEvent("admin-waiting", { detail: { links: requests.length } })); // the Admin button's count and Alerts & email's follow this list
   if (!requests.length) return null;

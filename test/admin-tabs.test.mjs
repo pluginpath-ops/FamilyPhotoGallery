@@ -80,7 +80,7 @@ test("a browser that isn't an admin goes to the Manage page that holds the tool,
 });
 test("the More button lands on the right page (the server still names Site settings and Library tools)", () => {
   assert.equal(waitingHref(withTotal({ flagged: 2 })), "#/admin/trash");
-  assert.equal(waitingHref(withTotal({ links: 1 })), "#/admin/alerts");
+  assert.equal(waitingHref(withTotal({ links: 1 })), "#/admin/access", "people asking to be linked are answered on Access requests");
   assert.equal(waitingHref(withTotal({ access: 1 })), "#/admin/access");
   assert.equal(waitingHref(withTotal({ untrusted: 1 })), "#/admin/devices");
   assert.equal(waitingHref(withTotal({})), "#/more");
