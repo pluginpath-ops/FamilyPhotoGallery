@@ -198,6 +198,10 @@ export async function linkFiles(request, env, device) {
       for (const r of now) if (r.file_id !== add[0]) { remove.push(r.file_id); displaced.add(r.file_id); }
     }
   }
+  // Taking another file's place (Replace, or a second RAW on a photo) is for trusted browsers: an untrusted browser's change shows at once
+  // (marked as waiting), so it would push the trusted browser's file out and into the deletion queue before anyone had looked.
+  if ((b.replace || displaced.size) && editStatus(device) !== "accepted")
+    throw new HttpError(403, kind === "photo" ? "This photo already has a RAW file. Only a trusted browser or the admin can replace it." : "Only a trusted browser or the admin can replace a file.");
   if (!add.length && !remove.length) return json({ edits: [], changed: 0 });
   const vis = fileVisibility(device);
   const visible = new Set();

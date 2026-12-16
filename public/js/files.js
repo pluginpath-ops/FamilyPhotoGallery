@@ -36,6 +36,7 @@ export function rawField(photo, { canAttach, canRemove, onChange }) {
   const status = h("small.muted", { role: "status", "aria-live": "polite" });
   const input = h("input", { type: "file", accept: RAW_ACCEPT, hidden: true, "aria-label": "Choose the RAW file" });
   const attach = h("button", { type: "button", onclick: () => input.click() }, raw ? "Replace…" : "Attach RAW…");
+  const mayReplace = !raw || canReplaceFiles();
   input.addEventListener("change", async () => {
     const file = input.files[0];
     input.value = "";
@@ -53,11 +54,15 @@ export function rawField(photo, { canAttach, canRemove, onChange }) {
   return h("div.field.raw-field", h("span.lbl", "RAW file"),
     raw ? h("div.raw-row", h("a.file-name", { href: `/api/files/${raw.id}/download`, "aria-label": `Download ${raw.name}, RAW, ${fmtBytes(raw.bytes)}` }, raw.name), h("small.muted", fmtBytes(raw.bytes)),
       raw.pending ? h("span.status-chip.attention", "Waiting for the admin") : null) : h("small.muted", "No RAW file kept with this photo."),
-    h("div.raw-row", canAttach ? attach : null, raw && canRemove ? h("button", { type: "button", onclick: async () => {
+    !mayReplace && canAttach ? h("small.muted", "Only a trusted browser or the admin can replace a RAW file.") : null,
+    h("div.raw-row", canAttach && mayReplace ? attach : null, raw && canRemove ? h("button", { type: "button", onclick: async () => {
       try { await api("/api/file-links", { method: "POST", body: { target, remove: [raw.id] } }); toast("RAW taken off this photo (it is still under Files)"); onChange(); }
       catch (e) { toast(e.message, { error: true }); }
     } }, "Remove") : null, input, status));
 }
+
+/** Whether this browser's changes are taken at face value (the admin, or a trusted browser): only those may swap one file for another. */
+export const canReplaceFiles = () => !!(state.me.is_admin || state.me.status === "trusted");
 
 /** One file as a row: its name (a download), what it is, and the buttons its caller wants (`actions`). */
 export function fileRow(f, actions = []) {
@@ -173,7 +178,7 @@ export async function filesSection(target, { canWrite, heading = "Files" } = {})
     const again = () => draw();
     const rows = r.files.map((f) => fileRow(f, canWrite ? [
       h("button", { type: "button", onclick: async () => { if (await editFileDialog(f)) again(); } }, "Edit"),
-      h("button", { type: "button", onclick: async () => { if (await replaceFileDialog(target, f)) again(); } }, "Replace"),
+      canReplaceFiles() ? h("button", { type: "button", onclick: async () => { if (await replaceFileDialog(target, f)) again(); } }, "Replace") : null,
       h("button", { type: "button", "aria-label": `Take ${f.name} off`, onclick: async () => {
         try { await api("/api/file-links", { method: "POST", body: { target, remove: [f.id] } }); toast("Taken off"); again(); } catch (e) { toast(e.message, { error: true }); }
       } }, "Remove")] : []));
