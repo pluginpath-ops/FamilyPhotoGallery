@@ -19,6 +19,7 @@ import { downloadZip, downloadFiles } from "./download.js";
 import { onUploaded } from "./uploadnotify.js";
 // Pages not needed for the first screen load when first opened (the browser fetches each once; see src/assets.js).
 const later = {
+  markdown: () => import("./lib/markdown-dom.js"), // stories and biographies (first used by the Stories page)
   upload: () => import("./upload.js"), people: () => import("./people-page.js"), family: () => import("./family-page.js"),
   admin: () => import("./admin-page.js"), manage: () => import("./manage-page.js"), more: () => import("./more-page.js"), alerts: () => import("./alerts-page.js"), access: () => import("./access.js"),
 };
