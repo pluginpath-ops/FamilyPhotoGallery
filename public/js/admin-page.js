@@ -4,6 +4,7 @@
 // face re-check, export) is on the Manage page instead (manage-page.js). Addresses: lib/admin-tabs.js.
 import { api, state, thumbUrl, untilDone } from "./api.js";
 import { h, clear, toast, confirmDialog, timeAgo, fmtBytes, icon } from "./ui.js";
+import { renderFilesPage, trashFiles } from "./files.js";
 import { pickName } from "./devices-page.js";
 import { renderFamilyAdmin } from "./family-import.js";
 import { renderAlertsAdmin, linkRequests } from "./alerts-admin.js";
@@ -22,6 +23,7 @@ export async function renderAdminPage(root, name = "") {
     else if (page === "access") await accessRequests(body);
     else if (page === "edits") await edits(body);
     else if (page === "trash") await trash(body);
+    else if (page === "files") await renderFilesPage(body);
     else if (page === "family") await renderFamilyAdmin(body);
     else if (page === "tools") await tools(body, r.row);
     else if (page === "settings") await settings(body, r.row);
@@ -338,7 +340,9 @@ async function sharing(body) {
 async function trash(body) {
   const { photos } = await api("/api/photos?trash=1&sort=added");
   fetchWaiting();
+  const filesBox = h("div");
   clear(body,
+    h("h2.trash-head", "Photos"),
     photos.length ? h("div.trash", photos.map((r) => {
       const [id, hash, , , , , , flags] = r;
       return h("div.trash-item",
@@ -355,7 +359,9 @@ async function trash(body) {
           }, "Delete forever") : h("button.danger", {
             onclick: async () => { await api(`/api/photos/${id}/edit`, { method: "POST", body: { deleted: { value: true } } }); toast("Moved to trash"); trash(body); },
           }, "Move to trash")));
-    })) : h("p.muted", "The trash is empty."));
+    })) : h("p.muted", "No photos in the trash."),
+    h("h2.trash-head", "Files"), filesBox);
+  await trashFiles(filesBox);
 }
 
 // ---------- Site → General ----------
@@ -382,6 +388,9 @@ async function settings(body, row) {
     });
     return h("div.limit-field", h("label", { for: id }, label), input, h("small", { id: hintId }, `${L.min} to ${L.max}`));
   };
+  // File attachments: on or off, and an optional ceiling on all the files together (empty = no limit).
+  const gbIn = h("input", { type: "number", min: 0, step: "any", inputmode: "decimal", value: s.files_max_gb && s.files_max_gb !== "0" ? s.files_max_gb : "", placeholder: "No limit", "aria-label": "File storage limit in GB" });
+  gbIn.addEventListener("change", async () => { if (await saveSetting("files_max_gb", gbIn.value.trim())) s.files_max_gb = gbIn.value.trim() || "0"; });
   const accessMore = h("p");
   const explainAccess = () => (accessMore.textContent = s.request_access === "on"
     ? `On: someone without the password can ask to be let in. They give a name and a short note, nothing else, and wait for you under People → Access requests. At most ${limits.waiting.value} requests wait at once, and one address can ask ${limits.per_hour.value} time${limits.per_hour.value === 1 ? "" : "s"} an hour.`
@@ -401,7 +410,12 @@ async function settings(body, row) {
         control: choice("upload_mode", [["allowed", "Browsers I allow"], ["everyone", "Everyone signed in", "Everyone"]]) }),
       settingRow({ name: "Camera date and place", hint: "Ignore them for scanned prints: they describe the scan, not the photo.",
         more: "Use them, for photos taken on a camera or phone: each new upload gets the date it was taken and its GPS position, plus the city, state and country if Lightroom looked them up. They show up as normal, editable info (and in the photo's history). The stored file still has all camera metadata removed.",
-        control: choice("upload_exif", [["use", "Use them"], ["ignore", "Ignore (scans)", "Ignore"]], (v) => { state.me.upload_exif = v; }) })),
+        control: choice("upload_exif", [["use", "Use them"], ["ignore", "Ignore (scans)", "Ignore"]], (v) => { state.me.upload_exif = v; }) }),
+      settingRow({ name: "File attachments", hint: "PDFs, scans, documents and RAW files kept with stories. Only people who can upload can add them.",
+        more: "Files are stored with the photos, so they count toward storage (about $0.02 per GB a month after the free 10 GB). An untrusted browser's files wait for your OK. Turning this off stops new files; the ones already here stay.",
+        control: onOff("files_enabled") }),
+      settingRow({ name: "File storage limit (GB)", hint: "Stop new files once they add up to this much. Empty means no limit.",
+        control: gbIn })),
     h("div", { "data-row": "access" }, rowsCard("Access requests",
       settingRow({ name: "“Request access” on the sign-in page", hint: "Lets people ask for access. Requests wait under People → Access requests.",
         more: accessMore, control: onOff("request_access", "Saved (takes up to a minute everywhere)", explainAccess) }),

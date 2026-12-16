@@ -10,13 +10,13 @@ const YOU = [["me", "You", "face", "#/more/you"], ["alerts-me", "Alerts", "mail"
 /** The old More tab names (#/more/<tab>) and the page each opens. */
 export const MORE_TABS = { you: "me", alerts: "alerts-me", devices: "devices-me", share: "share", admin: "elevate" };
 
-/** [group, [[page, label, icon, address], …]] for this browser. Everyone gets You; uploaders and admins get Manage (first in Photos); admins the rest; others "Admin" to sign in. */
+/** [group, [[page, label, icon, address], …]] for this browser. Everyone gets You; uploaders and admins get Manage (first in Library); admins the rest; others "Admin" to sign in. */
 export function moreGroups(me) {
   const admin = !!me?.is_admin;
   const groups = [["You", YOU]];
   for (const [group, items] of ADMIN_GROUPS) {
     const list = admin ? items.map(([k, label, icon]) => [k, label, icon, `#/admin/${k}`]) : [];
-    if (group === "Photos" && canManage(me)) list.unshift(["manage", "Manage", "wrench", "#/manage"]);
+    if (group === "Library" && canManage(me)) list.unshift(["manage", "Manage", "wrench", "#/manage"]);
     if (list.length) groups.push([group, list]);
   }
   if (!admin) groups.push(["Admin", [["elevate", "Admin sign-in", "shield", "#/more/admin"]]]);
@@ -38,7 +38,8 @@ export const LEADS = {
   devices: "Every browser that has signed in: trust, uploads, and undoing what one did.",
   access: "People without the password who asked to be let in, and people asking to be linked to a person (“This is me”).",
   edits: "Every change, newest first. Revert one that was a mistake.",
-  trash: "Photos people deleted (hidden) or flagged (still visible). Restore them, or delete them for good.",
+  trash: "Photos and files people deleted (hidden) or flagged (still visible). Restore them, or delete them for good.",
+  files: "Every file attached to a story: who added it, what is waiting for your OK, and the trash.",
   tools: "Rarely needed jobs for the whole site.",
   family: "Bring in a family tree from a GEDCOM file, or take one out.",
   settings: "Who can do what on this site.",

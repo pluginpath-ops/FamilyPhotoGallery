@@ -24,14 +24,14 @@ test("Manage is there for uploaders and admins, not for members or view-only vis
 test("a contributor sees none of the admin's pages; an admin sees all of them", () => {
   for (const me of [uploader, member]) for (const p of ADMIN_PAGES) assert.ok(!morePages(me).includes(p), `${p} for a non-admin`);
   for (const p of ADMIN_PAGES) assert.ok(morePages(admin).includes(p), `${p} for the admin`);
-  assert.deepEqual(names(admin), ["You", "People", "Photos", "Family tree", "Site"]);
-  assert.deepEqual(names(uploader), ["You", "Photos", "Admin"]); // Photos holds only Manage
+  assert.deepEqual(names(admin), ["You", "People", "Library", "Family tree", "Site"]);
+  assert.deepEqual(names(uploader), ["You", "Library", "Admin"]); // Library holds only Manage
   assert.deepEqual(names(member), ["You", "Admin"]);
 });
-test("Manage leads the Photos group; the moved tools are not separate pages any more", () => {
-  const photos = moreGroups(admin).find(([g]) => g === "Photos")[1].map(([k]) => k);
-  assert.deepEqual(photos, ["manage", "edits", "trash", "tools"]);
-  assert.deepEqual(moreGroups(uploader).find(([g]) => g === "Photos")[1].map(([k]) => k), ["manage"]);
+test("Manage leads the Library group; the moved tools are not separate pages any more", () => {
+  const photos = moreGroups(admin).find(([g]) => g === "Library")[1].map(([k]) => k);
+  assert.deepEqual(photos, ["manage", "edits", "trash", "files", "tools"]);
+  assert.deepEqual(moreGroups(uploader).find(([g]) => g === "Library")[1].map(([k]) => k), ["manage"]);
   for (const gone of ["Duplicates", "Requests", "Copy requests"]) assert.ok(!labels(admin).includes(gone));
 });
 test("only a browser that isn't an admin is offered Admin sign-in", () => {

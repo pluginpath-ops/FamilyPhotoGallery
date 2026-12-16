@@ -5,9 +5,9 @@
 // Where the old addresses (Admin's tools, More's Duplicates and Requests tabs) now go is here too.
 
 /** Tools with a page of their own (#/manage/<tool>), and every row of the list (?open= scrolls to one). */
-export const MANAGE_VIEWS = ["dupes", "requests", "copies", "deleted", "edits"];
-export const MANAGE_ROWS = ["dupes", "requests", "copies", "faces", "deleted", "edits", "export"];
-export const MANAGE_TITLES = { dupes: "Duplicates", requests: "Copy requests", copies: "Phone-size copies", deleted: "Deleted photos", edits: "My edits" };
+export const MANAGE_VIEWS = ["dupes", "requests", "copies", "deleted", "edits", "files"];
+export const MANAGE_ROWS = ["dupes", "requests", "copies", "faces", "deleted", "edits", "files", "export"];
+export const MANAGE_TITLES = { dupes: "Duplicates", requests: "Copy requests", copies: "Phone-size copies", deleted: "Deleted photos", edits: "My edits", files: "Files" };
 
 /** Who sees Manage (the More tab and the page): anyone who can upload, and admins. Never a view-only visitor. */
 export const canManage = (me) => !!me && !me.viewer && !!(me.is_admin || me.can_upload);
