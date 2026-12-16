@@ -41,9 +41,9 @@ wideQuery?.addEventListener?.("change", () => {
 
 // ---------- the sidebar, and the list on a phone ----------
 // The numbers that say something waits there (attention colour), for admins: browsers waiting for trust (when trust is
-// manual), people asking in, people asking to be linked to a person, and photos flagged for deletion (in Trash).
+// manual, or edits to accept), people asking in, people asking to be linked to a person, and photos flagged for deletion (in Trash).
 const WAITING = {
-  devices: ["untrusted", "Waiting for you to trust them"], access: ["access+links", "Waiting for an answer (access, or being linked to a person)"],
+  devices: ["untrusted+review", "Waiting for you: browsers to trust, or edits to accept"], access: ["access+links", "Waiting for an answer (access, or being linked to a person)"],
   trash: ["flagged", "Photos flagged for deletion"],
 };
 function navCount(k) {

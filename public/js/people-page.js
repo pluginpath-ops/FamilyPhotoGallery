@@ -24,6 +24,8 @@ export async function renderPeoplePage(root) {
   let dupesEl = null;
   clear(root, h("div.page.wide", h("div.page-head", h("h1", "People"), peopleViews("pictures"), filter, pickBtn, leadersBtn), pickBar, groupsEl, facesEl, grid));
   await loadPeople();
+  // Someone with a view-only link sees "About" only under people whose biography they may read.
+  const aboutIds = state.me.viewer ? new Set((await api("/api/bios/ids").catch(() => ({ ids: [] }))).ids) : null;
   if (canMerge) { dupesEl = duplicatesSection(() => draw()); facesEl.before(dupesEl); }
   if (!state.me.viewer) drawFaces(facesEl, () => draw());
   // Refresh the groups when a scan running in this tab finishes.
@@ -54,9 +56,9 @@ export async function renderPeoplePage(root) {
       h("button.person-link", { type: "button", "aria-pressed": String(on), onclick: () => { on ? picked.splice(picked.indexOf(p.id), 1) : picked.push(p.id); draw(); } }, inner));
     return h("div.person",
       h("a.person-link", { href: `#/?person=${p.id}` }, inner),
-      state.me.viewer ? null : h("span.person-links",
+      state.me.viewer && !aboutIds.has(p.id) ? null : h("span.person-links",
         h("a.link", { href: `#/people/${p.id}/about`, title: `What's written about ${p.name}` }, "About"),
-        h("button.link", { type: "button", onclick: () => editPerson(p).then(() => { draw(); dupesEl?.refresh(); }) }, "Edit")));
+        state.me.viewer ? null : h("button.link", { type: "button", onclick: () => editPerson(p).then(() => { draw(); dupesEl?.refresh(); }) }, "Edit")));
   }
   draw();
 }

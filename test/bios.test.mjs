@@ -64,7 +64,7 @@ test("who may read and write: members read, contributors and trusted browsers wr
   assert.equal((await about(a, lurker)).can_write, false);
   await assert.rejects(write(a, { body: "x" }, lurker), /Only contributors and trusted browsers/);
   await assert.rejects(write(a, { body: "x" }, viewer), /View only/);
-  await assert.rejects(getAbout(env, viewer, a), /View only/);
+  await assert.rejects(getAbout(env, viewer, a), /No such person/, "view-only visitors read nothing the admin has not marked");
   await assert.rejects(write(9999, { body: "x" }), /No such person/);
   await assert.rejects(write(a, { body: "x".repeat(100001) }), /up to 100,000/);
 });
@@ -158,7 +158,7 @@ test("search: people whose biography has the words, or links to a person with th
   db.raw.prepare("UPDATE people SET hidden = 1 WHERE id = ?").run(c);
   await (await import("../src/edits.js")).refreshBioIndex({ DB: db }, [c]);
   assert.deepEqual(await found("ohio"), [], "a hidden person's biography isn't searched");
-  await assert.rejects(searchBios({ DB: db }, viewer, new URL("https://x/api/bios?q=a")), /View only/);
+  assert.deepEqual((await (await searchBios({ DB: db }, viewer, new URL("https://x/api/bios?q=a"))).json()).people, [], "…and find nothing in search");
 });
 
 test("merging two people: the biography moves to the kept person, or is added to theirs under a heading; reverting the merge takes it back", async () => {

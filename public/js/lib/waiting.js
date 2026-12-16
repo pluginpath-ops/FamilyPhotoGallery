@@ -1,12 +1,12 @@
 import { adminHref } from "./admin-tabs.js";
 // What needs the admin, as the page shows it. Pure, so the tests can run it (the server sends the same shape: src/nudge.js).
-export const NONE = { access: 0, untrusted: 0, links: 0, flagged: 0, total: 0, tab: null };
+export const NONE = { access: 0, untrusted: 0, links: 0, review: 0, flagged: 0, total: 0, tab: null };
 
 /** Work out the sum and the tab to open first (Access requests (which also holds people asking to be linked to a person), Devices, then Trash in Library tools) from the four counts.
  * The tab names are the server's (src/nudge.js); adminHref() turns them into today's addresses. */
 export function withTotal(w) {
-  const access = w.access || 0, untrusted = w.untrusted || 0, links = w.links || 0, flagged = w.flagged || 0;
-  return { access, untrusted, links, flagged, total: access + untrusted + links + flagged, tab: access ? "access" : untrusted ? "devices" : links ? "access" : flagged ? "tools" : null };
+  const access = w.access || 0, untrusted = w.untrusted || 0, links = w.links || 0, review = w.review || 0, flagged = w.flagged || 0;
+  return { access, untrusted, links, review, flagged, total: access + untrusted + links + review + flagged, tab: access ? "access" : untrusted ? "devices" : links ? "access" : review ? "devices" : flagged ? "tools" : null };
 }
 /** The part of a waiting tab to open (adminHref maps tools + trash to #/admin/trash). */
 const WAITING_SECTION = { tools: "trash" };

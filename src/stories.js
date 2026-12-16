@@ -25,12 +25,17 @@ export function requireWriter(device) {
   if (device.viewer) throw new HttpError(403, "View only. Sign in with the family password to write stories.");
   if (!device.is_admin && !device.can_upload && device.status !== "trusted") throw new HttpError(403, "Only contributors and trusted browsers can write stories. Ask the admin.");
 }
-const requireMember = (device) => { if (device.viewer) throw new HttpError(403, "View only"); };
 
 /** SQL for "this story's author is me, or in my sync group". Binds: device id twice. */
 const MINE = "s.created_by IN (SELECT ? UNION SELECT device_id FROM device_sync_members WHERE sync_id = (SELECT sync_id FROM device_sync_members WHERE device_id = ?))";
-/** The visibility rule for a list or a read: not reverted, not deleted, and a draft only for its author (their browsers in a sync group), not even the admin. */
-export const storyVisibility = (device) => ({ sql: `s.hidden = 0 AND s.deleted_at IS NULL AND (s.draft = 0 OR ${MINE})`, binds: [device.id, device.id] });
+/**
+ * Which stories this browser may read: not reverted, not deleted, and a draft only for its author (their browsers in a sync group), not even
+ * the admin. View-only visitors (share links, a public site, view-only approvals) get only what the admin
+ * marked "Show on view-only links", published, with no change waiting for review; everyone else as below.
+ */
+export const storyVisibility = (device) => device.viewer
+  ? { sql: "s.hidden = 0 AND s.deleted_at IS NULL AND s.draft = 0 AND s.viewers = 1 AND s.provisional_json = '{}'", binds: [] }
+  : { sql: `s.hidden = 0 AND s.deleted_at IS NULL AND (s.draft = 0 OR ${MINE})`, binds: [device.id, device.id] };
 
 const fold = (s) => String(s || "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 const cleanTitle = (v) => String(v ?? "").replace(/\s+/g, " ").trim();
@@ -42,7 +47,7 @@ const ROW = `s.id, s.title, s.date_text, s.draft, s.provisional_json, s.delete_f
   (SELECT substr(p.thumb_key, 3, 20) FROM text_links l JOIN photos p ON p.id = l.target_id AND p.deleted_at IS NULL WHERE l.src_kind = 'story' AND l.src_id = s.id AND l.target_kind = 'photo' AND l.live = 1 ORDER BY l.id LIMIT 1) AS cover`;
 
 const listItem = (r, device) => ({
-  id: r.id, title: r.title, when: r.date_text, draft: !!r.draft, photos: r.photos, cover: r.cover, author: r.author || null, updated: r.updated_at, published: r.published_at,
+  id: r.id, title: r.title, when: r.date_text, draft: !!r.draft, photos: r.photos, cover: r.cover, author: device.viewer ? null : r.author || null, updated: r.updated_at, published: r.published_at,
   snippet: firstParagraph(r.body || "", 180), provisional: Object.keys(parseJson(r.provisional_json, {})).length > 0, flagged: !!r.delete_flagged_by,
   mine: r.created_by === device.id,
 });
@@ -52,7 +57,6 @@ const listItem = (r, device) => ({
  * `q` searches titles, text and the names of linked people; `person` and `photo` are the stories linking to them.
  */
 export async function listStories(env, device, url) {
-  requireMember(device);
   const sp = url.searchParams;
   const vis = storyVisibility(device);
   const where = [vis.sql], binds = [...vis.binds];
@@ -101,12 +105,16 @@ async function linksOf(env, device, id) {
 
 /** GET /api/stories/:id */
 export async function getStory(env, device, id) {
-  requireMember(device);
   const s = await loadStory(env, device, id);
+  // A view-only visitor gets the story itself: no author or editing history, nothing about drafts or review.
+  if (device.viewer) {
+    return json({ story: { id: s.id, title: s.title, body: s.body, when: s.date_text, draft: false, author: null, created: null, published: s.published_at, updated: null, edited_by: null, mine: false, provisional: {}, flagged: null },
+      links: await linksOf(env, device, id), history: [], can_write: false });
+  }
   const { results: history } = await env.DB.prepare(`SELECT e.created_at, e.author_name, e.field, e.status FROM edits e WHERE e.entity = 'story' AND e.entity_id = ? AND e.field != 'created' ORDER BY e.id DESC LIMIT 5`).bind(id).all();
   return json({
     story: { id: s.id, ver: s.ver, title: s.title, body: s.body, when: s.date_text, draft: !!s.draft, author: s.author || null, created: s.created_at, published: s.published_at, updated: s.updated_at, edited_by: history.find((e) => e.status !== "reverted" && e.field !== "draft")?.author_name ?? null, mine: s.created_by === device.id,
-      provisional: parseJson(s.provisional_json, {}), flagged: s.delete_flagged_by || null },
+      provisional: parseJson(s.provisional_json, {}), flagged: s.delete_flagged_by || null, ...(device.is_admin ? { viewers: !!s.viewers } : {}) },
     links: await linksOf(env, device, id), history, can_write: canWrite(device),
   });
 }
@@ -123,6 +131,7 @@ const storyValue = (s, field) => {
     case "when": return s.date_text ? { t: s.date_text } : null;
     case "draft": return !!s.draft;
     case "deleted": return !!(s.deleted_at || s.delete_flagged_by);
+    case "viewers": return !!s.viewers;
     default: return null;
   }
 };
@@ -208,6 +217,12 @@ export async function saveStory(env, device, id, b) {
   if (b.when !== undefined) next.when = cleanWhen(b.when);
   if (b.draft !== undefined) next.draft = !!b.draft;
   if (b.delete !== undefined) next.deleted = !!b.delete;
+  if (b.viewers !== undefined) {
+    // What view-only links show is the admin's call alone (and only on a story that exists, published or not: a draft stays private regardless).
+    if (!device.is_admin) throw new HttpError(403, "Only the admin chooses what view-only links show.");
+    if (!row) throw new HttpError(400, "Make the story first, then choose whether view-only links show it.");
+    next.viewers = !!b.viewers;
+  }
   if (!row && next.title === undefined) throw new HttpError(400, "A story needs a headline");
   const add = cleanLinkList(b.add), remove = cleanLinkList(b.remove);
   if (row) for (const l of [...add, ...remove]) if (l.kind === "story" && l.id === row.id) throw new HttpError(400, "A story can't link to itself");
@@ -221,7 +236,7 @@ export async function saveStory(env, device, id, b) {
       if (field === "title" || field === "body" || field === "draft" || v) changes.push({ field, old: field === "draft" ? true : field === "body" ? "" : null, next: v });
     }
   } else {
-    for (const field of ["title", "body", "when", "draft", "deleted"]) {
+    for (const field of ["title", "body", "when", "draft", "deleted", "viewers"]) {
       const key = field === "when" ? "when" : field;
       if (next[key] === undefined) continue;
       const v = field === "when" ? (next.when ? { t: next.when } : null) : next[key];
@@ -253,7 +268,7 @@ export async function saveStory(env, device, id, b) {
   else await refreshStoryIndex(env, [storyId]);
   // A gallery of this story's photos (story=<id>) is a list other browsers hold: link changes bump the revision in
   // recomputeTextLinks; publishing, hiding as a draft and deleting change who may see it, so they do too.
-  if (changes.some((c) => c.field === "draft" || c.field === "deleted")) await bumpRev(db).run();
+  if (changes.some((c) => c.field === "draft" || c.field === "deleted" || c.field === "viewers")) await bumpRev(db).run();
   const { ver } = await db.prepare("SELECT ver FROM stories WHERE id = ?").bind(storyId).first();
   return { id: storyId, edits, changed: changes.length + linkChanges.length, moved: changes.length > 0, ver };
 }

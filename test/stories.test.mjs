@@ -78,7 +78,7 @@ test("who may write: contributors, trusted browsers and the admin; not read-only
   assert.ok((await make({ title: "by untrusted uploader" }, untrusted)).id);
   await assert.rejects(make({ title: "no" }, lurker), /contributors and trusted/i);
   await assert.rejects(make({ title: "no" }, viewer), /View only/);
-  await assert.rejects(list(viewer), /View only/);
+  assert.deepEqual(await list(viewer), [], "view-only visitors see only what the admin marked for them");
   const { id } = await make({ title: "mine", draft: false }, trusted);
   await assert.rejects(edit(id, { title: "x" }, lurker), /contributors and trusted/i);
 });

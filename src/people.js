@@ -129,7 +129,9 @@ export async function mergePeople(request, env, device) {
   // Their biography goes with them: it becomes the kept person's, or is added to theirs under "From <name>" (an edit after `mark`, so a revert of the merge takes it back).
   if (a.bio?.trim()) {
     const merged = b.bio?.trim() ? `${b.bio.trimEnd()}\n\n## From ${a.name}\n\n${a.bio.trim()}` : a.bio;
-    if (merged.length <= MAX_LEN) await saveBio(env, device, into, { body: merged });
+    if (merged.length <= MAX_LEN) {
+      await saveBio(env, device, into, { body: merged });
+    }
   }
   await env.DB.batch([
     env.DB.prepare("UPDATE people SET hidden = 1, merged_into = ? WHERE id = ?").bind(into, from),

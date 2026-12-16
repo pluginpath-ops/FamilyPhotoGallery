@@ -137,6 +137,11 @@ export async function listEdits(env, device, url) {
   const sp = url.searchParams;
   const where = ["1"], binds = [];
   if (sp.get("device")) { where.push("e.device_id = ?"); binds.push(sp.get("device")); }
+  // One person: the browser named and every browser put together with it (the same sync group), so a person with a phone and a laptop is one list.
+  if (sp.get("person")) {
+    where.push("(e.device_id = ? OR e.device_id IN (SELECT m2.device_id FROM device_sync_members m1 JOIN device_sync_members m2 ON m2.sync_id = m1.sync_id WHERE m1.device_id = ?))");
+    binds.push(sp.get("person"), sp.get("person"));
+  }
   if (sp.get("before")) { where.push("e.id < ?"); binds.push(Number(sp.get("before"))); }
   if (sp.get("status")) { where.push("e.status = ?"); binds.push(sp.get("status")); }
   const { results } = await env.DB.prepare(`
@@ -186,6 +191,37 @@ export async function revertEdit(env, device, id) {
   if (e.field === "file") { await undoReplace(env, e); return json({ ok: true }); }
   if (e.field === "rotation_old") throw new HttpError(409, "That rotation was of an earlier copy of the photo, since replaced");
   await revertEdits(env, [e]);
+  return json({ ok: true });
+}
+
+/**
+ * POST /api/admin/edits/:id/accept — the admin accepts one edit that is waiting for review (an untrusted browser's, shown as provisional):
+ * it counts from now on, without making the browser trusted. Accepting a name on a photo is news for alerts, as in "Trust & accept".
+ */
+export async function acceptEdit(env, device, id) {
+  requireAdmin(device);
+  const e = await env.DB.prepare("SELECT * FROM edits WHERE id = ?").bind(id).first();
+  if (!e) throw new HttpError(404, "No such edit");
+  if (e.status !== "provisional") return json({ ok: true });
+  await env.DB.prepare("UPDATE edits SET status = 'accepted' WHERE id = ?").bind(id).run();
+  const one = [e.entity_id];
+  if (e.entity === "photo") {
+    await recomputePhotos(env, one);
+    if (e.field === "people") {
+      const before = new Set(parseJson(e.old_value, []));
+      const news = parseJson(e.new_value, []).filter((personId) => !before.has(personId));
+      if (news.length) await env.DB.batch(news.map((personId) => photoEvent(env.DB, "tag", { photoId: e.entity_id, personId, deviceId: e.device_id })));
+    }
+  } else if (e.entity === "person") await recomputePeople(env, one);
+  else if (e.entity === "face") { await recomputeFaces(env, one); await bumpFaces(env.DB).run(); }
+  else if (e.entity === "point") await recomputePoints(env, one);
+  else if (e.entity === "relation") await recomputeRelations(env, one);
+  else if (e.entity === "dismissal") await recomputeDismissals(env, one);
+  else if (CIRCLE_ENTITIES.includes(e.entity)) await recomputeCircles(env, e.entity, one);
+  else if (e.entity === "story") await recomputeStories(env, one); // accepting matters: a flag becomes a deletion, a draft's text becomes the story's
+  else if (e.entity === "text_link") await recomputeTextLinks(env, one);
+  else if (e.entity === "file") await recomputeFiles(env, one);
+  else if (e.entity === "file_link") await recomputeFileLinks(env, one);
   return json({ ok: true });
 }
 
@@ -302,7 +338,7 @@ export async function getSettings(env, device) {
   const { results } = await env.DB.prepare("SELECT key, value FROM settings").all();
   // colors: what Appearance starts from, and what "Reset" goes back to.
   const colors = { ...(await colorSettings(env)), default_action: defaultAction(env), default_attention: ROLE_DEFAULTS.attention, default_is_icon: !!colorSetting(env.SITE_COLOR) };
-  return json({ ...Object.fromEntries(results.map((r) => [r.key, r.value])), view_mode: await viewMode(env), upload_mode: await uploadMode(env), upload_exif: await uploadExif(env), warmup: await warmup(env), request_access: await requestAccess(env), files_enabled: await siteSetting(env, "files_enabled", "on"), files_raw_viewers: await siteSetting(env, "files_raw_viewers", "off"), files_max_gb: await siteSetting(env, "files_max_gb", "0"), mid: await midSpec(env), colors });
+  return json({ ...Object.fromEntries(results.map((r) => [r.key, r.value])), view_mode: await viewMode(env), upload_mode: await uploadMode(env), upload_exif: await uploadExif(env), warmup: await warmup(env), request_access: await requestAccess(env), files_enabled: await siteSetting(env, "files_enabled", "on"), files_raw_viewers: await siteSetting(env, "files_raw_viewers", "off"), bios_viewers: await siteSetting(env, "bios_viewers", "off"), files_max_gb: await siteSetting(env, "files_max_gb", "0"), mid: await midSpec(env), colors });
 }
 
 export async function putSettings(request, env, device) {
@@ -326,7 +362,7 @@ export async function putSettings(request, env, device) {
     await env.DB.prepare("INSERT INTO settings (key, value) VALUES ('files_max_gb', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(String(n)).run();
     forgetSetting("files_max_gb");
   }
-  const choices = { view_mode: ["link", "public"], upload_mode: ["allowed", "everyone"], upload_exif: ["ignore", "use"], warmup: ["off", "on"], request_access: ["off", "on"], files_enabled: ["on", "off"], files_raw_viewers: ["off", "on"], mid_edge: MID_EDGES, mid_quality: MID_QUALITIES };
+  const choices = { view_mode: ["link", "public"], upload_mode: ["allowed", "everyone"], upload_exif: ["ignore", "use"], warmup: ["off", "on"], request_access: ["off", "on"], files_enabled: ["on", "off"], files_raw_viewers: ["off", "on"], bios_viewers: ["off", "on"], mid_edge: MID_EDGES, mid_quality: MID_QUALITIES };
   for (const [key, allowed] of Object.entries(choices)) {
     if (b[key] === undefined) continue;
     if (!allowed.includes(b[key])) throw new HttpError(400, `${key} must be ${allowed.join(" or ")}`);

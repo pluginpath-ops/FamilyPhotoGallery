@@ -4,19 +4,30 @@
 // A person's documents are their files (file_links, target 'person'). The reading page is #/people/<id>/about.
 //
 // Who: the same people as stories (requireWriter: uploaders, trusted browsers, the admin; an untrusted uploader's edit is provisional).
-// Members who can't write can read; view-only visitors see nothing until the share-link PR.
+// Members who can't write can read. View-only visitors read a biography only when the admin has turned on the site setting "bios_viewers"
+// (Admin → General, off by default), the person has died or has agreed themself (people.bio_optin, from "this is me"), and no change waits for review:
+// a living person's life isn't ours to publish. (people.bio_viewers, a per-person mark from an earlier version, is no longer used.)
 import { HttpError, json, body, placeholders, parseJson } from "./util.js";
 import { editStatus, checkRate } from "./edits.js";
+import { siteSetting } from "./auth.js";
 import { requireWriter, storyVisibility, planLinks, insertFreshLinks, cleanLinkList, editStmt, recomputeTextLinks } from "./stories.js";
 import { MAX_LEN, firstParagraph } from "../public/js/lib/markdown.js";
 import { refreshBioIndex } from "./edits.js";
 
 const requireMember = (device) => { if (device.viewer) throw new HttpError(403, "View only"); };
 const canWrite = (device) => !device.viewer && (!!device.is_admin || !!device.can_upload || device.status === "trusted");
+/** A biography a view-only visitor may read (SQL over `pe`, a people row). */
+const BIO_PUBLIC = `pe.hidden = 0 AND pe.merged_into IS NULL AND pe.bio IS NOT NULL
+  AND (COALESCE(pe.died_text, '') != '' OR COALESCE(pe.died_from, '') != '' OR pe.bio_optin = 1)
+  AND NOT EXISTS (SELECT 1 FROM edits e WHERE e.entity = 'person' AND e.entity_id = pe.id AND e.field = 'bio' AND e.status = 'provisional')`;
+/** Whether a view-only visitor may read this person's biography (used by the file routes too). */
+/** The admin's master switch: biographies of people who have died or agreed are shown on view-only links. Off until the admin turns it on. */
+export const biosViewersOn = async (env) => (await siteSetting(env, "bios_viewers", "off")) === "on";
+export const bioIsPublic = async (env, id) => (await biosViewersOn(env)) && !!(await env.DB.prepare(`SELECT 1 AS x FROM people pe WHERE pe.id = ? AND ${BIO_PUBLIC}`).bind(id).first());
 const fold = (s) => String(s || "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
 async function loadPerson(env, id) {
-  const p = await env.DB.prepare("SELECT id, name, aliases, bio, bio_ver, hidden, merged_into, born_text, died_text, died_from FROM people WHERE id = ?").bind(id).first();
+  const p = await env.DB.prepare("SELECT id, name, aliases, bio, bio_ver, bio_optin, hidden, merged_into, born_text, died_text, died_from FROM people WHERE id = ?").bind(id).first();
   if (!p || (p.hidden && !p.merged_into)) throw new HttpError(404, "No such person");
   return p;
 }
@@ -43,8 +54,18 @@ async function linksOf(env, device, id) {
  * Life dates are shown only for someone who has died: a living person's birth year isn't ours to publish.
  */
 export async function getAbout(env, device, id) {
-  requireMember(device);
-  const p = await loadPerson(env, id);
+  let p = await loadPerson(env, id);
+  if (device.viewer) {
+    // Nothing tells a view-only visitor whether a biography exists but isn't theirs: it is simply not there.
+    if (p.merged_into) p = await loadPerson(env, p.merged_into);
+    if (!(await bioIsPublic(env, p.id))) throw new HttpError(404, "No such person");
+    const goneV = !!(p.died_text || p.died_from);
+    return json({
+      person: { id: p.id, name: p.name, aliases: p.aliases || "", life: goneV ? [p.born_text, p.died_text].filter(Boolean).join(" – ") || null : null },
+      bio: { body: p.bio || "", ver: 0, updated: null, updated_by: null, provisional: null },
+      links: await linksOf(env, device, p.id), can_write: false,
+    });
+  }
   if (p.merged_into) return json({ merged_into: p.merged_into });
   const { results: edits } = await env.DB.prepare(`SELECT e.created_at, e.author_name, e.status FROM edits e WHERE e.entity = 'person' AND e.entity_id = ? AND e.field = 'bio' ORDER BY e.id DESC LIMIT 5`).bind(id).all();
   const last = edits.find((e) => e.status !== "reverted");
@@ -53,7 +74,22 @@ export async function getAbout(env, device, id) {
     person: { id: p.id, name: p.name, aliases: p.aliases || "", life: gone ? [p.born_text, p.died_text].filter(Boolean).join(" – ") || null : null },
     bio: { body: p.bio || "", ver: p.bio_ver, updated: last?.created_at ?? null, updated_by: last?.author_name ?? null, provisional: last?.status === "provisional" ? last.author_name || "someone" : null },
     links: await linksOf(env, device, id), can_write: canWrite(device),
+    // For the page's own controls: the admin's master switch, whether the person has died (a living person also has to agree), and whether this browser is them.
+    sharing: { living: !gone, optin: !!p.bio_optin, is_me: await isMe(env, device, id), on: await biosViewersOn(env) },
   });
+}
+
+/** Whether this browser's group chose "this is me" for this person (More → You), the only way to agree to a living person's biography being shown. */
+const isMe = async (env, device, id) => !!(await env.DB.prepare("SELECT 1 AS x FROM alert_prefs a JOIN device_sync_members m ON m.sync_id = a.sync_id WHERE m.device_id = ? AND a.me_person_id = ?").bind(device.id, id).first());
+
+/** POST /api/people/:id/bio-optin { on } — the person themself (signed in as "this is me") agrees, or stops agreeing, to their biography being shown on view-only links. */
+export async function setBioOptin(request, env, device, id) {
+  requireMember(device);
+  const b = await body(request);
+  await loadPerson(env, id);
+  if (!(await isMe(env, device, id))) throw new HttpError(403, "Only this person can choose that. Under More → You, “This is me” links a browser to a person.");
+  await env.DB.prepare("UPDATE people SET bio_optin = ? WHERE id = ?").bind(b.on ? 1 : 0, id).run();
+  return json({ ok: true, optin: !!b.on });
 }
 
 /**
@@ -100,14 +136,20 @@ export async function editBio(request, env, device, id) {
   return json(await saveBio(env, device, id, await body(request)));
 }
 
+/** GET /api/bios/ids — who has a biography this browser may read (for the People page's About links): { ids: [person id] }. */
+export async function bioIds(env, device) {
+  if (device.viewer && !(await biosViewersOn(env))) return json({ ids: [] });
+  const { results } = await env.DB.prepare(`SELECT pe.id FROM people pe WHERE ${device.viewer ? BIO_PUBLIC : "pe.hidden = 0 AND pe.bio IS NOT NULL"}`).all();
+  return json({ ids: results.map((r) => r.id) });
+}
+
 /**
  * GET /api/bios?q= — people whose biography has all of these words (at most 12): { people: [{ id, name, snippet }] }. For search.
  */
 export async function searchBios(env, device, url) {
-  requireMember(device);
   const terms = fold(url.searchParams.get("q") || "").split(/[^\p{L}\p{N}]+/u).filter(Boolean).slice(0, 8);
-  if (!terms.length) return json({ people: [] });
+  if (!terms.length || (device.viewer && !(await biosViewersOn(env)))) return json({ people: [] });
   const { results } = await env.DB.prepare(`SELECT pe.id, pe.name, substr(pe.bio, 1, 1500) AS bio FROM people pe
-    WHERE pe.hidden = 0 AND pe.bio IS NOT NULL AND pe.id IN (SELECT rowid FROM bios_fts WHERE bios_fts MATCH ?) ORDER BY pe.name COLLATE NOCASE LIMIT 12`).bind(terms.map((t) => `"${t}"*`).join(" AND ")).all();
+    WHERE ${device.viewer ? BIO_PUBLIC : "pe.hidden = 0 AND pe.bio IS NOT NULL"} AND pe.id IN (SELECT rowid FROM bios_fts WHERE bios_fts MATCH ?) ORDER BY pe.name COLLATE NOCASE LIMIT 12`).bind(terms.map((t) => `"${t}"*`).join(" AND ")).all();
   return json({ people: results.map((r) => ({ id: r.id, name: r.name, snippet: firstParagraph(r.bio, 140) })) });
 }

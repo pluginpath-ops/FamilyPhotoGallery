@@ -59,7 +59,7 @@ async function devicesPage(body) {
     if (confirmText && !(await confirmDialog("Are you sure?", confirmText, "Yes", true))) return;
     try {
       let r = null;
-      if (action === "revert" || action === "trust") r = await untilDone(`/api/admin/devices/${d.id}`, { action }, (r) => r.remaining && toast(`Working… ${r.remaining} left`));
+      if (action === "revert" || action === "trust" || action === "accept") r = await untilDone(`/api/admin/devices/${d.id}`, { action }, (r) => r.remaining && toast(`Working… ${r.remaining} left`));
       else await api(`/api/admin/devices/${d.id}`, { method: "POST", body: { action } });
       // Better copies this browser uploaded that couldn't be taken back (each was replaced again since): say which.
       if (r?.stuck?.length) toast(`Done, except the better ${r.stuck.length === 1 ? "copy" : "copies"} on ${r.stuck.map((id) => `#${id}`).join(", ")} (replaced again since, so they stay as they are)`, { error: true, ms: 10000 });
@@ -121,6 +121,7 @@ async function devicesPage(body) {
   };
   const actions = (d) => [
     d.status !== "trusted" && d.status !== "blocked" ? [d.provisional ? "Trust & accept" : "Trust", () => act(d, "trust")] : null,
+    d.status === "untrusted" && d.provisional ? [`Accept ${d.provisional} edit${d.provisional === 1 ? "" : "s"}`, () => act(d, "accept")] : null,
     d.status === "trusted" && !d.is_admin ? ["Untrust", () => act(d, "untrust")] : null,
     d.edits - d.reverted > 0 ? ["Revert all", () => act(d, "revert", `Revert all ${d.edits - d.reverted} edits by ${who(d)}? Photos they deleted come back.`), true] : null,
     d.id !== me && d.status !== "blocked" ? ["Block", () => act(d, "block", `Block ${who(d)}? It won't be able to see or edit anything, and any view-only links it made stop working.`), true] : null,
@@ -142,7 +143,7 @@ async function devicesPage(body) {
     h("thead", h("tr", h("th", h("span.sr-only", "Select")), ["Who", "Status", "Edits", "Last seen"].map((t) => h("th", t)), h("th", h("span.sr-only", "Actions")))),
     h("tbody", devices.map((d) => h(`tr.${d.status}`,
       h("td.pick", pick(d)),
-      h("td.who", h("div.dev-head", h("strong", d.name || "(no name yet)"), chips(d)), h("small.muted", shortUa(d.ua)), sameNameHint(d)),
+      h("td.who", h("div.dev-head", h("strong", h("a", { href: `#/admin/edits?person=${encodeURIComponent(d.id)}`, title: "Everything they changed, in the Edit log" }, d.name || "(no name yet)")), chips(d)), h("small.muted", shortUa(d.ua)), sameNameHint(d)),
       h("td.status", d.status),
       h("td.num", editsText(d)),
       h("td.seen", timeAgo(d.last_seen)),
@@ -221,9 +222,12 @@ function shortUa(ua = "") {
   return [br, os].filter(Boolean).join(" on ");
 }
 
+/** A name in the Edit log: it opens the log for that person (all their browsers). */
+const whoLink = (e) => h("strong", e.device_id ? h("a", { href: `#/admin/edits?person=${encodeURIComponent(e.device_id)}`, title: "Everything they changed" }, e.author_name || e.device_name || "Someone") : (e.author_name || e.device_name || "Someone"));
+
 async function edits(body) {
   const params = new URLSearchParams(location.hash.split("?")[1] || "");
-  const qs = params.get("device") ? `?device=${params.get("device")}` : "";
+  const qs = params.get("person") ? `?person=${encodeURIComponent(params.get("person"))}` : params.get("device") ? `?device=${params.get("device")}` : "";
   const list = await api(`/api/admin/edits${qs}`);
   const val = (v, field) => {
     try { v = JSON.parse(v); } catch {}
@@ -293,22 +297,26 @@ async function edits(body) {
   const saveHead = (e, i) => {
     if (!savedTogether(e) || list[i - 1]?.batch === e.batch) return null;
     const all = list.filter((x) => x.batch === e.batch), live = all.filter((x) => x.status !== "reverted").length;
-    return h("li.save-head", h("div", h("strong", e.author_name || e.device_name || "Someone"), ` saved ${all.length} family change${all.length === 1 ? "" : "s"} together`),
+    return h("li.save-head", h("div", whoLink(e), ` saved ${all.length} family change${all.length === 1 ? "" : "s"} together`),
       live ? h("button", { onclick: async () => {
         try { await untilDone("/api/admin/family/import/undo", { batch: e.batch }); toast("Undone"); edits(body); } catch (err) { toast(err.message, { error: true }); }
       } }, live === all.length ? "Undo this save" : `Undo the other ${live}`) : null);
   };
   clear(body,
-    qs ? h("p", "Showing one browser's edits. ", h("a", { href: "#/admin/edits" }, "Show everyone")) : null,
+    qs ? h("p", params.get("person") ? `Showing ${list[0]?.author_name || list[0]?.device_name || "one person"}'s edits, from all their browsers. ` : "Showing one browser's edits. ", h("a", { href: "#/admin/edits" }, "Show everyone")) : null,
     list.length ? h("ul.edit-log", list.flatMap((e, i) => [saveHead(e, i), h(`li.${e.status}${savedTogether(e) ? ".in-save" : ""}`,
       e.thumb_key ? h("a", { href: `#/?photo=${e.photo_id}` }, h("img", { src: `/img/${e.thumb_key}`, alt: "", loading: "lazy" })) : h("span.ph", "👤"),
       h("div",
-        h("strong", e.author_name || e.device_name || "Someone"), ...(e.entity === "relation" ? relationText(e) : /^circle/.test(e.entity) ? circleText(e) : e.entity === "dismissal" ? dismissalText(e) : e.entity === "file_link" ? fileLinkText(e) : e.entity === "text_link" ? textLinkText(e) : e.entity === "person" && e.field === "create" ? [` added “${val(e.new_value, e.field)}” as a person`] : e.entity === "person" && e.field === "merged" ? mergeText(e) : [e.entity === "point" ? ` changed where ${e.person_name || "someone"} is: ` : ` changed ${e.entity === "person" ? `person “${e.person_name}” ` : e.entity === "face" ? "a face" : ""}${e.entity === "face" ? "" : e.field}: `,
+        whoLink(e), ...(e.entity === "relation" ? relationText(e) : /^circle/.test(e.entity) ? circleText(e) : e.entity === "dismissal" ? dismissalText(e) : e.entity === "file_link" ? fileLinkText(e) : e.entity === "text_link" ? textLinkText(e) : e.entity === "person" && e.field === "create" ? [` added “${val(e.new_value, e.field)}” as a person`] : e.entity === "person" && e.field === "merged" ? mergeText(e) : [e.entity === "point" ? ` changed where ${e.person_name || "someone"} is: ` : ` changed ${e.entity === "person" ? `person “${e.person_name}” ` : e.entity === "face" ? "a face" : ""}${e.entity === "face" ? "" : e.field}: `,
         h("span.old", val(e.old_value, e.field)), " → ", h("span.new", val(e.new_value, e.field))]),
         h("br"), h("small", `${timeAgo(e.created_at)} · ${e.status}`)),
-      e.status !== "reverted" ? h("button", {
-        onclick: async () => { try { await api(`/api/admin/edits/${e.id}/revert`, { method: "POST" }); toast("Reverted"); edits(body); } catch (err) { toast(err.message, { error: true }); } },
-      }, "Revert") : null)])) : h("p.muted", "No edits yet."));
+      h("span.edit-actions",
+        e.status === "provisional" ? h("button", {
+          onclick: async () => { try { await api(`/api/admin/edits/${e.id}/accept`, { method: "POST" }); toast("Accepted"); edits(body); } catch (err) { toast(err.message, { error: true }); } },
+        }, "Accept") : null,
+        e.status !== "reverted" ? h("button", {
+          onclick: async () => { try { await api(`/api/admin/edits/${e.id}/revert`, { method: "POST" }); toast("Reverted"); edits(body); } catch (err) { toast(err.message, { error: true }); } },
+        }, "Revert") : null))])) : h("p.muted", "No edits yet."));
 }
 
 async function sharing(body) {
@@ -426,6 +434,9 @@ async function settings(body, row) {
       settingRow({ name: "File attachments", hint: "PDFs, scans, documents and RAW files kept with stories. Only people who can upload can add them.",
         more: "Files are stored with the photos, so they count toward storage (about $0.02 per GB a month after the free 10 GB). An untrusted browser's files wait for your OK. Turning this off stops new files; the ones already here stay.",
         control: onOff("files_enabled") }),
+      settingRow({ name: "Biographies for view-only visitors", hint: "Off: only people who sign in can read biographies.",
+        more: "On: a biography is shown on view-only links and a public site for anyone who has died, and for a living person only once they have agreed (they choose who they are under More → You, then “Make my bio public” on their page). Dates of someone living are never shown. A biography with a change waiting for review is not shown. Stories and files are chosen one by one.",
+        control: onOff("bios_viewers") }),
       settingRow({ name: "RAW downloads for view-only visitors", hint: "Off: only people who sign in can download a photo's RAW file.",
         more: "A RAW file is a big working file, not a keepsake, so view-only links and a public site don't offer it unless you turn this on.",
         control: onOff("files_raw_viewers") }),

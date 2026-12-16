@@ -117,14 +117,11 @@ async function filters(env, device, sp) {
   // near=<id>: uploaded around the same time as that photo (ids are in upload order).
   if (sp.get("near")) { const n = Number(sp.get("near")) || 0; where.push("p.id BETWEEN ? AND ?"); binds.push(n - NEAR_RANGE, n + NEAR_RANGE); }
   if (sp.get("album")) { where.push("p.id IN (SELECT photo_id FROM album_photos WHERE album_id = ?)"); binds.push(Number(sp.get("album"))); }
-  // story=<id>: the photos a story links to (only for members, and only a story this browser may read: a draft is its author's).
+  // story=<id>: the photos a story links to, only for a story this browser may read (a draft is its author's; a view-only visitor's are the ones marked for them).
   if (sp.get("story")) {
-    if (device.viewer) where.push("0");
-    else {
-      const vis = storyVisibility(device);
-      where.push(`p.id IN (SELECT l.target_id FROM text_links l JOIN stories s ON s.id = l.src_id WHERE l.src_kind = 'story' AND l.src_id = ? AND l.target_kind = 'photo' AND l.live = 1 AND ${vis.sql})`);
-      binds.push(Number(sp.get("story")) || 0, ...vis.binds);
-    }
+    const vis = storyVisibility(device);
+    where.push(`p.id IN (SELECT l.target_id FROM text_links l JOIN stories s ON s.id = l.src_id WHERE l.src_kind = 'story' AND l.src_id = ? AND l.target_kind = 'photo' AND l.live = 1 AND ${vis.sql})`);
+    binds.push(Number(sp.get("story")) || 0, ...vis.binds);
   }
   // has=raw: photos with a RAW file kept beside them (view-only visitors only when the admin lets them have RAWs).
   if (sp.get("has") === "raw") {
@@ -383,9 +380,9 @@ export async function getPhoto(env, device, id) {
   add("dupes", device.viewer ? null : lookalikesStatement(db, id));
   add("sizes", db.prepare("SELECT key, bytes FROM file_sizes WHERE key IN (?, ?)").bind(p.display_key, p.mid_key || p.display_key));
   add("albums", db.prepare("SELECT a.id, a.name FROM album_photos ap JOIN albums a ON a.id = ap.album_id WHERE ap.photo_id = ? ORDER BY a.name COLLATE NOCASE").bind(id));
-  // The stories this photo is in (members only; the same visibility as the Stories list).
+  // The stories this photo is in (the same visibility as the Stories list: a view-only visitor sees only those marked for them).
   const vis = storyVisibility(device);
-  add("stories", device.viewer ? null : db.prepare(`SELECT s.id, s.title, s.draft FROM text_links l JOIN stories s ON s.id = l.src_id
+  add("stories", db.prepare(`SELECT s.id, s.title, s.draft FROM text_links l JOIN stories s ON s.id = l.src_id
       WHERE l.src_kind = 'story' AND l.target_kind = 'photo' AND l.target_id = ? AND l.live = 1 AND ${vis.sql} ORDER BY s.title COLLATE NOCASE`).bind(id, ...vis.binds));
   // The RAW file kept beside this photo, if any (a view-only visitor sees it only when the admin allows RAW downloads).
   const fvis = fileVisibility(device);

@@ -5,7 +5,7 @@ import { cachedRow } from "./util.js";
 const FLAGGED_MS = 300_000; // photos has no index on the deletion flag, so the count is kept (edits.js clears it whenever a photo is edited)
 
 /** Admin tabs in order of urgency: someone locked out, then someone whose edits are provisional, then people asking to be linked to a person (the same Access requests page), then photos hidden from nobody yet. */
-export const NUDGE_TABS = { access: "access", untrusted: "devices", links: "access", flagged: "tools" };
+export const NUDGE_TABS = { access: "access", untrusted: "devices", links: "access", review: "devices", flagged: "tools" };
 
 /** Counts of what needs the admin, the sum, and the tab holding the most urgent item (null when nothing waits). */
 export async function adminWaiting(env) {
@@ -14,16 +14,18 @@ export async function adminWaiting(env) {
         (SELECT COUNT(*) FROM devices WHERE status = 'requested') AS access,
         (SELECT COUNT(*) FROM devices WHERE status = 'untrusted') AS untrusted,
         (SELECT COUNT(*) FROM alert_me_requests r JOIN people p ON p.id = r.person_id AND p.hidden = 0) AS links,
+        (SELECT COUNT(*) FROM devices d WHERE EXISTS (SELECT 1 FROM edits e WHERE e.device_id = d.id AND e.status = 'provisional')
+           AND NOT (d.status = 'untrusted' AND (SELECT value FROM settings WHERE key = 'trust_mode') = 'manual')) AS review,
         (SELECT value FROM settings WHERE key = 'trust_mode') AS mode`).first(),
     cachedRow(env, "flagged", FLAGGED_MS, async () =>
       String((await env.DB.prepare("SELECT COUNT(*) AS n FROM photos WHERE delete_flagged_by IS NOT NULL AND deleted_at IS NULL").first()).n)).then((r) => Number(r.value) || 0),
   ]);
-  return summarize({ access: row.access, untrusted: row.mode === "manual" ? row.untrusted : 0, links: row.links, flagged });
+  return summarize({ access: row.access, untrusted: row.mode === "manual" ? row.untrusted : 0, links: row.links, review: row.review, flagged });
 }
 
-/** { access, untrusted, links, flagged, total, tab } from the four counts. Also used by the tests. */
-export function summarize({ access = 0, untrusted = 0, links = 0, flagged = 0 }) {
-  const total = access + untrusted + links + flagged;
-  const first = access ? "access" : untrusted ? "untrusted" : links ? "links" : flagged ? "flagged" : null;
-  return { access, untrusted, links, flagged, total, tab: first ? NUDGE_TABS[first] : null };
+/** { access, untrusted, links, review, flagged, total, tab } from the counts. `review`: browsers (not already counted as waiting for trust) with edits waiting for the admin to accept. Also used by the tests. */
+export function summarize({ access = 0, untrusted = 0, links = 0, review = 0, flagged = 0 }) {
+  const total = access + untrusted + links + review + flagged;
+  const first = access ? "access" : untrusted ? "untrusted" : links ? "links" : review ? "review" : flagged ? "flagged" : null;
+  return { access, untrusted, links, review, flagged, total, tab: first ? NUDGE_TABS[first] : null };
 }

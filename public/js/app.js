@@ -165,7 +165,7 @@ function renderShell() {
     // Stories match by their words too (asked of the server, so a little later than the rest).
     clearTimeout(storyTimer);
     const mine = ++storySeq;
-    if (q.length >= 2 && !state.me.viewer) storyTimer = setTimeout(() => api(`/api/stories?q=${encodeURIComponent(q)}`).then((r) => {
+    if (q.length >= 2) storyTimer = setTimeout(() => api(`/api/stories?q=${encodeURIComponent(q)}`).then((r) => {
       if (mine !== storySeq || searchInput.value.trim().toLowerCase() !== q) return;
       for (const s of r.stories.slice(0, 3)) suggest.append(h("li", { onmousedown: (e) => { e.preventDefault(); searchInput.value = ""; suggest.hidden = true; location.hash = `#/story/${s.id}`; } }, h("small", "Story"), s.title));
       suggest.hidden = !suggest.children.length;
@@ -303,6 +303,7 @@ const isAskedView = (params) => !!(params.get("needs") || params.get("asked"));
 const storyTitles = new Map(); // story id -> headline, for the story= filter chip
 let foundBios = { q: "", list: [] }; // people whose biography matches the search, for the matches row
 let foundStories = { q: "", list: [] }; // the stories matching the current search words
+const bioShown = new Map(); // person id -> whether a view-only visitor can read their biography
 let aboutBox = null; // an album's About story, above its photos
 let matchesBox = null; // the Stories, Albums, and People found by a search, above the photos
 function renderChips(params) {
@@ -335,9 +336,15 @@ function renderChips(params) {
     if (state.people.some((p) => p.id === one.id)) renderChips(route().params); else setParams({ person: null, pmode: null });
   } }, "Edit person"));
   if (one) chips.push(h("a.fchip.add-chip", { href: `#/people/${one.id}/about`, title: `What's written about ${one.name}` }, "About"));
+  // A view-only visitor is told only if there is something for them to read: ask once per person, and show the link if there is.
+  if (persons.length === 1 && state.me.viewer) {
+    const pid = Number(persons[0]);
+    if (!bioShown.has(pid)) api(`/api/people/${pid}/about`).then(() => true, () => false).then((ok) => { bioShown.set(pid, ok); if (ok && route().params.getAll("person").length === 1) renderChips(route().params); });
+    else if (bioShown.get(pid)) chips.push(h("a.fchip.add-chip", { href: `#/people/${pid}/about` }, "About"));
+  }
   for (const g of params.getAll("group")) chip(groupName(g), "group", g, "people");
   if (aboutBox) {
-    const id = state.me.viewer ? "" : params.get("album") || "";
+    const id = params.get("album") || "";
     if (aboutBox.dataset.album !== id) {
       aboutBox.dataset.album = id; aboutBox.hidden = true; clear(aboutBox);
       if (id) later.albumAbout().then((m) => m.fillAlbumAbout(aboutBox, Number(id)));
@@ -401,7 +408,7 @@ function renderMatches(params) {
   if (!matchesBox) return;
   const q = (params.get("q") || "").trim();
   let stories = [];
-  if (q.length >= 2 && !state.me.viewer) {
+  if (q.length >= 2) {
     if (foundStories.q !== q) {
       foundStories = { q, list: [] };
       api(`/api/stories?q=${encodeURIComponent(q)}`).then((r) => { foundStories = { q, list: r.stories }; if ((route().params.get("q") || "").trim() === q) renderMatches(route().params); }, () => {});
@@ -417,7 +424,7 @@ function renderMatches(params) {
     ...stories.slice(0, 6).map((s) => ["Story", s.title, `#/story/${s.id}`]),
     ...state.collections.albums.filter((a) => a.name.toLowerCase().includes(low)).slice(0, 6).map((a) => ["Album", a.name, `#/?album=${a.id}`]),
     ...matchPeople(low).slice(0, 6).map((p) => ["Person", p.name, `#/?person=${p.id}`]),
-    ...(q.length >= 2 && !state.me.viewer ? foundBios.list.filter((b) => foundBios.q === q && !matchPeople(low).slice(0, 6).some((p) => p.id === b.id)).slice(0, 4).map((b) => ["Biography", b.name, `#/people/${b.id}/about`]) : [])];
+    ...(q.length >= 2 ? foundBios.list.filter((b) => foundBios.q === q && !matchPeople(low).slice(0, 6).some((p) => p.id === b.id)).slice(0, 4).map((b) => ["Biography", b.name, `#/people/${b.id}/about`]) : [])];
   clear(matchesBox, found.length ? [h("h2.matches-title", "Stories, Albums, and People"),
     h("div.matches-row", found.map(([kind, label, href]) => h("a.chip.match", { href }, h("small", kind), label)))] : []);
   matchesBox.hidden = !found.length;
@@ -822,14 +829,14 @@ function onRoute() {
     // Map and Family view are one page that moves between them itself.
     const familyView = (p) => p === "/people/map" || p === "/people/family";
     if (path !== lastPath && !(familyView(path) && familyView(lastPath)) || path.startsWith("/admin")) {
-      if (state.me.viewer && !path.startsWith("/people") && path !== "/albums" && !emailLinkRoute(path)) { location.replace("#/"); return; }
+      if (state.me.viewer && !path.startsWith("/people") && path !== "/albums" && path !== "/stories" && !/^\/story\/\d+$/.test(path) && !emailLinkRoute(path)) { location.replace("#/"); return; }
       pageToken++;
       const more = (tab) => openPage(view, later.more, (m) => m.renderMore(view, tab));
       if (path === "/people") openPage(view, later.people, (m) => m.renderPeoplePage(view));
       else if (familyView(path)) openPage(view, later.family, (m) => m.renderFamilyPage(view));
       else if (path === "/albums") renderAlbumsPage(view);
       else if (/^\/people\/\d+\/about(\/edit)?$/.test(path)) {
-        if (state.me.viewer) { location.replace("#/people"); return; } // a biography is for people who signed in
+        if (state.me.viewer && path.endsWith("/edit")) { location.replace(path.replace(/\/edit$/, "").replace(/^/, "#")); return; } // reading only
         openPage(view, later.about, (m) => (path.endsWith("/edit") ? m.renderBioEditor : m.renderAboutPage)(view, Number(path.split("/")[2])));
       }
       else if (path === "/stories") openPage(view, later.stories, (m) => m.renderStoriesPage(view));
