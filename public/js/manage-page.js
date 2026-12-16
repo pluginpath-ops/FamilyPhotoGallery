@@ -9,7 +9,7 @@ import { phoneCopiesCard } from "./midcopies.js";
 import { renderRequests } from "./requests.js";
 import { recheckAll, recheckCount, onScanProgress, isScanning } from "./faces.js";
 import { drawHub } from "./hub.js";
-import { MANAGE_TITLES, manageRoute, canManage, canFix, TRUSTED_NOTE } from "./lib/manage-tabs.js";
+import { MANAGE_TITLES, manageRoute, canManage, canFix, TRUSTED_ONLY } from "./lib/manage-tabs.js";
 import { rowsCard, statusRow, statusChip } from "./lib/rows.js";
 import { checkAll, onCheckProgress, isChecking, closeness, reasons, BACKFILL_SOURCES, backfillSource, setBackfillSource } from "./dupes.js";
 
@@ -35,7 +35,7 @@ async function tools(body, row) {
   const fix = canFix(state.me); // changing or replacing photos that are already there needs a trusted browser (the server checks too)
   const [dupes, copies, faces, facets, deleted] = await Promise.allSettled([api("/api/dupes"), fix ? api("/api/mid/todo?after=1e15") : Promise.reject(new Error("trusted only")), recheckCount(), api("/api/facets", { quiet: true }), fix ? api("/api/photos?trash=1&sort=added") : Promise.reject(new Error("trusted only"))]);
   const failed = (r) => r.status === "rejected" ? ["Couldn't check", "neutral"] : null;
-  const untrusted = ["Trusted browsers only", "neutral"];
+  const untrusted = [TRUSTED_ONLY, "neutral"];
 
   const d = dupes.value;
   const dupesRow = statusRow({ key: "dupes", name: "Duplicates", hint: "Photos that look alike: keep both, or delete one.",
@@ -49,7 +49,7 @@ async function tools(body, row) {
   const t = copies.value;
   const have = t ? t.total - t.missing - t.outdated : 0;
   const copiesRow = statusRow({ key: "copies", name: "Phone-size copies",
-    hint: t ? [`${t.spec.edge} px at quality ${t.spec.quality}. `, state.me.is_admin ? h("a", { href: "#/manage/copies" }, "Try other settings") : null, fix ? null : TRUSTED_NOTE] : "The smaller copy the viewer shows first.",
+    hint: t ? [`${t.spec.edge} px at quality ${t.spec.quality}. `, state.me.is_admin ? h("a", { href: "#/manage/copies" }, "Try other settings") : null] : "The smaller copy the viewer shows first.",
     status: !fix ? untrusted : failed(copies) || (t.missing || t.outdated ? [`${have} of ${t.total} done`, "attention"] : [`${t.total} of ${t.total} done`, "success"]),
     actions: fix && t && (t.missing || t.outdated) ? [go("copies", "Make copies")] : [] });
 
@@ -70,7 +70,7 @@ async function tools(body, row) {
   };
   const off = onScanProgress((sc) => { if (!start.isConnected) return off(); redraw(sc); }); // the page was left: stop listening
   if (faces.status === "rejected") clear(facesStatus, statusChipFor(["Couldn't check", "neutral"]));
-  else if (!fix) clear(facesStatus, statusChipFor(untrusted), " ", TRUSTED_NOTE);
+  else if (!fix) clear(facesStatus, statusChipFor(untrusted));
   else redraw({ running: isScanning(), done: 0, total: n });
 
   const exportRow = statusRow({ key: "export", name: "Export all metadata", hint: "Every photo's details, not the image files.",
