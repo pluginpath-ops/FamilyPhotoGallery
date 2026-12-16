@@ -1,7 +1,7 @@
 // Admin: devices, the edit log, trust and revert, trash, settings, search index.
 import { HttpError, json, body, placeholders, parseJson } from "./util.js";
 import { photoEvent } from "./alertevents.js";
-import { requireAdmin, forgetSetting, siteSetting, viewMode, uploadMode, uploadExif, warmup, requestAccess, midSpec, MID_EDGES, MID_QUALITIES } from "./auth.js";
+import { requireAdmin, UPLOADS_STOPPED, forgetSetting, siteSetting, viewMode, uploadMode, uploadExif, warmup, requestAccess, midSpec, MID_EDGES, MID_QUALITIES } from "./auth.js";
 import { recomputePhotos, recomputePeople, applyPhotoEdits, ftsStatements, bumpRev, FIELDS } from "./edits.js";
 import { recomputeFaces, bumpFaces } from "./faces.js";
 import { recomputePoints } from "./points.js";
@@ -26,7 +26,15 @@ export async function listDevices(env, device) {
       (SELECT COUNT(*) FROM photos p WHERE p.uploaded_by = d.id) AS uploads
     FROM devices d LEFT JOIN device_sync_members m ON m.device_id = d.id LEFT JOIN device_syncs s ON s.id = m.sync_id
     WHERE d.status NOT IN ('requested', 'denied') ORDER BY d.last_seen DESC`).all();
-  return json({ devices: results, me: device.id });
+  // What each browser can do now, as the server decides it (see loadDevice): "Stop uploads" wins; otherwise a browser may upload when allowed,
+  // when the site lets everyone signed in, or when warm-up is on and it is trusted.
+  const [mode, warm] = await Promise.all([uploadMode(env), warmup(env)]);
+  const devices = results.map((d) => {
+    const stopped = d.can_upload === UPLOADS_STOPPED;
+    const can = !stopped && !!(d.can_upload || d.is_admin || mode === "everyone" || (warm === "on" && d.status === "trusted"));
+    return { ...d, can_upload: can ? 1 : 0, uploads_stopped: stopped ? 1 : 0 };
+  });
+  return json({ devices, me: device.id });
 }
 
 /**
@@ -110,7 +118,7 @@ export async function deviceAction(request, env, device, id) {
     case "block": await set("status = 'blocked'"); await revokeDeviceShares(env, id).run(); break;
     case "unblock": await set("status = 'untrusted'"); break;
     case "allow_upload": await set("can_upload = 1"); break;
-    case "deny_upload": await set("can_upload = 0"); break;
+    case "deny_upload": await set("can_upload = ?", UPLOADS_STOPPED); break;
     case "make_admin": await set("is_admin = 1, can_upload = 1, status = 'trusted'"); break;
     case "remove_admin": await set("is_admin = 0"); break;
     case "revert": return json(await processDeviceEdits(env, id, "revert"));

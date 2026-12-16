@@ -104,7 +104,7 @@ async function devicesPage(body) {
     together.disabled = picked.size < 2;
   } }) : null;
   const chips = (d) => [d.id === me ? h("span.tag", "this browser") : null, d.is_admin ? h("span.tag", "admin") : null,
-    d.can_upload && !d.is_admin ? h("span.tag", "uploader") : null,
+    d.uploads_stopped ? h("span.tag", { title: "The admin stopped uploads from this browser" }, "uploads stopped") : d.can_upload && !d.is_admin ? h("span.tag", "uploader") : null,
     d.sync_id ? h("span.tag.sync", { title: d.sync_forced ? "Put together by the admin; they can leave" : "Together with the same letter (a code, or the admin)" }, `together ${letters.get(d.sync_id)}${d.sync_forced ? " · by admin" : ""}`) : null].filter(Boolean);
   // In the table: "4 (1 provisional) · 2 uploads". The count opens this browser's edits in the Edit log.
   const editsText = (d) => [h("a", { href: `#/admin/edits?device=${d.id}` }, `${d.edits}`),
@@ -395,7 +395,7 @@ async function settings(body, row) {
         more: "Need my OK: a new browser's edits are provisional (they show, marked as waiting) until you trust it on Browsers & devices.",
         control: choice("trust_mode", [["auto", "Trusted straight away", "Trusted"], ["manual", "Need my OK"]], (v) => { state.me.trust_mode = v; }) }),
       settingRow({ name: "Who can upload", hint: "Admins always can. Uploaders can also rotate photos and find faces.",
-        more: "Browsers I allow: those you turn on with Allow uploads on Browsers & devices. Everyone signed in: every browser that signs in with the family password.",
+        more: "Browsers I allow: those you turn on with Allow uploads on Browsers & devices. Everyone signed in: every browser that signs in with the family password, except any you have stopped with Stop uploads.",
         control: choice("upload_mode", [["allowed", "Browsers I allow"], ["everyone", "Everyone signed in", "Everyone"]]) }),
       settingRow({ name: "Camera date and place", hint: "Ignore them for scanned prints: they describe the scan, not the photo.",
         more: "Use them, for photos taken on a camera or phone: each new upload gets the date it was taken and its GPS position, plus the city, state and country if Lightroom looked them up. They show up as normal, editable info (and in the photo's history). The stored file still has all camera metadata removed.",
