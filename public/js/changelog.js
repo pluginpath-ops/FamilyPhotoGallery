@@ -2,6 +2,16 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 54, date: "2026-12-16", title: "Stories",
+    items: [
+      "The Albums tab is now the Library, with Albums and Stories side by side. A story is a family anecdote: a headline, some text, and optional links to photos and people. It doesn't need any photos, and you can add them later.",
+      "The text can have headings, bold, italic, lists and quotes. A preview shows beside it (or under a Preview button on a phone).",
+      "New stories are drafts that only you see until you press Publish. Contributors and trusted browsers can write and edit stories; everyone else can read them.",
+      "If two people edit the same story at once, the later save is held back with a choice, so nobody's words are overwritten by accident.",
+      "Everything about a story is in the Edit log, so it can be undone, and a story from a browser that isn't trusted yet waits for the admin to accept it.",
+    ],
+  },
+  {
     id: 53, date: "2026-12-16", title: "Contributors can merge people, and see their own edits",
     items: [
       "Trusted contributors (browsers that can upload and are trusted) can now merge two people who are really one, from People → Possible duplicates or Edit → Merge into…. Before, only the admin could.",

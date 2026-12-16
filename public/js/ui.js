@@ -245,7 +245,15 @@ export function chipInput({ values, suggest, onAdd, onRemove, placeholder, provi
     else if (e.key === "Escape") { close(); e.stopPropagation(); }
   });
   render();
-  return h("div.chip-input", chips, list);
+  const el = h("div.chip-input", chips, list);
+  // For a page that changes `values` (the same array, in place) while someone is typing here: draw the chips again without
+  // losing the typed text, the caret or the focus (clear() takes the input out of the page, which would blur it).
+  el.refresh = () => {
+    const had = document.activeElement === input, a = input.selectionStart, b = input.selectionEnd;
+    render();
+    if (had) { input.focus(); try { input.setSelectionRange(a, b); } catch { /* not a text input */ } }
+  };
+  return el;
 }
 
 export function timeAgo(iso) {

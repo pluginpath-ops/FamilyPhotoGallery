@@ -12,6 +12,7 @@ import * as faces from "./faces.js";
 import * as points from "./points.js";
 import * as family from "./family.js";
 import * as circles from "./circles.js";
+import * as stories from "./stories.js";
 import * as dupes from "./dupes.js";
 import * as coll from "./collections.js";
 import * as share from "./share.js";
@@ -116,6 +117,10 @@ const routes = [
   ["POST", /^\/api\/albums\/(\d+)$/, ({ request, env, device }, id) => coll.editAlbum(request, env, device, Number(id))],
   ["POST", /^\/api\/albums\/(\d+)\/delete$/, ({ env, device }, id) => coll.deleteAlbum(env, device, Number(id))],
   ["POST", /^\/api\/albums\/(\d+)\/photos$/, ({ request, env, device }, id) => coll.albumPhotos(request, env, device, Number(id))],
+  ["GET", /^\/api\/stories$/, ({ env, device, url }) => stories.listStories(env, device, url)],
+  ["POST", /^\/api\/stories$/, ({ request, env, device }) => stories.createStory(request, env, device)],
+  ["GET", /^\/api\/stories\/(\d+)$/, ({ env, device }, id) => stories.getStory(env, device, Number(id))],
+  ["POST", /^\/api\/stories\/(\d+)$/, ({ request, env, device }, id) => stories.editStory(request, env, device, Number(id))],
   ["POST", /^\/api\/groups$/, ({ request, env, device }) => coll.createGroup(request, env, device)],
   ["POST", /^\/api\/groups\/(\d+)$/, ({ request, env, device }, id) => coll.editGroup(request, env, device, Number(id))],
   ["POST", /^\/api\/groups\/(\d+)\/delete$/, ({ env, device }, id) => coll.deleteGroup(env, device, Number(id))],
