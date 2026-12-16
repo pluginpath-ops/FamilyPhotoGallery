@@ -69,12 +69,12 @@ test("who may read and write: members read, contributors and trusted browsers wr
   await assert.rejects(write(a, { body: "x".repeat(100001) }), /up to 100,000/);
 });
 
-test("the life dates show only for someone who has died", async () => {
+test("members see the dates as written (\"1950 –\" for someone living); a view-only visitor sees them only for someone who has died (share-visibility.test.mjs)", async () => {
   const { db, person, about } = site();
   const living = person("Liv"), gone = person("Gone");
   db.raw.prepare("UPDATE people SET born_text = '1950', born_from = 1950, born_to = 1950 WHERE id = ?").run(living);
   db.raw.prepare("UPDATE people SET born_text = '1901', born_from = 1901, born_to = 1901, died_text = '1980', died_from = 1980, died_to = 1980 WHERE id = ?").run(gone);
-  assert.equal((await about(living)).person.life, null);
+  assert.equal((await about(living)).person.life, "1950 –");
   assert.equal((await about(gone)).person.life, "1901 – 1980");
 });
 

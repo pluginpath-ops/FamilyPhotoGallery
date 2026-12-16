@@ -2,6 +2,14 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 61, date: "2026-12-17", title: "A person's page shows who they are",
+    items: [
+      "A person's About page now starts with their round picture, their name and nicknames, their dates, and links to their photos and to the family tree.",
+      "Edit biodata opens the same box as Edit on the People page (name, dates, sex, family, picture), without leaving the page. The other button now says Edit About.",
+      "Members see the dates of someone living; people with a view-only link still see them only for someone who has died.",
+    ],
+  },
+  {
     id: 60, date: "2026-12-16", title: "Stories and biographies on view-only links",
     items: [
       "The admin can now choose, one by one, which stories and files people with a view-only link can read. Nothing is shown until you turn on Show on view-only links.",
