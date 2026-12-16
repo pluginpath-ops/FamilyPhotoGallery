@@ -33,7 +33,7 @@ export const LEADS = {
   "alerts-me": "What you hear about by email, and who you follow.",
   "devices-me": "Your own browsers: put them together so they count as one person.",
   share: "Let someone look at the photos without the family password.",
-  manage: "Looking after the library. Anyone who can upload can do these.",
+  manage: "Looking after the library. Some tools need a trusted browser or the admin.",
   elevate: "Enter the admin password to make this browser an admin.",
   devices: "Every browser that has signed in: trust, uploads, and undoing what one did.",
   access: "People without the password who asked to be let in.",

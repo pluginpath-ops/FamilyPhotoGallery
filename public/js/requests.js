@@ -3,7 +3,8 @@
 // where a better copy can be uploaded over the top of the photo (same photo, same details, new picture).
 import { api, state, imgUrl } from "./api.js";
 import { h, clear, toast, dialog, timeAgo, fmtBytes, icon, moreRow } from "./ui.js";
-import { canFix, TRUSTED_NOTE } from "./lib/manage-tabs.js";
+import { canFix, TRUSTED_ONLY } from "./lib/manage-tabs.js";
+import { statusChip } from "./lib/rows.js";
 
 export const KINDS = {
   better: { icon: "photos", label: "A better copy", short: "Better copy", hint: "Re-scan or re-edit it: blurry, faded, too dark, crooked or cut off." },
@@ -121,7 +122,7 @@ export async function renderRequests(body) {
           h("span", icon(KINDS[r.kind].icon), KINDS[r.kind].short, h("small.muted", ` · ${r.author_name || "someone"}, ${timeAgo(r.created_at)}`),
             r.state !== "open" ? h("small.muted", ` · ${r.state}${r.state_by ? ` by ${r.state_by}` : ""}${r.state_at ? ` ${timeAgo(r.state_at)}` : ""}`) : null),
           r.note ? h("q", r.note) : null))),
-        where === "done" ? null : !canFix(state.me) ? h("p.muted", TRUSTED_NOTE) : h("div.row-buttons",
+        where === "done" ? null : !canFix(state.me) ? h("p", statusChip(TRUSTED_ONLY)) : h("div.row-buttons",
           h(`button${wants("better") ? ".primary" : ""}`, { type: "button", onclick: async () => {
             if (await replaceFlow(p, { onStatus: (s) => (status.textContent = `${s}…`) })) reload();
             else status.textContent = "";

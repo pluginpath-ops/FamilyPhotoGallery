@@ -19,8 +19,8 @@ export const canManage = (me) => !!me && !me.viewer && !!(me.is_admin || me.can_
  * requireTrustedUploader (src/auth.js).
  */
 export const canFix = (me) => !!me && !me.viewer && !!(me.is_admin || (me.can_upload && me.status === "trusted"));
-/** The line shown in place of a button an untrusted uploader may not use. */
-export const TRUSTED_NOTE = "A trusted browser or the admin does this.";
+/** What an untrusted uploader sees in place of a button it may not use: one short grey status, the same wording on every row. */
+export const TRUSTED_ONLY = "Trusted browsers only";
 
 /**
  * Where a Manage address goes. `name` is the path after #/manage/ ("", "dupes"), `open` the ?open= value.
