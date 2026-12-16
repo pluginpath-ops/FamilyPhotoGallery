@@ -254,7 +254,7 @@ async function edits(body) {
   };
   const textLinkText = (e) => {
     const what = { photo: "a photo", person: "a person", album: "an album", story: "a story", file: "a file" }[e.link_kind] || "something";
-    return [linkedOn(e) ? ` linked ${what} to ` : ` took ${what} off `, e.story_title ? h("span.new", `the story “${e.story_title}”`) : "a story or biography"];
+    return [linkedOn(e) ? ` linked ${what} to ` : ` took ${what} off `, e.bio_person ? h("span.new", `${e.bio_person}'s biography`) : e.story_title ? h("span.new", `the story “${e.story_title}”`) : "a story"];
   };
   // A suggested pair answered "Not related" (or the answer taken back): "said Ann & Bob aren't related".
   const dismissalText = (e) => (e.new_value === "true" ? [` said ${e.rel_a} & ${e.rel_b} aren't related (family suggestion)`] : [` took back “not related” for ${e.rel_a} & ${e.rel_b}`]);
