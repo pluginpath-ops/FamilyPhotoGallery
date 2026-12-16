@@ -1621,7 +1621,9 @@ button.switch:hover:not(:disabled) { background: none; }
 .strip-item { position: relative; }
 .strip-item button { position: absolute; top: 2px; right: 2px; min-height: 0; padding: 2px; border-radius: var(--r-pill); background: var(--bg); color: var(--fg); border: 1px solid var(--line-strong); }
 .strip-item button .icon { width: 1rem; height: 1rem; }
-.story-foot { margin-top: var(--s6); }
+.head-acts { display: flex; align-items: center; gap: var(--s2); margin-left: auto; }
+.head-acts .del-btn { border-color: var(--danger-line); background: var(--bg); color: var(--danger-text); }
+.head-acts .del-btn:hover:not(:disabled) { background: var(--danger-tint); }
 .story-edit { display: grid; gap: var(--s3); margin: var(--s3) 0; }
 .story-text { width: 100%; min-height: 16rem; font: inherit; line-height: 1.5; }
 .story-tools { display: flex; flex-wrap: wrap; gap: var(--s1); margin-bottom: var(--s2); }

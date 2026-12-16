@@ -106,7 +106,7 @@ export async function renderStoryPage(root, id) {
     s.flagged ? h("span.status-chip.attention", `Deletion waiting for the admin (asked by ${s.flagged})`) : null];
   clear(root, h("div.page.story-page",
     h("div.page-head", h("a.back", { href: "#/stories" }, "‹ Stories"),
-      r.can_write ? h("a.button", { href: `#/story/${id}/edit` }, icon("edit"), "Edit") : null),
+      r.can_write ? h("div.head-acts", h("button.del-btn", { type: "button", onclick: remove }, "Delete story"), h("a.button", { href: `#/story/${id}/edit` }, icon("edit"), "Edit")) : null),
     h("h1", s.title),
     h("p.muted.story-meta", s.when ? `${s.when} · ` : "", byline(s)),
     h("div.story-pills", pills),
@@ -116,8 +116,7 @@ export async function renderStoryPage(root, id) {
     l.people.length ? h("section.story-links", h("h2", "People"), h("div.chip-row", l.people.map((p) => h("a.chip", { href: `#/?person=${p.id}` }, p.name)))) : null,
     l.albums.length ? h("section.story-links", h("h2", "Albums"), h("div.chip-row", l.albums.map((a) => h("a.chip", { href: `#/?album=${a.id}` }, a.name)))) : null,
     l.stories.length ? h("section.story-links", h("h2", "Related stories"), h("div.chip-row", l.stories.map((x) => h("a.chip", { href: storyHref(x.id) }, x.title)))) : null,
-    filesBox,
-    r.can_write ? h("p.story-foot", h("button.link.danger", { type: "button", onclick: remove }, "Delete this story")) : null));
+    filesBox));
 }
 
 // ---------- the editor ----------
