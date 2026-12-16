@@ -1027,8 +1027,8 @@ export async function exportMetadata(request, env, device) {
   // The full export (admin and uploaders only) also says where each photo came from: file names and the raw-file link.
   const admin = request.method === "GET" ? `, 'original_filename', p.original_filename, 'raw_filename', p.raw_filename,
     'scanned_at', p.scanned_at, 'source', json(p.source_json),
-    'raw_file', (SELECT json_object('id', f.id, 'name', f.name, 'bytes', f.bytes, 'ext', f.ext) FROM file_links l JOIN files f ON f.id = l.file_id
-      WHERE l.target_kind = 'photo' AND l.target_id = p.id AND l.role = 'raw' AND l.live = 1 AND f.deleted_at IS NULL AND f.status = 'live' LIMIT 1)` : "";
+    'raw_file', json((SELECT json_object('id', f.id, 'name', f.name, 'bytes', f.bytes, 'ext', f.ext) FROM file_links l JOIN files f ON f.id = l.file_id
+      WHERE l.target_kind = 'photo' AND l.target_id = p.id AND l.role = 'raw' AND l.live = 1 AND f.deleted_at IS NULL AND f.status = 'live' LIMIT 1))` : "";
   const row = await env.DB.prepare(EXPORT_SQL.replace("%WHERE%", where).replace("%ADMIN%", admin)).bind(...binds).first();
   return rawJson(row.j);
 }
