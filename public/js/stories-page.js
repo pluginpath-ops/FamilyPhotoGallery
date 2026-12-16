@@ -7,6 +7,7 @@ import { libraryTabs } from "./library-tabs.js";
 import { renderMarkdown } from "./lib/markdown-dom.js";
 import { MAX_LEN } from "./lib/markdown.js";
 import { wrapText, prefixText, linkText } from "./lib/mdedit.js";
+import { filesSection } from "./files.js";
 
 const SAVE_DELAY = 10000; // ms after the last change, as for photo details
 // A stored UTC time ("2026-12-16 09:30:00") as a short date in the reader's language.
@@ -90,6 +91,8 @@ export async function renderStoryPage(root, id) {
     clear(root, h("div.page", h("h1", "Story not found"), h("p.muted", e.message), h("a", { href: "#/stories" }, "‹ Stories"))); return;
   }
   const s = r.story, l = r.links;
+  const filesBox = h("div"); // the story's files, drawn after the page (they come from their own list)
+  filesSection({ kind: "story", id }, { canWrite: r.can_write }).then((el) => filesBox.replaceWith(el), () => {});
   const publish = async () => {
     try { await api(`/api/stories/${id}`, { method: "POST", body: { draft: false } }); toast("Published"); renderStoryPage(root, id); } catch (e) { toast(e.message, { error: true }); }
   };
@@ -113,6 +116,7 @@ export async function renderStoryPage(root, id) {
     l.people.length ? h("section.story-links", h("h2", "People"), h("div.chip-row", l.people.map((p) => h("a.chip", { href: `#/?person=${p.id}` }, p.name)))) : null,
     l.albums.length ? h("section.story-links", h("h2", "Albums"), h("div.chip-row", l.albums.map((a) => h("a.chip", { href: `#/?album=${a.id}` }, a.name)))) : null,
     l.stories.length ? h("section.story-links", h("h2", "Related stories"), h("div.chip-row", l.stories.map((x) => h("a.chip", { href: storyHref(x.id) }, x.title)))) : null,
+    filesBox,
     r.can_write ? h("p.story-foot", h("button.link.danger", { type: "button", onclick: remove }, "Delete this story")) : null));
 }
 
@@ -173,6 +177,15 @@ export async function renderStoryEditor(root, id, { photos: startWith = [] } = {
   const undoBtn = h("button.link", { type: "button", hidden: true }, "Undo");
   const nowBtn = h("button.link", { type: "button", hidden: true }, "Save now");
   const linkBox = h("div.story-links-edit");
+  // Files can be attached once the story exists; they have their own list and are drawn when the story has an id.
+  const filesBox = h("div.field");
+  let filesFor = null;
+  const drawFiles = async () => {
+    if (sid === null) { clear(filesBox, h("small.muted", "Files (a PDF, a scan, a document) can be attached once the story is saved.")); return; }
+    if (filesFor === sid) return;
+    filesFor = sid;
+    try { clear(filesBox, await filesSection({ kind: "story", id: sid }, { canWrite: true })); } catch { filesFor = null; }
+  };
   const metaLine = h("p.muted.story-meta");
   const drawMeta = () => { metaLine.textContent = meta.updated || meta.published ? byline(meta) : meta.author ? `by ${meta.author} · not published yet` : ""; };
   const touched = () => { meta = { ...meta, updated: new Date().toISOString(), edited_by: state.me.name || meta.edited_by }; drawMeta(); };
@@ -212,7 +225,7 @@ export async function renderStoryEditor(root, id, { photos: startWith = [] } = {
     saving = (async () => {
       try {
         const r = await api(sid === null ? "/api/stories" : `/api/stories/${sid}`, { method: "POST", body: sid === null ? { ...d, add: startWith.map((p) => ({ kind: "photo", id: p })) } : { ...d, ver }, keepalive });
-        if (sid === null && r.id) { sid = r.id; history.replaceState(null, "", `#/story/${sid}/edit`); }
+        if (sid === null && r.id) { sid = r.id; history.replaceState(null, "", `#/story/${sid}/edit`); drawFiles(); }
         if (r.moved || sid !== null && ver === null) ver = r.ver;
         for (const k of Object.keys(d)) sent[k === "when" ? "when" : k] = k === "title" ? d.title.replace(/\s+/g, " ").trim() : k === "when" ? d.when.trim() : d.body;
         lastEdits = r.edits || [];
@@ -331,9 +344,9 @@ export async function renderStoryEditor(root, id, { photos: startWith = [] } = {
     h("div.save-line", stat, undoBtn, nowBtn), conflictBox, metaLine,
     h("label.field", h("span.lbl", "Headline"), title),
     h("label.field", h("span.lbl", "When did it happen?"), whenIn),
-    pane, linkBox,
+    pane, linkBox, filesBox,
     h("div.field", draftBtn, h("small.muted", " New stories are drafts: only you see them until you publish."))));
-  drawLinks(); drawPreview(); drawMeta(); show("idle", "");
+  drawLinks(); drawPreview(); drawMeta(); drawFiles(); show("idle", "");
   // Don't lose words: save when the page goes away or the address changes.
   const leave = () => { if (root.isConnected && Object.keys(dirty()).length && title.value.trim()) save({ keepalive: true }); };
   window.addEventListener("pagehide", leave);

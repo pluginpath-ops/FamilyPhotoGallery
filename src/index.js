@@ -13,6 +13,7 @@ import * as points from "./points.js";
 import * as family from "./family.js";
 import * as circles from "./circles.js";
 import * as stories from "./stories.js";
+import * as files from "./files.js";
 import * as dupes from "./dupes.js";
 import * as coll from "./collections.js";
 import * as share from "./share.js";
@@ -121,6 +122,14 @@ const routes = [
   ["POST", /^\/api\/stories$/, ({ request, env, device }) => stories.createStory(request, env, device)],
   ["GET", /^\/api\/stories\/(\d+)$/, ({ env, device }, id) => stories.getStory(env, device, Number(id))],
   ["POST", /^\/api\/stories\/(\d+)$/, ({ request, env, device }, id) => stories.editStory(request, env, device, Number(id))],
+  // Files that aren't photos (files.js): the bytes are PUT once, then attached to stories (and people) as edits.
+  ["PUT", /^\/api\/files\/([0-9a-f]{64})$/, ({ request, env, device }, sha) => files.uploadFile(request, env, device, sha)],
+  ["GET", /^\/api\/files$/, ({ env, device, url }) => files.listFiles(env, device, url)],
+  ["POST", /^\/api\/files\/purge-marked$/, ({ env, device }) => files.purgeMarked(env, device)],
+  ["GET", /^\/api\/files\/(\d+)\/download$/, ({ env, device }, id) => files.downloadFile(env, device, Number(id))],
+  ["POST", /^\/api\/files\/(\d+)$/, ({ request, env, device }, id) => files.editFile(request, env, device, Number(id))],
+  ["POST", /^\/api\/files\/(\d+)\/admin$/, ({ request, env, device }, id) => files.adminFile(request, env, device, Number(id))],
+  ["POST", /^\/api\/file-links$/, ({ request, env, device }) => files.linkFiles(request, env, device)],
   ["POST", /^\/api\/groups$/, ({ request, env, device }) => coll.createGroup(request, env, device)],
   ["POST", /^\/api\/groups\/(\d+)$/, ({ request, env, device }, id) => coll.editGroup(request, env, device, Number(id))],
   ["POST", /^\/api\/groups\/(\d+)\/delete$/, ({ env, device }, id) => coll.deleteGroup(env, device, Number(id))],

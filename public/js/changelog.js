@@ -2,6 +2,15 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 56, date: "2026-12-16", title: "Files",
+    items: [
+      "A story can now have files attached: a scanned letter, a PDF, a document, a spreadsheet, or a RAW photo file. Open a story and press Attach a file.",
+      "Anyone can download a file from the story. Only people who can upload can add them; a new browser's files wait for the admin's OK.",
+      "Replace swaps in a newer version. The old file waits in a queue for the admin to delete, and Undo brings it back until then.",
+      "Manage has a new Files list with everything that's been added, who added it, and (for the admin) the files waiting and the deletion queue.",
+    ],
+  },
+  {
     id: 55, date: "2026-12-16", title: "Stories in the gallery",
     items: [
       "A photo's details now list the stories it is in. Tap one to read it, × to take the photo out, or add the photo to a story.",
