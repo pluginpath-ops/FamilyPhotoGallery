@@ -1461,8 +1461,11 @@ ul.chips li.chip button.link { background: none; border: 0; padding: 0 0.25rem; 
 .seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--r-pill); background: var(--bg-3); }
 .seg button { min-height: calc(var(--control-h-sm) - 4px); padding: 0 var(--s3); border: 0; border-radius: var(--r-pill); background: none; color: var(--fg-2); font-size: var(--text-sm); }
 .seg button:hover:not(:disabled) { background: var(--bg-2); color: var(--fg); }
-.seg button[aria-checked="true"], .seg button[aria-checked="true"]:hover { background: var(--bg); color: var(--fg); font-weight: 600; box-shadow: 0 0 0 1px var(--line-strong); }
+.seg button[aria-checked="true"], .seg button[aria-checked="true"]:hover, .seg button[aria-pressed="true"], .seg button[aria-pressed="true"]:hover { background: var(--bg); color: var(--fg); font-weight: 600; box-shadow: 0 0 0 1px var(--line-strong); }
 .seg-short { display: none; }
+/* A filter row that spans the page like the search box and cards under it: its edges are theirs, and the buttons share the width. */
+.seg-full { display: flex; width: 100%; margin: 0 0 var(--s3); }
+.seg-full button, .seg-full a { flex: 1 1 auto; justify-content: center; padding-inline: var(--s2); }
 /* On/off switch: the track and knob inside a button big enough to tap */
 button.switch { min-height: var(--control-h); padding: 0 2px; border: 0; background: none; }
 button.switch:hover:not(:disabled) { background: none; }

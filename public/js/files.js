@@ -184,7 +184,7 @@ export async function renderFilesPage(body) {
   const admin = state.me.is_admin;
   let view = "all", text = "";
   const search = h("input", { type: "search", placeholder: "Search files", "aria-label": "Search files", autocomplete: "off" });
-  const tabs = h("nav.seg", { "aria-label": "Which files" });
+  const tabs = h("nav.seg.seg-full", { "aria-label": "Which files" });
   const list = h("div");
   const sum = h("p.muted", { role: "status" });
   const upload = h("input", { type: "file", multiple: true, accept: ACCEPT, "aria-label": "Upload files" });
