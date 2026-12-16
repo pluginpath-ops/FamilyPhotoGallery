@@ -4,7 +4,7 @@ import { h, toast } from "./ui.js";
 
 /**
  * A labelled checkbox that saves as soon as it is changed: `save(on)` returns a promise; if it fails the box goes back and says why.
- * `hint` is one grey line under it (what turning it on means for this item).
+ * `hint` is one grey line on its own line under the label (what turning it on means for this item).
  */
 export function viewersToggle({ checked, save, label = "Show on view-only links", hint = "" }) {
   const box = h("input", { type: "checkbox", checked: !!checked, onchange: async () => {
@@ -14,5 +14,6 @@ export function viewersToggle({ checked, save, label = "Show on view-only links"
     catch (e) { box.checked = !on; toast(e.message, { error: true }); }
     finally { box.disabled = false; }
   } });
-  return h("div.viewers-toggle", h("label.inline", box, " ", label), hint ? h("small.muted", hint) : null);
+  // The same row as the Alerts switches (.switch-row): the box, then the label with its grey line on the next line under it.
+  return h("label.switch-row.viewers-toggle", box, h("span", h("strong", label), hint ? h("small.muted", hint) : null));
 }
