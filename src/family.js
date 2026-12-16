@@ -4,11 +4,12 @@
 // "not linked") or entity 'person' (fields 'born', 'died', 'sex', 'in_tree'). Reverting an edit, a browser's edits or a
 // whole import recomputes the rows from the log (recomputeRelations here, recomputePeople in edits.js).
 // Anyone who can tag can change links; imports are for the admin.
-import { HttpError, json, body, placeholders, parseJson, cachedResponse, forgetCachedJson, runBatches } from "./util.js";
+import { HttpError, json, body, placeholders, parseJson, cachedResponse, cachedRow, cacheTag, tagMatches, rawJson, forgetCachedJson, runBatches } from "./util.js";
 import { bumpRev, editStatus, checkRate, recomputePeople } from "./edits.js";
 import { requireAdmin } from "./auth.js";
 import { indexLinks, parentLinkProblem, orderPair, KINDS, SUBTYPES, lifeDate } from "../public/js/lib/family.js";
 import { resolveRule, ruleClauses, cleanRule } from "../public/js/lib/group.js";
+import { safeBorn } from "./privacy.js";
 import { familyCircles, recomputeCircles, CIRCLE_ENTITIES } from "./circles.js";
 
 export const FAMILY_MS = 5 * 60_000;
@@ -26,8 +27,18 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
  * detail set, the pairs answered "Not related" to a suggestion, and the groups of friends and neighbours
  * (circles.js familyCircles). Cached like the people list.
  */
-export async function getFamily(request, env) {
-  return cachedResponse(request, env, "family", FAMILY_MS, () => computeFamily(env));
+export async function getFamily(request, env, device) {
+  if (!device?.viewer) return cachedResponse(request, env, "family", FAMILY_MS, () => computeFamily(env));
+  // View-only visitors: the same answer with living people's birth dates cut to the year (privacy.js), under a tag of their own.
+  // Derived from the one cached row, so whatever clears "family" (every change to born/died) clears this too.
+  const { at, value } = await cachedRow(env, "family", FAMILY_MS, () => computeFamily(env));
+  const tag = cacheTag("family-view", at);
+  if (tagMatches(request?.headers.get("if-none-match"), tag)) return new Response(null, { status: 304, headers: { etag: tag, "cache-control": "no-store" } });
+  return rawJson(familyForViewers(value), { etag: tag });
+}
+export function familyForViewers(value) {
+  const f = parseJson(value, {});
+  return JSON.stringify({ ...f, people: (f.people || []).map(([id, born, died, sex, inTree]) => [id, safeBorn({ born_text: born, died_text: died }, true), died, sex, inTree]) });
 }
 export async function computeFamily(env) {
   const [{ results: links }, { results: people }, { results: dismissed }, groups] = await Promise.all([
