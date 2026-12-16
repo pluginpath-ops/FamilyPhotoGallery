@@ -4,11 +4,12 @@
 // "not linked") or entity 'person' (fields 'born', 'died', 'sex', 'in_tree'). Reverting an edit, a browser's edits or a
 // whole import recomputes the rows from the log (recomputeRelations here, recomputePeople in edits.js).
 // Anyone who can tag can change links; imports are for the admin.
-import { HttpError, json, body, placeholders, parseJson, cachedResponse, forgetCachedJson, runBatches } from "./util.js";
+import { HttpError, json, body, placeholders, parseJson, cachedResponse, cachedRow, cacheTag, tagMatches, rawJson, forgetCachedJson, runBatches } from "./util.js";
 import { bumpRev, editStatus, checkRate, recomputePeople } from "./edits.js";
 import { requireAdmin } from "./auth.js";
 import { indexLinks, parentLinkProblem, orderPair, KINDS, SUBTYPES, lifeDate } from "../public/js/lib/family.js";
 import { resolveRule, ruleClauses, cleanRule } from "../public/js/lib/group.js";
+import { safeBorn, trustLevel, ownDates } from "./privacy.js";
 import { familyCircles, recomputeCircles, CIRCLE_ENTITIES } from "./circles.js";
 
 export const FAMILY_MS = 5 * 60_000;
@@ -26,8 +27,21 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
  * detail set, the pairs answered "Not related" to a suggestion, and the groups of friends and neighbours
  * (circles.js familyCircles). Cached like the people list.
  */
-export async function getFamily(request, env) {
-  return cachedResponse(request, env, "family", FAMILY_MS, () => computeFamily(env));
+export async function getFamily(request, env, device) {
+  const level = trustLevel(device);
+  if (level === "trusted") return cachedResponse(request, env, "family", FAMILY_MS, () => computeFamily(env));
+  // Viewers and untrusted browsers: the same answer with living people's birth dates cut to the year (privacy.js), under tags
+  // of their own. Derived from the one cached row, so whatever clears "family" (every change to born/died) clears these too.
+  const { at, value } = await cachedRow(env, "family", FAMILY_MS, () => computeFamily(env));
+  const exempt = level === "untrusted" ? await ownDates(env, device) : new Set(); // their own person / own provisional dates stay in full
+  const tag = cacheTag(`family-${level}${exempt.size ? "-" + [...exempt].sort((x, y) => x - y).join(".") : ""}`, at);
+  if (tagMatches(request?.headers.get("if-none-match"), tag)) return new Response(null, { status: 304, headers: { etag: tag, "cache-control": "no-store" } });
+  return rawJson(familyLimited(value, exempt), { etag: tag });
+}
+/** The cached family answer with every living person's birth date cut to the year, except the people in `exempt`. */
+export function familyLimited(value, exempt = new Set()) {
+  const f = parseJson(value, {});
+  return JSON.stringify({ ...f, people: (f.people || []).map(([id, born, died, sex, inTree]) => [id, safeBorn({ born_text: born, died_text: died }, "limited", exempt.has(id)), died, sex, inTree]) });
 }
 export async function computeFamily(env) {
   const [{ results: links }, { results: people }, { results: dismissed }, groups] = await Promise.all([
