@@ -5,6 +5,7 @@ import { api, state, loadPeople, imgUrl, matchPeople, ApiError } from "./api.js"
 import { h, clear, toast, dialog, chipInput } from "./ui.js";
 import { fromUpright, toUpright, nearestCluster, addToCentroid, f32ToHex, hexToF32, b64ToF32, nms, regroup, matchFaces } from "./lib/faces.js";
 import { cropJpeg } from "./imaging.js";
+import { canFix } from "./lib/manage-tabs.js";
 import { queueEdit, offerUndo } from "./saving.js";
 
 export const SOURCE = "face-api-1.7.15-ssd";
@@ -129,7 +130,7 @@ async function scanPhoto(faceapi, clusters, [id, displayKey, orientation], exist
  */
 let recropping = null;
 export function fixCrops() {
-  if (!(state.me?.can_upload || state.me?.is_admin)) return Promise.resolve(0);
+  if (!canFix(state.me)) return Promise.resolve(0); // re-cutting crops replaces stored ones: trusted browsers and the admin
   if (recropping) { recropping.again = true; return recropping.done; }
   const run = { again: false };
   run.done = (async () => {
@@ -248,7 +249,7 @@ export async function scanAll() {
  * Only runs when asked (the face finder is ~13 MB). Resolves { photos, added, updated } or null if the finder is busy.
  */
 export async function redetect(source, { total = 0 } = {}) {
-  if (!(state.me?.can_upload || state.me?.is_admin)) return null;
+  if (!canFix(state.me)) return null; // looking again replaces faces already stored: trusted browsers and the admin
   if (scan.running) { toast("The face finder is busy. Try again when it has finished.", { error: true }); return null; }
   // `source` is a list of photo ids, or a function giving the next few (an empty list when there are no more), which keeps
   // each round small and picks up from what is still flagged.

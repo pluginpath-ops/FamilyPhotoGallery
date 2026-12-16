@@ -334,7 +334,7 @@ export async function photoCopies(env, device, url) {
   const out = {};
   if (ids.length) {
     const { results } = await env.DB.prepare(`SELECT id, display_key, mid_key, deleted_at FROM photos WHERE id IN (${placeholders(ids.length)})`).bind(...ids).all();
-    for (const r of results) if (!r.deleted_at || device.is_admin) out[r.id] = { d: r.display_key, m: r.mid_key };
+    for (const r of results) if (!r.deleted_at || canSeeDeleted(device)) out[r.id] = { d: r.display_key, m: r.mid_key };
   }
   return json(out);
 }
@@ -345,10 +345,13 @@ export async function photoCopies(env, device, url) {
  */
 export const faceOutlines = (faces) => faces.filter((f) => f.status === "named").map((f, i) => ({ id: `v${i + 1}`, x: f.x, y: f.y, w: f.w, h: f.h, person_id: f.person_id, name: f.name }));
 
+/** Deleted photos (not flagged ones, which are still visible) may be opened by the admin and by trusted uploaders, who can restore them. */
+const canSeeDeleted = (device) => !!(device.is_admin || (device.can_upload && device.status === "trusted"));
+
 /** GET /api/photos/:id */
 export async function getPhoto(env, device, id) {
   const p = await loadPhoto(env, id);
-  if (p.deleted_at && !device.is_admin) throw new HttpError(404, "This photo is in the trash");
+  if (p.deleted_at && !canSeeDeleted(device)) throw new HttpError(404, "This photo is in the trash");
   const ids = parseJson(p.people_json, []);
   const db = env.DB;
   // Everything the panel shows, in ONE round trip to the database (a batch), not a dozen. Statements that don't apply
@@ -692,7 +695,7 @@ const OUTDATED = "(mid_key IS NOT NULL AND (mid_edge IS NOT ? OR mid_quality IS 
  * those made at an older setting. { missing, outdated, spec, photos: [[id, display_key]] }
  */
 export async function midTodo(env, device, url) {
-  requireUploader(device);
+  requireTrustedUploader(device); // making copies replaces files every browser shows, so it is for trusted browsers and the admin
   const after = Number(url.searchParams.get("after")) || 0; // lets a run skip photos that failed
   const spec = await midSpec(env);
   const all = url.searchParams.get("outdated") === "1";
@@ -720,7 +723,7 @@ export async function midSample(env, device, url) {
  * meanwhile. A copy it replaces is deleted from storage unless the photo's rotation history still points at it.
  */
 export async function saveMid(request, env, device, id) {
-  requireUploader(device);
+  requireTrustedUploader(device); // it swaps a photo's phone-size copy for any file already in storage, and deletes the old one
   const b = await body(request);
   if (!KEY_RE.d.test(b.display_key || "") || !KEY_RE.m.test(b.mid_key || "")) throw new HttpError(400, "Bad keys");
   const spec = cleanMidSpec(b.mid_edge, b.mid_quality);
@@ -862,7 +865,7 @@ async function dropFaces(env, id) {
  * requests are marked done. Rotations of the old picture are set aside (they'd put its copies back if undone).
  */
 export async function replacePhoto(request, env, device, id) {
-  requireUploader(device);
+  requireTrustedUploader(device); // a better copy replaces the picture itself: not something an untrusted browser's provisional edits may do
   const b = await body(request);
   const sha = String(b.sha256 || "");
   if (!/^[0-9a-f]{64}$/.test(sha)) throw new HttpError(400, "Bad sha256");

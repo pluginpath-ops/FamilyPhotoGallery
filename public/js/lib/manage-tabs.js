@@ -5,12 +5,22 @@
 // Where the old addresses (Admin's tools, More's Duplicates and Requests tabs) now go is here too.
 
 /** Tools with a page of their own (#/manage/<tool>), and every row of the list (?open= scrolls to one). */
-export const MANAGE_VIEWS = ["dupes", "requests", "copies"];
-export const MANAGE_ROWS = ["dupes", "requests", "copies", "faces", "export"];
-export const MANAGE_TITLES = { dupes: "Duplicates", requests: "Copy requests", copies: "Phone-size copies" };
+export const MANAGE_VIEWS = ["dupes", "requests", "copies", "deleted"];
+export const MANAGE_ROWS = ["dupes", "requests", "copies", "faces", "deleted", "export"];
+export const MANAGE_TITLES = { dupes: "Duplicates", requests: "Copy requests", copies: "Phone-size copies", deleted: "Deleted photos" };
 
 /** Who sees Manage (the More tab and the page): anyone who can upload, and admins. Never a view-only visitor. */
 export const canManage = (me) => !!me && !me.viewer && !!(me.is_admin || me.can_upload);
+
+/**
+ * Who may CHANGE or REPLACE photos that are already there (make phone-size copies, re-check faces, upload a better copy, close a
+ * copy request, bring back a deleted photo): the admin, and a browser that can upload AND is trusted. An untrusted uploader's
+ * edits are provisional, so these (which take effect at once) are refused for it by the server too. Same rule as the server's
+ * requireTrustedUploader (src/auth.js).
+ */
+export const canFix = (me) => !!me && !me.viewer && !!(me.is_admin || (me.can_upload && me.status === "trusted"));
+/** The line shown in place of a button an untrusted uploader may not use. */
+export const TRUSTED_NOTE = "A trusted browser or the admin does this.";
 
 /**
  * Where a Manage address goes. `name` is the path after #/manage/ ("", "dupes"), `open` the ?open= value.

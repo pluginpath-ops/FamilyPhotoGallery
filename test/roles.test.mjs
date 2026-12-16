@@ -44,6 +44,7 @@ const WHY = {
   trusted: /Only trusted/, // the 403 from requireTrustedUploader
 
   maker: /Only the person who made it/,
+  else: /someone else's request/,
   rotate: /Only uploaders/,
 };
 
@@ -124,7 +125,10 @@ const ROUTES = [
 
   // --- 3. copy requests page: uploaders (anyone signed in may ask, see the controls below) ---
   R("requests: the Requests page list", "GET", "/api/requests", undefined, uploaders, "uploader"),
-  R("requests: ignore / reopen / done", "POST", "/api/photos/1/requests/state", { action: "ignore" }, uploaders, "uploader"),
+  R("requests: ignore / reopen / done", "POST", "/api/photos/1/requests/state", { action: "ignore" }, trustedUploaders, "uploader", { whyBy: UNTRUSTED_UPLOADER }), // closing a request tells the asker: trusted only
+
+  // Taking back SOMEONE ELSE's request is for trusted uploaders and the admin (your own is always yours).
+  R("requests: take back someone else's", "POST", "/api/requests/1/withdraw", undefined, trustedUploaders, "else", { whyBy: { viewer: "member" } }),
 
   // --- 4. edit log (admin) ---
   R("edits: list everyone's edits", "GET", "/api/admin/edits", undefined, adminOnly, "admin"),
@@ -150,8 +154,9 @@ const ROUTES = [
   R("trash: delete forever", "POST", "/api/admin/photos/2/purge", { confirm: true }, adminOnly, "admin"),
 
   // --- 8, 9. phone-size copies: making them is for uploaders, choosing the setting is the admin's ---
-  R("mid: photos still needing a copy", "GET", "/api/mid/todo", undefined, uploaders, "uploader"),
-  R("mid: save a copy", "POST", "/api/photos/1/mid", { display_key: DISPLAY, mid_key: MID, mid_edge: 1024, mid_quality: 0.75 }, uploaders, "uploader"),
+  // Making copies swaps files every browser shows, and saveMid takes any key already in storage: trusted uploaders and the admin only.
+  R("mid: photos still needing a copy", "GET", "/api/mid/todo", undefined, trustedUploaders, "uploader", { whyBy: UNTRUSTED_UPLOADER }),
+  R("mid: save a copy", "POST", "/api/photos/1/mid", { display_key: DISPLAY, mid_key: MID, mid_edge: 1024, mid_quality: 0.75 }, trustedUploaders, "uploader", { whyBy: UNTRUSTED_UPLOADER }),
   R("mid: sample photos for trying settings", "GET", "/api/mid/sample", undefined, adminOnly, "admin"),
   R("settings: change mid_edge", "POST", "/api/admin/settings", { mid_edge: "1280" }, adminOnly, "admin"),
   R("settings: change mid_quality", "POST", "/api/admin/settings", { mid_quality: "0.8" }, adminOnly, "admin"),
@@ -161,8 +166,14 @@ const ROUTES = [
   R("faces: photos' face boxes (look again)", "GET", "/api/faces/photos?ids=1", undefined, uploaders, "uploader"),
   R("faces: photos still to scan", "GET", "/api/faces/todo", undefined, uploaders, "uploader"),
   R("faces: save a photo's faces", "POST", "/api/photos/1/faces", { source: "test", faces: [] }, uploaders, "uploader"),
+  // The first scan of a new photo stays open to uploaders; looking AGAIN and re-cutting crops replace faces already stored: trusted only.
+  R("faces: look again (replaces stored faces)", "POST", "/api/photos/1/faces", { source: "test", again: true, faces: [] }, trustedUploaders, "uploader", { whyBy: UNTRUSTED_UPLOADER }),
+  R("faces: re-cut crops", "POST", "/api/faces/recrop", { photo: 1, orientation: 1, crops: [] }, trustedUploaders, "uploader", { whyBy: UNTRUSTED_UPLOADER, ok: 400 }),
   // Regroup is NOT an uploader route: any *trusted* browser (an uploader that is untrusted is refused, a plain trusted member is not).
   R("faces: regroup (save groups)", "POST", "/api/faces/regroup", { n: 1, done: true, groups: [] }, trusted, "trusted"),
+
+  // --- a better copy replaces the picture itself: trusted only ---
+  R("photos: replace the picture (better copy)", "POST", "/api/photos/1/replace", {}, trustedUploaders, "uploader", { whyBy: UNTRUSTED_UPLOADER, ok: 400 }),
 
   // --- 11. export ---
   // Opened to uploaders in PR 2 (file names included, output unchanged).
@@ -362,8 +373,8 @@ test("the trash list: the admin sees deleted and flagged photos, a trusted uploa
   }
   // the ordinary list leaves out the deleted photo only: a flagged photo (deleted_at still empty) stays in the library until the admin reviews it
   assert.equal((await call("trustedUploader", { method: "GET", path: "/api/photos" })).body.photos.length, 2);
-  // a deleted photo's own page is still the admin's (the trusted uploader's Trash row comes with the Manage page)
-  for (const role of ROLES.filter((r) => r !== "admin")) assert.equal((await call(role, { method: "GET", path: "/api/photos/2" })).status, 404, `${role}: a deleted photo's page`);
+  // a deleted photo's own page opens for the admin and trusted uploaders (so Trash thumbnails open), for nobody else
+  for (const role of ROLES) assert.equal((await call(role, { method: "GET", path: "/api/photos/2" })).status, trustedUploaders.includes(role) ? 200 : 404, `${role}: a deleted photo's page`);
   assert.equal((await call("admin", { method: "GET", path: "/api/photos/2" })).status, 200);
 });
 
@@ -386,4 +397,15 @@ test("blocked and waiting browsers get nothing", async () => {
     const res = await worker.fetch(new Request("https://x/api/dupes", { headers: { cookie: `ph=${cookie}` } }), env, { waitUntil() {} });
     assert.equal(res.status, status === "blocked" ? 403 : 401, status);
   }
+});
+
+test("an untrusted uploader cannot swap a phone-size copy, and the photo is left as it was", async () => {
+  const body = { display_key: DISPLAY, mid_key: MID, mid_edge: 1024, mid_quality: 0.75 };
+  for (const role of ["untrustedUploader", "trusted", "untrusted", "viewer"]) {
+    const r = await call(role, { method: "POST", path: "/api/photos/1/mid", body });
+    assert.equal(r.status, 403, role);
+    assert.equal(r.db.prepare("SELECT mid_key FROM photos WHERE id = 1").get().mid_key === MID, false, `${role}: mid_key untouched`);
+  }
+  const ok = await call("trustedUploader", { method: "POST", path: "/api/photos/1/mid", body });
+  assert.equal(ok.status, 200);
 });

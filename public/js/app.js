@@ -27,7 +27,7 @@ import { clearShared } from "./lib/sharing.js";
 import { savedSort, saveSort } from "./lib/sortpref.js";
 import { NONE, withTotal, waitingHref, waitingLabel, waitingTitle } from "./lib/waiting.js";
 import { shouldPing } from "./lib/visits.js";
-import { canManage } from "./lib/manage-tabs.js";
+import { canManage, canFix } from "./lib/manage-tabs.js";
 import { nonAdminRoute } from "./lib/admin-tabs.js";
 import { watchViewport } from "./viewport.js";
 
@@ -603,7 +603,7 @@ function renderSelBar(selected) {
     } }, icon("down"), h("span", "Nobody needs")),
     state.me.viewer ? null : h("button", { type: "button", disabled: none, onclick: async () => { if (await addToAlbumDialog(ids())) { grid.setSelecting(false); poll(); } } }, icon("album"), h("span", "Album")),
     state.me.can_upload || state.me.is_admin ? h("button", { type: "button", disabled: none, title: "Rotate these", onclick: () => rotateSelected(ids()) }, icon("rotr"), h("span", "Rotate")) : null,
-    state.me.can_upload || state.me.is_admin ? h("button", { type: "button", disabled: none, title: "Look for faces again, or bring back dismissed faces", onclick: () => facesSelected(ids()) }, icon("people"), h("span", "Faces")) : null,
+    canFix(state.me) ? h("button", { type: "button", disabled: none, title: "Look for faces again, or bring back dismissed faces", onclick: () => facesSelected(ids()) }, icon("people"), h("span", "Faces")) : null,
     !state.me.viewer && route().params.get("album") ? h("button", { type: "button", disabled: none, onclick: async () => {
       const n = selected.size;
       try {
