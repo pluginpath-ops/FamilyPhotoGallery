@@ -62,3 +62,18 @@ test("a biography and a story written by an untrusted browser wait, are counted,
   assert.equal((await adminWaiting(env)).review, 0);
   assert.equal(db.raw.prepare("SELECT bio FROM people WHERE id = ?").get(joe).bio, "Joe built the cabin.");
 });
+
+test("the Edit log for one person includes every browser put together with theirs", async () => {
+  const { listEdits } = await import("../src/admin.js");
+  const { env, db, joe } = site();
+  db.raw.prepare("INSERT INTO devices (id, name, status, can_upload) VALUES ('uu2', 'Uma (laptop)', 'untrusted', 0), ('zz', 'Zed', 'untrusted', 0)").run();
+  db.raw.prepare("INSERT INTO device_syncs (id) VALUES ('g1')").run();
+  for (const d of ["uu1", "uu2"]) db.raw.prepare("INSERT INTO device_sync_members (device_id, sync_id, via) VALUES (?, 'g1', 'first')").run(d);
+  await editPersonFamily(env, untrusted, joe, { died: "1990" });
+  await editPersonFamily(env, { ...untrusted, id: "uu2", name: "Uma (laptop)" }, joe, { sex: "M" });
+  await editPersonFamily(env, { ...untrusted, id: "zz", name: "Zed" }, joe, { born: "1950" });
+  const who = async (q) => (await (await listEdits(env, admin, new URL(`https://x/api/admin/edits${q}`))).json()).map((e) => e.device_id).sort();
+  assert.deepEqual(await who("?person=uu1"), ["uu1", "uu2"], "the phone and the laptop together, not Zed");
+  assert.deepEqual(await who("?device=uu1"), ["uu1"], "one browser still works");
+  assert.deepEqual(await who("?person=zz"), ["zz"]);
+});

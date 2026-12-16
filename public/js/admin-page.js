@@ -143,7 +143,7 @@ async function devicesPage(body) {
     h("thead", h("tr", h("th", h("span.sr-only", "Select")), ["Who", "Status", "Edits", "Last seen"].map((t) => h("th", t)), h("th", h("span.sr-only", "Actions")))),
     h("tbody", devices.map((d) => h(`tr.${d.status}`,
       h("td.pick", pick(d)),
-      h("td.who", h("div.dev-head", h("strong", d.name || "(no name yet)"), chips(d)), h("small.muted", shortUa(d.ua)), sameNameHint(d)),
+      h("td.who", h("div.dev-head", h("strong", h("a", { href: `#/admin/edits?person=${encodeURIComponent(d.id)}`, title: "Everything they changed, in the Edit log" }, d.name || "(no name yet)")), chips(d)), h("small.muted", shortUa(d.ua)), sameNameHint(d)),
       h("td.status", d.status),
       h("td.num", editsText(d)),
       h("td.seen", timeAgo(d.last_seen)),
@@ -222,9 +222,12 @@ function shortUa(ua = "") {
   return [br, os].filter(Boolean).join(" on ");
 }
 
+/** A name in the Edit log: it opens the log for that person (all their browsers). */
+const whoLink = (e) => h("strong", e.device_id ? h("a", { href: `#/admin/edits?person=${encodeURIComponent(e.device_id)}`, title: "Everything they changed" }, e.author_name || e.device_name || "Someone") : (e.author_name || e.device_name || "Someone"));
+
 async function edits(body) {
   const params = new URLSearchParams(location.hash.split("?")[1] || "");
-  const qs = params.get("device") ? `?device=${params.get("device")}` : "";
+  const qs = params.get("person") ? `?person=${encodeURIComponent(params.get("person"))}` : params.get("device") ? `?device=${params.get("device")}` : "";
   const list = await api(`/api/admin/edits${qs}`);
   const val = (v, field) => {
     try { v = JSON.parse(v); } catch {}
@@ -294,17 +297,17 @@ async function edits(body) {
   const saveHead = (e, i) => {
     if (!savedTogether(e) || list[i - 1]?.batch === e.batch) return null;
     const all = list.filter((x) => x.batch === e.batch), live = all.filter((x) => x.status !== "reverted").length;
-    return h("li.save-head", h("div", h("strong", e.author_name || e.device_name || "Someone"), ` saved ${all.length} family change${all.length === 1 ? "" : "s"} together`),
+    return h("li.save-head", h("div", whoLink(e), ` saved ${all.length} family change${all.length === 1 ? "" : "s"} together`),
       live ? h("button", { onclick: async () => {
         try { await untilDone("/api/admin/family/import/undo", { batch: e.batch }); toast("Undone"); edits(body); } catch (err) { toast(err.message, { error: true }); }
       } }, live === all.length ? "Undo this save" : `Undo the other ${live}`) : null);
   };
   clear(body,
-    qs ? h("p", "Showing one browser's edits. ", h("a", { href: "#/admin/edits" }, "Show everyone")) : null,
+    qs ? h("p", params.get("person") ? `Showing ${list[0]?.author_name || list[0]?.device_name || "one person"}'s edits, from all their browsers. ` : "Showing one browser's edits. ", h("a", { href: "#/admin/edits" }, "Show everyone")) : null,
     list.length ? h("ul.edit-log", list.flatMap((e, i) => [saveHead(e, i), h(`li.${e.status}${savedTogether(e) ? ".in-save" : ""}`,
       e.thumb_key ? h("a", { href: `#/?photo=${e.photo_id}` }, h("img", { src: `/img/${e.thumb_key}`, alt: "", loading: "lazy" })) : h("span.ph", "👤"),
       h("div",
-        h("strong", e.author_name || e.device_name || "Someone"), ...(e.entity === "relation" ? relationText(e) : /^circle/.test(e.entity) ? circleText(e) : e.entity === "dismissal" ? dismissalText(e) : e.entity === "file_link" ? fileLinkText(e) : e.entity === "text_link" ? textLinkText(e) : e.entity === "person" && e.field === "create" ? [` added “${val(e.new_value, e.field)}” as a person`] : e.entity === "person" && e.field === "merged" ? mergeText(e) : [e.entity === "point" ? ` changed where ${e.person_name || "someone"} is: ` : ` changed ${e.entity === "person" ? `person “${e.person_name}” ` : e.entity === "face" ? "a face" : ""}${e.entity === "face" ? "" : e.field}: `,
+        whoLink(e), ...(e.entity === "relation" ? relationText(e) : /^circle/.test(e.entity) ? circleText(e) : e.entity === "dismissal" ? dismissalText(e) : e.entity === "file_link" ? fileLinkText(e) : e.entity === "text_link" ? textLinkText(e) : e.entity === "person" && e.field === "create" ? [` added “${val(e.new_value, e.field)}” as a person`] : e.entity === "person" && e.field === "merged" ? mergeText(e) : [e.entity === "point" ? ` changed where ${e.person_name || "someone"} is: ` : ` changed ${e.entity === "person" ? `person “${e.person_name}” ` : e.entity === "face" ? "a face" : ""}${e.entity === "face" ? "" : e.field}: `,
         h("span.old", val(e.old_value, e.field)), " → ", h("span.new", val(e.new_value, e.field))]),
         h("br"), h("small", `${timeAgo(e.created_at)} · ${e.status}`)),
       h("span.edit-actions",

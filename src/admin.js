@@ -137,6 +137,11 @@ export async function listEdits(env, device, url) {
   const sp = url.searchParams;
   const where = ["1"], binds = [];
   if (sp.get("device")) { where.push("e.device_id = ?"); binds.push(sp.get("device")); }
+  // One person: the browser named and every browser put together with it (the same sync group), so a person with a phone and a laptop is one list.
+  if (sp.get("person")) {
+    where.push("(e.device_id = ? OR e.device_id IN (SELECT m2.device_id FROM device_sync_members m1 JOIN device_sync_members m2 ON m2.sync_id = m1.sync_id WHERE m1.device_id = ?))");
+    binds.push(sp.get("person"), sp.get("person"));
+  }
   if (sp.get("before")) { where.push("e.id < ?"); binds.push(Number(sp.get("before"))); }
   if (sp.get("status")) { where.push("e.status = ?"); binds.push(sp.get("status")); }
   const { results } = await env.DB.prepare(`
