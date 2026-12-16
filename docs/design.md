@@ -51,6 +51,24 @@ A site sets its **action** and **attention** colours (Admin → Site → Appeara
 - **Tap areas** are in the "touch targets" block at the end of `app.css`: chips, decade buttons, jump links, the People views switch and the logo are 44 px tall; text links, face ✕ and chip ✕ keep their look and get a 44 px `::after`. A new small link is added to that list.
 - **Map dots:** small circles never grow a bigger hit shape (neighbouring ones would steal each other's taps). `family-page.js` picks the nearest centre within 22 px (13 px with a mouse) of the tap (`lib/hit.js`), and the selected, picked and keyboard-focused outline is a fixed 3 px `--action-line` stroke (`non-scaling-stroke`) inside the circle's own footprint.
 
+## Page edges
+
+**Every block on a page starts and ends at the same two lines**: the filter row, the search field, result lists, cards and section headings. The page (or the one block that wraps its contents) owns the side padding, and everything inside takes it from there.
+
+- **Use the shared gutter.** On a normal page that is `.page` (1 rem a side). On the photos view it is `.photos-head` and `.grid-wrap`, which both use 1 rem, and 0.625 rem on a phone for the header. A new block placed *beside* these must use the same side padding at the same widths. A block placed *inside* one adds none.
+- **Never give an outer block its own side margin or padding.** A new filter row, list or section just takes the width it is given. Anything inset needs a reason, written next to it in `scripts/check-edges.mjs` (`allow`), and the reason must be about what the user sees (the photo grid runs nearly edge to edge on a phone so more photos fit).
+- **A filter row spans the page like the field under it.** Use `.seg-full` for a row of choices (it comes with the Files screen, #101): it is full width and the buttons share the space, so its edges are the search box's and the cards'. A bare `.seg` is a pill that is only as wide as its buttons, for a place where that is wanted (a header).
+
+The usual causes (all met so far):
+- **A new block next to padded ones that has no side padding of its own.** The search results ("Stories, Albums, and People") sat flush with the screen edge while the filter row above it was inset (#99). When a screen has padded siblings, copy their padding, or put the block inside one.
+- **A phone-only override that moved one block and not its neighbours.** The header is 0.625 rem on a phone and the grid 2 px; a new block between them has to choose, on purpose.
+- **A shrink-to-fit block among full-width ones.** `.seg` is `inline-flex`, so on the Files screen the filter pills were as wide as their text and didn't match the search box and cards under them. They also had no selected style because the code set `aria-pressed` and the CSS only styled `aria-checked`: check the state you set is the one the CSS draws.
+- **Buttons that don't fit.** Four pills wider than a 312 px screen push the last one past the right edge; let a row wrap or share the width, and look at it at 312 px.
+- **A box that draws itself.** A callout or card has a border or fill, so its *box* (its margin edge) is what must line up with its neighbours, not the text inside it. Padding inside the box is fine.
+- **Negative margins** (`margin: 0 -0.625rem`) to make a highlight bleed past the padding. Fine for a highlight; not for a block that holds content.
+
+**What checks it.** `npm run check` runs `scripts/check-edges.mjs` over `public/app.css`: blocks that sit one above the other on a screen (`EDGE_GROUPS`) must have the same left and right inset on desktop and on a phone, and page blocks (`FLUSH`) must not set their own. It reads the CSS only, so it can't see computed layout (a flex or grid parent, a transform, content wider than the screen); a browser-based test of the screens is not possible in CI here (no browser or DOM library is installed). So the check is a net, and the line in `docs/PRE-DEPLOY-CHECKLIST.md` ("left and right edges of every block on the page line up, checked at 312 px and on desktop") is the real test. **When you add a screen, add its blocks to `EDGE_GROUPS`.**
+
 ## Icons and emoji
 
 - Controls and status use the SVG icon set in `public/js/ui.js` (`icon(name)`). Add an icon there rather than reaching for an emoji.
