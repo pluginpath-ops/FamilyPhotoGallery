@@ -12,10 +12,10 @@ test("Manage is for anyone who can upload, and admins; not members or view-only 
   assert.equal(canManage({ viewer: 1, can_upload: 1 }), false); // a view-only visitor never writes
   assert.equal(canManage(null), false);
 });
-test("#/manage is the list; the three tools with a page have their own address", () => {
+test("#/manage is the list; the tools with a page have their own address", () => {
   assert.deepEqual(manageRoute(""), { view: null, row: null, redirect: null });
   assert.equal(manageHref(""), "#/manage");
-  assert.deepEqual(MANAGE_VIEWS, ["dupes", "requests", "copies", "deleted"]);
+  assert.deepEqual(MANAGE_VIEWS, ["dupes", "requests", "copies", "deleted", "edits"]);
   for (const v of MANAGE_VIEWS) {
     assert.deepEqual(manageRoute(v), { view: v, row: null, redirect: null });
     assert.equal(manageHref(v), `#/manage/${v}`);

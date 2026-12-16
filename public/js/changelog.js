@@ -2,6 +2,15 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 53, date: "2026-12-16", title: "Contributors can merge people, and see their own edits",
+    items: [
+      "Trusted contributors (browsers that can upload and are trusted) can now merge two people who are really one, from People → Possible duplicates or Edit → Merge into…. Before, only the admin could.",
+      "A merge is now one line in the admin's Edit log, and reverting that line takes the whole merge back: the person comes back with their photos, faces, family links, groups and alerts.",
+      "Merging a person who was on photos now finishes properly. Before, it could stop after moving the photos and leave the old name behind with none.",
+      "Manage has a new My edits page: what this browser changed today, with Undo for the last 10 minutes.",
+    ],
+  },
+  {
     id: 52, date: "2026-12-16", title: "Family map: tapping tiny circles picks the right one",
     items: [
       "On the family map, tapping a very small circle (for example in “Not in a tree yet”) now picks that circle, not a neighbour. Every circle keeps a finger-sized tap area, and a tap goes to the nearest one.",

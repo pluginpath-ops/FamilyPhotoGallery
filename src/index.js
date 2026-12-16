@@ -55,6 +55,8 @@ const routes = [
   ["POST", /^\/api\/edit$/, ({ request, env, device }) => photos.editPhotos(request, env, device, null)],
   // The save pill's Undo: this browser takes back its own edits from the last few minutes (see admin.undoOwnEdits).
   ["POST", /^\/api\/edits\/undo$/, ({ request, env, device }) => admin.undoOwnEdits(request, env, device)],
+  // Manage → My edits: the same browser's own edits from the last day, each marked whether that Undo would take it.
+  ["GET", /^\/api\/edits\/mine$/, ({ env, device }) => admin.listOwnEdits(env, device)],
   ["POST", /^\/api\/photos\/(\d+)\/take-over$/, ({ request, env, device }, id) => photos.takeOver(request, env, device, Number(id))],
   ["GET", /^\/api\/upload-batches$/, ({ request, env, device }) => photos.uploadBatches(request, env, device), VIEW],
   ["GET", /^\/api\/photos\/(\d+)\/download$/, ({ env, ctx, url }, id) => photos.download(env, ctx, Number(id), url), VIEW],
@@ -130,7 +132,8 @@ const routes = [
   ["POST", /^\/api\/admin\/family\/import\/people$/, ({ request, env, device }) => family.importPeople(request, env, device)],
   ["POST", /^\/api\/admin\/family\/import\/links$/, ({ request, env, device }) => family.importLinks(request, env, device)],
   ["POST", /^\/api\/admin\/family\/import\/undo$/, ({ request, env, device }) => family.undoImport(request, env, device)],
-  ["POST", /^\/api\/admin\/people\/merge$/, ({ request, env, device }) => people.mergePeople(request, env, device)],
+  // Merge: the admin or a trusted uploader (people.js). The old /api/admin address stays for pages still open on the old code.
+  ["POST", /^\/api\/(?:admin\/)?people\/merge$/, ({ request, env, device }) => people.mergePeople(request, env, device)],
 
   ["POST", /^\/api\/share\/codes$/, ({ request, env, device }) => share.createCode(request, env, device)],
   ["GET", /^\/api\/share\/codes$/, ({ env, device }) => share.listCodes(env, device)],

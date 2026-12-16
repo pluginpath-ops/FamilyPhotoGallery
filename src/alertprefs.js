@@ -186,3 +186,25 @@ export async function noteVisit(env, device) {
       ON CONFLICT(device_id) DO UPDATE SET at = excluded.at WHERE device_visits.at <= datetime('now', '-5 minutes')`).bind(device.id).run();
   return json({ ok: true });
 }
+
+/**
+ * A merge (people.js) moves alert interest from one person to another: follows of the person, "this is me", and a pending
+ * "link me to this person" request. Returns what it moved ({ follows, prefs, asks }: ids), so a revert can call this again
+ * the other way round with `only` set and move back exactly those (anything made since stays as it is).
+ */
+export async function moveAlertPerson(env, from, into, only = null) {
+  const db = env.DB;
+  const pick = (k) => (only ? JSON.stringify(only[k] || []) : null);
+  const [follows, prefs, asks] = (await db.batch([
+    db.prepare("SELECT id FROM alert_follows WHERE kind = 'person' AND ref = ? AND (? IS NULL OR id IN (SELECT value FROM json_each(?)))").bind(String(from), pick("follows"), pick("follows")),
+    db.prepare("SELECT sync_id FROM alert_prefs WHERE me_person_id = ? AND (? IS NULL OR sync_id IN (SELECT value FROM json_each(?)))").bind(from, pick("prefs"), pick("prefs")),
+    db.prepare("SELECT id FROM alert_me_requests WHERE person_id = ? AND (? IS NULL OR id IN (SELECT value FROM json_each(?)))").bind(from, pick("asks"), pick("asks")),
+  ])).map((r) => r.results);
+  const moved = { follows: follows.map((r) => r.id), prefs: prefs.map((r) => r.sync_id), asks: asks.map((r) => r.id) };
+  await db.batch([
+    db.prepare("UPDATE alert_follows SET ref = ? WHERE id IN (SELECT value FROM json_each(?))").bind(String(into), JSON.stringify(moved.follows)),
+    db.prepare("UPDATE alert_prefs SET me_person_id = ? WHERE sync_id IN (SELECT value FROM json_each(?))").bind(into, JSON.stringify(moved.prefs)),
+    db.prepare("UPDATE alert_me_requests SET person_id = ? WHERE id IN (SELECT value FROM json_each(?))").bind(into, JSON.stringify(moved.asks)),
+  ]);
+  return moved;
+}

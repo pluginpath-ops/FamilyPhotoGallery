@@ -24,6 +24,7 @@ export async function renderManagePage(root, name = "") {
     if (r.view === "dupes") await duplicates(body);
     else if (r.view === "requests") await renderRequests(body);
     else if (r.view === "deleted") await deletedPhotos(body);
+    else if (r.view === "edits") await myEdits(body);
     else clear(body, await phoneCopiesCard());
   } catch (e) { clear(body, h("p.error", e.message)); }
 }
@@ -33,7 +34,7 @@ const statusChipFor = ([text, role]) => statusChip(text, role);
 async function tools(body, row) {
   const go = (tool, label, enabled = true) => enabled ? h("a.button", { href: `#/manage/${tool}` }, label) : h("button", { type: "button", disabled: true }, label);
   const fix = canFix(state.me); // changing or replacing photos that are already there needs a trusted browser (the server checks too)
-  const [dupes, copies, faces, facets, deleted] = await Promise.allSettled([api("/api/dupes"), fix ? api("/api/mid/todo?after=1e15") : Promise.reject(new Error("trusted only")), recheckCount(), api("/api/facets", { quiet: true }), fix ? api("/api/photos?trash=1&sort=added") : Promise.reject(new Error("trusted only"))]);
+  const [dupes, copies, faces, facets, deleted, mine] = await Promise.allSettled([api("/api/dupes"), fix ? api("/api/mid/todo?after=1e15") : Promise.reject(new Error("trusted only")), recheckCount(), api("/api/facets", { quiet: true }), fix ? api("/api/photos?trash=1&sort=added") : Promise.reject(new Error("trusted only")), api("/api/edits/mine", { quiet: true })]);
   const failed = (r) => r.status === "rejected" ? ["Couldn't check", "neutral"] : null;
   const untrusted = [TRUSTED_ONLY, "neutral"];
 
@@ -82,7 +83,11 @@ async function tools(body, row) {
   const nDeleted = (deleted.value?.photos || []).filter((r) => r[7] & 4).length; // flagged ones are Admin → Trash's
   const deletedRow = fix ? statusRow({ key: "deleted", name: "Deleted photos", hint: "Photos someone deleted: bring one back.",
     status: failed(deleted) || (nDeleted ? [`${nDeleted} deleted`, "neutral"] : ["None", "neutral"]), actions: [go("deleted", "Open", nDeleted > 0)] }) : null;
-  clear(body, rowsCard(null, dupesRow, requestsRow, copiesRow, facesRow, deletedRow, exportRow));
+  // My edits: what this browser changed today, with Undo for the last few minutes (the save pill's own Undo, on a list).
+  const m = mine.value?.edits || [], nUndo = m.filter((e) => e.undo).length;
+  const editsRow = statusRow({ key: "edits", name: "My edits", hint: `What this browser changed today. Undo works for ${mine.value?.minutes || 10} minutes; after that, ask the admin.`,
+    status: failed(mine) || (nUndo ? [`${nUndo} can be undone`, "attention"] : m.length ? [`${m.length} today`, "neutral"] : ["None today", "neutral"]), actions: [go("edits", "Open", m.length > 0)] });
+  clear(body, rowsCard(null, dupesRow, requestsRow, copiesRow, facesRow, deletedRow, editsRow, exportRow));
   if (row) body.querySelector(`[data-row="${row}"]`)?.scrollIntoView({ block: "start" });
 }
 
@@ -180,4 +185,29 @@ async function deletedPhotos(body) {
           try { await api(`/api/photos/${id}/restore`, { method: "POST" }); toast("Restored"); again(); } catch (e) { toast(e.message, { error: true }); }
         } }, "Restore")));
     })) : h("p.muted", "No deleted photos."));
+}
+
+// ---------- My edits ----------
+// This browser's own edits from today (GET /api/edits/mine), newest first. Undo is the save pill's own (POST /api/edits/undo):
+// only for a photo's details and a face's name, within its time limit, and only while nobody has changed the same thing since.
+const DESCRIBE = { caption: "caption", date_text: "date", place: "place", city: "town", state: "state", country: "country", geo: "map position", people: "people", tags: "tags", deleted: "deleted", rotation: "turned" };
+async function myEdits(body) {
+  const { edits, minutes } = await api("/api/edits/mine");
+  const short = (v) => { try { v = JSON.parse(v); } catch {} if (v == null || v === "") return "—"; if (Array.isArray(v)) return `${v.length} item${v.length === 1 ? "" : "s"}`; return typeof v === "object" ? "changed" : String(v).slice(0, 60); };
+  const what = (e) => e.entity === "face" ? (e.field === "person" ? "Named or dismissed a face" : `Face: ${e.field}`)
+    : e.entity === "photo" ? (e.field === "people" ? "Changed who is in a photo" : `Photo ${DESCRIBE[e.field] || e.field}: ${short(e.new_value)}`)
+    : e.entity === "person" && e.field === "merged" ? (() => { let v = null; try { v = JSON.parse(e.new_value); } catch {} return `Merged ${v?.from_name || e.person_name || "someone"} into ${v?.name || "someone else"}`; })()
+    : e.entity === "person" ? `${e.person_name || "A person"}: ${e.field === "aliases" ? "also known as" : e.field}`
+    : `${e.entity.replace("_", " ")} ${e.field}`;
+  const undo = async (e, btn) => {
+    btn.disabled = true;
+    try { await api("/api/edits/undo", { method: "POST", body: { ids: [e.id] } }); toast("Undone"); await myEdits(body); }
+    catch (err) { btn.disabled = false; toast(err.message, { error: true }); }
+  };
+  clear(body,
+    h("p.muted", `Changes made in this browser today. Undo takes one back for ${minutes} minutes after it was made, if nobody has changed the same thing since. After that, or for other kinds of change, the admin can take it back from the Edit log.`),
+    edits.length ? h("ul.edit-log.my-edits", edits.map((e) => h(`li.${e.status}`,
+      e.thumb_key ? h("a", { href: `#/?photo=${e.photo_id}` }, h("img", { src: imgUrl(e.thumb_key), alt: "", loading: "lazy" })) : h("span.ph", icon("edit")),
+      h("div", h("span.new", what(e)), h("br"), h("small", `${timeAgo(e.created_at.replace(" ", "T") + "Z")}${e.status === "reverted" ? " · undone" : e.status === "provisional" ? " · waiting for the admin" : ""}`)),
+      e.undo ? h("button", { type: "button", onclick: (ev) => undo(e, ev.currentTarget) }, "Undo") : null))) : h("p.muted", "No edits from this browser today."));
 }
