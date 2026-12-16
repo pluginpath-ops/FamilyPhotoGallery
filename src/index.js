@@ -14,6 +14,7 @@ import * as family from "./family.js";
 import * as circles from "./circles.js";
 import * as stories from "./stories.js";
 import * as bios from "./bios.js";
+import * as albumAbout from "./album-about.js";
 import * as files from "./files.js";
 import * as dupes from "./dupes.js";
 import * as coll from "./collections.js";
@@ -117,6 +118,8 @@ const routes = [
   ["POST", /^\/api\/photos\/(\d+)\/replace$/, ({ request, env, device }, id) => photos.replacePhoto(request, env, device, Number(id))],
   ["POST", /^\/api\/albums$/, ({ request, env, device }) => coll.createAlbum(request, env, device)],
   ["POST", /^\/api\/albums\/(\d+)$/, ({ request, env, device }, id) => coll.editAlbum(request, env, device, Number(id))],
+  ["GET", /^\/api\/albums\/(\d+)\/about$/, ({ env, device }, id) => albumAbout.getAlbumAbout(env, device, Number(id))],
+  ["POST", /^\/api\/albums\/(\d+)\/about$/, ({ env, device }, id) => albumAbout.startAlbumAbout(env, device, Number(id))],
   ["POST", /^\/api\/albums\/(\d+)\/delete$/, ({ env, device }, id) => coll.deleteAlbum(env, device, Number(id))],
   ["POST", /^\/api\/albums\/(\d+)\/photos$/, ({ request, env, device }, id) => coll.albumPhotos(request, env, device, Number(id))],
   ["GET", /^\/api\/stories$/, ({ env, device, url }) => stories.listStories(env, device, url)],

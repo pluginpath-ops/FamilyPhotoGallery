@@ -1678,3 +1678,12 @@ body.has-selbar .search-matches { display: none; }
 .person-links a.link { font-size: var(--text-sm); }
 .about-link { margin: var(--s2) 0 0; font-size: var(--text-sm); }
 .about-stories { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s1); }
+.album-about { margin: 0; padding: var(--s2) 1rem var(--s3); } /* the same side padding as the filter row and the search matches */
+@media (max-width: 600px) { .album-about { padding-left: 0.625rem; padding-right: 0.625rem; } }
+body.has-selbar .album-about { display: none; }
+.album-about-story { padding: var(--s3); border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg-2); }
+.album-about-text.clipped { max-height: 9rem; overflow: hidden; }
+.album-about-text > :first-child { margin-top: 0; }
+.album-about-acts { display: flex; gap: var(--s3); margin: var(--s2) 0 0; }
+.album-about-stories { margin: var(--s2) 0 0; font-size: var(--text-sm); }
+.album-about-start { margin: 0; }
