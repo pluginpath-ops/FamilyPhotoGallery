@@ -26,6 +26,9 @@ export const biosViewersOn = async (env) => (await siteSetting(env, "bios_viewer
 export const bioIsPublic = async (env, id) => (await biosViewersOn(env)) && !!(await env.DB.prepare(`SELECT 1 AS x FROM people pe WHERE pe.id = ? AND ${BIO_PUBLIC}`).bind(id).first());
 const fold = (s) => String(s || "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
+/** "2003 –" (living), "1931 – 1990", "– 1990": the biographical dates as written, or null. */
+const lifeText = (p) => (p.born_text ? `${p.born_text} –${p.died_text ? ` ${p.died_text}` : ""}` : p.died_text ? `– ${p.died_text}` : null);
+
 async function loadPerson(env, id) {
   const p = await env.DB.prepare("SELECT id, name, aliases, bio, bio_ver, bio_optin, hidden, merged_into, born_text, died_text, died_from FROM people WHERE id = ?").bind(id).first();
   if (!p || (p.hidden && !p.merged_into)) throw new HttpError(404, "No such person");
@@ -61,7 +64,7 @@ export async function getAbout(env, device, id) {
     if (!(await bioIsPublic(env, p.id))) throw new HttpError(404, "No such person");
     const goneV = !!(p.died_text || p.died_from);
     return json({
-      person: { id: p.id, name: p.name, aliases: p.aliases || "", life: goneV ? [p.born_text, p.died_text].filter(Boolean).join(" – ") || null : null },
+      person: { id: p.id, name: p.name, aliases: p.aliases || "", life: goneV ? lifeText(p) : null },
       bio: { body: p.bio || "", ver: 0, updated: null, updated_by: null, provisional: null },
       links: await linksOf(env, device, p.id), can_write: false,
     });
@@ -71,7 +74,7 @@ export async function getAbout(env, device, id) {
   const last = edits.find((e) => e.status !== "reverted");
   const gone = !!(p.died_text || p.died_from);
   return json({
-    person: { id: p.id, name: p.name, aliases: p.aliases || "", life: gone ? [p.born_text, p.died_text].filter(Boolean).join(" – ") || null : null },
+    person: { id: p.id, name: p.name, aliases: p.aliases || "", life: lifeText(p) }, // members see the dates of someone living too; a view-only visitor never does (above)
     bio: { body: p.bio || "", ver: p.bio_ver, updated: last?.created_at ?? null, updated_by: last?.author_name ?? null, provisional: last?.status === "provisional" ? last.author_name || "someone" : null },
     links: await linksOf(env, device, id), can_write: canWrite(device),
     // For the page's own controls: the admin's master switch, whether the person has died (a living person also has to agree), and whether this browser is them.

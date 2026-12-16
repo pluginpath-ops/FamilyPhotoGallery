@@ -45,6 +45,12 @@ export function setFavicons(site) {
   for (const link of document.querySelectorAll('link[rel="icon"][href^="/api/app/icon-"]')) link.href = `${link.getAttribute("href").split("?")[0]}?v=${encodeURIComponent(site.icon)}`;
 }
 
+/** Items in a row (links, facts) with a dot between them: `dotted(a, b, c)` gives "a · b · c" and wraps cleanly. Nulls are skipped. */
+export function dotted(...items) {
+  const list = items.flat().filter(Boolean);
+  return h("span.dot-list", list.flatMap((x, i) => (i ? [h("span.dot", { "aria-hidden": "true" }, "·"), x] : [x])));
+}
+
 export function icon(name) {
   const paths = {
     close: "M6 6l12 12M18 6L6 18",

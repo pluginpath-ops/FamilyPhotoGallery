@@ -28,3 +28,12 @@ test("a switch with a grey line puts the line under its label (the viewers toggl
   const css = readFileSync(new URL("../public/app.css", import.meta.url), "utf8");
   assert.match(css, /\.switch-row span \{[^}]*flex-direction: column/, "the label and its line stack");
 });
+
+test("rows of links are dotted, and an <a> button lines up its icon like a <button>", () => {
+  const ui = readFileSync(new URL("../public/js/ui.js", import.meta.url), "utf8");
+  assert.match(ui, /export function dotted\(/);
+  const bio = readFileSync(new URL("../public/js/bio-page.js", import.meta.url), "utf8");
+  assert.match(bio, /about-links", dotted\(/, "the two links under a person's name have a dot between them");
+  assert.match(css, /a\.button \{ display: inline-flex;/, "inline-block put the icon on the baseline, larger than and apart from the words");
+  assert.match(css, /\.story-page \.page-head > \.back \{ margin-right: auto; \}/, "the buttons sit at the right edge");
+});

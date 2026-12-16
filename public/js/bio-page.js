@@ -1,12 +1,13 @@
 // A person's biography: the page (#/people/<id>/about) and its editor (#/people/<id>/about/edit). The biography is a field of the person
 // (people.bio, saved through the edit log), written in the same markdown subset and editor as a story; docs/plans/attachments-stories-bios.md §3.
-import { api, state, thumbUrl, matchPeople } from "./api.js";
-import { h, clear, toast, chipInput, icon } from "./ui.js";
+import { api, state, thumbUrl, matchPeople, loadPeople, imgUrl } from "./api.js";
+import { h, clear, toast, chipInput, icon, dotted } from "./ui.js";
 import { renderMarkdown } from "./lib/markdown-dom.js";
 import { MAX_LEN } from "./lib/markdown.js";
 import { markdownToolbar, pickPhotosDialog, when } from "./stories-page.js";
 import { filesSection } from "./files.js";
 import { viewersToggle } from "./viewers-toggle.js";
+import { editPerson } from "./people-page.js";
 
 const SAVE_DELAY = 10000; // ms after the last change, as for stories and photo details
 const aboutHref = (id) => `#/people/${id}/about`;
@@ -26,6 +27,8 @@ export async function renderAboutPage(root, id) {
   try { r = await api(`/api/people/${id}/about`); } catch (e) { notFound(root, e); return; }
   if (r.merged_into) { location.replace(aboutHref(r.merged_into)); return; }
   const { person: p, bio, links: l } = r;
+  await loadPeople().catch(() => {});
+  const row = state.people.find((x) => x.id === id); // the People list's row: the picture, and what "Edit biodata" works on
   const filesBox = h("div");
   filesSection({ kind: "person", id }, { canWrite: r.can_write }).then((el) => filesBox.replaceWith(el), () => {});
   const storiesBox = h("div");
@@ -35,7 +38,9 @@ export async function renderAboutPage(root, id) {
       h("ul.rows.about-stories", s.stories.map((x) => h("li", h("a", { href: `#/story/${x.id}` }, x.title), x.when ? h("small.muted", ` · ${x.when}`) : null, x.draft ? h("small.muted", " · draft") : null)))));
   }, () => storiesBox.remove());
   const has = !!bio.body.trim();
-  const write = r.can_write ? h("a.button" + (has ? "" : ".primary"), { href: `${aboutHref(id)}/edit` }, icon("edit"), has ? "Edit" : `Write about ${p.name}`) : null;
+  const write = r.can_write ? h("a.button.primary", { href: `${aboutHref(id)}/edit` }, icon("edit"), has ? "Edit About" : `Write about ${p.name}`) : null;
+  // The dates, nicknames, sex, family and picture: the same dialog as Edit on the People page.
+  const biodata = row && !state.me.viewer ? h("button", { type: "button", onclick: async () => { await editPerson(row); renderAboutPage(root, id); } }, icon("edit"), "Edit biodata") : null;
   // What people with a view-only link may read: the admin marks it; for someone living, they also have to agree themself.
   const sh = r.sharing;
   const sharing = sh && has ? h("div.bio-sharing",
@@ -43,12 +48,17 @@ export async function renderAboutPage(root, id) {
     sh.is_me && sh.living ? viewersToggle({ checked: sh.optin, label: "Make my bio public", save: (on) => api(`/api/people/${id}/bio-optin`, { method: "POST", body: { on } }),
       hint: "Only if enabled by the site administrator. Dates of living members are not published." }) : null) : null;
   clear(root, h("div.page.story-page",
-    h("div.page-head", h("a.back", { href: "#/people" }, "‹ People"), write),
-    h("h1", p.name),
-    h("p.muted.story-meta", [p.life, has ? edited(bio) : null].filter(Boolean).join(" · ")),
+    h("div.page-head", h("a.back", { href: "#/people" }, "‹ People"), write, biodata),
+    h("div.about-head",
+      h("span.avatar.about-avatar", row?.cover ? h("img", { src: imgUrl(row.cover), alt: "" }) : h("span", p.name[0])),
+      h("div.about-id",
+        h("h1", p.name),
+        p.aliases ? h("p.muted.aka", `aka ${p.aliases}`) : null,
+        p.life ? h("p.about-life", p.life) : null,
+        has && edited(bio) ? h("p.muted.story-meta", edited(bio)) : null,
+        h("p.about-links", dotted(h("a", { href: `#/?person=${id}` }, `See ${p.name}'s photos`), h("a", { href: `#/people/family?focus=${id}` }, "See on Family Tree"))))),
     h("div.story-pills", bio.provisional ? h("span.status-chip.attention", "Waiting for the admin to review") : null),
     sharing,
-    h("p", h("a", { href: `#/?person=${id}` }, `See ${p.name}'s photos`), p.aliases ? h("small.muted", ` · also known as ${p.aliases}`) : null),
     has ? renderMarkdown(bio.body) : h("p.muted", r.can_write ? `Nobody has written about ${p.name} yet. A few lines is a good start: where they lived, what they were like, what the family remembers.` : `Nobody has written about ${p.name} yet.`),
     l.photos.length ? h("section.story-links", h("h2", `Photos (${l.photos.length})`), h("div.story-strip", l.photos.map((x) => h("a", { href: `#/?photo=${x.id}`, "aria-label": x.caption || `Photo ${x.id}` }, h("img", { src: thumbUrl(x.thumb), alt: x.caption || "", loading: "lazy" }))))) : null,
     l.people.length ? h("section.story-links", h("h2", "People"), h("div.chip-row", l.people.map((x) => h("a.chip", { href: aboutHref(x.id) }, x.name)))) : null,
