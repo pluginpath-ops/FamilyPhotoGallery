@@ -6,11 +6,11 @@ import { adminRoute, adminHref, nonAdminRoute, ADMIN_GROUPS, ADMIN_PAGES, TOOL_R
 import { waitingHref, withTotal } from "../public/js/lib/waiting.js";
 
 test("four groups; My settings and the contributor tools are no longer Admin pages", () => {
-  assert.deepEqual(ADMIN_GROUPS.map(([g]) => g), ["People", "Photos", "Family tree", "Site"]);
-  assert.deepEqual(ADMIN_PAGES, ["devices", "access", "edits", "trash", "tools", "family", "settings", "sharing", "alerts", "appearance"]);
+  assert.deepEqual(ADMIN_GROUPS.map(([g]) => g), ["People", "Library", "Family tree", "Site"]);
+  assert.deepEqual(ADMIN_PAGES, ["devices", "access", "edits", "trash", "files", "tools", "family", "settings", "sharing", "alerts", "appearance"]);
   assert.ok(!ADMIN_PAGES.includes("me"));
   assert.ok(!ADMIN_PAGES.includes("requests")); // Copy requests moved to Manage
-  assert.deepEqual(ADMIN_GROUPS.find(([g]) => g === "Photos")[1].map(([k]) => k), ["edits", "trash", "tools"]);
+  assert.deepEqual(ADMIN_GROUPS.find(([g]) => g === "Library")[1].map(([k]) => k), ["edits", "trash", "files", "tools"]);
 });
 test("Library tools lists only the search index", () => {
   assert.deepEqual(TOOL_ROWS, ["search"]);

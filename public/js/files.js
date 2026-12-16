@@ -27,7 +27,7 @@ export function fileRow(f, actions = []) {
   const chips = [
     f.status === "pending" ? h("span.status-chip.attention", f.mine ? "Waiting for the admin" : "Waiting for review") : null,
     f.flagged ? h("span.status-chip.attention", `Delete asked by ${f.flagged}`) : null,
-    f.marked ? h("span.status-chip.attention", "Queued for deletion") : null,
+    f.trashed ? h("span.status-chip.attention", "In the trash") : f.marked ? h("span.status-chip.attention", "Replaced: queued for deletion") : null,
     f.provisional ? h("span.status-chip.attention", "Edited, waiting for review") : null,
     f.kind === "archive" ? h("span.status-chip.neutral", "Check what's inside before opening") : null];
   return h("li.file-row",
@@ -146,4 +146,75 @@ export async function filesSection(target, { canWrite, heading = "Files" } = {})
   };
   await draw();
   return box;
+}
+
+// ---------- the admin's views of every file ----------
+/** The buttons for a file in the trash (the admin's): bring it back, or delete it for good (a flag is approved by moving it to the trash first). */
+function trashActions(f, reload) {
+  const act = async (action, done) => { try { await api(`/api/files/${f.id}/admin`, { method: "POST", body: { action } }); toast(done); reload(); } catch (e) { toast(e.message, { error: true }); } };
+  const flagOnly = f.flagged && !f.trashed && !f.marked;
+  return [
+    h("button", { type: "button", onclick: () => act("keep", flagOnly ? "Kept" : "Restored") }, flagOnly ? "Keep" : "Restore"),
+    flagOnly
+      ? h("button.danger", { type: "button", onclick: async () => { try { await api(`/api/files/${f.id}`, { method: "POST", body: { delete: true } }); toast("Moved to trash"); reload(); } catch (e) { toast(e.message, { error: true }); } } }, "Move to trash")
+      : h("button.danger", { type: "button", onclick: async () => { if (await confirmDialog("Delete this file for good?", `“${f.name}” is erased from storage. This can't be undone.`, "Delete forever", true)) act("purge", "Deleted"); } }, "Delete forever")];
+}
+
+/** The files in the trash, with Empty the trash (deleted and replaced files; a flag is still the admin's to decide). Used by Admin → Trash and the Files page. */
+export async function trashFiles(box) {
+  const draw = async () => {
+    let r;
+    try { r = await api("/api/files?view=trash"); } catch (e) { clear(box, h("p.error", e.message)); return; }
+    const n = r.files.filter((f) => f.trashed || f.marked).length;
+    clear(box,
+      r.files.length ? h("ul.rows.file-list", r.files.map((f) => fileRow(f, trashActions(f, draw)))) : h("p.muted", "No files in the trash."),
+      n ? h("p", h("button.danger", { type: "button", onclick: async () => {
+        if (!(await confirmDialog(`Delete ${n} file${n === 1 ? "" : "s"} for good?`, "They are erased from storage. This can't be undone.", "Delete forever", true))) return;
+        try { const res = await api("/api/files/purge-marked", { method: "POST" }); toast(`Deleted ${res.deleted}`); draw(); } catch (e) { toast(e.message, { error: true }); }
+      } }, `Empty the trash (${n})`)) : null);
+  };
+  await draw();
+}
+
+/**
+ * Every file on the site (Manage → Files and Admin → Files): who added it and where it is used, a search, and Add a file. For the admin also
+ * Waiting (accept) and Trash (deleted files, flagged ones and replaced ones queued for deletion).
+ */
+export async function renderFilesPage(body) {
+  const admin = state.me.is_admin;
+  let view = "all", text = "";
+  const search = h("input", { type: "search", placeholder: "Search files", "aria-label": "Search files", autocomplete: "off" });
+  const tabs = h("nav.seg", { "aria-label": "Which files" });
+  const list = h("div");
+  const sum = h("p.muted", { role: "status" });
+  const upload = h("input", { type: "file", multiple: true, accept: ACCEPT, "aria-label": "Upload files" });
+  const VIEWS = [["all", "All"], ["unattached", "Not attached"], ...(admin ? [["pending", "Waiting"], ["trash", "Trash"]] : [])];
+  const act = async (f, action, done) => { try { await api(`/api/files/${f.id}/admin`, { method: "POST", body: { action } }); toast(done); load(); } catch (e) { toast(e.message, { error: true }); } };
+  let seq = 0;
+  async function load() {
+    const mine = ++seq;
+    clear(tabs, VIEWS.map(([k, label]) => h("button", { type: "button", "aria-pressed": String(view === k), onclick: () => { view = k; load(); } }, label)));
+    if (view === "trash") { search.closest("label").hidden = true; await trashFiles(list); const t = await api("/api/files?view=totals").catch(() => null); if (t) sum.textContent = totalsText(t.totals); return; }
+    search.closest("label").hidden = false;
+    try {
+      const r = await api(`/api/files?view=${view}${text ? `&q=${encodeURIComponent(text)}` : ""}`);
+      if (mine !== seq) return;
+      sum.textContent = totalsText(r.totals);
+      clear(list, h("ul.rows.file-list", r.files.length ? r.files.map((f) => fileRow(f, [
+        r.can_write ? h("button", { type: "button", onclick: async () => { if (await editFileDialog(f)) load(); } }, "Edit") : null,
+        admin && f.status === "pending" ? h("button.primary", { type: "button", onclick: () => act(f, "accept", "Accepted") }, "Accept") : null,
+      ].filter(Boolean))) : [h("li.muted", view === "pending" ? "Nothing is waiting." : "No files here.")]));
+    } catch (e) { if (mine === seq) clear(list, h("p.error", e.message)); }
+  }
+  const totalsText = (t) => `${t.count} file${t.count === 1 ? "" : "s"}, ${fmtBytes(t.bytes)}${t.cap ? ` of ${fmtBytes(t.cap)} allowed` : ""}.`;
+  let timer = 0;
+  search.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { text = search.value.trim(); load(); }, 300); });
+  upload.addEventListener("change", async () => {
+    const files = [...upload.files]; upload.value = "";
+    for (const file of files) { try { const r = await uploadOne(file); toast(r.existed ? `${file.name} is already here` : `Added ${file.name}`); } catch (e) { toast(e.message, { error: true, ms: 7000 }); } }
+    load();
+  });
+  clear(body, state.me.can_upload || admin ? h("label.field", h("span.lbl", "Add a file"), upload, h("small.muted", "PDFs, documents, scans, ZIP and RAW files, up to 90 MB each. Attach it to a story from the story.")) : null,
+    sum, tabs, h("label.field.story-search", h("span.sr-only", "Search files"), search), list);
+  await load();
 }

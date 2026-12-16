@@ -7,7 +7,7 @@ export const CHANGELOG = [
       "A story can now have files attached: a scanned letter, a PDF, a document, a spreadsheet, or a RAW photo file. Open a story and press Attach a file.",
       "Anyone can download a file from the story. Only people who can upload can add them; a new browser's files wait for the admin's OK.",
       "Replace swaps in a newer version. The old file waits in a queue for the admin to delete, and Undo brings it back until then.",
-      "Manage has a new Files list with everything that's been added, who added it, and (for the admin) the files waiting and the deletion queue.",
+      "Manage has a new Files list with everything that's been added and who added it. For the admin, Files is also its own page (Admin → Library), with the files waiting for your OK, and the Trash now holds deleted files as well as photos.",
     ],
   },
   {

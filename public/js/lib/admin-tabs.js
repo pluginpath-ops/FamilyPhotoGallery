@@ -6,7 +6,7 @@ import { movedFromAdmin, canManage } from "./manage-tabs.js";
 /** [group, [[page, label, icon], …]]. A new page goes in its group here and gets a renderer in admin-page.js. */
 export const ADMIN_GROUPS = [
   ["People", [["devices", "Browsers & devices", "people"], ["access", "Access requests", "mail"]]],
-  ["Photos", [["edits", "Edit log", "clock"], ["trash", "Trash", "trash"], ["tools", "Library tools", "photos"]]],
+  ["Library", [["edits", "Edit log", "clock"], ["trash", "Trash", "trash"], ["files", "Files", "file"], ["tools", "Library tools", "photos"]]],
   ["Family tree", [["family", "Import & export", "tree"]]],
   ["Site", [["settings", "General", "gear"], ["sharing", "Sharing", "link"], ["alerts", "Alerts & email", "mail"], ["appearance", "Appearance", "eye"]]],
 ];

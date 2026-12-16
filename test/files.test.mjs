@@ -191,8 +191,9 @@ test("Replace: the new file is linked, the old one is queued for deletion; Undo 
   assert.deepEqual((await list(ann, `?target=story:${s}`)).files.map((x) => x.id), [newF.id]);
   assert.ok(row(oldF.id).purge_marked_at, "queued");
   assert.equal((await list(ann)).files.some((x) => x.id === oldF.id), false, "hidden from everyone but the admin");
-  assert.equal((await list(admin, "?view=marked")).files[0].id, oldF.id);
-  await assert.rejects(list(ann, "?view=marked"), /Admin only/);
+  assert.equal((await list(admin, "?view=trash")).files[0].id, oldF.id);
+  assert.equal((await list(admin, "?view=trash")).files[0].marked, true);
+  await assert.rejects(list(ann, "?view=trash"), /Admin only/);
   await undoOwnEdits(post({ ids: r.edits }), env, ann);
   assert.equal(row(oldF.id).purge_marked_at, null, "Undo brings it back and out of the queue");
   // Again, then the admin deletes forever.
@@ -203,6 +204,31 @@ test("Replace: the new file is linked, the old one is queued for deletion; Undo 
   assert.equal(row(oldF.id), undefined);
   assert.ok(!env.BUCKET.m.has(`a/${sha(PDF)}.pdf`), "the stored bytes are gone");
   await assert.rejects(purgeMarked(env, ann), /Admin only/);
+});
+
+test("the trash holds deleted files, flagged ones and replaced ones; Keep restores, the admin deletes forever (even one a story still lists)", async () => {
+  const { env, put, story, link, list, row } = site();
+  const a = await put(bytes("%PDF-1.7 a"), { name: "A.pdf" });
+  const b = await put(bytes("%PDF-1.7 b"), { name: "B.pdf" });
+  const s = await story();
+  await link({ kind: "story", id: s }, [a.id]);
+  await editFile(post({ delete: true }), env, ann, a.id); // trusted: straight to the trash
+  await editFile(post({ delete: true }), env, joe, b.id); // untrusted: a flag
+  const t = (await list(admin, "?view=trash")).files;
+  assert.deepEqual(t.map((f) => f.name).sort(), ["A.pdf", "B.pdf"]);
+  assert.equal(t.find((f) => f.name === "A.pdf").trashed, true);
+  assert.equal(t.find((f) => f.name === "B.pdf").flagged, "Joe");
+  assert.equal((await list(ann, `?target=story:${s}`)).files.length, 0, "a trashed file leaves the story");
+  assert.equal((await list(admin)).totals.trash, 2);
+  await adminFile(post({ action: "keep" }), env, admin, a.id);
+  assert.equal((await list(ann, `?target=story:${s}`)).files.length, 1, "restored where it was");
+  await editFile(post({ delete: true }), env, ann, a.id);
+  const res = await (await purgeMarked(env, admin)).json();
+  assert.equal(res.deleted, 1, "only the deleted one: a flag is still the admin's to decide");
+  assert.equal(row(a.id), undefined);
+  assert.ok(row(b.id));
+  await adminFile(post({ action: "purge" }), env, admin, b.id);
+  assert.equal(row(b.id), undefined);
 });
 
 test("the admin: accept a waiting file, keep one from the queue, and delete forever only what nothing uses", async () => {

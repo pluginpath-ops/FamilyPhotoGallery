@@ -86,17 +86,18 @@ export async function uploadFile(request, env, device, sha) {
 
 // ---------- reading ----------
 /**
- * GET /api/files?q=&target=story:12|person:5&view=all|unattached|pending|marked — the files this browser may see (at most 500, newest first),
- * with { totals } for the Manage page. `view` is for Manage: `marked` (the deletion queue) is the admin's; `pending` is the admin's.
+ * GET /api/files?q=&target=story:12|person:5&view=all|unattached|pending|trash — the files this browser may see (at most 500, newest first),
+ * with { totals } for the Manage page. `view` is for Manage and Admin: `trash` (deleted, flagged for deletion, and replaced files queued
+ * for deletion) and `pending` (waiting to be accepted) are the admin's.
  */
 export async function listFiles(env, device, url) {
   requireMember(device);
   const sp = url.searchParams;
   const view = sp.get("view") || "all";
   const totalsOnly = view === "totals"; // Manage's row: just the counts
-  if ((view === "marked" || view === "pending") && !device.is_admin) throw new HttpError(403, "Admin only");
+  if ((view === "trash" || view === "pending") && !device.is_admin) throw new HttpError(403, "Admin only");
   const vis = fileVisibility(device);
-  const where = [view === "marked" ? "f.deleted_at IS NULL AND f.purge_marked_at IS NOT NULL" : vis.sql], binds = view === "marked" ? [] : [...vis.binds];
+  const where = [view === "trash" ? "(f.deleted_at IS NOT NULL OR f.purge_marked_at IS NOT NULL OR f.delete_flagged_by IS NOT NULL)" : vis.sql], binds = view === "trash" ? [] : [...vis.binds];
   if (view === "pending") where.push("f.status = 'pending'");
   if (view === "unattached") where.push("NOT EXISTS (SELECT 1 FROM file_links l WHERE l.file_id = f.id AND l.live = 1)");
   const target = /^(story|person):(\d+)$/.exec(sp.get("target") || "");
@@ -104,10 +105,10 @@ export async function listFiles(env, device, url) {
   const q = sp.get("q")?.trim();
   if (q) { where.push("(f.name LIKE ? ESCAPE '\\' OR f.note LIKE ? ESCAPE '\\')"); const like = `%${q.replace(/[\\%_]/g, "\\$&")}%`; binds.push(like, like); }
   const { results } = totalsOnly ? { results: [] } : await env.DB.prepare(`SELECT ${ROW} FROM files f LEFT JOIN devices d ON d.id = f.uploaded_by WHERE ${where.join(" AND ")} ORDER BY f.id DESC LIMIT 500`).bind(...binds).all();
-  const totals = await env.DB.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(bytes), 0) AS bytes, SUM(status = 'pending') AS pending, SUM(purge_marked_at IS NOT NULL AND deleted_at IS NULL) AS marked FROM files").first();
+  const totals = await env.DB.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(bytes), 0) AS bytes, SUM(status = 'pending') AS pending, SUM(deleted_at IS NOT NULL OR purge_marked_at IS NOT NULL OR delete_flagged_by IS NOT NULL) AS trash FROM files").first();
   return json({
     files: results.map((r) => shape(r, device)),
-    totals: { count: totals.n, bytes: totals.bytes, ...(device.is_admin ? { pending: totals.pending || 0, marked: totals.marked || 0 } : {}), cap: await capBytes(env) },
+    totals: { count: totals.n, bytes: totals.bytes, ...(device.is_admin ? { pending: totals.pending || 0, trash: totals.trash || 0 } : {}), cap: await capBytes(env) },
     can_write: (() => { try { requireWriter(device); return true; } catch { return false; } })(),
   });
 }
@@ -217,7 +218,7 @@ export async function linkFiles(request, env, device) {
 }
 
 // ---------- the admin's decisions ----------
-/** POST /api/files/:id/admin { action: accept | keep | purge } — accept a pending file, take a file out of the deletion queue (or the trash), or delete it forever. */
+/** POST /api/files/:id/admin { action: accept | keep | purge } — accept a pending file, take a file out of the trash (or the deletion queue), or delete it forever. */
 export async function adminFile(request, env, device, id) {
   requireAdmin(device);
   const { action } = await body(request);
@@ -231,19 +232,19 @@ export async function adminFile(request, env, device, id) {
   return json({ ok: true });
 }
 
-/** POST /api/files/purge-marked — delete forever everything in the deletion queue. Answers { deleted }. */
+/** POST /api/files/purge-marked — delete forever what is in the trash: deleted files and replaced ones queued for deletion (not ones only flagged). Answers { deleted }. */
 export async function purgeMarked(env, device) {
   requireAdmin(device);
-  const { results } = await env.DB.prepare("SELECT id FROM files WHERE purge_marked_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM file_links l WHERE l.file_id = files.id AND l.live = 1) LIMIT 200").all();
+  const { results } = await env.DB.prepare("SELECT id FROM files WHERE deleted_at IS NOT NULL OR (purge_marked_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM file_links l WHERE l.file_id = files.id AND l.live = 1)) LIMIT 200").all();
   await purge(env, results.map((r) => r.id));
   return json({ deleted: results.length });
 }
 
-/** Delete files for good: the stored bytes, the row and its link rows (the edits stay in the log). Refused while a story or person still uses one. */
+/** Delete files for good: the stored bytes, the row and its link rows (the edits stay in the log). Refused while a story or person still uses one that isn't in the trash. */
 async function purge(env, ids) {
   if (!ids.length) return;
   const db = env.DB;
-  const used = await db.prepare(`SELECT file_id FROM file_links WHERE live = 1 AND file_id IN (${placeholders(ids.length)}) LIMIT 1`).bind(...ids).first();
+  const used = await db.prepare(`SELECT l.file_id FROM file_links l JOIN files f ON f.id = l.file_id WHERE l.live = 1 AND f.deleted_at IS NULL AND l.file_id IN (${placeholders(ids.length)}) LIMIT 1`).bind(...ids).first();
   if (used) throw new HttpError(409, "A story or person still uses that file. Take it off first.");
   const { results } = await db.prepare(`SELECT id, key FROM files WHERE id IN (${placeholders(ids.length)})`).bind(...ids).all();
   for (const r of results) await env.BUCKET.delete(r.key);

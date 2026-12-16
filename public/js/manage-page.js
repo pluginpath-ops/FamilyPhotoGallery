@@ -3,7 +3,7 @@
 // Duplicates, Copy requests and Phone-size copies open a page of their own (#/manage/<tool>) with the long lists. Admins use
 // this page too; the few parts only an admin may change (the phone-size copy setting) say so for everyone else.
 import { api, state, imgUrl, thumbUrl } from "./api.js";
-import { h, clear, toast, fmtBytes, timeAgo, icon, confirmDialog } from "./ui.js";
+import { h, clear, toast, fmtBytes, timeAgo, icon } from "./ui.js";
 import { downloadAllMetadata } from "./download.js";
 import { phoneCopiesCard } from "./midcopies.js";
 import { renderRequests } from "./requests.js";
@@ -11,7 +11,7 @@ import { recheckAll, recheckCount, onScanProgress, isScanning } from "./faces.js
 import { drawHub } from "./hub.js";
 import { MANAGE_TITLES, manageRoute, canManage, canFix, TRUSTED_ONLY } from "./lib/manage-tabs.js";
 import { rowsCard, statusRow, statusChip } from "./lib/rows.js";
-import { fileRow, editFileDialog, uploadOne, ACCEPT } from "./files.js";
+import { renderFilesPage } from "./files.js";
 import { checkAll, onCheckProgress, isChecking, closeness, reasons, BACKFILL_SOURCES, backfillSource, setBackfillSource } from "./dupes.js";
 
 export async function renderManagePage(root, name = "") {
@@ -26,7 +26,7 @@ export async function renderManagePage(root, name = "") {
     else if (r.view === "requests") await renderRequests(body);
     else if (r.view === "deleted") await deletedPhotos(body);
     else if (r.view === "edits") await myEdits(body);
-    else if (r.view === "files") await filesPage(body);
+    else if (r.view === "files") await renderFilesPage(body);
     else clear(body, await phoneCopiesCard());
   } catch (e) { clear(body, h("p.error", e.message)); }
 }
@@ -91,60 +91,12 @@ async function tools(body, row) {
     status: failed(mine) || (nUndo ? [`${nUndo} can be undone`, "attention"] : m.length ? [`${m.length} today`, "neutral"] : ["None today", "neutral"]), actions: [go("edits", "Open", m.length > 0)] });
   // Files: PDFs, scans and documents attached to stories. The admin's waiting files and deletion queue show as work to do.
   const ft = filesInfo.value?.totals;
-  const waiting = (ft?.pending || 0) + (ft?.marked || 0);
+  const waiting = (ft?.pending || 0) + (ft?.trash || 0);
   const filesRow = statusRow({ key: "files", name: "Files", hint: "PDFs, scans, documents and RAW files attached to stories.",
-    status: failed(filesInfo) || (waiting ? [`${ft.pending ? `${ft.pending} waiting` : ""}${ft.pending && ft.marked ? ", " : ""}${ft.marked ? `${ft.marked} to delete` : ""}`, "attention"] : [ft.count ? `${ft.count} file${ft.count === 1 ? "" : "s"}, ${fmtBytes(ft.bytes)}` : "None yet", "neutral"]),
+    status: failed(filesInfo) || (waiting ? [`${ft.pending ? `${ft.pending} waiting` : ""}${ft.pending && ft.trash ? ", " : ""}${ft.trash ? `${ft.trash} in the trash` : ""}`, "attention"] : [ft.count ? `${ft.count} file${ft.count === 1 ? "" : "s"}, ${fmtBytes(ft.bytes)}` : "None yet", "neutral"]),
     actions: [go("files", waiting ? "Review" : "Open")] });
   clear(body, rowsCard(null, dupesRow, requestsRow, copiesRow, facesRow, deletedRow, editsRow, filesRow, exportRow));
   if (row) body.querySelector(`[data-row="${row}"]`)?.scrollIntoView({ block: "start" });
-}
-
-// ---------- Files ----------
-// Every file on the site: who added it, where it is used, and for the admin the ones waiting to be accepted and the deletion queue
-// (replaced files wait there until the admin empties it).
-async function filesPage(body) {
-  const admin = state.me.is_admin;
-  let view = "all", text = "";
-  const search = h("input", { type: "search", placeholder: "Search files", "aria-label": "Search files", autocomplete: "off" });
-  const tabs = h("nav.seg", { "aria-label": "Which files" });
-  const list = h("ul.rows.file-list");
-  const sum = h("p.muted", { role: "status" });
-  const upload = h("input", { type: "file", multiple: true, accept: ACCEPT, "aria-label": "Upload files" });
-  const VIEWS = [["all", "All"], ["unattached", "Not attached"], ...(admin ? [["pending", "Waiting"], ["marked", "Deletion queue"]] : [])];
-  const act = async (f, action, done) => { try { await api(`/api/files/${f.id}/admin`, { method: "POST", body: { action } }); toast(done); load(); } catch (e) { toast(e.message, { error: true }); } };
-  let seq = 0;
-  async function load() {
-    const mine = ++seq;
-    clear(tabs, VIEWS.map(([k, label]) => h("button", { type: "button", "aria-pressed": String(view === k), onclick: () => { view = k; load(); } }, label)));
-    try {
-      const r = await api(`/api/files?view=${view}${text ? `&q=${encodeURIComponent(text)}` : ""}`);
-      if (mine !== seq) return;
-      const t = r.totals;
-      sum.textContent = `${t.count} file${t.count === 1 ? "" : "s"}, ${fmtBytes(t.bytes)}${t.cap ? ` of ${fmtBytes(t.cap)} allowed` : ""}.`;
-      clear(list, r.files.length ? r.files.map((f) => fileRow(f, [
-        r.can_write && view !== "marked" ? h("button", { type: "button", onclick: async () => { if (await editFileDialog(f)) load(); } }, "Edit") : null,
-        admin && f.status === "pending" ? h("button.primary", { type: "button", onclick: () => act(f, "accept", "Accepted") }, "Accept") : null,
-        admin && (f.marked || f.trashed) ? h("button", { type: "button", onclick: () => act(f, "keep", "Kept") }, "Keep") : null,
-        admin && f.links === 0 ? h("button.danger", { type: "button", onclick: async () => { if (await confirmDialog("Delete this file for good?", `“${f.name}” is erased from storage. This can't be undone.`, "Delete forever", true)) act(f, "purge", "Deleted"); } }, "Delete forever") : null,
-      ].filter(Boolean))) : [h("li.muted", view === "marked" ? "The queue is empty." : view === "pending" ? "Nothing is waiting." : "No files here.")]);
-      if (admin && view === "marked" && r.files.length) list.after(emptyBtn(r.files.length));
-      else list.parentNode?.querySelector(".empty-queue")?.remove();
-    } catch (e) { if (mine === seq) clear(list, h("li.error", e.message)); }
-  }
-  const emptyBtn = (n) => { list.parentNode?.querySelector(".empty-queue")?.remove(); return h("p.empty-queue", h("button.danger", { type: "button", onclick: async () => {
-    if (!(await confirmDialog(`Delete ${n} file${n === 1 ? "" : "s"} for good?`, "They are erased from storage. This can't be undone.", "Delete forever", true))) return;
-    try { const r = await api("/api/files/purge-marked", { method: "POST" }); toast(`Deleted ${r.deleted}`); load(); } catch (e) { toast(e.message, { error: true }); }
-  } }, `Empty the queue (${n})`)); };
-  let timer = 0;
-  search.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { text = search.value.trim(); load(); }, 300); });
-  upload.addEventListener("change", async () => {
-    const files = [...upload.files]; upload.value = "";
-    for (const file of files) { try { const r = await uploadOne(file); toast(r.existed ? `${file.name} is already here` : `Added ${file.name}`); } catch (e) { toast(e.message, { error: true, ms: 7000 }); } }
-    load();
-  });
-  clear(body, state.me.can_upload || admin ? h("label.field", h("span.lbl", "Add a file"), upload, h("small.muted", "PDFs, documents, scans, ZIP and RAW files, up to 90 MB each. Attach it to a story from the story.")) : null,
-    sum, tabs, h("label.field.story-search", h("span.sr-only", "Search files"), search), list);
-  await load();
 }
 
 // ---------- Duplicates ----------

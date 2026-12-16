@@ -4,6 +4,7 @@
 // face re-check, export) is on the Manage page instead (manage-page.js). Addresses: lib/admin-tabs.js.
 import { api, state, thumbUrl, untilDone } from "./api.js";
 import { h, clear, toast, confirmDialog, timeAgo, fmtBytes, icon } from "./ui.js";
+import { renderFilesPage, trashFiles } from "./files.js";
 import { pickName } from "./devices-page.js";
 import { renderFamilyAdmin } from "./family-import.js";
 import { renderAlertsAdmin } from "./alerts-admin.js";
@@ -22,6 +23,7 @@ export async function renderAdminPage(root, name = "") {
     else if (page === "access") await accessRequests(body);
     else if (page === "edits") await edits(body);
     else if (page === "trash") await trash(body);
+    else if (page === "files") await renderFilesPage(body);
     else if (page === "family") await renderFamilyAdmin(body);
     else if (page === "tools") await tools(body, r.row);
     else if (page === "settings") await settings(body, r.row);
@@ -336,7 +338,9 @@ async function sharing(body) {
 async function trash(body) {
   const { photos } = await api("/api/photos?trash=1&sort=added");
   fetchWaiting();
+  const filesBox = h("div");
   clear(body,
+    h("h2.trash-head", "Photos"),
     photos.length ? h("div.trash", photos.map((r) => {
       const [id, hash, , , , , , flags] = r;
       return h("div.trash-item",
@@ -353,7 +357,9 @@ async function trash(body) {
           }, "Delete forever") : h("button.danger", {
             onclick: async () => { await api(`/api/photos/${id}/edit`, { method: "POST", body: { deleted: { value: true } } }); toast("Moved to trash"); trash(body); },
           }, "Move to trash")));
-    })) : h("p.muted", "The trash is empty."));
+    })) : h("p.muted", "No photos in the trash."),
+    h("h2.trash-head", "Files"), filesBox);
+  await trashFiles(filesBox);
 }
 
 // ---------- Site → General ----------
