@@ -4,9 +4,9 @@
 // "not linked") or entity 'person' (fields 'born', 'died', 'sex', 'in_tree'). Reverting an edit, a browser's edits or a
 // whole import recomputes the rows from the log (recomputeRelations here, recomputePeople in edits.js).
 // Anyone who can tag can change links; imports are for the admin.
-import { HttpError, json, body, placeholders, parseJson, cachedResponse, cachedRow, cacheTag, tagMatches, rawJson, forgetCachedJson, runBatches } from "./util.js";
+import { HttpError, json, body, placeholders, parseJson, cachedResponse, forgetCachedJson, runBatches } from "./util.js";
 import { bumpRev, editStatus, checkRate, recomputePeople } from "./edits.js";
-import { requireAdmin } from "./auth.js";
+import { requireAdmin, requireTrusted } from "./auth.js";
 import { indexLinks, parentLinkProblem, orderPair, KINDS, SUBTYPES, lifeDate } from "../public/js/lib/family.js";
 import { resolveRule, ruleClauses, cleanRule } from "../public/js/lib/group.js";
 import { safeBorn, trustLevel, ownDates } from "./privacy.js";
@@ -25,23 +25,24 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
  * GET /api/family — { links: [[id, kind, a, b, subtype, label, start, end]], people: [[id, born, died, sex, in_tree]],
  * dismissed: [[a, b]], circles, members, ties }: every live link between visible people, the people with any family
  * detail set, the pairs answered "Not related" to a suggestion, and the groups of friends and neighbours
- * (circles.js familyCircles). Cached like the people list.
+ * (circles.js familyCircles). Cached like the people list. Trusted browsers and the admin only (requireTrusted): relations
+ * between living people are not sent to a view-only visitor or an untrusted browser, so there is no trimmed copy of this
+ * answer and nothing cached that could reach them.
  */
 export async function getFamily(request, env, device) {
-  const level = trustLevel(device);
-  if (level === "trusted") return cachedResponse(request, env, "family", FAMILY_MS, () => computeFamily(env));
-  // Viewers and untrusted browsers: the same answer with living people's birth dates cut to the year (privacy.js), under tags
-  // of their own. Derived from the one cached row, so whatever clears "family" (every change to born/died) clears these too.
-  const { at, value } = await cachedRow(env, "family", FAMILY_MS, () => computeFamily(env));
-  const exempt = level === "untrusted" ? await ownDates(env, device) : new Set(); // their own person / own provisional dates stay in full
-  const tag = cacheTag(`family-${level}${exempt.size ? "-" + [...exempt].sort((x, y) => x - y).join(".") : ""}`, at);
-  if (tagMatches(request?.headers.get("if-none-match"), tag)) return new Response(null, { status: 304, headers: { etag: tag, "cache-control": "no-store" } });
-  return rawJson(familyLimited(value, exempt), { etag: tag });
+  requireTrusted(device);
+  return cachedResponse(request, env, "family", FAMILY_MS, () => computeFamily(env));
 }
-/** The cached family answer with every living person's birth date cut to the year, except the people in `exempt`. */
-export function familyLimited(value, exempt = new Set()) {
-  const f = parseJson(value, {});
-  return JSON.stringify({ ...f, people: (f.people || []).map(([id, born, died, sex, inTree]) => [id, safeBorn({ born_text: born, died_text: died }, "limited", exempt.has(id)), died, sex, inTree]) });
+/**
+ * GET /api/people/:id/life — { born, died, sex, in_tree } of one person, for the Edit person dialog (no relations in it).
+ * Born is cut to the year for a living person unless the caller is trusted or it is their own (privacy.js).
+ */
+export async function getLife(env, device, id) {
+  const p = await env.DB.prepare("SELECT born_text, born_from, died_text, died_from, sex, in_tree FROM people WHERE id = ? AND hidden = 0").bind(id).first();
+  if (!p) throw new HttpError(404, "No such person");
+  const level = trustLevel(device);
+  const exempt = level === "untrusted" && (await ownDates(env, device)).has(id);
+  return json({ born: safeBorn(p, level, exempt), died: p.died_text ?? null, sex: p.sex ?? null, in_tree: p.in_tree });
 }
 export async function computeFamily(env) {
   const [{ results: links }, { results: people }, { results: dismissed }, groups] = await Promise.all([
@@ -180,6 +181,7 @@ export const MAX_LINK_SET = 50;
  * { links: [those] } — the family editor's whole set, saved together (all or none) as one batch in the edit log.
  */
 export async function setLink(request, env, device) {
+  requireTrusted(device);
   const b = await body(request);
   if (!Array.isArray(b.links)) {
     const r = await applyLinks(env, device, [cleanLink(b)]);
@@ -226,7 +228,8 @@ const TOGETHER_MAX_PAIRS = 5000;
  * Strongest first, at most 5,000. One aggregation, kept until tags or links change (forgetPhotoLists, applyLinks);
  * dismissals are filtered in the browser from /api/family.
  */
-export async function getTogether(request, env) {
+export async function getTogether(request, env, device) {
+  requireTrusted(device);
   return cachedResponse(request, env, "together", TOGETHER_MS, () => computeTogether(env));
 }
 export async function computeTogether(env) {
@@ -250,6 +253,7 @@ export async function computeTogether(env) {
  * the Edit log shows it and Revert brings the suggestion back. Anyone who can tag, as with links.
  */
 export async function dismissSuggestion(request, env, device) {
+  requireTrusted(device);
   const b = await body(request);
   let x = Number(b.a), y = Number(b.b);
   if (!Number.isInteger(x) || !Number.isInteger(y) || x === y) throw new HttpError(400, "Pick two different people");

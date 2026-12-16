@@ -18,7 +18,7 @@ function site(names = ["Ann", "Bob", "Cat", "Dan", "Eve", "Fay"]) {
   const id = {};
   for (const n of names) id[n] = db.raw.prepare("INSERT INTO people (name) VALUES (?) RETURNING id").get(n).id;
   const env = { DB: db };
-  const family = async () => JSON.parse(await (await getFamily(null, env)).text());
+  const family = async () => JSON.parse(await (await getFamily(null, env, { is_admin: 1 })).text());
   const link = (b, device = helper) => setLink(req(b), env, device).then((r) => r.json());
   return { db, env, id, family, link };
 }

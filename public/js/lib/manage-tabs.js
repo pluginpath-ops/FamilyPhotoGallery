@@ -21,6 +21,14 @@ export const canManage = (me) => !!me && !me.viewer && !!(me.is_admin || me.can_
 export const canFix = (me) => !!me && !me.viewer && !!(me.is_admin || (me.can_upload && me.status === "trusted"));
 /** What an untrusted uploader sees in place of a button it may not use: one short grey status, the same wording on every row. */
 export const TRUSTED_ONLY = "Trusted browsers only";
+/**
+ * Who may see the family tree, the map and anything that shows who is related to whom: the admin and trusted browsers. A
+ * view-only visitor and an untrusted browser never do, whatever its upload rights. The server enforces the same rule
+ * (requireTrusted in src/auth.js); hiding the screens is only courtesy.
+ */
+export const canSeeTree = (me) => !!me && !me.viewer && !!(me.is_admin || me.status === "trusted");
+/** What a deep link to the Map or Family view shows instead, to anyone who may not see them. */
+export const TREE_LOCKED = `${TRUSTED_ONLY}. The family map and tree show how people are related, so they are kept for browsers the admin has trusted.`;
 
 /**
  * Where a Manage address goes. `name` is the path after #/manage/ ("", "dupes"), `open` the ?open= value.

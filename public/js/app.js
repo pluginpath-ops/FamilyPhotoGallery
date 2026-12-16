@@ -28,7 +28,7 @@ import { clearShared } from "./lib/sharing.js";
 import { savedSort, saveSort } from "./lib/sortpref.js";
 import { NONE, withTotal, waitingHref, waitingLabel, waitingTitle } from "./lib/waiting.js";
 import { shouldPing } from "./lib/visits.js";
-import { canManage, canFix } from "./lib/manage-tabs.js";
+import { canManage, canFix, canSeeTree } from "./lib/manage-tabs.js";
 import { nonAdminRoute } from "./lib/admin-tabs.js";
 import { watchViewport } from "./viewport.js";
 
@@ -319,8 +319,8 @@ function renderChips(params) {
   const any = params.get("pmode") === "any";
   persons.forEach((id, i) => chip(`${i ? (any ? "or " : "+ ") : ""}${personName(Number(id))}`, "person", id, i ? null : "face"));
   // A branch of the family (a rule the server works out): its own chip each, and "Including partners".
-  for (const k of BRANCHES) for (const id of params.getAll(PARAM[k])) chip(branchLabel({ k, of: Number(id) }, personName), PARAM[k], id);
-  const ruled = BRANCHES.some((k) => params.get(PARAM[k]));
+  if (canSeeTree(state.me)) for (const k of BRANCHES) for (const id of params.getAll(PARAM[k])) chip(branchLabel({ k, of: Number(id) }, personName), PARAM[k], id);
+  const ruled = canSeeTree(state.me) && BRANCHES.some((k) => params.get(PARAM[k]));
   if (ruled && params.get("partners") === "1") chip("Including partners", "partners");
   if (ruled && !params.get("partners")) chips.push(h("button.fchip.add-chip", { type: "button", title: "Add their partners too", onclick: () => setParams({ partners: "1" }) }, "+ Partners"));
   if (ruled || persons.length > 1) chips.push(h("button.fchip.add-chip", { type: "button", title: "Keep this selection as a named group", onclick: async () => {
@@ -785,6 +785,7 @@ window.addEventListener("changed-here", () => { clearTimeout(pollTimer); pollTim
 /** The two pages the confirmation message links to: they work signed in or not (the one-use link is the credential). */
 const emailLinkRoute = (path) => path === "/alerts/confirm" || path === "/alerts/never" || path === "/alerts/unsub";
 let lastPath = null, lastListParams = null;
+const RELATION_PARAMS = [...BRANCHES.map((k) => PARAM[k]), "partners"];
 let pageToken = 0;
 /** Open a page whose module is fetched on first use. A later navigation (or a failed load) means it is not drawn. */
 function openPage(view, load, show) {
@@ -799,6 +800,12 @@ function onRoute() {
   const { path, params } = route();
   noteNewest(state.facets.latest_id); // keeps this visit going
   visitPing(); // going to Alerts or the gallery is a real visit (only when this tab is showing)
+  // A branch of the family ("descendants of…") is a relation: for anyone not trusted the address loses it (the server refuses it too).
+  if (path === "/" && !canSeeTree(state.me) && RELATION_PARAMS.some((k) => params.has(k))) {
+    for (const k of RELATION_PARAMS) params.delete(k);
+    location.replace(`#/${params.toString() ? `?${params}` : ""}`);
+    return;
+  }
   if (path === "/" && params.get("newer")) caughtUp(state.facets.latest_id); // looking at the new ones
   updateDots();
   document.querySelectorAll("[data-nav]").forEach((a) => a.classList.toggle("active",
@@ -833,7 +840,7 @@ function onRoute() {
       pageToken++;
       const more = (tab) => openPage(view, later.more, (m) => m.renderMore(view, tab));
       if (path === "/people") openPage(view, later.people, (m) => m.renderPeoplePage(view));
-      else if (familyView(path)) openPage(view, later.family, (m) => m.renderFamilyPage(view));
+      else if (familyView(path)) openPage(view, later.family, (m) => m.renderFamilyPage(view)); // for anyone not trusted it says why instead (family-page.js)
       else if (path === "/albums") renderAlbumsPage(view);
       else if (/^\/people\/\d+\/about(\/edit)?$/.test(path)) {
         if (state.me.viewer && path.endsWith("/edit")) { location.replace(path.replace(/\/edit$/, "").replace(/^/, "#")); return; } // reading only

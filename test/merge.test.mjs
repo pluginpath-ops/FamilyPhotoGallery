@@ -57,7 +57,7 @@ async function merge(env, device, from, into) {
 
 const tagged = (raw, person) => raw.prepare("SELECT photo_id FROM photo_people WHERE person_id = ? ORDER BY photo_id").all(person).map((r) => r.photo_id);
 const person = (raw, pid) => raw.prepare("SELECT * FROM people WHERE id = ?").get(pid);
-const parents = async (env, child) => JSON.parse(await (await getFamily(null, env)).text()).links.filter(([, k, , b]) => k === "parent" && b === child).map((l) => l[2]);
+const parents = async (env, child) => JSON.parse(await (await getFamily(null, env, { is_admin: 1 })).text()).links.filter(([, k, , b]) => k === "parent" && b === child).map((l) => l[2]);
 
 /** Everything about Bob is back where it was, and Ann has nothing of his left. */
 async function assertUnmerged(s) {

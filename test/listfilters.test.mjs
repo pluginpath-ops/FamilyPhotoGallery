@@ -104,7 +104,7 @@ test("the source's own filters are written that way (no per-photo EXISTS lookups
 // ---------- the cached lists ----------
 const peopleCounts = async (env) => Object.fromEntries((await (await listPeople(NOREQ, env)).json()).map((r) => [r.name, r.n]));
 const chips = async (env) => (await (await facets(NOREQ, env)).json());
-const albumCount = async (env) => (await (await collections(NOREQ, env)).json()).albums[0].n;
+const albumCount = async (env) => (await (await collections(NOREQ, env, { is_admin: 1 })).json()).albums[0].n;
 const fresh = (env) => computeFacets(env).then(JSON.parse);
 
 test("the lists are kept (not rebuilt) while nothing changes, and a photo edit clears them", async () => {
@@ -188,7 +188,7 @@ test("a person being renamed, and an album or group changing, clear their lists"
   await albumPhotos(new Request("https://x/", { method: "POST", body: JSON.stringify({ add: [1] }) }), env, admin, 1);
   assert.equal(await albumCount(env), a0 + 1);
   await saveGroup(new Request("https://x/", { method: "POST", body: JSON.stringify({ name: "Fresh", members: [1, 2] }) }), env, admin);
-  assert.ok((await (await collections(NOREQ, env)).json()).groups.some((g) => g.name === "Fresh"));
+  assert.ok((await (await collections(NOREQ, env, { is_admin: 1 })).json()).groups.some((g) => g.name === "Fresh"));
   assert.ok(raw.prepare("SELECT 1 FROM cached WHERE key = 'collections'").get());
 });
 

@@ -264,4 +264,12 @@ export const requireTrustedUploader = (device) => {
   requireUploader(device);
   if (!device.is_admin && device.status !== "trusted") throw new HttpError(403, "Only trusted browsers can do this.");
 };
+/**
+ * The family tree, the map and everything that carries relations (links, groups of friends, "branch" filters) is for trusted
+ * browsers and the admin only: who is related to whom, and who is living, is not for a share link or a browser nobody has vouched for.
+ * A view-only visitor is never trusted. Same wording as the "Trusted browsers only" status on the Manage page.
+ */
+export const TREE_REFUSAL = "Trusted browsers only. The family tree and map are kept for browsers the admin has trusted.";
+export const isTrusted = (device) => !device.viewer && (!!device.is_admin || device.status === "trusted");
+export const requireTrusted = (device) => { if (!isTrusted(device)) throw new HttpError(403, TREE_REFUSAL); };
 export { nowIso };

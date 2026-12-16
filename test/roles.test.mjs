@@ -42,6 +42,7 @@ const WHY = {
   uploader: /isn't allowed to upload/,
   member: /View only/,
   trusted: /Only trusted/, // the 403 from requireTrustedUploader
+  tree: /Trusted browsers only/, // requireTrusted: the family tree, the map and every relation (src/auth.js)
 
   maker: /Only the person who made it/,
   else: /someone else's request/,
@@ -190,6 +191,18 @@ const ROUTES = [
   R("family import: people", "POST", "/api/admin/family/import/people", { batch: "ged-abc123", tag: "t", people: [{ ref: "1", name: "Cy" }] }, adminOnly, "admin"),
   R("family import: links", "POST", "/api/admin/family/import/links", { batch: "ged-abc123", links: [] }, adminOnly, "admin"),
   R("family import: undo", "POST", "/api/admin/family/import/undo", { batch: "ged-abc123" }, adminOnly, "admin"),
+
+  // --- 13b. the family tree, the map and everything that shows who is related to whom: trusted browsers and the admin only
+  // (requireTrusted). A view-only visitor and an untrusted member or uploader are refused; see test/tree-trusted.test.mjs for the data.
+  R("family: the tree and map data", "GET", "/api/family", undefined, trusted, "tree", { viewerWhy: "tree" }),
+  R("family: photos together (suggestions)", "GET", "/api/family/together", undefined, trusted, "tree"),
+  R("family: save links", "POST", "/api/family/links", { links: [] }, trusted, "tree"),
+  R("family: save a group of friends", "POST", "/api/family/circle", {}, trusted, "tree", { ok: 400 }),
+  R("family: answer a suggestion Not related", "POST", "/api/family/dismiss", { a: 1, b: 2 }, trusted, "tree"),
+  R("family: photo filter descendants_of", "GET", "/api/photos?descendants_of=1", undefined, trusted, "tree", { viewerWhy: "tree" }),
+  R("family: photo filter tree_of (count)", "GET", "/api/photos/count?tree_of=1&partners=1", undefined, trusted, "tree", { viewerWhy: "tree" }),
+  R("family: save a group from a branch of the family", "POST", "/api/groups", { name: "Branch", members: [1], rule: { branches: [{ k: "descendants", of: 1 }] } }, trusted, "tree"),
+  R("people: one person's dates (no relations)", "GET", "/api/people/1/life", undefined, everyone, "tree"),
 
   // --- 15. people: merge (the admin or a trusted uploader; warm-up makes every trusted browser one) and delete (trusted) ---
   // PR 5 (issue #90): merge is requireTrustedUploader. The old /api/admin address stays as an alias for pages still on the old code.

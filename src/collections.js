@@ -1,6 +1,7 @@
 // Stars (each person's own favourites), albums (named collections of photos) and people groups (saved sets of people).
 // None of these change what a photo IS, so they aren't logged in `edits`; they bump `rev` so open lists catch up.
-import { HttpError, json, rawJson, body, placeholders, cachedResponse, forgetCachedJson } from "./util.js";
+import { HttpError, json, rawJson, body, placeholders, cachedResponse, cachedRow, cacheTag, tagMatches, parseJson, forgetCachedJson } from "./util.js";
+import { requireTrusted, isTrusted } from "./auth.js";
 import { bumpRev } from "./edits.js";
 import { cleanRule } from "../public/js/lib/group.js";
 
@@ -42,7 +43,23 @@ export async function vote(request, env, device, kind) {
 
 // ---------- the lists (albums and groups, for menus and the Albums page) ----------
 /** GET /api/collections — { albums: [{ id, name, n, cover }], groups: [{ id, name, members: [person ids] }] }, cached. */
-export const collections = (request, env) => cachedResponse(request, env, "collections", COLLECTIONS_MS, () => computeCollections(env));
+export async function collections(request, env, device) {
+  if (isTrusted(device)) return cachedResponse(request, env, "collections", COLLECTIONS_MS, () => computeCollections(env));
+  const { at, value } = await cachedRow(env, "collections", COLLECTIONS_MS, () => computeCollections(env));
+  const tag = limitedCollectionsTag(at);
+  if (tagMatches(request?.headers.get("if-none-match"), tag)) return new Response(null, { status: 304, headers: { etag: tag, "cache-control": "no-store" } });
+  return rawJson(collectionsLimited(value), { etag: tag });
+}
+export const limitedCollectionsTag = (at) => cacheTag("collections-limited", at);
+/**
+ * The lists as a caller who is not trusted gets them: a group saved from a branch of the family ("descendants of…", with a
+ * `rule`) is left out, since its name and members would tell who is related to whom (relations are trusted-only, see
+ * requireTrusted in auth.js). Groups of hand-picked people and all albums stay.
+ */
+export function collectionsLimited(value) {
+  const c = parseJson(value, { albums: [], groups: [] });
+  return JSON.stringify({ ...c, groups: (c.groups || []).filter((g) => !g.rule) });
+}
 export const COLLECTIONS_MS = 6 * 60 * 60_000; // a safety net only: album, group, person and photo edits clear it
 export async function computeCollections(env) {
   const [albums, groups] = await env.DB.batch([
@@ -132,6 +149,8 @@ async function saveGroup(env, device, id, b) {
   if (!full) throw new HttpError(400, "A group needs at least one person");
   const rule = full.branches.length || full.partners ? { branches: full.branches, partners: full.partners } : null; // the hand-picked people live in person_group_members
   const db = env.DB;
+  if (rule) requireTrusted(device); // a branch of the family is a relation
+  else if (id !== null && !isTrusted(device) && (await db.prepare("SELECT 1 AS x FROM person_groups WHERE id = ? AND rule IS NOT NULL").bind(id).first())) throw new HttpError(403, "Trusted browsers only.");
   if (id === null) id = (await db.prepare("INSERT INTO person_groups (name, created_by) VALUES (?, ?) RETURNING id").bind(name, device.id).first()).id;
   else if (!(await db.prepare("SELECT id FROM person_groups WHERE id = ?").bind(id).first())) throw new HttpError(404, "No such group");
   const stmts = [db.prepare("UPDATE person_groups SET name = ?, rule = ? WHERE id = ?").bind(name, rule ? JSON.stringify(rule) : null, id), db.prepare("DELETE FROM person_group_members WHERE group_id = ?").bind(id)];

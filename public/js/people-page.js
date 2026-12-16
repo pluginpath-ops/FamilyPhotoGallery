@@ -5,7 +5,7 @@ import { peopleViews } from "./family-page.js";
 import { indexLinks, parentsOf, childrenOf, siblingsOf } from "./lib/family.js";
 import { h, clear, dialog, toast, confirmDialog, chipInput } from "./ui.js";
 import { nameLikeness, possibleDuplicates } from "./lib/names.js";
-import { canFix, canManage, TRUSTED_ONLY } from "./lib/manage-tabs.js";
+import { canFix, canManage, canSeeTree, TRUSTED_ONLY } from "./lib/manage-tabs.js";
 import { reviewGroup, scanAll, onScanProgress, regroupNow, canRegroup, choosePicture, recheckAll } from "./faces.js";
 import { groupsSection, groupDialog } from "./collections.js";
 
@@ -143,8 +143,11 @@ export async function editPerson(p) {
   const renameHint = h("p.muted", { hidden: true }, "The old name is kept as an also-known-as, so searches for it still work; remove it there if it was just a typo.");
   const name = h("input", { type: "text", value: p.name, oninput: () => { renameHint.hidden = !renamed(); } });
   const aliases = h("input", { type: "text", value: p.aliases || "", placeholder: "Nicknames, maiden name… (comma-separated)" });
-  try { await loadFamily(); } catch {}
-  const mine = state.family.people.find((r) => r[0] === p.id) || [p.id, null, null, null, 1];
+  const tree = canSeeTree(state.me); // who is related to whom is for trusted browsers; everyone else gets this one person's dates only
+  let life = {};
+  try { life = await api(`/api/people/${p.id}/life`); } catch {}
+  if (tree) try { await loadFamily(); } catch {}
+  const mine = [p.id, life.born ?? null, life.died ?? null, life.sex ?? null, life.in_tree ?? 1];
   const born = h("input", { type: "text", value: mine[1] || "", placeholder: "e.g. 1890, about 1890, before 1900" });
   const died = h("input", { type: "text", value: mine[2] || "", placeholder: "Leave empty if living or unknown" });
   const sex = h("select", h("option", { value: "" }, "—"), h("option", { value: "F", selected: mine[3] === "F" }, "Female (mother, daughter…)"), h("option", { value: "M", selected: mine[3] === "M" }, "Male (father, son…)"));
@@ -166,7 +169,7 @@ export async function editPerson(p) {
     h("div.family-grid", h("label.field", h("span.lbl", "Born"), born), h("label.field", h("span.lbl", "Died"), died)),
     h("label.field", h("span.lbl", "Sex"), sex),
     h("label.tree-check", inTree, " Part of the family tree ", h("small.muted", "(untick for pets, animals or places tagged like people)")),
-    familyList(p.id, state.me.viewer ? null : () => dlg?.close("family")), mergeNote), [...buttons, { label: "Picture", value: "picture", hidden: true }, { label: "Family", value: "family", hidden: true }],
+    tree ? familyList(p.id, () => dlg?.close("family")) : null, mergeNote), [...buttons, { label: "Picture", value: "picture", hidden: true }, { label: "Family", value: "family", hidden: true }],
     { onOpen: (d) => { dlg = d; for (const v of ["picture", "family"]) d.querySelector(`.dlg-actions button[value="${v}"]`).hidden = true; } });
   if (r === "picture") return choosePicture(p);
   if (r === "family") return editFamilyDialog(p.id);

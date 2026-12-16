@@ -50,7 +50,7 @@ const entries = (v, path = "$", out = []) => {
 };
 
 const VIEW_GETS = ["/api/me", "/api/boot", "/api/photos", "/api/photos/count", "/api/rev", "/api/changes?since=0", "/api/facets", "/api/photos/copies?ids=1,2",
-  "/api/photos/1", "/api/photos/2", "/api/upload-batches", "/api/people", "/api/collections", "/api/family", "/api/questions/answered"];
+  "/api/photos/1", "/api/photos/2", "/api/upload-batches", "/api/people", "/api/collections", "/api/questions/answered"];
 
 test("viewer answers from every VIEW route carry no face-tool data and no face-crop picture", async () => {
   const env = site();

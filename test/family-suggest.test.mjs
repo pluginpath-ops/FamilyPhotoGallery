@@ -30,8 +30,8 @@ function site(names) {
     return p;
   };
   const json = async (r) => (await r).json();
-  const family = async () => json(getFamily(null, env));
-  const together = async () => json(getTogether(null, env));
+  const family = async () => json(getFamily(null, env, { is_admin: 1 }));
+  const together = async () => json(getTogether(null, env, { is_admin: 1 }));
   const link = (b, device = helper) => json(setLink(req(b), env, device));
   const dismiss = (b, device = helper) => json(dismissSuggestion(req(b), env, device));
   return { db, env, id, photo, family, together, link, dismiss };
