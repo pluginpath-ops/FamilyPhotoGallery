@@ -14,6 +14,12 @@ const notFound = (root, e) => clear(root, h("div.page", h("h1", "Not found"), h(
 const edited = (b) => (b.updated ? `last edited ${when(b.updated)}${b.updated_by ? ` by ${b.updated_by}` : ""}` : "");
 
 // ---------- the page ----------
+/** The admin's one line: is this biography shown on view-only links, and if not, what is missing. */
+const bioStatus = (name, sh) => (!sh.on ? "Not shown on view-only links: biographies are off for the site (Admin → General)."
+  : !sh.living ? "Shown on view-only links."
+  : sh.optin ? `${name} is living and has agreed, so it is shown on view-only links.`
+  : `${name} is living, so it is shown on view-only links only once they agree (they choose who they are under More → You, then “Make my bio public” here).`);
+
 export async function renderAboutPage(root, id) {
   clear(root, h("div.page", h("p.muted", "Loading…")));
   let r;
@@ -33,8 +39,7 @@ export async function renderAboutPage(root, id) {
   // What people with a view-only link may read: the admin marks it; for someone living, they also have to agree themself.
   const sh = r.sharing;
   const sharing = sh && has ? h("div.bio-sharing",
-    state.me.is_admin ? viewersToggle({ checked: sh.viewers, save: (on) => api(`/api/people/${id}/bio`, { method: "POST", body: { viewers: on } }),
-      hint: !sh.living ? "People with a view-only link can read it." : sh.optin ? `${p.name} is living and has agreed. ${sh.viewers ? "It is shown." : "Turn this on to show it."}` : `${p.name} is living, so it is shown only once they agree (two steps: they say so on this page, after choosing “This is me” under More → You, and you turn this on).` }) : null,
+    state.me.is_admin ? h("p.muted", { role: "status" }, bioStatus(p.name, sh)) : null,
     sh.is_me && sh.living ? viewersToggle({ checked: sh.optin, label: "Make my bio public", save: (on) => api(`/api/people/${id}/bio-optin`, { method: "POST", body: { on } }),
       hint: "Only if enabled by the site administrator. Dates of living members are not published." }) : null) : null;
   clear(root, h("div.page.story-page",

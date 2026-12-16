@@ -12,6 +12,7 @@ import { getAlbumAbout, startAlbumAbout } from "../src/album-about.js";
 import { listPhotos, getPhoto } from "../src/photos.js";
 import { mergePeople } from "../src/people.js";
 import { revertEdit } from "../src/admin.js";
+import { forgetSetting } from "../src/auth.js";
 
 const dev = (id, name, o = {}) => ({ id, name, is_admin: false, can_upload: false, status: "trusted", ...o });
 const admin = dev("d1", "Admin", { is_admin: true, can_upload: true });
@@ -130,19 +131,20 @@ test("files: listed and fetched only when marked and attached to something the v
   assert.deepEqual([r.by, r.uploaded, r.viewers], [null, null, undefined]);
 });
 
-test("a biography: marked by the admin, and a living person's also needs their own agreement; deceased only the mark", async () => {
+test("a biography: the admin's master switch, and a living person's also needs their own agreement; deceased only the switch", async () => {
   const { env, db, person, about, found } = site();
+  const switchOn = (v) => { db.raw.prepare("INSERT INTO settings (key, value) VALUES ('bios_viewers', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(v); forgetSetting("bios_viewers"); };
   const living = person("Ann Lee"), gone = person("Old Joe", "died_text = '1990'");
   await saveBio(env, ann, living, { body: "Ann likes gardens." });
   await saveBio(env, ann, gone, { body: "Joe built the cabin." });
   assert.equal(await about(living), null);
-  assert.equal(await about(gone), null, "not marked");
-  await assert.rejects(saveBio(env, ann, gone, { viewers: true }), (e) => e.status === 403);
-  await saveBio(env, admin, gone, { viewers: true });
-  await saveBio(env, admin, living, { viewers: true });
-  assert.equal((await about(gone)).bio.body, "Joe built the cabin.");
+  assert.equal(await about(gone), null, "the switch is off");
+  assert.deepEqual(await found("cabin"), []);
+  assert.equal((await (await getAbout(env, admin, gone)).json()).sharing.on, false);
+  switchOn("on");
+  assert.equal((await about(gone)).bio.body, "Joe built the cabin.", "deceased: no per-person step");
   assert.equal((await about(gone)).can_write, false);
-  assert.equal(await about(living), null, "marked, but a living person hasn't agreed");
+  assert.equal(await about(living), null, "the switch is on, but a living person hasn't agreed");
   assert.deepEqual(await found("cabin"), ["Old Joe"]);
   assert.deepEqual(await found("gardens"), []);
   // "this is me" for Ann Lee in a sync group of Ann's browser, then she agrees
@@ -159,25 +161,28 @@ test("a biography: marked by the admin, and a living person's also needs their o
   // a change waiting for review hides it
   await saveBio(env, joe, gone, { body: "Joe built the cabin and more." });
   assert.equal(await about(gone), null);
+  switchOn("off");
+  await saveBio(env, admin, gone, { body: "Joe built the cabin." }); // approved again
+  assert.equal(await about(gone), null, "the admin turned the switch off");
+  assert.deepEqual(await found("cabin"), []);
 });
 
-test("files on a biography follow the biography; merging a person into a marked biography takes the mark off", async () => {
+test("files on a biography follow the biography, which follows the master switch", async () => {
   const { env, db, person, about, file, attach, markFile, fetchable, files } = site();
+  db.raw.prepare("INSERT INTO settings (key, value) VALUES ('bios_viewers', 'on')").run(); forgetSetting("bios_viewers");
   const gone = person("Old Joe", "died_text = '1990'"), other = person("Joseph");
   await saveBio(env, ann, gone, { body: "Joe built the cabin." });
   await saveBio(env, ann, other, { body: "Private notes." });
-  await saveBio(env, admin, gone, { viewers: true });
   const f = await file(bytes("%PDF-1.4 deed"), "Deed.pdf");
   await attach({ kind: "person", id: gone }, f);
   await markFile(f);
   assert.deepEqual(await files(`person:${gone}`), ["Deed.pdf"]);
   assert.equal(await fetchable(f), true);
+  db.raw.prepare("UPDATE settings SET value = 'off' WHERE key = 'bios_viewers'").run(); forgetSetting("bios_viewers");
+  assert.equal(await fetchable(f), false, "switch off: the file goes with the biography");
+  db.raw.prepare("UPDATE settings SET value = 'on' WHERE key = 'bios_viewers'").run(); forgetSetting("bios_viewers");
   await mergePeople(post({ from: other, into: gone }), env, admin);
-  assert.equal(await about(gone), null, "its text now includes words the admin hadn't looked at, so it needs marking again");
-  assert.equal(await fetchable(f), false);
-  assert.equal(db.raw.prepare("SELECT bio_viewers FROM people WHERE id = ?").get(gone).bio_viewers, 0);
-  await saveBio(env, admin, gone, { viewers: true });
-  assert.match((await about(gone)).bio.body, /Private notes/);
+  assert.match((await about(gone)).bio.body, /Private notes/, "merged text follows the same rule");
 });
 
 test("an album's About story shows to view-only visitors once the story is marked", async () => {
