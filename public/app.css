@@ -1672,3 +1672,5 @@ body.has-selbar .search-matches { display: none; }
 .file-dialog .file-list { max-height: 40vh; overflow-y: auto; }
 @media (max-width: 600px) { .file-row { flex-wrap: wrap; } .file-actions { width: 100%; justify-content: flex-start; } }
 .trash-head { margin: var(--s4) 0 var(--s2); font-size: var(--text-sm); font-weight: 600; color: var(--fg-2); }
+.raw-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.raw-field .file-name { overflow-wrap: anywhere; }

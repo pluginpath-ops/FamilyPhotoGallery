@@ -288,7 +288,7 @@ export async function getSettings(env, device) {
   const { results } = await env.DB.prepare("SELECT key, value FROM settings").all();
   // colors: what Appearance starts from, and what "Reset" goes back to.
   const colors = { ...(await colorSettings(env)), default_action: defaultAction(env), default_attention: ROLE_DEFAULTS.attention, default_is_icon: !!colorSetting(env.SITE_COLOR) };
-  return json({ ...Object.fromEntries(results.map((r) => [r.key, r.value])), view_mode: await viewMode(env), upload_mode: await uploadMode(env), upload_exif: await uploadExif(env), warmup: await warmup(env), request_access: await requestAccess(env), files_enabled: await siteSetting(env, "files_enabled", "on"), files_max_gb: await siteSetting(env, "files_max_gb", "0"), mid: await midSpec(env), colors });
+  return json({ ...Object.fromEntries(results.map((r) => [r.key, r.value])), view_mode: await viewMode(env), upload_mode: await uploadMode(env), upload_exif: await uploadExif(env), warmup: await warmup(env), request_access: await requestAccess(env), files_enabled: await siteSetting(env, "files_enabled", "on"), files_raw_viewers: await siteSetting(env, "files_raw_viewers", "off"), files_max_gb: await siteSetting(env, "files_max_gb", "0"), mid: await midSpec(env), colors });
 }
 
 export async function putSettings(request, env, device) {
@@ -312,7 +312,7 @@ export async function putSettings(request, env, device) {
     await env.DB.prepare("INSERT INTO settings (key, value) VALUES ('files_max_gb', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(String(n)).run();
     forgetSetting("files_max_gb");
   }
-  const choices = { view_mode: ["link", "public"], upload_mode: ["allowed", "everyone"], upload_exif: ["ignore", "use"], warmup: ["off", "on"], request_access: ["off", "on"], files_enabled: ["on", "off"], mid_edge: MID_EDGES, mid_quality: MID_QUALITIES };
+  const choices = { view_mode: ["link", "public"], upload_mode: ["allowed", "everyone"], upload_exif: ["ignore", "use"], warmup: ["off", "on"], request_access: ["off", "on"], files_enabled: ["on", "off"], files_raw_viewers: ["off", "on"], mid_edge: MID_EDGES, mid_quality: MID_QUALITIES };
   for (const [key, allowed] of Object.entries(choices)) {
     if (b[key] === undefined) continue;
     if (!allowed.includes(b[key])) throw new HttpError(400, `${key} must be ${allowed.join(" or ")}`);

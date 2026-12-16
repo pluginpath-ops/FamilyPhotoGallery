@@ -150,7 +150,7 @@ test("attach to a story: listed, taken off, and Undo brings the change back", as
   await undoOwnEdits(post({ ids: off.edits }), env, ann);
   assert.equal((await list(ann, `?target=story:${s}`)).files.length, 1, "Undo puts it back");
   assert.equal((await link({ kind: "story", id: s }, [f.id])).changed, 0, "already attached");
-  await assert.rejects(link({ kind: "album", id: 1 }, [f.id]), /stories and people/);
+  await assert.rejects(link({ kind: "album", id: 1 }, [f.id]), /stories, people and photos/);
   await assert.rejects(link({ kind: "story", id: 999 }, [f.id]), /No such story/);
   await assert.rejects(link({ kind: "story", id: s }, [f.id], [], lurker), /Only contributors and trusted/);
 });

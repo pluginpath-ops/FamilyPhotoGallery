@@ -34,7 +34,7 @@ import { watchViewport } from "./viewport.js";
 
 const app = $("#app");
 watchViewport(); // on-screen keyboard: keep the viewer and dialogs inside what is visible (see app.css, html.kb-up)
-const LIST_PARAMS = ["q", "newer", "near", "dnear", "when", "person", "pmode", "descendants_of", "ancestors_of", "siblings_of", "tree_of", "partners", "group", "album", "story", "starred", "down", "uploaded", "requests", "asked", "with", "added", "tag", "place", "decade", "needs", "batch", "sort", "trash"];
+const LIST_PARAMS = ["q", "newer", "near", "dnear", "when", "person", "pmode", "descendants_of", "ancestors_of", "siblings_of", "tree_of", "partners", "group", "album", "story", "has", "starred", "down", "uploaded", "requests", "asked", "with", "added", "tag", "place", "decade", "needs", "batch", "sort", "trash"];
 let listSince = null; // where the "uploaded since" filter starts, as the server worked it out
 let grid, lightbox, view, listKey = null, listRows = [], pollTimer, searchInput, selBar, chipsBar, jumpBar, countEl, toolsEl;
 
@@ -343,6 +343,7 @@ function renderChips(params) {
     if (!storyTitles.has(sid)) api(`/api/stories/${sid}`).then((r) => storyTitles.set(sid, r.story.title), () => storyTitles.set(sid, "Story")).then(() => { if (route().params.get("story") === String(sid)) renderChips(route().params); });
     else chips.push(h("a.fchip.add-chip", { href: `#/story/${sid}` }, "Read the story"));
   }
+  if (params.get("has") === "raw") chip("Has a RAW file", "has", undefined, "file");
   if (params.get("starred") === "me") chip("My stars", "starred", undefined, "star");
   if (params.get("starred") === "any") chip("Starred by anyone", "starred", undefined, "star");
   if (params.get("uploaded") === "me") chip("Uploaded by me", "uploaded", undefined, "upload");
@@ -463,7 +464,7 @@ async function filtersDialog() {
     state.me.viewer || !(state.me.is_admin || state.me.can_upload) ? null : h("label.field", h("span.lbl", "Uploaded by"), upSel),
     h("p.muted", "“Since my last edits” counts from your last edit made more than a day ago, on any browser signed in with your name.")),
   [{ label: "Clear all", value: "clear" }, { label: "Cancel", value: false }, { label: "Show photos", value: true, primary: true }]);
-  if (r === "clear") return setParams({ person: null, pmode: null, descendants_of: null, ancestors_of: null, siblings_of: null, tree_of: null, partners: null, group: null, album: null, story: null, starred: null, down: null, uploaded: null, requests: null, asked: null, with: null, place: null, when: null, dnear: null, added: null, tag: null, decade: null, needs: null, q: null });
+  if (r === "clear") return setParams({ person: null, pmode: null, descendants_of: null, ancestors_of: null, siblings_of: null, tree_of: null, partners: null, group: null, album: null, story: null, has: null, starred: null, down: null, uploaded: null, requests: null, asked: null, with: null, place: null, when: null, dnear: null, added: null, tag: null, decade: null, needs: null, q: null });
   if (r !== true) return;
   setParams({ person: people.map((p) => p.id), pmode: people.length + BRANCHES.reduce((n, k) => n + params.getAll(PARAM[k]).length, 0) > 1 ? modeSel.value || null : null, group: groupSel.value || null, album: albumSel.value || null,
     starred: starSel.value || null, down: downSel.value || null, uploaded: upSel.value || null, with: withSel.value || null, place: placeSel.value || null,

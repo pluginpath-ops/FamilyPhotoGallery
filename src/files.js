@@ -15,11 +15,13 @@ import { requireWriter } from "./stories.js";
 import { FILE_TYPES, MAX_FILE_BYTES, checkFile, cleanFileName } from "../public/js/lib/filetypes.js";
 
 export const FILE_ENTITIES = ["file", "file_link"];
-const TARGETS = ["story", "person"]; // 'photo' (a RAW) comes with the RAW step
+const TARGETS = ["story", "person", "photo"]; // 'photo': the photo's RAW file (role 'raw'), at most one
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const MAX_NOTE = 160;
 
 const filesOn = async (env) => (await siteSetting(env, "files_enabled", "on")) !== "off";
+/** Whether view-only visitors may download a photo's RAW (off unless the admin turns it on: RAWs are big working files). */
+export const rawViewersOn = async (env) => (await siteSetting(env, "files_raw_viewers", "off")) === "on";
 const capBytes = async (env) => Math.round(Number(await siteSetting(env, "files_max_gb", "0")) * 1024 ** 3) || 0;
 
 /** SQL for "uploaded by this browser or one in its sync group". Binds: device id twice. */
@@ -126,8 +128,12 @@ const asciiName = (n) => n.replace(/[^\x20-\x7e]|["\;]/g, "_");
  * type is fixed by its extension, `nosniff`, and a sandbox policy, so even a file with a script in it can't run here.
  */
 export async function downloadFile(env, device, id) {
-  requireMember(device);
   const row = await loadFile(env, device, id);
+  if (device.viewer) {
+    // A view-only visitor may fetch a photo's RAW, and only when the admin allows it: nothing else is theirs to download yet.
+    const ok = (await rawViewersOn(env)) && await env.DB.prepare("SELECT 1 AS x FROM file_links l JOIN photos p ON p.id = l.target_id WHERE l.file_id = ? AND l.target_kind = 'photo' AND l.role = 'raw' AND l.live = 1 AND p.deleted_at IS NULL").bind(id).first();
+    if (!ok) throw new HttpError(403, "View only");
+  }
   const obj = await env.BUCKET.get(row.key);
   if (!obj) throw new HttpError(404, "The file is missing from storage");
   const type = FILE_TYPES[row.ext];
@@ -168,19 +174,30 @@ export async function editFile(request, env, device, id) {
 /**
  * POST /api/file-links { target: { kind, id }, add: [fileId], remove: [fileId], replace?: { from, to } } — attach files to a story or
  * a person, take them off, or swap one for another (the old one is queued for permanent deletion if nothing else uses it).
+ * A photo's target (kind "photo") takes one RAW file: adding another one takes the first off and queues it for deletion.
  */
 export async function linkFiles(request, env, device) {
   requireWriter(device);
   const b = await body(request);
   const kind = String(b.target?.kind || ""), tid = Number(b.target?.id);
-  if (!TARGETS.includes(kind) || !Number.isInteger(tid) || tid <= 0) throw new HttpError(400, "Files can be attached to stories and people");
+  if (!TARGETS.includes(kind) || !Number.isInteger(tid) || tid <= 0) throw new HttpError(400, "Files can be attached to stories, people and photos (a RAW)");
   const db = env.DB;
   const exists = kind === "story" ? await db.prepare("SELECT 1 AS x FROM stories WHERE id = ? AND deleted_at IS NULL AND hidden = 0").bind(tid).first()
+    : kind === "photo" ? await db.prepare("SELECT 1 AS x FROM photos WHERE id = ? AND deleted_at IS NULL").bind(tid).first()
     : await db.prepare("SELECT 1 AS x FROM people WHERE id = ? AND hidden = 0").bind(tid).first();
   if (!exists) throw new HttpError(404, `No such ${kind}`);
   const ids = (list) => [...new Set((Array.isArray(list) ? list : []).map(Number))].filter((n) => Number.isInteger(n) && n > 0).slice(0, 50);
   let add = ids(b.add), remove = ids(b.remove);
   if (b.replace) { add = [...add, Number(b.replace.to)]; remove = [...remove, Number(b.replace.from)]; }
+  const role = kind === "photo" ? "raw" : "attachment";
+  const displaced = new Set(); // RAW files this change takes off (queued for deletion below, like a replaced file)
+  if (kind === "photo") {
+    if (add.length > 1) throw new HttpError(400, "A photo has one RAW file");
+    if (add.length) {
+      const { results: now } = await db.prepare("SELECT file_id FROM file_links WHERE target_kind = 'photo' AND target_id = ? AND role = 'raw' AND live = 1").bind(tid).all();
+      for (const r of now) if (r.file_id !== add[0]) { remove.push(r.file_id); displaced.add(r.file_id); }
+    }
+  }
   if (!add.length && !remove.length) return json({ edits: [], changed: 0 });
   const vis = fileVisibility(device);
   const visible = new Set();
@@ -188,21 +205,25 @@ export async function linkFiles(request, env, device) {
   const { results: seen } = await db.prepare(`SELECT f.id FROM files f WHERE f.id IN (${placeholders(all.length)}) AND ${vis.sql}`).bind(...all, ...vis.binds).all();
   for (const r of seen) visible.add(r.id);
   if (add.some((x) => !visible.has(x))) throw new HttpError(404, "One of those files isn't there any more");
-  const { results: rows } = await db.prepare(`SELECT id, file_id, live FROM file_links WHERE target_kind = ? AND target_id = ? AND file_id IN (${placeholders(all.length)})`).bind(kind, tid, ...all).all();
+  if (kind === "photo" && add.length) {
+    const f = await db.prepare("SELECT kind FROM files WHERE id = ?").bind(add[0]).first();
+    if (f?.kind !== "raw") throw new HttpError(400, "That isn't a RAW file");
+  }
+  const { results: rows } = await db.prepare(`SELECT id, file_id, live, role FROM file_links WHERE target_kind = ? AND target_id = ? AND file_id IN (${placeholders(all.length)})`).bind(kind, tid, ...all).all();
   const byFile = new Map(rows.map((r) => [r.file_id, r]));
   const wants = new Map();
   for (const x of remove) wants.set(x, null);
-  for (const x of add) wants.set(x, { r: "attachment" });
+  for (const x of add) wants.set(x, { r: role });
   const changes = [];
   for (const [fid, next] of wants) {
     const r = byFile.get(fid);
-    const old = r?.live ? { r: "attachment" } : null;
+    const old = r?.live ? { r: r.role } : null;
     if (!same(old, next)) changes.push({ fid, old, next });
   }
   if (!changes.length) return json({ edits: [], changed: 0 });
   await checkRate(env, device, changes.length);
   const fresh = changes.filter((c) => !byFile.has(c.fid));
-  if (fresh.length) await runBatches(db, fresh.map((c) => db.prepare("INSERT OR IGNORE INTO file_links (file_id, target_kind, target_id, role, live, added_by) VALUES (?, ?, ?, 'attachment', 0, ?)").bind(c.fid, kind, tid, device.id)), 50);
+  if (fresh.length) await runBatches(db, fresh.map((c) => db.prepare("INSERT OR IGNORE INTO file_links (file_id, target_kind, target_id, role, live, added_by) VALUES (?, ?, ?, ?, 0, ?)").bind(c.fid, kind, tid, role, device.id)), 50);
   const { results: linkRows } = await db.prepare(`SELECT id, file_id FROM file_links WHERE target_kind = ? AND target_id = ? AND file_id IN (${placeholders(changes.length)})`).bind(kind, tid, ...changes.map((c) => c.fid)).all();
   const linkId = new Map(linkRows.map((r) => [r.file_id, r.id]));
   const batch = `filelink-${crypto.randomUUID()}`;
@@ -210,8 +231,8 @@ export async function linkFiles(request, env, device) {
   const edits = out.map((r) => (r.results?.[0] ?? r).id).filter(Number.isInteger);
   await recomputeFileLinks(env, changes.map((c) => linkId.get(c.fid)));
   // A replaced file nothing else uses goes in the deletion queue (the admin empties it; Undo or linking it again takes it out).
-  if (b.replace) {
-    const old = Number(b.replace.from);
+  const queue = [...displaced, ...(b.replace ? [Number(b.replace.from)] : [])];
+  for (const old of queue) {
     await db.prepare("UPDATE files SET purge_marked_at = datetime('now') WHERE id = ? AND purge_marked_at IS NULL AND NOT EXISTS (SELECT 1 FROM file_links l WHERE l.file_id = files.id AND l.live = 1)").bind(old).run();
   }
   return json({ edits, changed: changes.length });

@@ -3,8 +3,9 @@
 //
 //   npm run archive -- ~/Pictures/family-archive
 //   npm run archive -- ~/Pictures/family-archive --url http://localhost:8787
+//   npm run archive -- ~/Pictures/family-archive --skip-raw        (photos only: leave out the RAW files kept beside them)
 //
-// Layout:  <dest>/<decade or "undated">/<descriptive-name>.jpg  +  metadata.json  +  metadata.csv
+// Layout:  <dest>/<decade or "undated">/<descriptive-name>.jpg  +  <descriptive-name>.cr2 (the RAW beside it, if it has one)  +  metadata.json  +  metadata.csv
 // Re-running only downloads new photos and photos whose metadata changed, and moves renamed files.
 // It signs in with the ADMIN password (asked for at a hidden prompt, or from PHOTOS_ADMIN_PASSWORD).
 import { mkdir, writeFile, readFile, rename, unlink, stat } from "node:fs/promises";
@@ -17,6 +18,8 @@ import { photoFilename, toCsv, EXPORT_COLUMNS, SOURCE_COLUMNS } from "../public/
 import { decadeOf } from "../public/js/lib/dates.js";
 
 const args = process.argv.slice(2);
+const skipRaw = args.includes("--skip-raw");
+if (skipRaw) args.splice(args.indexOf("--skip-raw"), 1);
 const urlIdx = args.indexOf("--url");
 const base = String((urlIdx >= 0 ? args.splice(urlIdx, 2)[1] : process.env.PHOTOS_URL) || "").replace(/\/$/, "");
 const dest = args[0] && resolve(args[0].replace(/^~(?=$|\/)/, process.env.HOME));
@@ -71,9 +74,15 @@ async function main() {
     const folder = r.date_from ? `${decadeOf(r.date_from, r.date_to)}s` : "undated";
     r.filename = name;
     r.path = `${folder}/${name}`;
+    // The RAW file kept beside the photo goes next to it with the same name (IMG_1234.jpg + IMG_1234.cr2), unless left out.
+    const rawWanted = !skipRaw && r.raw_file && /^[a-z0-9]{2,4}$/.test(r.raw_file.ext || "");
+    r.rawPath = rawWanted ? r.path.replace(/\.[^./]+$/, "") + `.${r.raw_file.ext}` : null;
     const prev = state[r.id];
-    if (prev && prev.updated_at === r.updated_at && prev.path === r.path && (await exists(join(dest, r.path)))) continue;
-    todo.push({ r, prev });
+    if (prev?.raw && (!rawWanted || prev.raw.id !== r.raw_file.id || prev.raw.path !== r.rawPath)) { await unlink(join(dest, prev.raw.path)).catch(() => {}); delete prev.raw; }
+    const photoOk = prev && prev.updated_at === r.updated_at && prev.path === r.path && (await exists(join(dest, r.path)));
+    const rawOk = !rawWanted || (prev?.raw && (await exists(join(dest, r.rawPath))));
+    if (photoOk && rawOk) continue;
+    todo.push({ r, prev, photo: !photoOk, raw: !rawOk });
   }
   console.log(`${todo.length} to download`);
 
@@ -82,14 +91,23 @@ async function main() {
     for (let item = todo.shift(); item; item = todo.shift()) {
       const { r, prev } = item;
       try {
-        const out = join(dest, r.path);
-        await mkdir(dirname(out), { recursive: true });
-        const dl = await get(`/api/photos/${r.id}/download`);
-        if (!dl.ok) throw new Error(`HTTP ${dl.status}`);
-        await pipeline(Readable.fromWeb(dl.body), createWriteStream(`${out}.part`));
-        await rename(`${out}.part`, out);
-        if (prev?.path && prev.path !== r.path) await unlink(join(dest, prev.path)).catch(() => {});
-        state[r.id] = { path: r.path, updated_at: r.updated_at };
+        const fetchTo = async (url, rel) => {
+          const out = join(dest, rel);
+          await mkdir(dirname(out), { recursive: true });
+          const dl = await get(url);
+          if (!dl.ok) throw new Error(`HTTP ${dl.status}`);
+          await pipeline(Readable.fromWeb(dl.body), createWriteStream(`${out}.part`));
+          await rename(`${out}.part`, out);
+        };
+        if (item.photo) {
+          await fetchTo(`/api/photos/${r.id}/download`, r.path);
+          if (prev?.path && prev.path !== r.path) await unlink(join(dest, prev.path)).catch(() => {});
+          state[r.id] = { path: r.path, updated_at: r.updated_at, ...(prev?.raw ? { raw: prev.raw } : {}) };
+        }
+        if (item.raw) {
+          await fetchTo(`/api/files/${r.raw_file.id}/download`, r.rawPath);
+          state[r.id] = { ...state[r.id], raw: { id: r.raw_file.id, path: r.rawPath } };
+        }
         done++;
         if (done % 25 === 0) {
           console.log(`  ${done} downloaded…`);
@@ -106,10 +124,10 @@ async function main() {
   // Photos deleted from the archive: remove their local copies.
   const live = new Set(records.map((r) => String(r.id)));
   for (const [id, s] of Object.entries(state)) {
-    if (!live.has(id)) { await unlink(join(dest, s.path)).catch(() => {}); delete state[id]; }
+    if (!live.has(id)) { await unlink(join(dest, s.path)).catch(() => {}); if (s.raw) await unlink(join(dest, s.raw.path)).catch(() => {}); delete state[id]; }
   }
   await writeFile(statePath, JSON.stringify(state));
-  const meta = records.map(({ provisional, ...r }) => r);
+  const meta = records.map(({ provisional, rawPath, ...r }) => r);
   await writeFile(join(dest, "metadata.json"), JSON.stringify({ exported_at: new Date().toISOString(), source: base, photos: meta }, null, 2));
   await writeFile(join(dest, "metadata.csv"), toCsv(meta, [...EXPORT_COLUMNS, ...SOURCE_COLUMNS, "path"]));
   console.log(`Done: ${done} downloaded, ${failed} failed, ${records.length - done - failed} already up to date. Folder: ${dest}`);
