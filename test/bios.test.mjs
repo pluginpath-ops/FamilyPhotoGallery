@@ -210,3 +210,16 @@ test("the biography editor builds its people box once and updates it in place, l
   assert.ok(!/chipInput\(/.test(draw) && /peopleBox\.refresh\(\)/.test(draw) && /typeof peopleBox\.refresh === "function"/.test(draw));
   assert.ok(/ver\b/.test(page) && /e\.status === 409/.test(page), "it sends the version it loaded and handles a refusal");
 });
+
+test("the Edit log names the biography a link belongs to, not a story", async () => {
+  const { env, person, photo, write } = site();
+  const { listEdits } = await import("../src/admin.js");
+  const a = person("Rose"), p1 = photo(1);
+  await write(a, { add: [{ kind: "photo", id: p1 }] });
+  const log = await (await listEdits(env, admin, new URL("https://x/api/admin/edits"))).json();
+  const e = log.find((x) => x.entity === "text_link");
+  assert.equal(e.bio_person, "Rose");
+  assert.equal(e.story_title, null);
+  assert.equal(e.photo_id, p1);
+  assert.ok(e.thumb_key);
+});

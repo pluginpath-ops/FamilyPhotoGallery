@@ -143,7 +143,7 @@ export async function listEdits(env, device, url) {
     SELECT e.*, d.name AS device_name, rl.kind AS rel_kind, rla.name AS rel_a, rlb.name AS rel_b, COALESCE(p.thumb_key, fc.crop_key, ptp.thumb_key, flp.thumb_key, tlp.thumb_key) AS thumb_key, COALESCE(pe.name, ptpe.name) AS person_name,
       cc.name AS circle_name, cc.label AS circle_label, ccm.name AS circle_member, cct.name AS circle_person, COALESCE(st.title, tst.title) AS story_title, COALESCE(fi.name, fli.name) AS file_name,
       CASE WHEN e.entity = 'text_link' THEN tl.target_kind END AS link_kind, CASE WHEN e.entity = 'text_link' THEN tl.target_id END AS link_id,
-      fl.target_kind AS file_target_kind, COALESCE(fls.title, flpe.name) AS file_target_name,
+      fl.target_kind AS file_target_kind, COALESCE(fls.title, flpe.name) AS file_target_name, tlsp.name AS bio_person,
       CASE WHEN e.entity = 'face' THEN fc.photo_id WHEN e.entity = 'point' THEN pt.photo_id WHEN e.entity = 'file_link' THEN CASE WHEN fl.target_kind = 'photo' THEN fl.target_id END
         WHEN e.entity = 'text_link' THEN CASE WHEN tl.target_kind = 'photo' THEN tl.target_id END ELSE e.entity_id END AS photo_id
     FROM edits e LEFT JOIN devices d ON d.id = e.device_id
@@ -163,8 +163,9 @@ export async function listEdits(env, device, url) {
     LEFT JOIN people ccm ON ccm.id = COALESCE(cm.person_id, ct.member_id)
     LEFT JOIN people cct ON cct.id = ct.person_id
     LEFT JOIN stories st ON e.entity = 'story' AND st.id = e.entity_id
-    LEFT JOIN text_links tl ON e.entity = 'text_link' AND tl.id = e.entity_id AND tl.src_kind = 'story'
-    LEFT JOIN stories tst ON tst.id = tl.src_id
+    LEFT JOIN text_links tl ON e.entity = 'text_link' AND tl.id = e.entity_id
+    LEFT JOIN stories tst ON tst.id = tl.src_id AND tl.src_kind = 'story'
+    LEFT JOIN people tlsp ON tlsp.id = tl.src_id AND tl.src_kind = 'person'
     LEFT JOIN files fi ON e.entity = 'file' AND fi.id = e.entity_id
     LEFT JOIN file_links fl ON e.entity = 'file_link' AND fl.id = e.entity_id
     LEFT JOIN files fli ON fli.id = fl.file_id
@@ -270,7 +271,7 @@ export async function listOwnEdits(env, device) {
     SELECT e.id, e.entity, e.entity_id, e.field, e.old_value, e.new_value, e.status, e.created_at,
       CASE WHEN e.entity = 'face' THEN fc.photo_id WHEN e.entity = 'photo' THEN e.entity_id WHEN e.entity = 'file_link' THEN CASE WHEN fl.target_kind = 'photo' THEN fl.target_id END
         WHEN e.entity = 'text_link' THEN CASE WHEN tl.target_kind = 'photo' THEN tl.target_id END END AS photo_id,
-      fl.target_kind AS file_target_kind, COALESCE(fls.title, flpe.name) AS file_target_name,
+      fl.target_kind AS file_target_kind, COALESCE(fls.title, flpe.name) AS file_target_name, tlsp.name AS bio_person,
       COALESCE(p.thumb_key, fc.crop_key, flp.thumb_key, tlp.thumb_key) AS thumb_key, pe.name AS person_name, COALESCE(st.title, tst.title) AS story_title, COALESCE(fi.name, fli.name) AS file_name,
       (e.status != 'reverted' AND e.created_at > datetime('now', ?)
         AND ((e.entity = 'photo' AND e.field IN (SELECT value FROM json_each(?))) OR (e.entity = 'face' AND e.field = 'person') OR (e.entity = 'person' AND e.field = 'bio') OR e.entity IN ('story', 'text_link', 'file', 'file_link'))
@@ -281,8 +282,9 @@ export async function listOwnEdits(env, device) {
     LEFT JOIN faces fc ON e.entity = 'face' AND fc.id = e.entity_id
     LEFT JOIN people pe ON e.entity = 'person' AND pe.id = e.entity_id
     LEFT JOIN stories st ON e.entity = 'story' AND st.id = e.entity_id
-    LEFT JOIN text_links tl ON e.entity = 'text_link' AND tl.id = e.entity_id AND tl.src_kind = 'story'
-    LEFT JOIN stories tst ON tst.id = tl.src_id
+    LEFT JOIN text_links tl ON e.entity = 'text_link' AND tl.id = e.entity_id
+    LEFT JOIN stories tst ON tst.id = tl.src_id AND tl.src_kind = 'story'
+    LEFT JOIN people tlsp ON tlsp.id = tl.src_id AND tl.src_kind = 'person'
     LEFT JOIN files fi ON e.entity = 'file' AND fi.id = e.entity_id
     LEFT JOIN file_links fl ON e.entity = 'file_link' AND fl.id = e.entity_id
     LEFT JOIN files fli ON fli.id = fl.file_id
