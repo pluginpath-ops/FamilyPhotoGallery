@@ -12,3 +12,11 @@ test("button.link is underlined, as <a> is, so text-only actions match", () => {
   assert.match(rule[1], /text-decoration:\s*underline/);
   assert.doesNotMatch(css, /^a \{[^}]*text-decoration:\s*none/m, "links keep their underline everywhere by default");
 });
+
+test("About and Edit on a person card are the same size: both take the row's font and size", () => {
+  const rule = /^\.person-links > \* \{([^}]*)\}/m.exec(css);
+  assert.ok(rule);
+  assert.match(rule[1], /font:\s*inherit/);
+  assert.match(rule[1], /font-size:\s*var\(--text-sm\)/);
+  assert.doesNotMatch(css, /^\.person-links a\.link \{/m, "no size on just one of the two");
+});
