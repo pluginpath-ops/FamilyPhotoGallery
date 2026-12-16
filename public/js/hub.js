@@ -43,12 +43,12 @@ wideQuery?.addEventListener?.("change", () => {
 // The numbers that say something waits there (attention colour), for admins: browsers waiting for trust (when trust is
 // manual), people asking in, people asking to be linked to a person, and photos flagged for deletion (in Trash).
 const WAITING = {
-  devices: ["untrusted", "Waiting for you to trust them"], access: ["access", "Waiting for an answer"],
-  alerts: ["links", "Asking to be linked to a person"], trash: ["flagged", "Photos flagged for deletion"],
+  devices: ["untrusted", "Waiting for you to trust them"], access: ["access+links", "Waiting for an answer (access, or being linked to a person)"],
+  trash: ["flagged", "Photos flagged for deletion"],
 };
 function navCount(k) {
   const [key, title] = WAITING[k] || [];
-  const n = key ? state.me.admin_waiting?.[key] : 0;
+  const n = key ? key.split("+").reduce((sum, k) => sum + (state.me.admin_waiting?.[k] || 0), 0) : 0;
   return n ? h("span.count-badge", { title }, n) : null;
 }
 /** What the phone list shows on the right of a row ("2 links", "Off"), from the last time it was asked. */

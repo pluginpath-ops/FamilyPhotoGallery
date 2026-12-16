@@ -8,6 +8,7 @@ import { drawAlerts } from "./alerts-page.js";
 import { drawMyDevices } from "./devices-page.js";
 import { elevateForm } from "./admin-page.js";
 import { shareDialog } from "./share.js";
+import { meCard } from "./me-person.js";
 import { segmented } from "./lib/rows.js";
 import { moreRoute } from "./lib/more-tabs.js";
 import { movedFromMore } from "./lib/manage-tabs.js";
@@ -44,6 +45,7 @@ export async function renderMore(root, tab = "") {
       h("section.card", h("h2", me.name || "You"),
         h("p.muted", `This browser: ${me.is_admin ? "admin" : me.status}${me.can_upload ? ", can upload" : ""}.`),
         h("button", { type: "button", onclick: () => act("name") }, "Change name")),
+      meCard(),
       themeCard(),
       h("section.card", h("h2", "Sign out"), h("p.muted", "You'll need the family password to sign back in. Your edits stay."),
         h("button.danger", { type: "button", onclick: () => act("out") }, "Sign out")));

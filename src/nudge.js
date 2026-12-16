@@ -4,8 +4,8 @@ import { cachedRow } from "./util.js";
 
 const FLAGGED_MS = 300_000; // photos has no index on the deletion flag, so the count is kept (edits.js clears it whenever a photo is edited)
 
-/** Admin tabs in order of urgency: someone locked out, then someone whose edits are provisional, then people asking to be linked to a person (Site settings → Alerts), then photos hidden from nobody yet. */
-export const NUDGE_TABS = { access: "access", untrusted: "devices", links: "settings", flagged: "tools" };
+/** Admin tabs in order of urgency: someone locked out, then someone whose edits are provisional, then people asking to be linked to a person (the same Access requests page), then photos hidden from nobody yet. */
+export const NUDGE_TABS = { access: "access", untrusted: "devices", links: "access", flagged: "tools" };
 
 /** Counts of what needs the admin, the sum, and the tab holding the most urgent item (null when nothing waits). */
 export async function adminWaiting(env) {
