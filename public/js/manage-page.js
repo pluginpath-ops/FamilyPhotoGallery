@@ -204,6 +204,9 @@ async function myEdits(body) {
   const short = (v) => { try { v = JSON.parse(v); } catch {} if (v == null || v === "") return "—"; if (Array.isArray(v)) return `${v.length} item${v.length === 1 ? "" : "s"}`; return typeof v === "object" ? "changed" : String(v).slice(0, 60); };
   const what = (e) => e.entity === "face" ? (e.field === "person" ? "Named or dismissed a face" : `Face: ${e.field}`)
     : e.entity === "photo" ? (e.field === "people" ? "Changed who is in a photo" : `Photo ${DESCRIBE[e.field] || e.field}: ${short(e.new_value)}`)
+    : e.entity === "file_link" ? (() => { let v = null; try { v = JSON.parse(e.new_value); } catch {} const on = !!v && typeof v === "object";
+      const to = e.file_target_kind === "photo" ? "a photo" : e.file_target_kind === "story" ? `the story “${e.file_target_name || "untitled"}”` : `${e.file_target_name || "someone"}'s page`;
+      return on ? `Attached ${v.r === "raw" ? "the RAW file " : ""}“${e.file_name || "a file"}” to ${to}` : `Took “${e.file_name || "a file"}” off ${to}`; })()
     : e.entity === "person" && e.field === "merged" ? (() => { let v = null; try { v = JSON.parse(e.new_value); } catch {} return `Merged ${v?.from_name || e.person_name || "someone"} into ${v?.name || "someone else"}`; })()
     : e.entity === "person" ? `${e.person_name || "A person"}: ${e.field === "aliases" ? "also known as" : e.field}`
     : `${e.entity.replace("_", " ")} ${e.field}`;
