@@ -159,5 +159,6 @@ test("the story editor's people box is made once and updated in place, so typing
   const draw = page.slice(page.indexOf("function drawLinks()"), page.indexOf("const tool ="));
   assert.ok(!/chipInput\(|clear\(linkBox/.test(draw), "drawLinks must not rebuild the box");
   assert.ok(/peopleBox\.refresh\(\)/.test(draw), "it refreshes the chips in place");
+  assert.ok(/typeof peopleBox\.refresh === "function"/.test(draw), "an older cached ui.js must not break saving");
   assert.ok(/el\.refresh = /.test(ui) && /had\) \{ input\.focus\(\)/.test(ui), "chipInput's refresh keeps the focus");
 });

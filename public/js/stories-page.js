@@ -228,6 +228,7 @@ export async function renderStoryEditor(root, id) {
   };
   // The people box and the photo strip are made once. A link changing (or the text autosaving) only updates what they
   // show, in place: rebuilding the box would take the field out from under whoever is typing a name in it.
+  let staleWarned = false;
   const peopleValues = [];
   const peopleBox = chipInput({ values: peopleValues, placeholder: "Add a person…",
     suggest: (q) => matchPeople(q).filter((p) => !links.people.some((x) => x.id === p.id)).map((p) => ({ id: p.id, label: p.name })),
@@ -240,7 +241,10 @@ export async function renderStoryEditor(root, id) {
     h("div.field", photoLabel, strip, h("small.muted", "A story doesn't need photos. Add them now or any time later.")));
   function drawLinks() {
     peopleValues.splice(0, peopleValues.length, ...links.people.map((p) => ({ id: p.id, label: p.name, inline: p.inline })));
-    peopleBox.refresh();
+    // A tab left open across an update can hold the older ui.js (cached for a year under its own address) next to this
+    // newer file: say so instead of failing, and the save that just happened is still safe.
+    if (typeof peopleBox.refresh === "function") peopleBox.refresh();
+    else if (!staleWarned) { staleWarned = true; toast("The app was updated while this page was open. Your story is saved; reload the page to see its people.", { error: true }); }
     photoLabel.textContent = `Photos in this story (${links.photos.length})`;
     clear(strip, links.photos.map((p) => h("span.strip-item", h("a", { href: `#/?photo=${p.id}`, "aria-label": `Open photo ${p.id}` }, h("img", { src: thumbUrl(p.thumb), alt: "", loading: "lazy" })),
       h("button", { type: "button", "aria-label": `Take photo ${p.id} out of this story`, onclick: () => change({ remove: [{ kind: "photo", id: p.id }] }) }, icon("close")))), addPhotos);
