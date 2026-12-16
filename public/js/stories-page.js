@@ -209,18 +209,24 @@ export async function renderStoryEditor(root, id) {
     if (!(await ensureSaved())) return;
     try { const r = await api(`/api/stories/${sid}`, { method: "POST", body }); lastEdits = r.edits || []; await refreshLinks(); show("saved", "✓ Saved"); } catch (e) { toast(e.message, { error: true }); }
   };
-  const personChips = () => links.people.map((p) => ({ id: p.id, label: p.name, inline: p.inline }));
+  // The people box and the photo strip are made once. A link changing (or the text autosaving) only updates what they
+  // show, in place: rebuilding the box would take the field out from under whoever is typing a name in it.
+  const peopleValues = [];
+  const peopleBox = chipInput({ values: peopleValues, placeholder: "Add a person…",
+    suggest: (q) => matchPeople(q).filter((p) => !links.people.some((x) => x.id === p.id)).map((p) => ({ id: p.id, label: p.name })),
+    onAdd: (it) => change({ add: [{ kind: "person", id: it.id }] }), onRemove: (v) => change({ remove: [{ kind: "person", id: v.id }] }),
+    extra: (v) => (v.inline ? h("span.sr-only", " (mentioned in the text)") : null) });
+  const photoLabel = h("span.lbl");
+  const strip = h("div.story-strip.editing");
+  const addPhotos = h("button.add-photos", { type: "button", onclick: async () => { const picked = await pickPhotosDialog(links.photos.map((p) => p.id)); if (picked.length) await change({ add: picked.map((p) => ({ kind: "photo", id: p })) }); } }, "+ Photos");
+  clear(linkBox, h("div.field", h("span.lbl", "People in this story"), peopleBox),
+    h("div.field", photoLabel, strip, h("small.muted", "A story doesn't need photos. Add them now or any time later.")));
   function drawLinks() {
-    clear(linkBox,
-      h("div.field", h("span.lbl", "People in this story"),
-        chipInput({ values: personChips(), placeholder: "Add a person…", suggest: (q) => matchPeople(q).filter((p) => !links.people.some((x) => x.id === p.id)).map((p) => ({ id: p.id, label: p.name })),
-          onAdd: (it) => change({ add: [{ kind: "person", id: it.id }] }), onRemove: (v) => change({ remove: [{ kind: "person", id: v.id }] }),
-          extra: (v) => (v.inline ? h("span.sr-only", " (mentioned in the text)") : null) })),
-      h("div.field", h("span.lbl", `Photos in this story (${links.photos.length})`),
-        h("div.story-strip.editing", links.photos.map((p) => h("span.strip-item", h("a", { href: `#/?photo=${p.id}`, "aria-label": `Open photo ${p.id}` }, h("img", { src: thumbUrl(p.thumb), alt: "", loading: "lazy" })),
-          h("button", { type: "button", "aria-label": `Take photo ${p.id} out of this story`, onclick: () => change({ remove: [{ kind: "photo", id: p.id }] }) }, icon("close")))),
-          h("button.add-photos", { type: "button", onclick: async () => { const picked = await pickPhotosDialog(links.photos.map((p) => p.id)); if (picked.length) await change({ add: picked.map((p) => ({ kind: "photo", id: p })) }); } }, "+ Photos")),
-        h("small.muted", "A story doesn't need photos. Add them now or any time later.")));
+    peopleValues.splice(0, peopleValues.length, ...links.people.map((p) => ({ id: p.id, label: p.name, inline: p.inline })));
+    peopleBox.refresh();
+    photoLabel.textContent = `Photos in this story (${links.photos.length})`;
+    clear(strip, links.photos.map((p) => h("span.strip-item", h("a", { href: `#/?photo=${p.id}`, "aria-label": `Open photo ${p.id}` }, h("img", { src: thumbUrl(p.thumb), alt: "", loading: "lazy" })),
+      h("button", { type: "button", "aria-label": `Take photo ${p.id} out of this story`, onclick: () => change({ remove: [{ kind: "photo", id: p.id }] }) }, icon("close")))), addPhotos);
   }
 
   const tool = (label, name, fn, key = null) => h("button.tool", { type: "button", "aria-label": label, title: key ? `${label} (${key})` : label, onclick: fn }, name);
