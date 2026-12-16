@@ -636,6 +636,7 @@ div.actions button { padding: 0.25rem 0.625rem; min-height: 1.875rem; font-size:
 .edit-log li { display: flex; gap: 0.625rem; align-items: center; padding: 0.5rem; border-radius: 8px; background: var(--bg-2); font-size: 0.875rem; }
 .edit-log li > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .edit-log img, .edit-log .ph { width: 3.25rem; height: 3.25rem; object-fit: cover; border-radius: 6px; flex: none; display: grid; place-items: center; background: var(--bg-3); }
+.edit-log .edit-actions { display: flex; gap: 0.4rem; flex: none; flex-wrap: wrap; justify-content: flex-end; }
 .edit-log li.reverted { opacity: .55; }
 .edit-log li.reverted .new { text-decoration: line-through; }
 .edit-log .old { color: var(--fg-2); }

@@ -27,8 +27,8 @@ test("at most one ask every 5 minutes", () => {
 });
 
 test("the page's waiting sum includes link requests and points at Access requests", () => {
-  const w = withTotal({ links: 2, flagged: 1 });
-  assert.deepEqual(w, { access: 0, untrusted: 0, links: 2, flagged: 1, total: 3, tab: "access" });
+  const w = withTotal({ links: 2, review: 0, flagged: 1 });
+  assert.deepEqual(w, { access: 0, untrusted: 0, links: 2, review: 0, flagged: 1, total: 3, tab: "access" });
   assert.equal(waitingHref(w), "#/admin/access");
   assert.equal(withTotal({ access: 1, links: 2 }).tab, "access");
   assert.equal(withTotal({ flagged: 1 }).tab, "tools");

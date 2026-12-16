@@ -189,6 +189,33 @@ export async function revertEdit(env, device, id) {
   return json({ ok: true });
 }
 
+/**
+ * POST /api/admin/edits/:id/accept — the admin accepts one edit that is waiting for review (an untrusted browser's, shown as provisional):
+ * it counts from now on, without making the browser trusted. Accepting a name on a photo is news for alerts, as in "Trust & accept".
+ */
+export async function acceptEdit(env, device, id) {
+  requireAdmin(device);
+  const e = await env.DB.prepare("SELECT * FROM edits WHERE id = ?").bind(id).first();
+  if (!e) throw new HttpError(404, "No such edit");
+  if (e.status !== "provisional") return json({ ok: true });
+  await env.DB.prepare("UPDATE edits SET status = 'accepted' WHERE id = ?").bind(id).run();
+  const one = [e.entity_id];
+  if (e.entity === "photo") {
+    await recomputePhotos(env, one);
+    if (e.field === "people") {
+      const before = new Set(parseJson(e.old_value, []));
+      const news = parseJson(e.new_value, []).filter((personId) => !before.has(personId));
+      if (news.length) await env.DB.batch(news.map((personId) => photoEvent(env.DB, "tag", { photoId: e.entity_id, personId, deviceId: e.device_id })));
+    }
+  } else if (e.entity === "person") await recomputePeople(env, one);
+  else if (e.entity === "face") { await recomputeFaces(env, one); await bumpFaces(env.DB).run(); }
+  else if (e.entity === "point") await recomputePoints(env, one);
+  else if (e.entity === "relation") await recomputeRelations(env, one);
+  else if (e.entity === "dismissal") await recomputeDismissals(env, one);
+  else if (CIRCLE_ENTITIES.includes(e.entity)) await recomputeCircles(env, e.entity, one);
+  return json({ ok: true });
+}
+
 /** Admin → Site → Appearance: the site's own action and attention colours ("#rrggbb"; "" = the default). */
 export const COLOR_KEYS = { action: "color_action", attention: "color_attention" };
 /** The stored colours, { action, attention } ("" where not set), cached like other settings (a change shows within 20 s). */
