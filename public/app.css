@@ -977,7 +977,7 @@ dialog.dlg:has(.replace-compare) { width: min(47.5rem, calc(100% - 1.5rem)); }
 .share-code { font-family: ui-monospace, monospace; flex: 1 1 14rem; min-width: 0; }
 .share-codes ul { margin: 0.25rem 0 0; padding-left: 1.25rem; }
 .small { font-size: 0.85rem; }
-a.button { display: inline-block; text-decoration: none; color: inherit; }
+a.button { display: inline-flex; text-decoration: none; color: inherit; } /* inline-flex like <button>, so an icon and the words line up the same in both */
 
 /* Family tree: import (Admin → Family tree) and the family details in Edit person. */
 .scroll { overflow-x: auto; }
@@ -1615,10 +1615,16 @@ button.switch:hover:not(:disabled) { background: none; }
 .about-avatar { width: 5.5rem; height: 5.5rem; flex: none; font-size: 2rem; }
 .about-id { flex: 1 1 14rem; min-width: 0; }
 .about-id h1 { margin: 0; overflow-wrap: anywhere; }
-.about-id .aka { font-size: var(--text-sm); font-weight: 400; color: var(--fg-2); }
+.about-id .aka { margin: var(--s1) 0 0; font-size: var(--text-sm); }
 .about-life { margin: var(--s1) 0 0; font-size: var(--text-lg, 1.125rem); }
 .about-id .story-meta { margin: var(--s1) 0 0; }
-.about-links { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s3); margin: var(--s2) 0 0; }
+.about-links { margin: var(--s2) 0 0; }
+/* Links or facts in a row are separated by a dot (dotted() in ui.js), never just a gap, so they never run together */
+.dot-list { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--s2); row-gap: var(--s1); }
+.dot-list .dot { color: var(--fg-2); text-decoration: none; }
+/* The head of a read-only page: back on the left, its buttons on the right, their icons the same size */
+.story-page .page-head > .back { margin-right: auto; }
+.page-head .icon { width: 1.125rem; height: 1.125rem; }
 @media (max-width: 520px) { .about-avatar { width: 3.75rem; height: 3.75rem; font-size: 1.5rem; } .about-head { gap: var(--s3); } }
 .story-pills { display: flex; flex-wrap: wrap; gap: var(--s2); margin-bottom: var(--s3); }
 .story-links { margin-top: var(--s5); padding-top: var(--s3); border-top: 1px solid var(--line); }

@@ -1,7 +1,7 @@
 // A person's biography: the page (#/people/<id>/about) and its editor (#/people/<id>/about/edit). The biography is a field of the person
 // (people.bio, saved through the edit log), written in the same markdown subset and editor as a story; docs/plans/attachments-stories-bios.md §3.
 import { api, state, thumbUrl, matchPeople, loadPeople, imgUrl } from "./api.js";
-import { h, clear, toast, chipInput, icon } from "./ui.js";
+import { h, clear, toast, chipInput, icon, dotted } from "./ui.js";
 import { renderMarkdown } from "./lib/markdown-dom.js";
 import { MAX_LEN } from "./lib/markdown.js";
 import { markdownToolbar, pickPhotosDialog, when } from "./stories-page.js";
@@ -38,7 +38,7 @@ export async function renderAboutPage(root, id) {
       h("ul.rows.about-stories", s.stories.map((x) => h("li", h("a", { href: `#/story/${x.id}` }, x.title), x.when ? h("small.muted", ` · ${x.when}`) : null, x.draft ? h("small.muted", " · draft") : null)))));
   }, () => storiesBox.remove());
   const has = !!bio.body.trim();
-  const write = r.can_write ? h("a.button" + (has ? "" : ".primary"), { href: `${aboutHref(id)}/edit` }, icon("edit"), has ? "Edit About" : `Write about ${p.name}`) : null;
+  const write = r.can_write ? h("a.button.primary", { href: `${aboutHref(id)}/edit` }, icon("edit"), has ? "Edit About" : `Write about ${p.name}`) : null;
   // The dates, nicknames, sex, family and picture: the same dialog as Edit on the People page.
   const biodata = row && !state.me.viewer ? h("button", { type: "button", onclick: async () => { await editPerson(row); renderAboutPage(root, id); } }, icon("edit"), "Edit biodata") : null;
   // What people with a view-only link may read: the admin marks it; for someone living, they also have to agree themself.
@@ -52,10 +52,11 @@ export async function renderAboutPage(root, id) {
     h("div.about-head",
       h("span.avatar.about-avatar", row?.cover ? h("img", { src: imgUrl(row.cover), alt: "" }) : h("span", p.name[0])),
       h("div.about-id",
-        h("h1", p.name, p.aliases ? h("small.aka", ` aka ${p.aliases}`) : null),
+        h("h1", p.name),
+        p.aliases ? h("p.muted.aka", `aka ${p.aliases}`) : null,
         p.life ? h("p.about-life", p.life) : null,
         has && edited(bio) ? h("p.muted.story-meta", edited(bio)) : null,
-        h("p.about-links", h("a", { href: `#/?person=${id}` }, `See ${p.name}'s photos`), h("a", { href: `#/people/family?focus=${id}` }, "See on Family Tree")))),
+        h("p.about-links", dotted(h("a", { href: `#/?person=${id}` }, `See ${p.name}'s photos`), h("a", { href: `#/people/family?focus=${id}` }, "See on Family Tree"))))),
     h("div.story-pills", bio.provisional ? h("span.status-chip.attention", "Waiting for the admin to review") : null),
     sharing,
     has ? renderMarkdown(bio.body) : h("p.muted", r.can_write ? `Nobody has written about ${p.name} yet. A few lines is a good start: where they lived, what they were like, what the family remembers.` : `Nobody has written about ${p.name} yet.`),
