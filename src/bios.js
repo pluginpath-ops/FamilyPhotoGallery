@@ -10,6 +10,7 @@
 import { HttpError, json, body, placeholders, parseJson } from "./util.js";
 import { editStatus, checkRate } from "./edits.js";
 import { siteSetting } from "./auth.js";
+import { safeBorn, trustLevel, ownDates } from "./privacy.js";
 import { requireWriter, storyVisibility, planLinks, insertFreshLinks, cleanLinkList, editStmt, recomputeTextLinks } from "./stories.js";
 import { MAX_LEN, firstParagraph } from "../public/js/lib/markdown.js";
 import { refreshBioIndex } from "./edits.js";
@@ -30,7 +31,7 @@ const fold = (s) => String(s || "").normalize("NFD").replace(/\p{M}/gu, "").toLo
 const lifeText = (p) => (p.born_text ? `${p.born_text} –${p.died_text ? ` ${p.died_text}` : ""}` : p.died_text ? `– ${p.died_text}` : null);
 
 async function loadPerson(env, id) {
-  const p = await env.DB.prepare("SELECT id, name, aliases, bio, bio_ver, bio_optin, hidden, merged_into, born_text, died_text, died_from FROM people WHERE id = ?").bind(id).first();
+  const p = await env.DB.prepare("SELECT id, name, aliases, bio, bio_ver, bio_optin, hidden, merged_into, born_text, born_from, died_text, died_from FROM people WHERE id = ?").bind(id).first();
   if (!p || (p.hidden && !p.merged_into)) throw new HttpError(404, "No such person");
   return p;
 }
@@ -74,7 +75,7 @@ export async function getAbout(env, device, id) {
   const last = edits.find((e) => e.status !== "reverted");
   const gone = !!(p.died_text || p.died_from);
   return json({
-    person: { id: p.id, name: p.name, aliases: p.aliases || "", life: lifeText(p) }, // members see the dates of someone living too; a view-only visitor never does (above)
+    person: { id: p.id, name: p.name, aliases: p.aliases || "", life: lifeText({ ...p, born_text: safeBorn(p, trustLevel(device), (await ownDates(env, device)).has(p.id)) }) }, // trusted browsers see the dates of someone living too; a view-only visitor never does (above), an untrusted one sees the year (privacy.js)
     bio: { body: p.bio || "", ver: p.bio_ver, updated: last?.created_at ?? null, updated_by: last?.author_name ?? null, provisional: last?.status === "provisional" ? last.author_name || "someone" : null },
     links: await linksOf(env, device, id), can_write: canWrite(device),
     // For the page's own controls: the admin's master switch, whether the person has died (a living person also has to agree), and whether this browser is them.
