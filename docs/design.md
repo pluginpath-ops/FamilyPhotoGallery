@@ -49,6 +49,7 @@ A site sets its **action** and **attention** colours (Admin → Site → Appeara
 - On touch screens the whole interface scales to about 1.19× (rem), and inputs stay at least 16 px so iPhones don't zoom.
 - **Focus** is always visible: one `:focus-visible` rule gives every control a 2 px `--action-line` outline (≥ 3:1), and text fields always show it (a field's own border can't carry it: the search field's is transparent). Don't write a second ring.
 - **Tap areas** are in the "touch targets" block at the end of `app.css`: chips, decade buttons, jump links, the People views switch and the logo are 44 px tall; text links, face ✕ and chip ✕ keep their look and get a 44 px `::after`. A new small link is added to that list.
+- **Map dots:** small circles never grow a bigger hit shape (neighbouring ones would steal each other's taps). `family-page.js` picks the nearest centre within 22 px (13 px with a mouse) of the tap (`lib/hit.js`), and the selected, picked and keyboard-focused outline is a fixed 3 px `--action-line` stroke (`non-scaling-stroke`) inside the circle's own footprint.
 
 ## Icons and emoji
 

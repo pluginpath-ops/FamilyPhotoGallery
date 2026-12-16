@@ -12,6 +12,7 @@ import { indexCircles, circlesFor, circleTitle } from "./lib/circles.js";
 import { editPerson } from "./people-page.js";
 import { groupDialog } from "./collections.js";
 import { Gesture, MIN_K, MAX_K } from "./lib/gesture.js";
+import { nearestHit } from "./lib/hit.js";
 import { resolveRule, ruleQuery, isEmptyRule, branchLabel, BRANCHES } from "./lib/group.js";
 import { suggestions as findSuggestions, reasons } from "./lib/suggest.js";
 
@@ -204,6 +205,19 @@ export async function renderFamilyPage(view) {
     gesture.settle();
   }, { passive: false });
   // A click that was really a drag isn't a click.
+  // Taps on dots: the nearest centre within a 44 px area on a touch screen (26 px with a mouse) wins, however the circles overlap.
+  // (A click with no position, from the keyboard or a screen reader, goes to the dot itself.)
+  const coarse = matchMedia("(pointer: coarse)");
+  const dotAt = (e) => {
+    const t = [...svg.querySelectorAll("g.dot")].map((g) => { const b = g.querySelector("circle").getBoundingClientRect(); return { id: g, x: b.x + b.width / 2, y: b.y + b.height / 2, r: b.width / 2 }; });
+    return nearestHit(t, e.clientX, e.clientY, coarse.matches ? 22 : 13);
+  };
+  svg.addEventListener("click", (e) => {
+    if (!e.detail || gesture.moved) return;
+    const g = dotAt(e);
+    if (g) { e.stopPropagation(); g.dispatchEvent(new CustomEvent("dot-tap")); }
+  }, true);
+  svg.addEventListener("dblclick", (e) => { const g = dotAt(e); if (g) { e.stopPropagation(); g.dispatchEvent(new CustomEvent("dot-open")); } }, true);
   const clickable = (fn) => (e) => { if (gesture.moved) { gesture.moved = false; return; } e.stopPropagation(); fn(e); };
 
   // ---- drawing ----
@@ -336,9 +350,9 @@ export async function renderFamilyPage(view) {
     };
     const dot = (id, x, y, r, named) => s("g", { class: `dot${photos(id) ? "" : " blank"}${id === sel ? " sel" : ""}${pick.on && chosen.has(id) ? " picked" : ""}`, tabindex: 0, role: "button", "data-pid": id, "aria-label": `${personName(id)}${pickNote(id)}`, ...pickState(id),
       onclick: clickable(() => (pick.on ? togglePick(id) : select(id))), ondblclick: () => !pick.on && go(id),
+      "ondot-tap": () => (pick.on ? togglePick(id) : select(id)), "ondot-open": () => !pick.on && go(id),
       onkeydown: (e) => { if (e.key === "Enter" || (pick.on && e.key === " ")) { e.preventDefault(); pick.on ? togglePick(id) : go(id); } } },
       s("title", `${personName(id)}\n${subline(id)}`),
-      s("circle", { cx: x, cy: y, r, class: "hit" }), // a fixed-size ring around it that catches taps, however far out the map is zoomed
       s("circle", { cx: x, cy: y, r }),
       photos(id) ? null : s("text", { x, y: y + 4, class: "q", "text-anchor": "middle" }, "?"),
       ...face(id, x, y, r),

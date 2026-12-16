@@ -1130,10 +1130,13 @@ body.fam-open { overflow: hidden; padding-bottom: 0; overscroll-behavior: none; 
 .family-svg .act { cursor: pointer; }
 .family-svg .dot circle { fill: color-mix(in srgb, var(--action-fill) 30%, var(--bg)); stroke: var(--action-line); stroke-width: 1.2; }
 .family-svg .dot.blank circle { fill: var(--bg); stroke: var(--attention-line); stroke-dasharray: 3 3; }
-.family-svg .dot.sel circle { stroke-width: 3; }
+/* The selected dot (and the keyboard's focus) is shown inside the dot's own footprint: a fixed 3 px outline that can't grow with
+   the zoom or reach a neighbour, over a stronger fill. Taps are decided in family-page.js (nearest centre), not by this circle. */
+.family-svg .dot.sel circle:not(.ring), .family-svg .dot:focus-visible circle:not(.ring) { stroke: var(--action-line); stroke-width: 3px; vector-effect: non-scaling-stroke; fill: color-mix(in srgb, var(--action-fill) 55%, var(--bg)); }
+.family-svg .dot:focus { outline: none; }
 .family-svg .dot circle.ring { fill: none; }
 .family-svg .dot { cursor: pointer; }
-.family-svg .dot:hover circle { stroke-width: 2.5; }
+.family-svg .dot:hover circle:not(.ring) { stroke-width: 2.5px; vector-effect: non-scaling-stroke; }
 .family-svg .dot .q { font-size: 11px; fill: var(--attention-text); }
 .family-svg .dot .dn { font-size: 11.5px; fill: var(--fg); paint-order: stroke; stroke: var(--bg-2); stroke-width: 3px; }
 .family-svg .bubble rect { fill: color-mix(in srgb, var(--success-fill) 9%, var(--bg)); stroke: color-mix(in srgb, var(--success-line) 60%, var(--line)); }
@@ -1143,13 +1146,12 @@ body.fam-open { overflow: hidden; padding-bottom: 0; overscroll-behavior: none; 
 .select-toggle { border-color: var(--action-line); color: var(--action-text); font-weight: 600; }
 .select-toggle[aria-pressed="true"] { background: var(--action-fill); color: var(--action-on); border-color: var(--action-fill); }
 .family-svg .card.picked .bg { stroke: var(--action-line); stroke-width: 2.4; fill: color-mix(in srgb, var(--action-fill) 14%, var(--bg)); }
-.family-svg .dot.picked circle:not(.ring):not(.hit) { stroke: var(--action-line); stroke-width: 3; fill: color-mix(in srgb, var(--action-fill) 45%, var(--bg)); }
+.family-svg .dot.picked circle:not(.ring) { stroke: var(--action-line); stroke-width: 3px; vector-effect: non-scaling-stroke; fill: color-mix(in srgb, var(--action-fill) 45%, var(--bg)); }
 .family-svg .pk-badge circle { fill: var(--action-fill); stroke: var(--bg); stroke-width: 1.5; }
 .family-svg .pk-badge path { fill: none; stroke: var(--action-on); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .family-svg .pk-badge.none circle { fill: var(--attention-fill); }
 .family-svg .pk-badge text { font-size: 11px; font-weight: 700; fill: var(--attention-on); } /* "0" on the attention dot */
-.page.selecting .family-svg .dot:hover circle:not(.ring):not(.hit) { stroke-width: 3; }
-.family-svg g.dot > circle.hit { fill: transparent; stroke: transparent; stroke-width: 26px; vector-effect: non-scaling-stroke; pointer-events: all; stroke-dasharray: none; }
+.page.selecting .family-svg .dot:hover circle:not(.ring) { stroke-width: 3px; }
 /* Family suggestions: people in no tree yet who may be family, each a question (amber = "look here"). */
 .sugg-toggle { display: inline-flex; align-items: center; gap: var(--s1); }
 .sugg-toggle[aria-pressed="true"] { background: var(--attention-tint); color: var(--attention-on-tint); border-color: var(--attention-line); }
