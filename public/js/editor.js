@@ -326,6 +326,16 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
         } }, "×"))),
       h("button.chip.add-album", { type: "button", onclick: () => addToAlbum(photo, onChange) }, "+ Add to album")));
 
+  // Stories this photo is in: tap one to read it, × to take the photo out, or add it to a story (or start one).
+  const canStory = !me.viewer && (me.is_admin || me.can_upload || me.status === "trusted");
+  const storiesField = canStory || photo.stories?.length ? h("div.field", h("span.lbl-row", h("span.lbl", "Stories")),
+    h("div.album-chips",
+      (photo.stories || []).map((x) => h("span.chip", h("a", { href: `#/story/${x.id}` }, x.draft ? `${x.title} (draft)` : x.title),
+        canStory ? h("button", { type: "button", "aria-label": `Take out of ${x.title}`, onclick: async () => {
+          try { await api(`/api/stories/${x.id}`, { method: "POST", body: { remove: [{ kind: "photo", id }] } }); onChange(); } catch (e) { toast(e.message, { error: true }); }
+        } }, "×") : null)),
+      canStory ? h("button.chip.add-album", { type: "button", onclick: async () => { const r = await (await import("./stories-page.js")).addToStoryDialog([id]); if (r && !r.made) onChange(); } }, "+ Add to story") : null)) : null;
+
   // This photo: turn it, delete it, the copies to download or open.
   const canRotate = me.can_upload || me.is_admin;
   const turn = (delta) => async () => { await flush(id); if (await rotate(photo, delta)) { onChange(); afterRotate(photo, onChange); } }; // changes still waiting are saved first
@@ -362,7 +372,7 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
   const banner = photo.deleted_at ? h("p.banner", "In the trash") : photo.delete_flagged_by ? h("p.banner", `Flagged for deletion by ${photo.delete_flagged_by}`) : null;
   return h("div.info", banner,
     // The details you fill in…
-    dateField, h("div.who-block", peopleField, facesRow, facesAgain), placeField, caption, tagsField, albumsField,
+    dateField, h("div.who-block", peopleField, facesRow, facesAgain), placeField, caption, tagsField, albumsField, storiesField,
     // …then this photo, around then, and more.
     thisPhoto, around, more);
 }

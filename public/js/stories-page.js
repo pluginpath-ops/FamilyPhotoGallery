@@ -9,7 +9,14 @@ import { MAX_LEN } from "./lib/markdown.js";
 import { wrapText, prefixText, linkText } from "./lib/mdedit.js";
 
 const SAVE_DELAY = 10000; // ms after the last change, as for photo details
-const when = (iso) => String(iso || "").slice(0, 10);
+// A stored UTC time ("2026-12-16 09:30:00") as a short date in the reader's language.
+const when = (iso) => {
+  const d = iso ? new Date(String(iso).replace(" ", "T") + (/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? "" : "Z")) : null;
+  return d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "";
+};
+/** "by Ann · first published 3 Jan 2026 · last edited 9 Mar 2026 by Joe": who wrote it and when, for a story's page and editor. */
+const byline = (s) => [s.author ? `by ${s.author}` : null, s.published ? `first published ${when(s.published)}` : "not published yet",
+  s.updated ? `last edited ${when(s.updated)}${s.edited_by && s.edited_by !== s.author ? ` by ${s.edited_by}` : ""}` : null].filter(Boolean).join(" · ");
 const storyHref = (id) => `#/story/${id}`;
 
 // ---------- the list ----------
@@ -29,7 +36,7 @@ export async function renderStoriesPage(root) {
         h("a", { href: storyHref(s.id) },
           h("span.story-thumb", s.cover ? h("img", { src: thumbUrl(s.cover), alt: "", loading: "lazy" }) : icon("edit")),
           h("span.story-main", h("strong", s.title),
-            h("small.muted", [s.when, s.author, `${s.photos} photo${s.photos === 1 ? "" : "s"}`].filter((x) => x !== null && x !== "" && x !== undefined).join(" · ")),
+            h("small.muted", [s.when, s.author, `${s.photos} photo${s.photos === 1 ? "" : "s"}`, s.published ? `published ${when(s.published)}` : null].filter((x) => x !== null && x !== "" && x !== undefined).join(" · ")),
             s.snippet ? h("span.story-snippet", s.snippet) : null),
           s.draft ? h("span.status-chip.attention", "Draft") : null,
           s.flagged ? h("span.status-chip.attention", "Delete waiting for the admin") : s.provisional ? h("span.status-chip.attention", "Waiting for review") : null))))
@@ -38,6 +45,41 @@ export async function renderStoriesPage(root) {
   };
   search.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(load, 300); });
   load();
+}
+
+// ---------- adding photos to a story from the gallery ----------
+const MAX_PHOTOS_AT_ONCE = 200; // the server's limit on links in one save
+/**
+ * Choose a story for these photos, or start a new one with them, from a selection or a photo's details. Adds them to the
+ * chosen story; for a new one it opens the editor with the photos waiting. Resolves { id, title, made } or null.
+ */
+export async function addToStoryDialog(ids) {
+  if (ids.length > MAX_PHOTOS_AT_ONCE) { toast(`A story takes up to ${MAX_PHOTOS_AT_ONCE} photos at a time. Choose fewer.`, { error: true }); return null; }
+  const q = h("input", { type: "search", placeholder: "Search stories", "aria-label": "Search stories", autocomplete: "off" });
+  const list = h("div.album-pick.story-pick", h("p.muted", "Loading…"));
+  let picked = null, dlg = null, timer = 0, seq = 0;
+  const load = async () => {
+    const mine = ++seq;
+    try {
+      const r = await api(`/api/stories${q.value.trim() ? `?q=${encodeURIComponent(q.value.trim())}` : ""}`);
+      if (mine !== seq) return;
+      clear(list, r.stories.length ? r.stories.slice(0, 30).map((s) => h("button", { type: "button", onclick: () => { picked = s; dlg.close(""); } },
+        s.cover ? h("img", { src: thumbUrl(s.cover), alt: "" }) : h("span.ph", icon("edit")), h("span", s.title), h("small", s.draft ? "Draft" : s.when || ""))) : h("p.muted", q.value.trim() ? "No stories match." : "No stories yet. Start the first one:"));
+    } catch (e) { if (mine === seq) clear(list, h("p.muted", e.message)); }
+  };
+  q.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(load, 300); });
+  const r = await dialog(`Add ${ids.length === 1 ? "this photo" : `${ids.length} photos`} to a story`, h("div.album-dialog", h("label.field", h("span.lbl", "Find a story"), q), list),
+    [{ label: "Cancel", value: false }, { label: "New story with these", value: "new", primary: true }], { onOpen: (d) => { dlg = d; load(); } });
+  if (picked) {
+    try {
+      await api(`/api/stories/${picked.id}`, { method: "POST", body: { add: ids.map((id) => ({ kind: "photo", id })) } });
+      toast(`Added to ${picked.title}`);
+      return { id: picked.id, title: picked.title, made: false };
+    } catch (e) { toast(e.message, { error: true }); return null; }
+  }
+  if (r !== "new") return null;
+  location.hash = `#/story/new?photos=${ids.join(",")}`;
+  return { id: null, title: null, made: true };
 }
 
 // ---------- a story ----------
@@ -63,11 +105,11 @@ export async function renderStoryPage(root, id) {
     h("div.page-head", h("a.back", { href: "#/stories" }, "‹ Stories"),
       r.can_write ? h("a.button", { href: `#/story/${id}/edit` }, icon("edit"), "Edit") : null),
     h("h1", s.title),
-    h("p.muted.story-meta", [s.when, s.author ? `by ${s.author}` : null, `updated ${when(s.updated)}`].filter(Boolean).join(" · ")),
+    h("p.muted.story-meta", s.when ? `${s.when} · ` : "", byline(s)),
     h("div.story-pills", pills),
     s.draft && r.can_write ? h("p", h("button", { type: "button", onclick: publish }, "Publish for the family")) : null,
     s.body.trim() ? renderMarkdown(s.body) : h("p.muted", "No text yet."),
-    l.photos.length ? h("section.story-links", h("h2", `Photos (${l.photos.length})`), h("div.story-strip", l.photos.map((p) => h("a", { href: `#/?photo=${p.id}`, "aria-label": p.caption || `Photo ${p.id}` }, h("img", { src: thumbUrl(p.thumb), alt: p.caption || "", loading: "lazy" }))))) : null,
+    l.photos.length ? h("section.story-links", h("h2", `Photos (${l.photos.length})`), h("p", h("a", { href: `#/?story=${id}` }, "Open these photos in the gallery")), h("div.story-strip", l.photos.map((p) => h("a", { href: `#/?photo=${p.id}`, "aria-label": p.caption || `Photo ${p.id}` }, h("img", { src: thumbUrl(p.thumb), alt: p.caption || "", loading: "lazy" }))))) : null,
     l.people.length ? h("section.story-links", h("h2", "People"), h("div.chip-row", l.people.map((p) => h("a.chip", { href: `#/?person=${p.id}` }, p.name)))) : null,
     l.albums.length ? h("section.story-links", h("h2", "Albums"), h("div.chip-row", l.albums.map((a) => h("a.chip", { href: `#/?album=${a.id}` }, a.name)))) : null,
     l.stories.length ? h("section.story-links", h("h2", "Related stories"), h("div.chip-row", l.stories.map((x) => h("a.chip", { href: storyHref(x.id) }, x.title)))) : null,
@@ -112,13 +154,13 @@ async function pickPhotosDialog(already = []) {
   return ok ? [...chosen] : [];
 }
 
-export async function renderStoryEditor(root, id) {
+export async function renderStoryEditor(root, id, { photos: startWith = [] } = {}) {
   const isNew = id === null;
-  let cur = { title: "", body: "", when: "", draft: true }, ver = null;
+  let cur = { title: "", body: "", when: "", draft: true }, ver = null, meta = { author: state.me.name || null, published: null, updated: null, edited_by: null };
   let links = { photos: [], people: [], albums: [], stories: [] };
   let can = true;
   if (!isNew) {
-    try { const r = await api(`/api/stories/${id}`); cur = { title: r.story.title, body: r.story.body, when: r.story.when || "", draft: r.story.draft }; ver = r.story.ver; links = r.links; can = r.can_write; }
+    try { const r = await api(`/api/stories/${id}`); cur = { title: r.story.title, body: r.story.body, when: r.story.when || "", draft: r.story.draft }; ver = r.story.ver; meta = r.story; links = r.links; can = r.can_write; }
     catch (e) { clear(root, h("div.page", h("h1", "Story not found"), h("p.muted", e.message), h("a", { href: "#/stories" }, "‹ Stories"))); return; }
   }
   if (!can) { location.replace(`#/story/${id}`); return; }
@@ -131,6 +173,9 @@ export async function renderStoryEditor(root, id) {
   const undoBtn = h("button.link", { type: "button", hidden: true }, "Undo");
   const nowBtn = h("button.link", { type: "button", hidden: true }, "Save now");
   const linkBox = h("div.story-links-edit");
+  const metaLine = h("p.muted.story-meta");
+  const drawMeta = () => { metaLine.textContent = meta.updated || meta.published ? byline(meta) : meta.author ? `by ${meta.author} · not published yet` : ""; };
+  const touched = () => { meta = { ...meta, updated: new Date().toISOString(), edited_by: state.me.name || meta.edited_by }; drawMeta(); };
   const count = h("small.muted");
   const drawPreview = () => { clear(preview, ta.value.trim() ? renderMarkdown(ta.value) : h("p.muted", "The preview shows here as you write."));
     count.textContent = ta.value.length > MAX_LEN * 0.8 ? `${ta.value.length.toLocaleString("en-US")} of ${MAX_LEN.toLocaleString("en-US")} characters` : ""; };
@@ -166,11 +211,12 @@ export async function renderStoryEditor(root, id) {
     show("saving", "Saving…");
     saving = (async () => {
       try {
-        const r = await api(sid === null ? "/api/stories" : `/api/stories/${sid}`, { method: "POST", body: sid === null ? d : { ...d, ver }, keepalive });
+        const r = await api(sid === null ? "/api/stories" : `/api/stories/${sid}`, { method: "POST", body: sid === null ? { ...d, add: startWith.map((p) => ({ kind: "photo", id: p })) } : { ...d, ver }, keepalive });
         if (sid === null && r.id) { sid = r.id; history.replaceState(null, "", `#/story/${sid}/edit`); }
         if (r.moved || sid !== null && ver === null) ver = r.ver;
         for (const k of Object.keys(d)) sent[k === "when" ? "when" : k] = k === "title" ? d.title.replace(/\s+/g, " ").trim() : k === "when" ? d.when.trim() : d.body;
         lastEdits = r.edits || [];
+        if (r.moved) touched();
         if (isNew || d.body !== undefined) await refreshLinks();
         show("saved", "✓ Saved");
         if (Object.keys(dirty()).length) schedule();
@@ -235,16 +281,18 @@ export async function renderStoryEditor(root, id) {
     onAdd: (it) => change({ add: [{ kind: "person", id: it.id }] }), onRemove: (v) => change({ remove: [{ kind: "person", id: v.id }] }),
     extra: (v) => (v.inline ? h("span.sr-only", " (mentioned in the text)") : null) });
   const photoLabel = h("span.lbl");
+  const pendingNote = h("p.muted");
   const strip = h("div.story-strip.editing");
   const addPhotos = h("button.add-photos", { type: "button", onclick: async () => { const picked = await pickPhotosDialog(links.photos.map((p) => p.id)); if (picked.length) await change({ add: picked.map((p) => ({ kind: "photo", id: p })) }); } }, "+ Photos");
   clear(linkBox, h("div.field", h("span.lbl", "People in this story"), peopleBox),
-    h("div.field", photoLabel, strip, h("small.muted", "A story doesn't need photos. Add them now or any time later.")));
+    h("div.field", photoLabel, strip, h("small.muted", "A story doesn't need photos. Add them now or any time later."), pendingNote));
   function drawLinks() {
     peopleValues.splice(0, peopleValues.length, ...links.people.map((p) => ({ id: p.id, label: p.name, inline: p.inline })));
     // A tab left open across an update can hold the older ui.js (cached for a year under its own address) next to this
     // newer file: say so instead of failing, and the save that just happened is still safe.
     if (typeof peopleBox.refresh === "function") peopleBox.refresh();
     else if (!staleWarned) { staleWarned = true; toast("The app was updated while this page was open. Your story is saved; reload the page to see its people.", { error: true }); }
+    pendingNote.textContent = sid === null && startWith.length ? `${startWith.length} photo${startWith.length === 1 ? "" : "s"} will be added when the story is saved.` : "";
     photoLabel.textContent = `Photos in this story (${links.photos.length})`;
     clear(strip, links.photos.map((p) => h("span.strip-item", h("a", { href: `#/?photo=${p.id}`, "aria-label": `Open photo ${p.id}` }, h("img", { src: thumbUrl(p.thumb), alt: "", loading: "lazy" })),
       h("button", { type: "button", "aria-label": `Take photo ${p.id} out of this story`, onclick: () => change({ remove: [{ kind: "photo", id: p.id }] }) }, icon("close")))), addPhotos);
@@ -271,7 +319,7 @@ export async function renderStoryEditor(root, id) {
   const drawDraft = () => { draftBtn.textContent = cur.draft ? "Publish for the family" : "Published · Make it a draft"; };
   draftBtn.addEventListener("click", async () => {
     if (!(await ensureSaved())) return;
-    try { const r = await api(`/api/stories/${sid}`, { method: "POST", body: { draft: !cur.draft, ver } }); cur.draft = !cur.draft; lastEdits = r.edits || []; if (r.moved) ver = r.ver; drawDraft(); toast(cur.draft ? "Back to a draft: only you see it" : "Published for the family"); }
+    try { const r = await api(`/api/stories/${sid}`, { method: "POST", body: { draft: !cur.draft, ver } }); cur.draft = !cur.draft; lastEdits = r.edits || []; if (r.moved) ver = r.ver; if (!cur.draft && !meta.published) meta = { ...meta, published: new Date().toISOString() }; touched(); drawDraft(); toast(cur.draft ? "Back to a draft: only you see it" : "Published for the family"); }
     catch (e) { if (e.status === 409) await conflict(); else toast(e.message, { error: true }); }
   });
   drawDraft();
@@ -280,12 +328,12 @@ export async function renderStoryEditor(root, id) {
     h("div.story-read", h("h2.sr-only", "Preview"), preview));
   clear(root, h("div.page.story-editor",
     h("div.page-head", h("a.back", { href: isNew ? "#/stories" : `#/story/${id}` }, "‹ Back"), h("h1", isNew ? "Write a story" : "Edit story"), h("a.button.primary", { href: "#/stories", onclick: async (e) => { e.preventDefault(); await save(); if (Object.keys(dirty()).length && title.value.trim()) return; location.hash = sid ? storyHref(sid) : "#/stories"; } }, "Done")),
-    h("div.save-line", stat, undoBtn, nowBtn), conflictBox,
+    h("div.save-line", stat, undoBtn, nowBtn), conflictBox, metaLine,
     h("label.field", h("span.lbl", "Headline"), title),
     h("label.field", h("span.lbl", "When did it happen?"), whenIn),
     pane, linkBox,
     h("div.field", draftBtn, h("small.muted", " New stories are drafts: only you see them until you publish."))));
-  drawLinks(); drawPreview(); show("idle", "");
+  drawLinks(); drawPreview(); drawMeta(); show("idle", "");
   // Don't lose words: save when the page goes away or the address changes.
   const leave = () => { if (root.isConnected && Object.keys(dirty()).length && title.value.trim()) save({ keepalive: true }); };
   window.addEventListener("pagehide", leave);

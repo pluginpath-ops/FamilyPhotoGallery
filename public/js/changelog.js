@@ -2,6 +2,15 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 55, date: "2026-12-16", title: "Stories in the gallery",
+    items: [
+      "A photo's details now list the stories it is in. Tap one to read it, × to take the photo out, or add the photo to a story.",
+      "Select photos and press Story to add them to a story, or start a new story with them.",
+      "Open a story's photos together from the story page, and searching also finds stories by their words.",
+      "Every story now shows who wrote it, when it was first published and when it was last edited.",
+    ],
+  },
+  {
     id: 54, date: "2026-12-16", title: "Stories",
     items: [
       "The Albums tab is now the Library, with Albums and Stories side by side. A story is a family anecdote: a headline, some text, and optional links to photos and people. It doesn't need any photos, and you can add them later.",

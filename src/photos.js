@@ -10,6 +10,7 @@ import { toUpright, pointToUpright } from "../public/js/lib/faces.js";
 import { photoPoints, photoPointsStatement } from "./points.js";
 import { cleanFingerprint, cleanMatches, pairStatements, lookalikesStatement } from "./dupes.js";
 import { whoKey } from "./collections.js";
+import { storyVisibility } from "./stories.js";
 import { DATE_ORDER, datedAroundSql } from "./dateorder.js";
 import { betterCopyDone, openRequests, openRequestsStatement, shapeRequests } from "./requests.js";
 import { photoQuestions, photoQuestionsStatement, shapeQuestions, askedFilter } from "./questions.js";
@@ -115,6 +116,15 @@ async function filters(env, device, sp) {
   // near=<id>: uploaded around the same time as that photo (ids are in upload order).
   if (sp.get("near")) { const n = Number(sp.get("near")) || 0; where.push("p.id BETWEEN ? AND ?"); binds.push(n - NEAR_RANGE, n + NEAR_RANGE); }
   if (sp.get("album")) { where.push("p.id IN (SELECT photo_id FROM album_photos WHERE album_id = ?)"); binds.push(Number(sp.get("album"))); }
+  // story=<id>: the photos a story links to (only for members, and only a story this browser may read: a draft is its author's).
+  if (sp.get("story")) {
+    if (device.viewer) where.push("0");
+    else {
+      const vis = storyVisibility(device);
+      where.push(`p.id IN (SELECT l.target_id FROM text_links l JOIN stories s ON s.id = l.src_id WHERE l.src_kind = 'story' AND l.src_id = ? AND l.target_kind = 'photo' AND l.live = 1 AND ${vis.sql})`);
+      binds.push(Number(sp.get("story")) || 0, ...vis.binds);
+    }
+  }
   if (sp.get("starred") === "any") where.push("p.stars > 0");
   if (sp.get("starred") === "me" && !device.viewer) { where.push("p.id IN (SELECT photo_id FROM stars WHERE who = ?)"); binds.push(whoKey(device)); }
   // down=any / me: photos voted down (by anyone, or by you); down=hide leaves them out.
@@ -367,6 +377,10 @@ export async function getPhoto(env, device, id) {
   add("dupes", device.viewer ? null : lookalikesStatement(db, id));
   add("sizes", db.prepare("SELECT key, bytes FROM file_sizes WHERE key IN (?, ?)").bind(p.display_key, p.mid_key || p.display_key));
   add("albums", db.prepare("SELECT a.id, a.name FROM album_photos ap JOIN albums a ON a.id = ap.album_id WHERE ap.photo_id = ? ORDER BY a.name COLLATE NOCASE").bind(id));
+  // The stories this photo is in (members only; the same visibility as the Stories list).
+  const vis = storyVisibility(device);
+  add("stories", device.viewer ? null : db.prepare(`SELECT s.id, s.title, s.draft FROM text_links l JOIN stories s ON s.id = l.src_id
+      WHERE l.src_kind = 'story' AND l.target_kind = 'photo' AND l.target_id = ? AND l.live = 1 AND ${vis.sql} ORDER BY s.title COLLATE NOCASE`).bind(id, ...vis.binds));
   add("mine", device.viewer ? null : db.prepare("SELECT EXISTS (SELECT 1 FROM stars WHERE photo_id = ?1 AND who = ?2) AS star, EXISTS (SELECT 1 FROM downs WHERE photo_id = ?1 AND who = ?2) AS down").bind(id, whoKey(device)));
   // Uploaded around the same time: the photos just before and after this one in upload order (compact rows).
   add("nearby", db.prepare(`SELECT json_group_array(json(r)) AS j FROM (SELECT ${ROW} AS r FROM photos p WHERE p.id IN (
@@ -395,13 +409,13 @@ export async function getPhoto(env, device, id) {
   };
   const [displaySize, midSize] = await Promise.all([sizeOf(p.display_key), sizeOf(p.mid_key)]);
   if (found.length) await db.batch(found).catch(() => {});
-  const history = { results: rows("history") }, faces = { results: rows("faces") }, dupes = rows("dupes"), albums = { results: rows("albums") };
+  const history = { results: rows("history") }, faces = { results: rows("faces") }, dupes = rows("dupes"), albums = { results: rows("albums") }, storyRows = rows("stories");
   const mine = rows("mine")[0], nearby = rows("nearby")[0], taken = rows("taken")[0], points = rows("points");
   const requests = shapeRequests(device, rows("requests")), questions = shapeQuestions(device, rows("questions"));
   const heads = [{ size: displaySize }, { size: midSize }];
   const out = {
     ...coreFields(p, people),
-    history: shapeHistory(device, history.results), faces: faces.results, points, dupes, albums: albums.results, starred: !!mine?.star, downed: !!mine?.down,
+    history: shapeHistory(device, history.results), faces: faces.results, points, dupes, albums: albums.results, stories: storyRows.map((r) => ({ id: r.id, title: r.title, draft: !!r.draft })), starred: !!mine?.star, downed: !!mine?.down,
     sizes: { original: p.bytes, display: heads[0]?.size ?? null, mid: heads[1]?.size ?? null },
     nearby: parseJson(nearby?.j, []), taken: parseJson(taken?.j, []),
     requests, questions,

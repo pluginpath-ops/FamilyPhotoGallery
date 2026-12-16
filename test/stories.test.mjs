@@ -267,3 +267,20 @@ test("links don't move the version, and a save with no real change never conflic
   const same = await edit(id, { body: "y", ver }, admin); // nothing differs from what's there: no conflict, nothing saved
   assert.equal(same.changed, 0);
 });
+
+test("a story shows its author, when it was first published and when it was last edited", async () => {
+  const { make, edit, one, row } = site();
+  const { id, ver } = await make({ title: "Dates", body: "x" });
+  let s = (await one(id)).story;
+  assert.equal(s.published, null, "a draft has no first-published date");
+  assert.ok(s.author && s.updated);
+  const r = await edit(id, { draft: false, ver }, trusted);
+  s = (await one(id)).story;
+  assert.ok(s.published, "set when it is first published");
+  const first = row(id).published_at;
+  // Back to a draft and published again: the first date stays.
+  const back = await edit(id, { draft: true, ver: r.ver }, trusted);
+  await edit(id, { draft: false, ver: back.ver }, trusted);
+  assert.equal(row(id).published_at, first);
+  assert.ok(s.edited_by, "who last changed it");
+});

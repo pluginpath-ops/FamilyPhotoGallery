@@ -41,7 +41,7 @@ test("phone viewer: a top-right button hides everything but itself and the close
 
 test("edit pane, on every screen: the details, then This photo, Around then and the More list, in that order", () => {
   const editor = readFileSync(new URL("../public/js/editor.js", import.meta.url), "utf8");
-  assert.match(editor, /dateField, h\("div\.who-block", peopleField, facesRow, facesAgain\), placeField, caption, tagsField, albumsField,\s*(\/\/[^\n]*\n\s*)?thisPhoto, around, more\)/);
+  assert.match(editor, /dateField, h\("div\.who-block", peopleField, facesRow, facesAgain\), placeField, caption, tagsField, albumsField, storiesField,\s*(\/\/[^\n]*\n\s*)?thisPhoto, around, more\)/);
   assert.match(editor, /h\("h3\.lbl", "This photo"\)/);
   assert.match(editor, /iconButton\("rotl", "Turn left"/);
   assert.match(editor, /iconButton\("rotr", "Turn right"/);
