@@ -2,6 +2,7 @@
 // (or person), replacing one, and the small editor for a file's name and note. The Manage → Files page is in manage-page.js.
 import { api, state } from "./api.js";
 import { h, clear, toast, dialog, confirmDialog, icon, fmtBytes } from "./ui.js";
+import { viewersToggle } from "./viewers-toggle.js";
 import { FILE_TYPES, MAX_FILE_BYTES, KIND_LABEL, fileExt } from "./lib/filetypes.js";
 
 /** For an <input type=file accept=…>: every allowed extension. */
@@ -78,7 +79,10 @@ export function fileRow(f, actions = []) {
       h("a.file-name", { href: `/api/files/${f.id}/download`, "aria-label": `Download ${f.name}, ${KIND_LABEL[f.kind] || f.kind}, ${fmtBytes(f.bytes)}` }, f.name),
       h("small.muted", [KIND_LABEL[f.kind] || f.kind, fmtBytes(f.bytes), f.by ? `added by ${f.by}` : null].filter(Boolean).join(" · ")),
       f.note ? h("small.file-note", f.note) : null,
-      chips.some(Boolean) ? h("span.file-chips", chips) : null),
+      chips.some(Boolean) ? h("span.file-chips", chips) : null,
+      // The admin decides what people with a view-only link may download: an accepted file, once it is attached to something they can read.
+      state.me.is_admin && f.viewers !== undefined && f.status === "live" && !f.trashed && !f.marked
+        ? viewersToggle({ checked: f.viewers, hint: f.links ? "Offered on view-only links where its story or biography is shown." : "", save: async (on) => { await api(`/api/files/${f.id}`, { method: "POST", body: { viewers: on } }); f.viewers = on; } }) : null),
     h("span.file-actions", actions));
 }
 

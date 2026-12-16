@@ -2,6 +2,14 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 60, date: "2026-12-16", title: "Stories and biographies on view-only links",
+    items: [
+      "The admin can now choose, one by one, which stories, biographies and files people with a view-only link can read. Nothing is shown until you turn on Show on view-only links.",
+      "A living person's biography also needs their own agreement: on their page, after choosing This is me under Alerts, they can turn on Show my biography on view-only links.",
+      "People with a view-only link never see who wrote a story, its history, drafts, or anything waiting for review.",
+    ],
+  },
+  {
     id: 59, date: "2026-12-16", title: "Write about an album",
     items: [
       "Open an album and press Write about this album to tell its story: where you went, who was there. It shows above the album's photos, and you can edit it any time.",

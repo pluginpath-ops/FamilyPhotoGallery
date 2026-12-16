@@ -8,6 +8,7 @@ import { renderMarkdown } from "./lib/markdown-dom.js";
 import { MAX_LEN } from "./lib/markdown.js";
 import { wrapText, prefixText, linkText } from "./lib/mdedit.js";
 import { filesSection } from "./files.js";
+import { viewersToggle } from "./viewers-toggle.js";
 
 const SAVE_DELAY = 10000; // ms after the last change, as for photo details
 // A stored UTC time ("2026-12-16 09:30:00") as a short date in the reader's language.
@@ -111,6 +112,9 @@ export async function renderStoryPage(root, id) {
     h("p.muted.story-meta", s.when ? `${s.when} · ` : "", byline(s)),
     h("div.story-pills", pills),
     s.draft && r.can_write ? h("p", h("button", { type: "button", onclick: publish }, "Publish for the family")) : null,
+    // Only the admin, and only once the story is published: what people with a view-only link can read is theirs to decide.
+    state.me.is_admin && !s.draft ? viewersToggle({ checked: s.viewers, hint: "People with a view-only link can read this story, its photos and the files marked on it.",
+      save: (on) => api(`/api/stories/${id}`, { method: "POST", body: { viewers: on } }) }) : null,
     s.body.trim() ? renderMarkdown(s.body) : h("p.muted", "No text yet."),
     l.photos.length ? h("section.story-links", h("h2", `Photos (${l.photos.length})`), h("p", h("a", { href: `#/?story=${id}` }, "Open these photos in the gallery")), h("div.story-strip", l.photos.map((p) => h("a", { href: `#/?photo=${p.id}`, "aria-label": p.caption || `Photo ${p.id}` }, h("img", { src: thumbUrl(p.thumb), alt: p.caption || "", loading: "lazy" }))))) : null,
     l.people.length ? h("section.story-links", h("h2", "People"), h("div.chip-row", l.people.map((p) => h("a.chip", { href: `#/?person=${p.id}` }, p.name)))) : null,

@@ -108,7 +108,7 @@ test("who sees a file: the accepted ones, your own pending ones, and the admin e
   assert.deepEqual(await names(ann), ["Scan.pdf"]);
   assert.deepEqual(await names(joe), ["Mine.pdf", "Scan.pdf"]);
   assert.deepEqual(await names(admin), ["Mine.pdf", "Scan.pdf"]);
-  await assert.rejects(list(viewer), /View only/);
+  await assert.rejects(list(viewer), /View only/, "a list without a story or person to look at is not theirs");
   await assert.rejects(list(ann, "?view=pending"), /Admin only/);
   assert.equal((await list(admin, "?view=pending")).files.length, 1);
   assert.ok(live.id && pending.id);
@@ -124,7 +124,7 @@ test("download is an attachment with a fixed type, nosniff and a sandbox; hidden
   assert.match(res.headers.get("content-security-policy"), /^sandbox/);
   assert.equal(res.headers.get("cache-control"), "private, no-store");
   assert.deepEqual(new Uint8Array(await res.arrayBuffer()), PDF);
-  await assert.rejects(downloadFile(env, viewer, f.id), /View only/);
+  await assert.rejects(downloadFile(env, viewer, f.id), /No such file/);
   const p = await put(bytes("%PDF-1.7 secret"), { name: "P.pdf", d: joe });
   await assert.rejects(downloadFile(env, ann, p.id), /No such file/);
   assert.equal((await downloadFile(env, joe, p.id)).status, 200);

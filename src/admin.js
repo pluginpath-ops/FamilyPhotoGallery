@@ -245,7 +245,7 @@ export async function undoOwnEdits(request, env, device) {
   if (results.length !== ids.length) throw new HttpError(404, "No such change");
   for (const e of results) {
     if (e.device_id !== device.id) throw new HttpError(403, "Only the browser that made a change can undo it here");
-    if (!(e.entity === "photo" && FIELDS[e.field]) && !(e.entity === "face" && e.field === "person") && !(e.entity === "person" && e.field === "bio") && !STORY_ENTITIES.includes(e.entity) && !FILE_ENTITIES.includes(e.entity)) throw new HttpError(400, "That change can't be undone here");
+    if (!(e.entity === "photo" && FIELDS[e.field]) && !(e.entity === "face" && e.field === "person") && !(e.entity === "person" && (e.field === "bio" || e.field === "bio_viewers")) && !STORY_ENTITIES.includes(e.entity) && !FILE_ENTITIES.includes(e.entity)) throw new HttpError(400, "That change can't be undone here");
     if (!e.recent) throw new HttpError(409, "Too late to undo here. The admin can still take it back from the Edit log.");
     if (e.merged) throw new HttpError(409, "That was part of merging two people. The admin can take the whole merge back from the Edit log.");
   }
@@ -274,7 +274,7 @@ export async function listOwnEdits(env, device) {
       fl.target_kind AS file_target_kind, COALESCE(fls.title, flpe.name) AS file_target_name, tlsp.name AS bio_person,
       COALESCE(p.thumb_key, fc.crop_key, flp.thumb_key, tlp.thumb_key) AS thumb_key, pe.name AS person_name, COALESCE(st.title, tst.title) AS story_title, COALESCE(fi.name, fli.name) AS file_name,
       (e.status != 'reverted' AND e.created_at > datetime('now', ?)
-        AND ((e.entity = 'photo' AND e.field IN (SELECT value FROM json_each(?))) OR (e.entity = 'face' AND e.field = 'person') OR (e.entity = 'person' AND e.field = 'bio') OR e.entity IN ('story', 'text_link', 'file', 'file_link'))
+        AND ((e.entity = 'photo' AND e.field IN (SELECT value FROM json_each(?))) OR (e.entity = 'face' AND e.field = 'person') OR (e.entity = 'person' AND e.field IN ('bio', 'bio_viewers')) OR e.entity IN ('story', 'text_link', 'file', 'file_link'))
         AND NOT EXISTS (SELECT 1 FROM edits l WHERE l.entity = e.entity AND l.entity_id = e.entity_id AND l.field = e.field AND l.id > e.id AND l.status != 'reverted')
         AND NOT ${PART_OF_MERGE}) AS undo
     FROM edits e

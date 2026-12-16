@@ -123,7 +123,7 @@ test("view-only visitors get no RAW unless the admin allows it", async () => {
   assert.equal(await rawViewersOn(env), false);
   assert.equal((await details(a, viewer)).raw, null);
   assert.deepEqual(await withRaw(viewer), []);
-  await assert.rejects(downloadFile(env, viewer, f.id), /View only/);
+  await assert.rejects(downloadFile(env, viewer, f.id), /No such file/);
   setting("files_raw_viewers", "on");
   assert.equal((await details(a, viewer)).raw?.id, f.id);
   assert.deepEqual(await withRaw(viewer), [a]);
@@ -132,9 +132,9 @@ test("view-only visitors get no RAW unless the admin allows it", async () => {
   assert.match(res.headers.get("content-disposition"), /^attachment/);
   // ...but not a file that isn't a photo's RAW
   const pdf = await put(PDF, { ext: "pdf", name: "Scan.pdf" });
-  await assert.rejects(downloadFile(env, viewer, pdf.id), /View only/);
+  await assert.rejects(downloadFile(env, viewer, pdf.id), /No such file/);
   setting("files_raw_viewers", "off");
-  await assert.rejects(downloadFile(env, viewer, f.id), /View only/);
+  await assert.rejects(downloadFile(env, viewer, f.id), /No such file/);
 });
 
 test("a deleted photo's RAW can't be fetched by a view-only visitor", async () => {
@@ -144,7 +144,7 @@ test("a deleted photo's RAW can't be fetched by a view-only visitor", async () =
   await attach(a, f.id);
   setting("files_raw_viewers", "on");
   db.raw.prepare("UPDATE photos SET deleted_at = datetime('now') WHERE id = ?").run(a);
-  await assert.rejects(downloadFile(env, viewer, f.id), /View only/);
+  await assert.rejects(downloadFile(env, viewer, f.id), /No such file/);
   setting("files_raw_viewers", "off");
 });
 

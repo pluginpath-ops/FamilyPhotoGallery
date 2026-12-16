@@ -27,7 +27,8 @@ test("an album with no About: writers are offered one, readers see nothing to wr
   const a = album("Tahoe 1978");
   assert.deepEqual(await get(a), { album: { id: a, name: "Tahoe 1978" }, about: null, stories: [], can_write: true });
   assert.equal((await get(a, reader)).can_write, false, "an untrusted browser that can't upload can't write");
-  await assert.rejects(getAlbumAbout({ DB: site().db }, viewer, 1), (e) => e.status === 403);
+  const s2 = site(); const b = s2.album("X");
+  assert.deepEqual(await (await getAlbumAbout(s2.env, viewer, b)).json(), { album: { id: b, name: "X" }, about: null, stories: [], can_write: false }, "a view-only visitor sees nothing until something is marked for them");
 });
 
 test("Write about this album: a draft story linked to the album, remembered on the album; asking again returns it", async () => {

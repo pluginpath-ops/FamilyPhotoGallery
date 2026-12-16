@@ -6,6 +6,7 @@ import { renderMarkdown } from "./lib/markdown-dom.js";
 import { MAX_LEN } from "./lib/markdown.js";
 import { markdownToolbar, pickPhotosDialog, when } from "./stories-page.js";
 import { filesSection } from "./files.js";
+import { viewersToggle } from "./viewers-toggle.js";
 
 const SAVE_DELAY = 10000; // ms after the last change, as for stories and photo details
 const aboutHref = (id) => `#/people/${id}/about`;
@@ -29,11 +30,19 @@ export async function renderAboutPage(root, id) {
   }, () => storiesBox.remove());
   const has = !!bio.body.trim();
   const write = r.can_write ? h("a.button" + (has ? "" : ".primary"), { href: `${aboutHref(id)}/edit` }, icon("edit"), has ? "Edit" : `Write about ${p.name}`) : null;
+  // What people with a view-only link may read: the admin marks it; for someone living, they also have to agree themself.
+  const sh = r.sharing;
+  const sharing = sh && has ? h("div.bio-sharing",
+    state.me.is_admin ? viewersToggle({ checked: sh.viewers, save: (on) => api(`/api/people/${id}/bio`, { method: "POST", body: { viewers: on } }),
+      hint: !sh.living ? "People with a view-only link can read it." : sh.optin ? `${p.name} has agreed.` : `${p.name} is living, so it is shown only once they agree: they turn that on from this page, after choosing “This is me” under Alerts.` }) : null,
+    sh.is_me && sh.living ? viewersToggle({ checked: sh.optin, label: "Show my biography on view-only links", save: (on) => api(`/api/people/${id}/bio-optin`, { method: "POST", body: { on } }),
+      hint: "Only if the admin also turns it on for this page. Birth and other dates of someone living are never shown." }) : null) : null;
   clear(root, h("div.page.story-page",
     h("div.page-head", h("a.back", { href: "#/people" }, "‹ People"), write),
     h("h1", p.name),
     h("p.muted.story-meta", [p.life, has ? edited(bio) : null].filter(Boolean).join(" · ")),
     h("div.story-pills", bio.provisional ? h("span.status-chip.attention", "Waiting for the admin to review") : null),
+    sharing,
     h("p", h("a", { href: `#/?person=${id}` }, `See ${p.name}'s photos`), p.aliases ? h("small.muted", ` · also known as ${p.aliases}`) : null),
     has ? renderMarkdown(bio.body) : h("p.muted", r.can_write ? `Nobody has written about ${p.name} yet. A few lines is a good start: where they lived, what they were like, what the family remembers.` : `Nobody has written about ${p.name} yet.`),
     l.photos.length ? h("section.story-links", h("h2", `Photos (${l.photos.length})`), h("div.story-strip", l.photos.map((x) => h("a", { href: `#/?photo=${x.id}`, "aria-label": x.caption || `Photo ${x.id}` }, h("img", { src: thumbUrl(x.thumb), alt: x.caption || "", loading: "lazy" }))))) : null,

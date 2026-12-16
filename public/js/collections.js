@@ -91,7 +91,7 @@ export async function editAlbumDialog(album) {
 export async function renderAlbumsPage(root) {
   const grid = h("div.album-grid", h("p.muted", "Loading…"));
   clear(root, h("div.page.wide", h("div.page-head", h("h1", "Library")),
-    state.me.viewer ? null : libraryTabs("albums"),
+    libraryTabs("albums"),
     state.me.viewer ? null : h("p.muted", "To add photos to an album, tap Select on the photos page (or open a photo), then Album."), grid));
   const draw = () => {
     const albums = state.collections.albums;

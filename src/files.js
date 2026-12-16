@@ -11,7 +11,8 @@
 import { HttpError, json, body, placeholders, parseJson, runBatches } from "./util.js";
 import { requireAdmin, requireUploader, siteSetting } from "./auth.js";
 import { editStatus, checkRate } from "./edits.js";
-import { requireWriter } from "./stories.js";
+import { requireWriter, storyVisibility } from "./stories.js";
+import { bioIsPublic } from "./bios.js";
 import { FILE_TYPES, MAX_FILE_BYTES, checkFile, cleanFileName } from "../public/js/lib/filetypes.js";
 
 export const FILE_ENTITIES = ["file", "file_link"];
@@ -28,19 +29,40 @@ const capBytes = async (env) => Math.round(Number(await siteSetting(env, "files_
 const MINE = "f.uploaded_by IN (SELECT ? UNION SELECT device_id FROM device_sync_members WHERE sync_id = (SELECT sync_id FROM device_sync_members WHERE device_id = ?))";
 /**
  * Which files this browser may see: the admin everything not deleted; others the accepted ones that aren't queued for deletion,
- * and their own pending ones. View-only visitors get nothing yet (the share-link step).
+ * and their own pending ones. View-only visitors: accepted files with no change waiting; whether they may have one is `viewerMayFetch` (below).
  */
-export const fileVisibility = (device) => (device.is_admin
+export const fileVisibility = (device) => (device.viewer
+  ? { sql: "f.deleted_at IS NULL AND f.purge_marked_at IS NULL AND f.status = 'live' AND f.provisional_json = '{}'", binds: [] }
+  : device.is_admin
   ? { sql: "f.deleted_at IS NULL", binds: [] }
   : { sql: `f.deleted_at IS NULL AND f.purge_marked_at IS NULL AND (f.status = 'live' OR ${MINE})`, binds: [device.id, device.id] });
 const requireMember = (device) => { if (device.viewer) throw new HttpError(403, "View only"); };
 
+/**
+ * Whether a view-only visitor may have this file (a row with id, viewers, ext...): the admin marked it "Show on view-only links" and it is
+ * attached to something they can read (a story shown on view-only links, or a biography shown on them), or it is a photo's RAW and RAW
+ * downloads are on for view-only visitors. Anything else is not theirs, and not even listed.
+ */
+export async function viewerMayFetch(env, id) {
+  const links = (await env.DB.prepare("SELECT l.target_kind, l.target_id, l.role, f.viewers FROM file_links l JOIN files f ON f.id = l.file_id WHERE l.file_id = ? AND l.live = 1").bind(id).all()).results;
+  for (const l of links) {
+    if (l.target_kind === "photo" && l.role === "raw") {
+      if ((await rawViewersOn(env)) && await env.DB.prepare("SELECT 1 AS x FROM photos p WHERE p.id = ? AND p.deleted_at IS NULL").bind(l.target_id).first()) return true;
+    } else if (l.viewers) {
+      if (l.target_kind === "story") { const vis = storyVisibility({ viewer: true }); if (await env.DB.prepare(`SELECT 1 AS x FROM stories s WHERE s.id = ? AND ${vis.sql}`).bind(l.target_id).first()) return true; }
+      else if (l.target_kind === "person" && await bioIsPublic(env, l.target_id)) return true;
+    }
+  }
+  return false;
+}
+
 const shape = (r, device) => ({
-  id: r.id, name: r.name, note: r.note, kind: r.kind, ext: r.ext, bytes: r.bytes, status: r.status, uploaded: r.uploaded_at, by: r.by || null,
+  id: r.id, name: r.name, note: r.note, kind: r.kind, ext: r.ext, bytes: r.bytes, status: r.status, uploaded: device.viewer ? null : r.uploaded_at, by: device.viewer ? null : r.by || null,
+  ...(device.is_admin ? { viewers: !!r.viewers } : {}),
   mine: r.uploaded_by === device.id, flagged: r.delete_flagged_by || null, marked: !!r.purge_marked_at, trashed: !!r.deleted_at,
   provisional: Object.keys(parseJson(r.provisional_json, {})).length > 0, links: r.links ?? undefined,
 });
-const ROW = `f.id, f.name, f.note, f.kind, f.ext, f.bytes, f.status, f.uploaded_at, f.uploaded_by, f.delete_flagged_by, f.purge_marked_at, f.deleted_at, f.provisional_json, d.name AS by,
+const ROW = `f.id, f.name, f.note, f.kind, f.ext, f.bytes, f.status, f.viewers, f.uploaded_at, f.uploaded_by, f.delete_flagged_by, f.purge_marked_at, f.deleted_at, f.provisional_json, d.name AS by,
   (SELECT COUNT(*) FROM file_links l WHERE l.file_id = f.id AND l.live = 1) AS links`;
 
 // ---------- uploading ----------
@@ -93,8 +115,8 @@ export async function uploadFile(request, env, device, sha) {
  * for deletion) and `pending` (waiting to be accepted) are the admin's.
  */
 export async function listFiles(env, device, url) {
-  requireMember(device);
   const sp = url.searchParams;
+  if (device.viewer) return listForViewer(env, device, sp.get("target") || "");
   const view = sp.get("view") || "all";
   const totalsOnly = view === "totals"; // Manage's row: just the counts
   if ((view === "trash" || view === "pending") && !device.is_admin) throw new HttpError(403, "Admin only");
@@ -115,6 +137,19 @@ export async function listFiles(env, device, url) {
   });
 }
 
+/** A view-only visitor's list: the files marked for them on one story or biography they can read (nothing else, and never a total). */
+async function listForViewer(env, device, target) {
+  const m = /^(story|person):(\d+)$/.exec(target);
+  if (!m) throw new HttpError(403, "View only");
+  const id = Number(m[2]);
+  const ok = m[1] === "story" ? await env.DB.prepare(`SELECT 1 AS x FROM stories s WHERE s.id = ? AND ${storyVisibility(device).sql}`).bind(id).first() : await bioIsPublic(env, id);
+  if (!ok) return json({ files: [], totals: { count: 0, bytes: 0 }, can_write: false });
+  const vis = fileVisibility(device);
+  const { results } = await env.DB.prepare(`SELECT ${ROW} FROM files f LEFT JOIN devices d ON d.id = f.uploaded_by WHERE ${vis.sql} AND f.viewers = 1
+    AND f.id IN (SELECT file_id FROM file_links WHERE target_kind = ? AND target_id = ? AND live = 1) ORDER BY f.id DESC LIMIT 100`).bind(m[1], id).all();
+  return json({ files: results.map((r) => ({ ...shape(r, device), mine: false, flagged: null, marked: false, trashed: false, provisional: false, links: undefined })), totals: { count: results.length, bytes: 0 }, can_write: false });
+}
+
 const loadFile = async (env, device, id) => {
   const vis = fileVisibility(device);
   const row = await env.DB.prepare(`SELECT ${ROW}, f.key FROM files f LEFT JOIN devices d ON d.id = f.uploaded_by WHERE f.id = ? AND ${vis.sql}`).bind(id, ...vis.binds).first();
@@ -129,11 +164,8 @@ const asciiName = (n) => n.replace(/[^\x20-\x7e]|["\;]/g, "_");
  */
 export async function downloadFile(env, device, id) {
   const row = await loadFile(env, device, id);
-  if (device.viewer) {
-    // A view-only visitor may fetch a photo's RAW, and only when the admin allows it: nothing else is theirs to download yet.
-    const ok = (await rawViewersOn(env)) && await env.DB.prepare("SELECT 1 AS x FROM file_links l JOIN photos p ON p.id = l.target_id WHERE l.file_id = ? AND l.target_kind = 'photo' AND l.role = 'raw' AND l.live = 1 AND p.deleted_at IS NULL").bind(id).first();
-    if (!ok) throw new HttpError(403, "View only");
-  }
+  // A view-only visitor gets only what is marked for them on something they can read, or a photo's RAW when the admin allows that.
+  if (device.viewer && !(await viewerMayFetch(env, id))) throw new HttpError(404, "No such file");
   const obj = await env.BUCKET.get(row.key);
   if (!obj) throw new HttpError(404, "The file is missing from storage");
   const type = FILE_TYPES[row.ext];
@@ -161,6 +193,10 @@ export async function editFile(request, env, device, id) {
   const add = (field, old, next) => { if (!same(old, next)) changes.push({ field, old, next }); };
   if (b.name !== undefined) add("name", f.name, cleanFileName(b.name, f.ext));
   if (b.note !== undefined) { const n = String(b.note ?? "").replace(/\s+/g, " ").trim().slice(0, MAX_NOTE) || null; add("note", f.note, n); }
+  if (b.viewers !== undefined) {
+    if (!device.is_admin) throw new HttpError(403, "Only the admin chooses what view-only links show.");
+    add("viewers", !!f.viewers, !!b.viewers);
+  }
   if (b.delete !== undefined) add("deleted", !!f.deleted_at, !!b.delete) // a flag isn't a deletion: a trusted browser deleting a flagged file is a change;
   if (!changes.length) return json({ edits: [], changed: 0 });
   await checkRate(env, device, changes.length);
@@ -315,6 +351,7 @@ export async function recomputeFiles(env, ids) {
       const v = valueOf(s);
       if (s.last?.status === "provisional") prov[field] = s.last.author_name || "someone";
       if (field === "name" && typeof v === "string" && v) { sets.push("name = ?"); binds.push(v); }
+      else if (field === "viewers") { sets.push("viewers = ?"); binds.push(v ? 1 : 0); }
       else if (field === "note") { sets.push("note = ?"); binds.push(typeof v === "string" ? v : null); }
       else if (field === "deleted") {
         if (!v) sets.push("deleted_at = NULL", "delete_flagged_by = NULL");

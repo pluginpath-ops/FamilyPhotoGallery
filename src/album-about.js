@@ -4,7 +4,6 @@ import { json, HttpError } from "./util.js";
 import { requireWriter, saveStory, storyVisibility, MAX_TITLE } from "./stories.js";
 
 const canWrite = (device) => { try { requireWriter(device); return true; } catch { return false; } };
-const requireMember = (device) => { if (device.viewer) throw new HttpError(403, "View only"); };
 
 async function albumRow(env, id) {
   const a = await env.DB.prepare("SELECT id, name, story_id FROM albums WHERE id = ?").bind(id).first();
@@ -14,7 +13,6 @@ async function albumRow(env, id) {
 
 /** GET /api/albums/:id/about — { album, about: story | null, stories: [other stories linking to the album], can_write }. */
 export async function getAlbumAbout(env, device, id) {
-  requireMember(device);
   const a = await albumRow(env, id);
   const vis = storyVisibility(device);
   const about = a.story_id ? await env.DB.prepare(`SELECT s.id, s.title, s.body, s.draft, s.ver, s.updated_at AS updated, d.name AS author FROM stories s LEFT JOIN devices d ON d.id = s.created_by
@@ -24,7 +22,7 @@ export async function getAlbumAbout(env, device, id) {
     ORDER BY s.updated_at DESC, s.id DESC LIMIT 50`).bind(...vis.binds, a.story_id ?? 0, id).all();
   return json({
     album: { id: a.id, name: a.name },
-    about: about ? { id: about.id, title: about.title, body: about.body, draft: !!about.draft, updated: about.updated, author: about.author || null } : null,
+    about: about ? { id: about.id, title: about.title, body: about.body, draft: !!about.draft, updated: about.updated, author: device.viewer ? null : about.author || null } : null,
     stories: results.map((s) => ({ id: s.id, title: s.title, draft: !!s.draft })),
     can_write: canWrite(device),
   });

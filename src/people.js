@@ -1,5 +1,6 @@
 import { HttpError, json, rawJson, body, parseJson, cachedJson, cachedRow, cacheTag, tagMatches, cachedResponse, forgetCachedJson } from "./util.js";
 import { saveBio } from "./bios.js";
+import { editStmt } from "./stories.js";
 import { MAX_LEN } from "../public/js/lib/markdown.js";
 import { createPerson, applyPersonEdit, applyPhotoEdits, bumpRev, editStatus } from "./edits.js";
 import { requireTrustedUploader } from "./auth.js";
@@ -129,7 +130,11 @@ export async function mergePeople(request, env, device) {
   // Their biography goes with them: it becomes the kept person's, or is added to theirs under "From <name>" (an edit after `mark`, so a revert of the merge takes it back).
   if (a.bio?.trim()) {
     const merged = b.bio?.trim() ? `${b.bio.trimEnd()}\n\n## From ${a.name}\n\n${a.bio.trim()}` : a.bio;
-    if (merged.length <= MAX_LEN) await saveBio(env, device, into, { body: merged });
+    if (merged.length <= MAX_LEN) {
+      await saveBio(env, device, into, { body: merged });
+      // The kept person's biography now has text the admin never looked at: it stops being shown on view-only links until they mark it again (an edit, so it is in the log).
+      if (b.bio_viewers) await env.DB.batch([editStmt(env.DB, device, "person", into, "bio_viewers", true, false, `merge-${crypto.randomUUID()}`), env.DB.prepare("UPDATE people SET bio_viewers = 0 WHERE id = ?").bind(into)]);
+    }
   }
   await env.DB.batch([
     env.DB.prepare("UPDATE people SET hidden = 1, merged_into = ? WHERE id = ?").bind(into, from),
