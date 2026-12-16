@@ -1682,7 +1682,8 @@ body.has-selbar .search-matches { display: none; }
 @media (max-width: 600px) { .album-about { padding-left: 0.625rem; padding-right: 0.625rem; } }
 body.has-selbar .album-about { display: none; }
 .album-about-story { padding: var(--s3); border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg-2); }
-.album-about-text.clipped { max-height: 9rem; overflow: hidden; }
+.album-about-text { max-height: 9rem; overflow: hidden; }
+.album-about-text.clipped { -webkit-mask-image: linear-gradient(to bottom, var(--bg) 70%, transparent); mask-image: linear-gradient(to bottom, var(--bg) 70%, transparent); }
 .album-about-text > :first-child { margin-top: 0; }
 .album-about-acts { display: flex; gap: var(--s3); margin: var(--s2) 0 0; }
 .album-about-stories { margin: var(--s2) 0 0; font-size: var(--text-sm); }
