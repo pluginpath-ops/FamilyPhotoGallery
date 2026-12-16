@@ -75,7 +75,7 @@ export async function getAbout(env, device, id) {
   });
 }
 
-/** Whether this browser's group chose "this is me" for this person (Alerts), the only way to agree to a living person's biography being shown. */
+/** Whether this browser's group chose "this is me" for this person (More → You), the only way to agree to a living person's biography being shown. */
 const isMe = async (env, device, id) => !!(await env.DB.prepare("SELECT 1 AS x FROM alert_prefs a JOIN device_sync_members m ON m.sync_id = a.sync_id WHERE m.device_id = ? AND a.me_person_id = ?").bind(device.id, id).first());
 
 /** POST /api/people/:id/bio-optin { on } — the person themself (signed in as "this is me") agrees, or stops agreeing, to their biography being shown on view-only links. */
@@ -83,7 +83,7 @@ export async function setBioOptin(request, env, device, id) {
   requireMember(device);
   const b = await body(request);
   await loadPerson(env, id);
-  if (!(await isMe(env, device, id))) throw new HttpError(403, "Only this person can choose that. Under Alerts, “This is me” links a browser to a person.");
+  if (!(await isMe(env, device, id))) throw new HttpError(403, "Only this person can choose that. Under More → You, “This is me” links a browser to a person.");
   await env.DB.prepare("UPDATE people SET bio_optin = ? WHERE id = ?").bind(b.on ? 1 : 0, id).run();
   return json({ ok: true, optin: !!b.on });
 }

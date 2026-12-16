@@ -34,7 +34,7 @@ export async function renderAboutPage(root, id) {
   const sh = r.sharing;
   const sharing = sh && has ? h("div.bio-sharing",
     state.me.is_admin ? viewersToggle({ checked: sh.viewers, save: (on) => api(`/api/people/${id}/bio`, { method: "POST", body: { viewers: on } }),
-      hint: !sh.living ? "People with a view-only link can read it." : sh.optin ? `${p.name} has agreed.` : `${p.name} is living, so it is shown only once they agree: they turn that on from this page, after choosing “This is me” under Alerts.` }) : null,
+      hint: !sh.living ? "People with a view-only link can read it." : sh.optin ? `${p.name} is living and has agreed. ${sh.viewers ? "It is shown." : "Turn this on to show it."}` : `${p.name} is living, so it is shown only once they agree (two steps: they say so on this page, after choosing “This is me” under More → You, and you turn this on).` }) : null,
     sh.is_me && sh.living ? viewersToggle({ checked: sh.optin, label: "Make my bio public", save: (on) => api(`/api/people/${id}/bio-optin`, { method: "POST", body: { on } }),
       hint: "Only if enabled by the site administrator. Dates of living members are not published." }) : null) : null;
   clear(root, h("div.page.story-page",
