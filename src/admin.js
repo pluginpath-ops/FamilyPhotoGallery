@@ -9,6 +9,7 @@ import { recomputeRelations, recomputeDismissals } from "./family.js";
 import { recomputeCircles, CIRCLE_ENTITIES } from "./circles.js";
 import { revokeDeviceShares } from "./shares.js";
 import { undoReplace } from "./photos.js";
+import { unmergePeople } from "./people.js";
 import { LIMITS } from "./access.js";
 import { colorSetting, defaultAction } from "./webapp.js";
 import { ROLE_DEFAULTS } from "../public/js/lib/colors.js";
@@ -61,6 +62,9 @@ async function processDeviceEdits(env, deviceId, action) {
       for (const personId of parseJson(e.new_value, [])) if (!before.has(personId)) accepted.push(photoEvent(db, "tag", { photoId: e.entity_id, personId, deviceId }));
     }
   }
+  // Merges among them (people.js): read before the statuses change; their own edits are this device's, so reverted here anyway.
+  const merges = action === "revert" && personIds.length
+    ? (await db.prepare(`SELECT * FROM edits WHERE device_id = ? AND entity = 'person' AND field = 'merged' AND status != 'reverted' AND entity_id IN (${placeholders(personIds.length)})`).bind(deviceId, ...personIds).all()).results : [];
   const stmts = [];
   if (faceIds.length) stmts.push(db.prepare(`UPDATE edits SET status = ? WHERE device_id = ? AND entity = 'face' AND ${statusFilter} AND entity_id IN (${placeholders(faceIds.length)})`).bind(newStatus, deviceId, ...faceIds));
   if (relationIds.length) stmts.push(db.prepare(`UPDATE edits SET status = ? WHERE device_id = ? AND entity = 'relation' AND ${statusFilter} AND entity_id IN (${placeholders(relationIds.length)})`).bind(newStatus, deviceId, ...relationIds));
@@ -76,6 +80,7 @@ async function processDeviceEdits(env, deviceId, action) {
     if (ids.length) { circleIds.push([entity, ids]); stmts.push(db.prepare(`UPDATE edits SET status = ? WHERE device_id = ? AND entity = ? AND ${statusFilter} AND entity_id IN (${placeholders(ids.length)})`).bind(newStatus, deviceId, entity, ...ids)); }
   }
   if (stmts.length) await db.batch(stmts);
+  if (merges.length) await unmergePeople(env, merges);
   await recomputePeople(env, personIds);
   await recomputePhotos(env, photoIds);
   for (let i = 0; i < accepted.length; i += 80) await db.batch(accepted.slice(i, i + 80));
@@ -179,10 +184,16 @@ async function revertEdits(env, edits) {
   if (of("relation").length) await recomputeRelations(env, of("relation"));
   if (of("dismissal").length) await recomputeDismissals(env, of("dismissal"));
   for (const entity of CIRCLE_ENTITIES) if (of(entity).length) await recomputeCircles(env, entity, of(entity));
+  // A merge's own row takes the whole merge back: the merged person, what moved to the kept person, and its edits.
+  const merges = edits.filter((e) => e.entity === "person" && e.field === "merged");
+  if (merges.length) await unmergePeople(env, merges, { withEdits: true, revert: revertEdits });
   await recomputePeople(env, of("person"));
 }
 
 export const UNDO_MINUTES = 10;
+/** SQL (edit row `e`): a photo's people edit that took off someone since merged away, i.e. part of a merge. Never undone on its own. */
+const PART_OF_MERGE = `(e.entity = 'photo' AND e.field = 'people' AND EXISTS (SELECT 1 FROM json_each(e.old_value) o JOIN people mp ON mp.id = o.value AND mp.merged_into IS NOT NULL
+  WHERE o.value NOT IN (SELECT value FROM json_each(e.new_value))))`;
 
 /**
  * POST /api/edits/undo { ids: [edit ids] } — the save pill's Undo: a browser takes back its own edits from the last
@@ -199,13 +210,14 @@ export async function undoOwnEdits(request, env, device) {
   const ids = [...new Set((Array.isArray(b.ids) ? b.ids : []).map(Number).filter(Number.isInteger))];
   if (!ids.length) throw new HttpError(400, "Nothing to undo");
   if (ids.length > 50) throw new HttpError(400, "Too many to undo at once");
-  const { results } = await env.DB.prepare(`SELECT id, entity, entity_id, field, device_id, status, created_at > datetime('now', ?) AS recent
-    FROM edits WHERE id IN (${placeholders(ids.length)})`).bind(`-${UNDO_MINUTES} minutes`, ...ids).all();
+  const { results } = await env.DB.prepare(`SELECT id, entity, entity_id, field, device_id, status, created_at > datetime('now', ?) AS recent, ${PART_OF_MERGE} AS merged
+    FROM edits e WHERE id IN (${placeholders(ids.length)})`).bind(`-${UNDO_MINUTES} minutes`, ...ids).all();
   if (results.length !== ids.length) throw new HttpError(404, "No such change");
   for (const e of results) {
     if (e.device_id !== device.id) throw new HttpError(403, "Only the browser that made a change can undo it here");
     if (!(e.entity === "photo" && FIELDS[e.field]) && !(e.entity === "face" && e.field === "person")) throw new HttpError(400, "That change can't be undone here");
     if (!e.recent) throw new HttpError(409, "Too late to undo here. The admin can still take it back from the Edit log.");
+    if (e.merged) throw new HttpError(409, "That was part of merging two people. The admin can take the whole merge back from the Edit log.");
   }
   const live = results.filter((e) => e.status !== "reverted");
   for (const e of live) {
@@ -215,6 +227,31 @@ export async function undoOwnEdits(request, env, device) {
   }
   await revertEdits(env, live);
   return json({ ok: true, undone: live.length });
+}
+
+/**
+ * GET /api/edits/mine — Manage → My edits: this browser's own edits from the last day, newest first (at most 100), with
+ * what the photo or face looks like, and `undo` (1 or 0): whether POST /api/edits/undo would take it back now (the same
+ * rules: a photo's detail or a face's name, from the last 10 minutes, nobody's changed it since, not part of a merge). Read-only.
+ */
+export async function listOwnEdits(env, device) {
+  if (device.viewer || !device.id) throw new HttpError(403, "View only");
+  const fields = Object.keys(FIELDS);
+  const { results } = await env.DB.prepare(`
+    SELECT e.id, e.entity, e.entity_id, e.field, e.old_value, e.new_value, e.status, e.created_at,
+      CASE WHEN e.entity = 'face' THEN fc.photo_id WHEN e.entity = 'photo' THEN e.entity_id END AS photo_id,
+      COALESCE(p.thumb_key, fc.crop_key) AS thumb_key, pe.name AS person_name,
+      (e.status != 'reverted' AND e.created_at > datetime('now', ?)
+        AND ((e.entity = 'photo' AND e.field IN (SELECT value FROM json_each(?))) OR (e.entity = 'face' AND e.field = 'person'))
+        AND NOT EXISTS (SELECT 1 FROM edits l WHERE l.entity = e.entity AND l.entity_id = e.entity_id AND l.field = e.field AND l.id > e.id AND l.status != 'reverted')
+        AND NOT ${PART_OF_MERGE}) AS undo
+    FROM edits e
+    LEFT JOIN photos p ON e.entity = 'photo' AND p.id = e.entity_id
+    LEFT JOIN faces fc ON e.entity = 'face' AND fc.id = e.entity_id
+    LEFT JOIN people pe ON e.entity = 'person' AND pe.id = e.entity_id
+    WHERE e.device_id = ? AND e.created_at > datetime('now', '-1 day')
+    ORDER BY e.id DESC LIMIT 100`).bind(`-${UNDO_MINUTES} minutes`, JSON.stringify(fields), device.id).all();
+  return json({ edits: results, minutes: UNDO_MINUTES });
 }
 
 export async function getSettings(env, device) {

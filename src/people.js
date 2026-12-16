@@ -1,8 +1,9 @@
 import { HttpError, json, rawJson, body, parseJson, cachedJson, cachedRow, cacheTag, tagMatches, cachedResponse, forgetCachedJson } from "./util.js";
 import { createPerson, applyPersonEdit, applyPhotoEdits, bumpRev, editStatus } from "./edits.js";
-import { requireAdmin } from "./auth.js";
+import { requireTrustedUploader } from "./auth.js";
 import { editPersonFamily, moveLinks } from "./family.js";
 import { moveCircles } from "./circles.js";
+import { moveAlertPerson } from "./alertprefs.js";
 import { VERIFIED_NAMES } from "./sync.js";
 
 /** GET /api/people — everyone with photo counts and a cover thumbnail. */
@@ -79,22 +80,47 @@ export async function personFaces(env, id) {
   return json({ cover: row.cover, faces: parseJson(row.faces, []) });
 }
 
+/** The person facts a merge copies onto the kept person where theirs are empty (and a revert empties again). */
+const FILLED = ["born_text", "born_from", "born_to", "died_text", "died_from", "died_to", "sex", "ext_ref"];
+const ints = (rows, k) => rows.map((r) => r[k]);
+
 /**
- * POST /api/admin/people/merge { from, into } — admin (or anyone in warm-up mode), done in chunks:
- * the client calls again while `remaining` > 0. Each photo change is a normal (revertible) edit.
+ * POST /api/people/merge { from, into } (also the old address, /api/admin/people/merge) — the admin or a trusted uploader
+ * (warm-up makes every trusted browser one), done in chunks: the client calls again while `remaining` > 0.
+ * Each photo change is a normal (revertible) edit. The last call writes one more edit, person `from` field `merged`,
+ * that records everything moved outside the edit log (faces, points, face groups, saved groups, alert follows, the facts
+ * copied over) and the ids of the merge's own edits, so the admin can take the whole merge back by reverting that one row
+ * (see unmergePeople). Nothing is deleted: the merged person's row stays, hidden, with `merged_into` set.
  */
 export async function mergePeople(request, env, device) {
-  if (!device.warmup) requireAdmin(device);
+  requireTrustedUploader(device);
   const { from, into } = await body(request);
   if (!from || !into || from === into) throw new HttpError(400, "Pick two different people");
   const [a, b] = await Promise.all([from, into].map((id) => env.DB.prepare("SELECT * FROM people WHERE id = ?").bind(id).first()));
   if (!a || !b) throw new HttpError(404, "No such person");
+  if (a.merged_into || b.merged_into) throw new HttpError(409, "One of them has already been merged into someone else");
   const { results } = await env.DB.prepare("SELECT photo_id FROM photo_people WHERE person_id = ? LIMIT 40").bind(from).all();
   if (results.length) {
     await applyPhotoEdits(env, device, results.map((r) => r.photo_id), { people: { remove: [from], add: [into] } }, { alerts: false }); // a merge moves existing tags: not news
     const left = await env.DB.prepare("SELECT COUNT(*) AS n FROM photo_people WHERE person_id = ?").bind(from).first();
-    return json({ remaining: left.n });
+    if (left.n) return json({ remaining: left.n });
+    // The last tags just moved: finish now. (Returning remaining: 0 here used to end the page's loop before the rest ran.)
   }
+  const db = env.DB;
+  // What moves outside the edit log, read before it moves, so a revert can move exactly that back.
+  const [faces, points, faceNot, clusters, groups, tagEdits, mark] = (await db.batch([
+    db.prepare("SELECT id FROM faces WHERE person_id = ?").bind(from),
+    db.prepare("SELECT id FROM photo_points pt WHERE person_id = ? AND NOT EXISTS (SELECT 1 FROM photo_points o WHERE o.photo_id = pt.photo_id AND o.person_id = ?)").bind(from, into),
+    db.prepare("SELECT face_id, EXISTS (SELECT 1 FROM face_not o WHERE o.face_id = n.face_id AND o.person_id = ?) AS had FROM face_not n WHERE person_id = ?").bind(into, from),
+    db.prepare("SELECT id FROM face_clusters WHERE person_id = ?").bind(from),
+    db.prepare("SELECT group_id, EXISTS (SELECT 1 FROM person_group_members o WHERE o.group_id = m.group_id AND o.person_id = ?) AS had FROM person_group_members m WHERE person_id = ?").bind(into, from),
+    // The tag moves the earlier calls made (from → into on a photo, by this browser, still standing).
+    db.prepare(`SELECT id FROM edits WHERE device_id = ? AND entity = 'photo' AND field = 'people' AND status != 'reverted' AND created_at > datetime('now', '-1 day')
+      AND EXISTS (SELECT 1 FROM json_each(old_value) WHERE value = ?) AND NOT EXISTS (SELECT 1 FROM json_each(new_value) WHERE value = ?)
+      AND EXISTS (SELECT 1 FROM json_each(new_value) WHERE value = ?)`).bind(device.id, from, from, into),
+    db.prepare("SELECT COALESCE(MAX(id), 0) AS id FROM edits"),
+  ])).map((r) => r.results);
+  const filled = FILLED.filter((k) => b[k] == null && a[k] != null);
   const aliases = [...new Set([...(b.aliases ? b.aliases.split(/\s*,\s*/) : []), a.name, ...(a.aliases ? a.aliases.split(/\s*,\s*/) : [])])]
     .filter((x) => x && x.toLowerCase() !== b.name.toLowerCase()).join(", ");
   await applyPersonEdit(env, device, into, "aliases", aliases);
@@ -119,10 +145,66 @@ export async function mergePeople(request, env, device) {
     forgetCachedJson(env.DB, "people"),
     forgetCachedJson(env.DB, "collections"),
   ]);
+  // Whoever follows them (or said "this is me") now follows the kept person, so their news doesn't silently stop (alertprefs.js).
+  const alerts = await moveAlertPerson(env, from, into);
   // Their family links move to the kept person as edits, after they're hidden (so their own links no longer count).
   const skipped = await moveLinks(env, device, from, into);
   await moveCircles(env, device, from, into); // and the groups they're in or tied to
+  // The merge's own edits since `mark` (the alias change, links and groups moved), plus the earlier calls' tag moves.
+  const { results: own } = await db.prepare("SELECT id FROM edits WHERE id > ? AND device_id = ?").bind(mark[0].id, device.id).all();
+  const record = {
+    into, name: b.name, from_name: a.name, edits: [...ints(tagEdits, "id"), ...ints(own, "id")],
+    faces: ints(faces, "id"), points: ints(points, "id"), clusters: ints(clusters, "id"),
+    face_not: faceNot.map((r) => [r.face_id, r.had ? 1 : 0]), groups: groups.map((r) => [r.group_id, r.had ? 1 : 0]),
+    alerts,
+    filled, cover: b.cover_face_id == null && a.cover_face_id != null ? a.cover_face_id : null,
+  };
+  await db.prepare("INSERT INTO edits (entity, entity_id, field, old_value, new_value, device_id, author_name, status) VALUES ('person', ?, 'merged', 'null', ?, ?, ?, ?)")
+    .bind(from, JSON.stringify(record), device.id, device.name, editStatus(device)).run();
   return json({ remaining: 0, ...(skipped.length ? { skipped } : {}) });
+}
+
+/**
+ * Take merges back (edits: rows of `edits` with field 'merged', already marked reverted): the hidden person comes back
+ * and gets back what the merge moved to the kept person, where it is still there (anything changed since stays as it
+ * is). With `withEdits`, the merge's own edits (tag moves, the alias change, links and groups) are reverted too, through
+ * `revert` (admin.js's revertEdits); a device's "Revert all" leaves them out, because it reverts them itself.
+ * Faces, points and face groups named or moved after the merge are left with the kept person.
+ */
+export async function unmergePeople(env, edits, { withEdits = false, revert = null } = {}) {
+  const db = env.DB;
+  for (const e of edits) {
+    const r = parseJson(e.new_value, null);
+    if (!r?.into) continue;
+    const from = e.entity_id, into = r.into;
+    const J = (v) => JSON.stringify(v || []); // id lists go in as one JSON value (D1 limits bound values per statement)
+    const back = (table, col, ids) => ids?.length
+      ? [db.prepare(`UPDATE ${table} SET ${col} = ? WHERE ${col} = ? AND id IN (SELECT value FROM json_each(?))`).bind(from, into, J(ids))] : [];
+    const pairs = (list, had) => J((list || []).filter((x) => !!x[1] === had).map((x) => x[0]));
+    const kept = await db.prepare("SELECT * FROM people WHERE id = ?").bind(into).first();
+    const fromRow = await db.prepare("SELECT * FROM people WHERE id = ?").bind(from).first();
+    await db.batch([
+      db.prepare("UPDATE people SET merged_into = NULL WHERE id = ? AND merged_into = ?").bind(from, into),
+      ...back("faces", "person_id", r.faces),
+      ...back("photo_points", "person_id", r.points),
+      ...back("face_clusters", "person_id", r.clusters),
+      db.prepare("INSERT OR IGNORE INTO face_not (face_id, person_id) SELECT value, ? FROM json_each(?) WHERE value IN (SELECT id FROM faces)").bind(from, J((r.face_not || []).map((x) => x[0]))),
+      db.prepare("DELETE FROM face_not WHERE person_id = ? AND face_id IN (SELECT value FROM json_each(?))").bind(into, pairs(r.face_not, false)),
+      db.prepare("INSERT OR IGNORE INTO person_group_members (group_id, person_id) SELECT value, ? FROM json_each(?) WHERE value IN (SELECT id FROM person_groups)").bind(from, J((r.groups || []).map((x) => x[0]))),
+      db.prepare("DELETE FROM person_group_members WHERE person_id = ? AND group_id IN (SELECT value FROM json_each(?))").bind(into, pairs(r.groups, false)),
+      // Facts copied onto the kept person go again, where they still are what was copied.
+      ...(kept && fromRow ? (r.filled || []).filter((k) => FILLED.includes(k) && kept[k] === fromRow[k]).map((k) => db.prepare(`UPDATE people SET ${k} = NULL WHERE id = ?`).bind(into)) : []),
+      ...(r.cover != null ? [db.prepare("UPDATE people SET cover_face_id = NULL WHERE id = ? AND cover_face_id = ?").bind(into, r.cover)] : []),
+      db.prepare("UPDATE settings SET value = CAST(value AS INTEGER) + 1 WHERE key = 'faces_n'"),
+      forgetCachedJson(db, "family"),
+      forgetCachedJson(db, "collections"),
+    ]);
+    if (r.alerts) await moveAlertPerson(env, into, from, r.alerts); // only what this merge moved
+    if (withEdits && revert && r.edits?.length) {
+      const { results } = await db.prepare("SELECT * FROM edits WHERE status != 'reverted' AND id IN (SELECT value FROM json_each(?))").bind(J(r.edits)).all();
+      await revert(env, results);
+    }
+  }
 }
 
 /**

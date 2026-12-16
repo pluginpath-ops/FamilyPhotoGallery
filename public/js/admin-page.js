@@ -267,6 +267,11 @@ async function edits(body) {
     if (!now) return [` untied ${g}${from} from ${to}`];
     return [` changed how ${g}${from} is tied to ${e.circle_person || "someone"}: `, h("span.new", now.h ? "their household" : "just them")];
   };
+  // A merge (people.js): one row; reverting it brings the merged person back with their photos, faces and links.
+  const mergeText = (e) => {
+    let v = null; try { v = JSON.parse(e.new_value); } catch {}
+    return [` merged “${v?.from_name || e.person_name || "someone"}” into “${v?.name || "someone"}”${e.status === "reverted" ? "" : " (Revert undoes the whole merge)"}`];
+  };
   // One save of the family editor ("fam-…" batch) is a group: a heading over its edits, undone together.
   const savedTogether = (e) => /^fam-/.test(e.batch || "");
   const saveHead = (e, i) => {
@@ -282,7 +287,7 @@ async function edits(body) {
     list.length ? h("ul.edit-log", list.flatMap((e, i) => [saveHead(e, i), h(`li.${e.status}${savedTogether(e) ? ".in-save" : ""}`,
       e.thumb_key ? h("a", { href: `#/?photo=${e.photo_id}` }, h("img", { src: `/img/${e.thumb_key}`, alt: "", loading: "lazy" })) : h("span.ph", "👤"),
       h("div",
-        h("strong", e.author_name || e.device_name || "Someone"), ...(e.entity === "relation" ? relationText(e) : /^circle/.test(e.entity) ? circleText(e) : e.entity === "dismissal" ? dismissalText(e) : e.entity === "person" && e.field === "create" ? [` added “${val(e.new_value, e.field)}” as a person`] : [e.entity === "point" ? ` changed where ${e.person_name || "someone"} is: ` : ` changed ${e.entity === "person" ? `person “${e.person_name}” ` : e.entity === "face" ? "a face" : ""}${e.entity === "face" ? "" : e.field}: `,
+        h("strong", e.author_name || e.device_name || "Someone"), ...(e.entity === "relation" ? relationText(e) : /^circle/.test(e.entity) ? circleText(e) : e.entity === "dismissal" ? dismissalText(e) : e.entity === "person" && e.field === "create" ? [` added “${val(e.new_value, e.field)}” as a person`] : e.entity === "person" && e.field === "merged" ? mergeText(e) : [e.entity === "point" ? ` changed where ${e.person_name || "someone"} is: ` : ` changed ${e.entity === "person" ? `person “${e.person_name}” ` : e.entity === "face" ? "a face" : ""}${e.entity === "face" ? "" : e.field}: `,
         h("span.old", val(e.old_value, e.field)), " → ", h("span.new", val(e.new_value, e.field))]),
         h("br"), h("small", `${timeAgo(e.created_at)} · ${e.status}`)),
       e.status !== "reverted" ? h("button", {

@@ -1,11 +1,11 @@
-// People page: everyone with a cover photo and count; rename, aliases, merge (admin, or anyone in warm-up mode).
+// People page: everyone with a cover photo and count; rename, aliases, merge (the admin or a trusted uploader: canFix).
 import { api, state, loadPeople, loadFamily, imgUrl, untilDone, matchPeople, personName } from "./api.js";
 import { editFamilyDialog } from "./family-edit.js";
 import { peopleViews } from "./family-page.js";
 import { indexLinks, parentsOf, childrenOf, siblingsOf } from "./lib/family.js";
 import { h, clear, dialog, toast, confirmDialog, chipInput } from "./ui.js";
 import { nameLikeness, possibleDuplicates } from "./lib/names.js";
-import { canFix } from "./lib/manage-tabs.js";
+import { canFix, canManage, TRUSTED_ONLY } from "./lib/manage-tabs.js";
 import { reviewGroup, scanAll, onScanProgress, regroupNow, canRegroup, choosePicture, recheckAll } from "./faces.js";
 import { groupsSection, groupDialog } from "./collections.js";
 
@@ -20,7 +20,7 @@ export async function renderPeoplePage(root) {
   const pickBar = h("div.people-pick-bar", { hidden: true });
   const leadersBtn = state.me.viewer ? null : h("button", { type: "button", onclick: leaderboardDialog }, "🏆 Leaderboard");
   const groupsEl = groupsSection();
-  const canMerge = state.me.is_admin || state.me.warmup;
+  const canMerge = canFix(state.me); // the admin or a trusted uploader (warm-up makes every trusted browser one); the server checks too
   let dupesEl = null;
   clear(root, h("div.page.wide", h("div.page-head", h("h1", "People"), peopleViews("pictures"), filter, pickBtn, leadersBtn), pickBar, groupsEl, facesEl, grid));
   await loadPeople();
@@ -147,7 +147,9 @@ export async function editPerson(p) {
   const inTree = h("input", { type: "checkbox", checked: mine[4] !== 0 });
   const buttons = [{ label: "Cancel", value: false }];
   if (state.me.is_admin || state.me.status === "trusted") buttons.push({ label: "Delete…", value: "delete", danger: true });
-  if (state.me.is_admin || state.me.warmup) buttons.push({ label: "Merge into…", value: "merge" });
+  if (canFix(state.me)) buttons.push({ label: "Merge into…", value: "merge" });
+  // An untrusted uploader is told why there is no Merge, in the same words as Manage; other members see nothing.
+  const mergeNote = !canFix(state.me) && canManage(state.me) ? h("p.muted.merge-note", `Merging people: ${TRUSTED_ONLY}`) : null;
   buttons.push({ label: "Save", value: true, primary: true });
   let dlg = null;
   const r = await dialog(`Edit ${p.name}`, h("div",
@@ -160,7 +162,7 @@ export async function editPerson(p) {
     h("div.family-grid", h("label.field", h("span.lbl", "Born"), born), h("label.field", h("span.lbl", "Died"), died)),
     h("label.field", h("span.lbl", "Sex"), sex),
     h("label.tree-check", inTree, " Part of the family tree ", h("small.muted", "(untick for pets, animals or places tagged like people)")),
-    familyList(p.id, state.me.viewer ? null : () => dlg?.close("family"))), [...buttons, { label: "Picture", value: "picture", hidden: true }, { label: "Family", value: "family", hidden: true }],
+    familyList(p.id, state.me.viewer ? null : () => dlg?.close("family")), mergeNote), [...buttons, { label: "Picture", value: "picture", hidden: true }, { label: "Family", value: "family", hidden: true }],
     { onOpen: (d) => { dlg = d; for (const v of ["picture", "family"]) d.querySelector(`.dlg-actions button[value="${v}"]`).hidden = true; } });
   if (r === "picture") return choosePicture(p);
   if (r === "family") return editFamilyDialog(p.id);
@@ -218,16 +220,16 @@ async function mergePerson(p, preset = null) {
     [{ label: "Cancel", value: false }, { label: "Merge", value: true, danger: true }],
     { onOpen: (d) => { dlg = d; okBtn = d.querySelector('.dlg-actions button[value="true"]'); show(); setTimeout(() => d.querySelector(".chip-input input")?.focus(), 50); } });
   if (!ok || !into) return false;
-  if (!(await confirmDialog("Are you sure?", `${p.name} → ${into.name}. Each photo change is logged and can be reverted.`, "Merge", true))) return false;
+  if (!(await confirmDialog("Are you sure?", `${p.name} → ${into.name}. The merge is logged: the admin can undo all of it from the Edit log.`, "Merge", true))) return false;
   try {
-    await untilDone("/api/admin/people/merge", { from: p.id, into: into.id }, (r) => toast(`Merging… ${r.remaining} left`));
+    await untilDone("/api/people/merge", { from: p.id, into: into.id }, (r) => toast(`Merging… ${r.remaining} left`));
     await loadPeople({ fresh: true });
     toast(`Merged into ${into.name}`);
     return true;
   } catch (e) { toast(e.message, { error: true }); return false; }
 }
 
-// ---------- possible duplicates (admin, or anyone in warm-up mode) ----------
+// ---------- possible duplicates (the admin or a trusted uploader) ----------
 const NOT_SAME = "people.notSame"; // pairs this browser was told are different people: ["3-17", …]
 function notSame() { try { return new Set(JSON.parse(localStorage.getItem(NOT_SAME) || "[]")); } catch { return new Set(); } }
 function markNotSame(a, b) { const s = notSame(); s.add(`${Math.min(a, b)}-${Math.max(a, b)}`); try { localStorage.setItem(NOT_SAME, JSON.stringify([...s])); } catch {} }
@@ -263,9 +265,9 @@ function duplicatesSection(onChange) {
 
 async function mergeConfirmed(from, into) {
   if (!(await confirmDialog(`Merge ${from.name} into ${into.name}?`,
-    `${from.name}'s ${from.n} photo${from.n === 1 ? "" : "s"} and named faces move to ${into.name}, and “${from.name}” becomes one of ${into.name}'s aliases. Each photo change is logged and can be reverted.`, "Merge", true))) return false;
+    `${from.name}'s ${from.n} photo${from.n === 1 ? "" : "s"} and named faces move to ${into.name}, and “${from.name}” becomes one of ${into.name}'s aliases. The merge is logged: the admin can undo all of it from the Edit log.`, "Merge", true))) return false;
   try {
-    await untilDone("/api/admin/people/merge", { from: from.id, into: into.id }, (r) => toast(`Merging… ${r.remaining} left`));
+    await untilDone("/api/people/merge", { from: from.id, into: into.id }, (r) => toast(`Merging… ${r.remaining} left`));
     await loadPeople({ fresh: true });
     toast(`Merged into ${into.name}`);
     return true;

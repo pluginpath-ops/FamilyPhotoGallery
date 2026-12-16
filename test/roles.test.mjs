@@ -6,7 +6,7 @@
 // Each call gets a fresh site, so state-changing routes (purge, merge, import) never affect each other.
 //
 // Cases that a later PR is expected to change carry a `// CHANGES in PR n:` comment and `changes: n`. When that PR
-// lands it edits exactly those rows. (PR 4's rows, trash and restore, are now on their new behaviour.)
+// lands it edits exactly those rows. (PR 4's rows, trash and restore, and PR 5's, merge, are now on their new behaviour.)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { testDb } from "./d1.mjs";
@@ -191,11 +191,14 @@ const ROUTES = [
   R("family import: links", "POST", "/api/admin/family/import/links", { batch: "ged-abc123", links: [] }, adminOnly, "admin"),
   R("family import: undo", "POST", "/api/admin/family/import/undo", { batch: "ged-abc123" }, adminOnly, "admin"),
 
-  // --- 15. people: merge (admin, or any browser during warm-up) and delete (trusted) ---
-  // CHANGES in PR 5: a trusted uploader may merge (route renamed to POST /api/people/merge, no alias). Warm-up keeps working.
-  // Today a trusted uploader is refused, and a warm-up browser (trusted, no upload right of its own) is let in.
-  R("people: merge", "POST", "/api/admin/people/merge", { from: 2, into: 1 }, ["admin", "warmup"], "admin", { changes: 5 }),
+  // --- 15. people: merge (the admin or a trusted uploader; warm-up makes every trusted browser one) and delete (trusted) ---
+  // PR 5 (issue #90): merge is requireTrustedUploader. The old /api/admin address stays as an alias for pages still on the old code.
+  R("people: merge", "POST", "/api/people/merge", { from: 2, into: 1 }, trustedUploaders, "uploader", { whyBy: UNTRUSTED_UPLOADER }),
+  R("people: merge (old address)", "POST", "/api/admin/people/merge", { from: 2, into: 1 }, trustedUploaders, "uploader", { whyBy: UNTRUSTED_UPLOADER }),
   R("people: delete a person", "POST", "/api/people/2/delete", undefined, trusted, "trusted"),
+
+  // --- 4 (own edits): Manage → My edits lists this browser's own edits; anyone signed in (it only ever shows their own) ---
+  R("my edits: list", "GET", "/api/edits/mine", undefined, members, "member"),
 
   // --- 16, 17, 18, 22. settings (admin): the permission system itself ---
   R("settings: read", "GET", "/api/admin/settings", undefined, adminOnly, "admin"),
@@ -379,14 +382,14 @@ test("the trash list: the admin sees deleted and flagged photos, a trusted uploa
 });
 
 test("a warm-up browser gets uploader and merge powers, but never the admin's pages, and only while the setting is on", async () => {
-  const merge = { method: "POST", path: "/api/admin/people/merge", body: { from: 2, into: 1 } };
+  const merge = { method: "POST", path: "/api/people/merge", body: { from: 2, into: 1 } };
   assert.equal((await call("warmup", merge)).status, 200);
   // the same browser with warm-up off (a "trusted" member): refused
   assert.equal((await call("trusted", merge)).status, 403);
   // and an untrusted browser during warm-up gets nothing extra (the setting only lifts *trusted* ones)
   const { env, cookie } = await site("warmup");
   env.DB.raw.prepare("UPDATE devices SET status = 'untrusted' WHERE id = 'warmup'").run();
-  const res = await worker.fetch(new Request("https://x/api/admin/people/merge", { method: "POST", headers: { cookie: `ph=${cookie}`, "x-requested-with": "photos", "content-type": "application/json" }, body: JSON.stringify({ from: 2, into: 1 }) }), env, { waitUntil() {} });
+  const res = await worker.fetch(new Request("https://x/api/people/merge", { method: "POST", headers: { cookie: `ph=${cookie}`, "x-requested-with": "photos", "content-type": "application/json" }, body: JSON.stringify({ from: 2, into: 1 }) }), env, { waitUntil() {} });
   assert.equal(res.status, 403);
 });
 
