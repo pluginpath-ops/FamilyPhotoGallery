@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { testDb } from "./d1.mjs";
 import { listStories, getStory, saveStory, createStory } from "../src/stories.js";
-import { saveBio, getAbout, searchBios, setBioOptin } from "../src/bios.js";
+import { saveBio, getAbout, searchBios, setBioOptin, bioIds } from "../src/bios.js";
 import { uploadFile, listFiles, downloadFile, editFile, linkFiles } from "../src/files.js";
 import { getAlbumAbout, startAlbumAbout } from "../src/album-about.js";
 import { listPhotos, getPhoto } from "../src/photos.js";
@@ -156,12 +156,15 @@ test("a biography: the admin's master switch, and a living person's also needs t
   assert.equal((await about(living)).bio.body, "Ann likes gardens.");
   assert.equal((await about(living)).person.life, null, "no dates for someone living");
   assert.deepEqual(await found("gardens"), ["Ann Lee"]);
+  assert.deepEqual((await (await bioIds(env, viewer)).json()).ids.sort(), [gone, living].sort(), "People page: About only under people a visitor may read");
+  assert.deepEqual((await (await bioIds(env, ann)).json()).ids.sort(), [gone, living].sort(), "members: everyone who has one");
   await setBioOptin(post({ on: false }), env, ann, living);
   assert.equal(await about(living), null);
   // a change waiting for review hides it
   await saveBio(env, joe, gone, { body: "Joe built the cabin and more." });
   assert.equal(await about(gone), null);
   switchOn("off");
+  assert.deepEqual((await (await bioIds(env, viewer)).json()).ids, []);
   await saveBio(env, admin, gone, { body: "Joe built the cabin." }); // approved again
   assert.equal(await about(gone), null, "the admin turned the switch off");
   assert.deepEqual(await found("cabin"), []);
@@ -219,6 +222,7 @@ test("through the router: a share-link visitor may read what is marked and nothi
   assert.equal((await call("GET", `/api/stories/${hidden}`)).status, 404);
   assert.equal((await call("GET", `/api/people/${p}/about`)).status, 404);
   assert.equal((await call("GET", "/api/bios?q=joe")).status, 200);
+  assert.equal((await call("GET", "/api/bios/ids")).status, 200, "the People page asks who has an About a visitor may open");
   assert.equal((await call("GET", "/api/files")).status, 403);
   assert.equal((await call("GET", `/api/files?target=story:${s}`)).status, 200);
   assert.equal((await call("GET", "/api/albums/1/about")).status, 404);

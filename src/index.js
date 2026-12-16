@@ -130,6 +130,7 @@ const routes = [
   ["GET", /^\/api\/people\/(\d+)\/about$/, ({ env, device }, id) => bios.getAbout(env, device, Number(id)), VIEW],
   ["POST", /^\/api\/people\/(\d+)\/bio$/, ({ request, env, device }, id) => bios.editBio(request, env, device, Number(id))],
   ["POST", /^\/api\/people\/(\d+)\/bio-optin$/, ({ request, env, device }, id) => bios.setBioOptin(request, env, device, Number(id))],
+  ["GET", /^\/api\/bios\/ids$/, ({ env, device }) => bios.bioIds(env, device), VIEW],
   ["GET", /^\/api\/bios$/, ({ env, device, url }) => bios.searchBios(env, device, url), VIEW],
   // Files that aren't photos (files.js): the bytes are PUT once, then attached to stories (and people) as edits.
   ["PUT", /^\/api\/files\/([0-9a-f]{64})$/, ({ request, env, device }, sha) => files.uploadFile(request, env, device, sha)],

@@ -136,6 +136,13 @@ export async function editBio(request, env, device, id) {
   return json(await saveBio(env, device, id, await body(request)));
 }
 
+/** GET /api/bios/ids — who has a biography this browser may read (for the People page's About links): { ids: [person id] }. */
+export async function bioIds(env, device) {
+  if (device.viewer && !(await biosViewersOn(env))) return json({ ids: [] });
+  const { results } = await env.DB.prepare(`SELECT pe.id FROM people pe WHERE ${device.viewer ? BIO_PUBLIC : "pe.hidden = 0 AND pe.bio IS NOT NULL"}`).all();
+  return json({ ids: results.map((r) => r.id) });
+}
+
 /**
  * GET /api/bios?q= — people whose biography has all of these words (at most 12): { people: [{ id, name, snippet }] }. For search.
  */
