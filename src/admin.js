@@ -7,6 +7,7 @@ import { recomputeFaces, bumpFaces } from "./faces.js";
 import { recomputePoints } from "./points.js";
 import { recomputeRelations, recomputeDismissals } from "./family.js";
 import { recomputeCircles, CIRCLE_ENTITIES } from "./circles.js";
+import { recomputeStories, recomputeTextLinks, STORY_ENTITIES } from "./stories.js";
 import { revokeDeviceShares } from "./shares.js";
 import { undoReplace } from "./photos.js";
 import { unmergePeople } from "./people.js";
@@ -79,6 +80,13 @@ async function processDeviceEdits(env, deviceId, action) {
     const ids = results.map((r) => r.id);
     if (ids.length) { circleIds.push([entity, ids]); stmts.push(db.prepare(`UPDATE edits SET status = ? WHERE device_id = ? AND entity = ? AND ${statusFilter} AND entity_id IN (${placeholders(ids.length)})`).bind(newStatus, deviceId, entity, ...ids)); }
   }
+  // Stories and their links (stories.js).
+  const storyIds = [];
+  for (const entity of STORY_ENTITIES) {
+    const { results } = await db.prepare(`SELECT DISTINCT entity_id AS id FROM edits WHERE device_id = ? AND entity = ? AND ${statusFilter} LIMIT ${CHUNK * 4}`).bind(deviceId, entity).all();
+    const ids = results.map((r) => r.id);
+    if (ids.length) { storyIds.push([entity, ids]); stmts.push(db.prepare(`UPDATE edits SET status = ? WHERE device_id = ? AND entity = ? AND ${statusFilter} AND entity_id IN (${placeholders(ids.length)})`).bind(newStatus, deviceId, entity, ...ids)); }
+  }
   if (stmts.length) await db.batch(stmts);
   if (merges.length) await unmergePeople(env, merges);
   await recomputePeople(env, personIds);
@@ -89,6 +97,7 @@ async function processDeviceEdits(env, deviceId, action) {
   if (action === "revert") await recomputeRelations(env, relationIds);
   if (action === "revert") await recomputeDismissals(env, dismissalIds);
   if (action === "revert") for (const [entity, ids] of circleIds) await recomputeCircles(env, entity, ids);
+  for (const [entity, ids] of storyIds) await (entity === "story" ? recomputeStories : recomputeTextLinks)(env, ids); // accepting matters too: a flag becomes a deletion
   const left = await db.prepare(`SELECT COUNT(DISTINCT entity || entity_id) AS n FROM edits WHERE device_id = ? AND ${statusFilter}`).bind(deviceId).first();
   return { remaining: left.n, ...(stuck.length ? { stuck: [...new Set(stuck)] } : {}) };
 }
@@ -129,7 +138,8 @@ export async function listEdits(env, device, url) {
   if (sp.get("status")) { where.push("e.status = ?"); binds.push(sp.get("status")); }
   const { results } = await env.DB.prepare(`
     SELECT e.*, d.name AS device_name, rl.kind AS rel_kind, rla.name AS rel_a, rlb.name AS rel_b, COALESCE(p.thumb_key, fc.crop_key, ptp.thumb_key) AS thumb_key, COALESCE(pe.name, ptpe.name) AS person_name,
-      cc.name AS circle_name, cc.label AS circle_label, ccm.name AS circle_member, cct.name AS circle_person,
+      cc.name AS circle_name, cc.label AS circle_label, ccm.name AS circle_member, cct.name AS circle_person, COALESCE(st.title, tst.title) AS story_title,
+      CASE WHEN e.entity = 'text_link' THEN tl.target_kind END AS link_kind, CASE WHEN e.entity = 'text_link' THEN tl.target_id END AS link_id,
       CASE WHEN e.entity = 'face' THEN fc.photo_id WHEN e.entity = 'point' THEN pt.photo_id ELSE e.entity_id END AS photo_id
     FROM edits e LEFT JOIN devices d ON d.id = e.device_id
     LEFT JOIN photos p ON e.entity = 'photo' AND p.id = e.entity_id
@@ -147,6 +157,9 @@ export async function listEdits(env, device, url) {
     LEFT JOIN circles cc ON cc.id = CASE WHEN e.entity = 'circle' THEN e.entity_id ELSE COALESCE(cm.circle_id, ct.circle_id) END
     LEFT JOIN people ccm ON ccm.id = COALESCE(cm.person_id, ct.member_id)
     LEFT JOIN people cct ON cct.id = ct.person_id
+    LEFT JOIN stories st ON e.entity = 'story' AND st.id = e.entity_id
+    LEFT JOIN text_links tl ON e.entity = 'text_link' AND tl.id = e.entity_id AND tl.src_kind = 'story'
+    LEFT JOIN stories tst ON tst.id = tl.src_id
     WHERE ${where.join(" AND ")} ORDER BY e.id DESC LIMIT 100`).bind(...binds).all();
   return json(results);
 }
@@ -184,6 +197,8 @@ async function revertEdits(env, edits) {
   if (of("relation").length) await recomputeRelations(env, of("relation"));
   if (of("dismissal").length) await recomputeDismissals(env, of("dismissal"));
   for (const entity of CIRCLE_ENTITIES) if (of(entity).length) await recomputeCircles(env, entity, of(entity));
+  if (of("text_link").length) await recomputeTextLinks(env, of("text_link"));
+  if (of("story").length) await recomputeStories(env, of("story"));
   // A merge's own row takes the whole merge back: the merged person, what moved to the kept person, and its edits.
   const merges = edits.filter((e) => e.entity === "person" && e.field === "merged");
   if (merges.length) await unmergePeople(env, merges, { withEdits: true, revert: revertEdits });
@@ -215,7 +230,7 @@ export async function undoOwnEdits(request, env, device) {
   if (results.length !== ids.length) throw new HttpError(404, "No such change");
   for (const e of results) {
     if (e.device_id !== device.id) throw new HttpError(403, "Only the browser that made a change can undo it here");
-    if (!(e.entity === "photo" && FIELDS[e.field]) && !(e.entity === "face" && e.field === "person")) throw new HttpError(400, "That change can't be undone here");
+    if (!(e.entity === "photo" && FIELDS[e.field]) && !(e.entity === "face" && e.field === "person") && !STORY_ENTITIES.includes(e.entity)) throw new HttpError(400, "That change can't be undone here");
     if (!e.recent) throw new HttpError(409, "Too late to undo here. The admin can still take it back from the Edit log.");
     if (e.merged) throw new HttpError(409, "That was part of merging two people. The admin can take the whole merge back from the Edit log.");
   }
@@ -240,15 +255,18 @@ export async function listOwnEdits(env, device) {
   const { results } = await env.DB.prepare(`
     SELECT e.id, e.entity, e.entity_id, e.field, e.old_value, e.new_value, e.status, e.created_at,
       CASE WHEN e.entity = 'face' THEN fc.photo_id WHEN e.entity = 'photo' THEN e.entity_id END AS photo_id,
-      COALESCE(p.thumb_key, fc.crop_key) AS thumb_key, pe.name AS person_name,
+      COALESCE(p.thumb_key, fc.crop_key) AS thumb_key, pe.name AS person_name, COALESCE(st.title, tst.title) AS story_title,
       (e.status != 'reverted' AND e.created_at > datetime('now', ?)
-        AND ((e.entity = 'photo' AND e.field IN (SELECT value FROM json_each(?))) OR (e.entity = 'face' AND e.field = 'person'))
+        AND ((e.entity = 'photo' AND e.field IN (SELECT value FROM json_each(?))) OR (e.entity = 'face' AND e.field = 'person') OR e.entity IN ('story', 'text_link'))
         AND NOT EXISTS (SELECT 1 FROM edits l WHERE l.entity = e.entity AND l.entity_id = e.entity_id AND l.field = e.field AND l.id > e.id AND l.status != 'reverted')
         AND NOT ${PART_OF_MERGE}) AS undo
     FROM edits e
     LEFT JOIN photos p ON e.entity = 'photo' AND p.id = e.entity_id
     LEFT JOIN faces fc ON e.entity = 'face' AND fc.id = e.entity_id
     LEFT JOIN people pe ON e.entity = 'person' AND pe.id = e.entity_id
+    LEFT JOIN stories st ON e.entity = 'story' AND st.id = e.entity_id
+    LEFT JOIN text_links tl ON e.entity = 'text_link' AND tl.id = e.entity_id AND tl.src_kind = 'story'
+    LEFT JOIN stories tst ON tst.id = tl.src_id
     WHERE e.device_id = ? AND e.created_at > datetime('now', '-1 day')
     ORDER BY e.id DESC LIMIT 100`).bind(`-${UNDO_MINUTES} minutes`, JSON.stringify(fields), device.id).all();
   return json({ edits: results, minutes: UNDO_MINUTES });

@@ -2,6 +2,7 @@
 import { api, state, loadCollections, thumbUrl, matchPeople, personName } from "./api.js";
 import { h, clear, toast, dialog, confirmDialog, chipInput, icon } from "./ui.js";
 import { branchLabel } from "./lib/group.js";
+import { libraryTabs } from "./library-tabs.js";
 
 // ---------- stars and thumbs down ----------
 /** Your own star (kind "star") or thumbs down ("down") on photos. Returns { stars: { id: n }, downs: { id: n } } or null. */
@@ -89,7 +90,8 @@ export async function editAlbumDialog(album) {
 /** Albums page: every album with its cover and count. */
 export async function renderAlbumsPage(root) {
   const grid = h("div.album-grid", h("p.muted", "Loading…"));
-  clear(root, h("div.page.wide", h("div.page-head", h("h1", "Albums")),
+  clear(root, h("div.page.wide", h("div.page-head", h("h1", "Library")),
+    state.me.viewer ? null : libraryTabs("albums"),
     state.me.viewer ? null : h("p.muted", "To add photos to an album, tap Select on the photos page (or open a photo), then Album."), grid));
   const draw = () => {
     const albums = state.collections.albums;

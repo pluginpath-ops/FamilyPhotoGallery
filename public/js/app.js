@@ -19,7 +19,7 @@ import { downloadZip, downloadFiles } from "./download.js";
 import { onUploaded } from "./uploadnotify.js";
 // Pages not needed for the first screen load when first opened (the browser fetches each once; see src/assets.js).
 const later = {
-  markdown: () => import("./lib/markdown-dom.js"), // stories and biographies (first used by the Stories page)
+  stories: () => import("./stories-page.js"),
   upload: () => import("./upload.js"), people: () => import("./people-page.js"), family: () => import("./family-page.js"),
   admin: () => import("./admin-page.js"), manage: () => import("./manage-page.js"), more: () => import("./more-page.js"), alerts: () => import("./alerts-page.js"), access: () => import("./access.js"),
 };
@@ -109,11 +109,11 @@ function navLinks(cls) {
   if (me.viewer) return h(`nav.${cls}`,
     h("a", { href: "#/", "data-nav": "photos" }, icon("photos"), h("span", "Photos")),
     h("a", { href: "#/people", "data-nav": "people" }, icon("people"), h("span", "People")),
-    h("a", { href: "#/albums", "data-nav": "albums" }, icon("album"), h("span", "Albums")));
+    h("a", { href: "#/albums", "data-nav": "albums" }, icon("album"), h("span", "Library")));
   return h(`nav.${cls}`,
     h("a", { href: "#/", "data-nav": "photos" }, icon("photos"), h("span", "Photos")),
     h("a", { href: "#/people", "data-nav": "people" }, icon("people"), h("span", "People")),
-    h("a", { href: "#/albums", "data-nav": "albums" }, icon("album"), h("span", "Albums")),
+    h("a", { href: "#/albums", "data-nav": "albums" }, icon("album"), h("span", "Library")),
     h("a", { href: "#/?needs=1", "data-nav": "needs" }, icon("help"), h("span", "Needs info")),
     me.can_upload || me.is_admin ? h("a", { href: "#/upload", "data-nav": "upload" }, icon("upload"), h("span", "Upload")) : null,
     h("a", { href: waitingHref(me.admin_waiting), "data-nav": "admin" }, icon("shield"), h("span", "More"), waitingBadge(me.admin_waiting)));
@@ -735,6 +735,7 @@ function onRoute() {
   document.querySelectorAll("[data-nav]").forEach((a) => a.classList.toggle("active",
     (a.dataset.nav === "photos" && path === "/" && !isAskedView(params)) || (a.dataset.nav === "needs" && path === "/" && isAskedView(params)) ||
     (a.dataset.nav === "admin" && (path === "/devices" || path === "/alerts" || path.startsWith("/more") || path.startsWith("/manage"))) || // My devices and Manage live under More
+    (a.dataset.nav === "albums" && /^\/stor(ies|y)/.test(path)) ||
     (a.dataset.nav !== "photos" && a.dataset.nav !== "needs" && path.startsWith(`/${a.dataset.nav}`))));
   const lq = listQuery(params);
   // Coming back to the gallery from another page: ask once whether the counts, people or albums changed (a 304 if not).
@@ -765,6 +766,10 @@ function onRoute() {
       if (path === "/people") openPage(view, later.people, (m) => m.renderPeoplePage(view));
       else if (familyView(path)) openPage(view, later.family, (m) => m.renderFamilyPage(view));
       else if (path === "/albums") renderAlbumsPage(view);
+      else if (path === "/stories") openPage(view, later.stories, (m) => m.renderStoriesPage(view));
+      else if (path === "/story/new") openPage(view, later.stories, (m) => m.renderStoryEditor(view, null));
+      else if (/^\/story\/\d+\/edit$/.test(path)) openPage(view, later.stories, (m) => m.renderStoryEditor(view, Number(path.split("/")[2])));
+      else if (/^\/story\/\d+$/.test(path)) openPage(view, later.stories, (m) => m.renderStoryPage(view, Number(path.split("/")[2])));
       else if (path === "/upload") openPage(view, later.upload, (m) => m.renderUploadPage(view));
       else if (path === "/devices") more("devices");
       else if (path === "/alerts") more("alerts");
