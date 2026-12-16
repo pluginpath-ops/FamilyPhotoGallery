@@ -29,9 +29,8 @@ const requireMember = (device) => { if (device.viewer) throw new HttpError(403, 
 
 /** SQL for "this story's author is me, or in my sync group". Binds: device id twice. */
 const MINE = "s.created_by IN (SELECT ? UNION SELECT device_id FROM device_sync_members WHERE sync_id = (SELECT sync_id FROM device_sync_members WHERE device_id = ?))";
-/** The visibility rule for a list or a read: not reverted, not deleted, and a draft only for its author's group and the admin. */
-const visible = (device) => (device.is_admin ? { sql: "s.hidden = 0 AND s.deleted_at IS NULL", binds: [] }
-  : { sql: `s.hidden = 0 AND s.deleted_at IS NULL AND (s.draft = 0 OR ${MINE})`, binds: [device.id, device.id] });
+/** The visibility rule for a list or a read: not reverted, not deleted, and a draft only for its author (their browsers in a sync group), not even the admin. */
+const visible = (device) => ({ sql: `s.hidden = 0 AND s.deleted_at IS NULL AND (s.draft = 0 OR ${MINE})`, binds: [device.id, device.id] });
 
 const fold = (s) => String(s || "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 const cleanTitle = (v) => String(v ?? "").replace(/\s+/g, " ").trim();
@@ -102,7 +101,7 @@ export async function getStory(env, device, id) {
   const s = await loadStory(env, device, id);
   const { results: history } = await env.DB.prepare(`SELECT e.created_at, e.author_name, e.field, e.status FROM edits e WHERE e.entity = 'story' AND e.entity_id = ? AND e.field != 'created' ORDER BY e.id DESC LIMIT 5`).bind(id).all();
   return json({
-    story: { id: s.id, title: s.title, body: s.body, when: s.date_text, draft: !!s.draft, author: s.author || null, created: s.created_at, updated: s.updated_at, mine: s.created_by === device.id,
+    story: { id: s.id, ver: s.ver, title: s.title, body: s.body, when: s.date_text, draft: !!s.draft, author: s.author || null, created: s.created_at, updated: s.updated_at, mine: s.created_by === device.id,
       provisional: parseJson(s.provisional_json, {}), flagged: s.delete_flagged_by || null },
     links: await linksOf(env, device, id), history, can_write: canWrite(device),
   });
@@ -206,7 +205,10 @@ export async function saveStory(env, device, id, b) {
     if (l.value && !alive.has(k)) { if (add.some((a) => `${a.kind}:${a.id}` === k)) throw new HttpError(404, "One of the things you linked isn't there any more"); continue; }
     if (!same(old, l.value)) linkChanges.push({ kind: l.kind, id: l.id, old, next: l.value });
   }
-  if (!changes.length && !linkChanges.length) return { id: row?.id ?? null, edits: [], changed: 0 };
+  if (row && b.ver !== undefined && changes.length && Number(b.ver) !== row.ver) {
+    throw new HttpError(409, "This story was changed by someone else since you opened it, so nothing was saved.");
+  }
+  if (!changes.length && !linkChanges.length) return { id: row?.id ?? null, edits: [], changed: 0, moved: false, ver: row?.ver ?? null };
   await checkRate(env, device, changes.length + linkChanges.length);
 
   const batch = `story-${crypto.randomUUID()}`;
@@ -227,8 +229,10 @@ export async function saveStory(env, device, id, b) {
   const out = await db.batch(stmts);
   const edits = out.map((r) => (r.results?.[0] ?? r).id).filter(Number.isInteger);
   await recomputeTextLinks(env, linkChanges.map((c) => linkIds.get(`${c.kind}:${c.id}`)));
-  await recomputeStories(env, [storyId]);
-  return { id: storyId, edits, changed: changes.length + linkChanges.length };
+  if (changes.length) await recomputeStories(env, [storyId]);
+  else await refreshStoryIndex(env, [storyId]);
+  const { ver } = await db.prepare("SELECT ver FROM stories WHERE id = ?").bind(storyId).first();
+  return { id: storyId, edits, changed: changes.length + linkChanges.length, moved: changes.length > 0, ver };
 }
 
 /** POST /api/stories { title, body?, when?, add? } — a new story (a draft, until it is published). */
@@ -269,7 +273,7 @@ export async function recomputeStories(env, ids) {
   const state = await editState(db, "story", ids);
   const stmts = [];
   for (const [id, fields] of state) {
-    const sets = ["updated_at = datetime('now')"], binds = [];
+    const sets = ["updated_at = datetime('now')", "ver = ver + 1"], binds = [];
     const set = (col, v) => { sets.push(`${col} = ?`); binds.push(v); };
     const prov = {};
     for (const [field, s] of fields) {

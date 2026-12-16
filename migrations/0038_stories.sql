@@ -11,7 +11,7 @@ CREATE TABLE stories (
   date_text         TEXT,                           -- "when it happened", as typed ("summer 1978"); optional
   date_from         TEXT,
   date_to           TEXT,
-  draft             INTEGER NOT NULL DEFAULT 1,     -- 1 = only its author's browsers (sync group) and the admin see it
+  draft             INTEGER NOT NULL DEFAULT 1,     -- 1 = only its author's browsers (sync group) see it
   viewers           INTEGER NOT NULL DEFAULT 0,     -- 1 = shown on view-only links (set by the admin; used from the share-link PR)
   provisional_json  TEXT NOT NULL DEFAULT '{}',     -- field -> author name, for values the admin hasn't accepted yet
   deleted_at        TEXT,                           -- deleted (accepted)

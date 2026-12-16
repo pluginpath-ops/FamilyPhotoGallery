@@ -6,6 +6,7 @@ import { h, clear, toast, dialog, confirmDialog, chipInput, icon } from "./ui.js
 import { libraryTabs } from "./library-tabs.js";
 import { renderMarkdown } from "./lib/markdown-dom.js";
 import { MAX_LEN } from "./lib/markdown.js";
+import { wrapText, prefixText, linkText } from "./lib/mdedit.js";
 
 const SAVE_DELAY = 10000; // ms after the last change, as for photo details
 const when = (iso) => String(iso || "").slice(0, 10);
@@ -55,7 +56,7 @@ export async function renderStoryPage(root, id) {
     try { const res = await api(`/api/stories/${id}`, { method: "POST", body: { delete: true } }); toast(state.me.status === "trusted" || state.me.is_admin ? "Deleted" : "Marked for deletion: the admin decides", { ms: 5000 }); void res; location.hash = "#/stories"; }
     catch (e) { toast(e.message, { error: true }); }
   };
-  const pills = [s.draft ? h("span.status-chip.attention", "Draft: only you and the admin can see it") : null,
+  const pills = [s.draft ? h("span.status-chip.attention", "Draft: only you can see it") : null,
     Object.keys(s.provisional).length ? h("span.status-chip.attention", "Waiting for the admin to review") : null,
     s.flagged ? h("span.status-chip.attention", `Deletion waiting for the admin (asked by ${s.flagged})`) : null];
   clear(root, h("div.page.story-page",
@@ -74,25 +75,15 @@ export async function renderStoryPage(root, id) {
 }
 
 // ---------- the editor ----------
-/** Wrap the selection in a textarea (or put a marker at the start of each selected line). Returns nothing; fires "input". */
-function wrapSelection(ta, before, after = before, placeholder = "text") {
-  const { selectionStart: a, selectionEnd: b, value } = ta;
-  const sel = value.slice(a, b) || placeholder;
-  ta.value = value.slice(0, a) + before + sel + after + value.slice(b);
+/** Put a mdedit result into the textarea, caret where typing carries on; fires "input" so autosave and the preview follow. */
+function applyEdit(ta, r) {
+  ta.value = r.value;
   ta.focus();
-  ta.setSelectionRange(a + before.length, a + before.length + sel.length);
+  ta.setSelectionRange(r.start, r.end);
   ta.dispatchEvent(new Event("input", { bubbles: true }));
 }
-function prefixLines(ta, make) {
-  const { selectionStart: a, selectionEnd: b, value } = ta;
-  const start = value.lastIndexOf("\n", a - 1) + 1;
-  let end = value.indexOf("\n", b); if (end < 0) end = value.length;
-  const lines = value.slice(start, end).split("\n").map((ln, i) => make(ln, i));
-  ta.value = value.slice(0, start) + lines.join("\n") + value.slice(end);
-  ta.focus();
-  ta.setSelectionRange(start, start + lines.join("\n").length);
-  ta.dispatchEvent(new Event("input", { bubbles: true }));
-}
+const wrapSelection = (ta, marker) => applyEdit(ta, wrapText(ta.value, ta.selectionStart, ta.selectionEnd, marker));
+const prefixLines = (ta, make) => applyEdit(ta, prefixText(ta.value, ta.selectionStart, ta.selectionEnd, make));
 
 /** A dialog to choose photos by searching the gallery. Resolves a list of photo ids (or []). */
 async function pickPhotosDialog(already = []) {
@@ -123,15 +114,15 @@ async function pickPhotosDialog(already = []) {
 
 export async function renderStoryEditor(root, id) {
   const isNew = id === null;
-  let cur = { title: "", body: "", when: "", draft: true };
+  let cur = { title: "", body: "", when: "", draft: true }, ver = null;
   let links = { photos: [], people: [], albums: [], stories: [] };
   let can = true;
   if (!isNew) {
-    try { const r = await api(`/api/stories/${id}`); cur = { title: r.story.title, body: r.story.body, when: r.story.when || "", draft: r.story.draft }; links = r.links; can = r.can_write; }
+    try { const r = await api(`/api/stories/${id}`); cur = { title: r.story.title, body: r.story.body, when: r.story.when || "", draft: r.story.draft }; ver = r.story.ver; links = r.links; can = r.can_write; }
     catch (e) { clear(root, h("div.page", h("h1", "Story not found"), h("p.muted", e.message), h("a", { href: "#/stories" }, "‹ Stories"))); return; }
   }
   if (!can) { location.replace(`#/story/${id}`); return; }
-  let sid = id, sent = { ...cur }, lastEdits = [], timer = 0, saving = null, status = "idle";
+  let sid = id, sent = { ...cur }, lastEdits = [], timer = 0, saving = null, status = "idle", blocked = false;
   const title = h("input", { type: "text", maxlength: 120, value: cur.title, placeholder: "A headline, e.g. The summer the bear came to dinner", "aria-label": "Headline", autocomplete: "off" });
   const whenIn = h("input", { type: "text", value: cur.when, placeholder: "e.g. summer 1978 (optional)", maxlength: 80, autocomplete: "off" });
   const ta = h("textarea.story-text", { rows: 14, "aria-label": "Story text", placeholder: "Write the story. Use the buttons above for bold, italic, headings and lists.", value: cur.body });
@@ -161,6 +152,7 @@ export async function renderStoryEditor(root, id) {
   };
   const schedule = () => {
     clearTimeout(timer);
+    if (blocked) return;
     if (!Object.keys(dirty()).length) { if (status === "counting") show("idle", ""); return; }
     if (!title.value.trim()) { show("idle", "Add a headline and it saves by itself."); return; }
     show("counting", `Saving in ${SAVE_DELAY / 1000} seconds`);
@@ -169,21 +161,46 @@ export async function renderStoryEditor(root, id) {
   async function save({ keepalive = false } = {}) {
     clearTimeout(timer);
     const d = dirty();
-    if (!Object.keys(d).length || !title.value.trim()) return;
+    if (blocked || !Object.keys(d).length || !title.value.trim()) return;
     if (saving) { await saving; return save({ keepalive }); }
     show("saving", "Saving…");
     saving = (async () => {
       try {
-        const r = await api(sid === null ? "/api/stories" : `/api/stories/${sid}`, { method: "POST", body: d, keepalive });
+        const r = await api(sid === null ? "/api/stories" : `/api/stories/${sid}`, { method: "POST", body: sid === null ? d : { ...d, ver }, keepalive });
         if (sid === null && r.id) { sid = r.id; history.replaceState(null, "", `#/story/${sid}/edit`); }
+        if (r.moved || sid !== null && ver === null) ver = r.ver;
         for (const k of Object.keys(d)) sent[k === "when" ? "when" : k] = k === "title" ? d.title.replace(/\s+/g, " ").trim() : k === "when" ? d.when.trim() : d.body;
         lastEdits = r.edits || [];
         if (isNew || d.body !== undefined) await refreshLinks();
         show("saved", "✓ Saved");
         if (Object.keys(dirty()).length) schedule();
-      } catch (e) { show("error", `Not saved: ${e.message}`); toast(e.message, { error: true }); }
+      } catch (e) {
+        if (e.status === 409 && sid !== null) await conflict();
+        else { show("error", `Not saved: ${e.message}`); toast(e.message, { error: true }); }
+      }
     })();
     try { await saving; } finally { saving = null; }
+  }
+  // Someone else saved this story since this page last loaded or saved it: nothing is overwritten. Both ways out keep the history.
+  const conflictBox = h("div.callout.story-conflict", { role: "alert", hidden: true });
+  async function conflict() {
+    blocked = true;
+    clearTimeout(timer);
+    show("error", "Not saved: someone else changed this story");
+    let theirs;
+    try { theirs = (await api(`/api/stories/${sid}`)).story; } catch (e) { toast(e.message, { error: true }); blocked = false; return; }
+    clear(conflictBox, h("p", h("strong", "Someone else changed this story while you were editing."), " Your changes weren't saved, so theirs aren't lost."),
+      h("div.conflict-acts",
+        h("button", { type: "button", onclick: async () => {
+          const r = await api(`/api/stories/${sid}`);
+          const t = r.story;
+          cur = { title: t.title, body: t.body, when: t.when || "", draft: t.draft };
+          title.value = cur.title; ta.value = cur.body; whenIn.value = cur.when; sent = { ...cur }; ver = t.ver; links = r.links;
+          blocked = false; conflictBox.hidden = true; drawLinks(); drawPreview(); show("idle", "Showing their version");
+        } }, "Use their version (drop mine)"),
+        h("button.primary", { type: "button", onclick: async () => { ver = theirs.ver; blocked = false; conflictBox.hidden = true; await save(); } }, "Keep mine (replace theirs)")),
+      h("small.muted", "Replacing theirs is kept in the Edit log, so it can be undone."));
+    conflictBox.hidden = false;
   }
   nowBtn.addEventListener("click", () => save());
   undoBtn.addEventListener("click", async () => {
@@ -192,7 +209,7 @@ export async function renderStoryEditor(root, id) {
       lastEdits = [];
       const r = await api(`/api/stories/${sid}`);
       cur = { title: r.story.title, body: r.story.body, when: r.story.when || "", draft: r.story.draft };
-      title.value = cur.title; ta.value = cur.body; whenIn.value = cur.when; sent = { ...cur }; links = r.links; drawLinks(); drawPreview();
+      title.value = cur.title; ta.value = cur.body; whenIn.value = cur.when; sent = { ...cur }; ver = r.story.ver; links = r.links; drawLinks(); drawPreview();
       show("idle", "Undone");
     } catch (e) { toast(e.message, { error: true }); }
   });
@@ -236,13 +253,7 @@ export async function renderStoryEditor(root, id) {
     tool("Bulleted list", "•", () => prefixLines(ta, (ln) => (/^- /.test(ln) ? ln.slice(2) : `- ${ln}`))),
     tool("Numbered list", "1.", () => prefixLines(ta, (ln, i) => (/^\d+\. /.test(ln) ? ln.replace(/^\d+\. /, "") : `${i + 1}. ${ln}`))),
     tool("Quote", "“", () => prefixLines(ta, (ln) => (/^> /.test(ln) ? ln.slice(2) : `> ${ln}`))),
-    tool("Link", "Link", () => {
-      const { selectionStart: a, selectionEnd: b, value } = ta;
-      const label = value.slice(a, b) || "text";
-      ta.value = `${value.slice(0, a)}[${label}](https://)${value.slice(b)}`;
-      const at = a + label.length + 3;
-      ta.focus(); ta.setSelectionRange(at, at + 8); ta.dispatchEvent(new Event("input", { bubbles: true }));
-    }));
+    tool("Link", "Link", () => applyEdit(ta, linkText(ta.value, ta.selectionStart, ta.selectionEnd))));
   ta.addEventListener("keydown", (e) => {
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "b") { e.preventDefault(); wrapSelection(ta, "**"); }
     else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "i") { e.preventDefault(); wrapSelection(ta, "*"); }
@@ -256,8 +267,8 @@ export async function renderStoryEditor(root, id) {
   const drawDraft = () => { draftBtn.textContent = cur.draft ? "Publish for the family" : "Published · Make it a draft"; };
   draftBtn.addEventListener("click", async () => {
     if (!(await ensureSaved())) return;
-    try { const r = await api(`/api/stories/${sid}`, { method: "POST", body: { draft: !cur.draft } }); cur.draft = !cur.draft; lastEdits = r.edits || []; drawDraft(); toast(cur.draft ? "Back to a draft: only you and the admin see it" : "Published for the family"); }
-    catch (e) { toast(e.message, { error: true }); }
+    try { const r = await api(`/api/stories/${sid}`, { method: "POST", body: { draft: !cur.draft, ver } }); cur.draft = !cur.draft; lastEdits = r.edits || []; if (r.moved) ver = r.ver; drawDraft(); toast(cur.draft ? "Back to a draft: only you see it" : "Published for the family"); }
+    catch (e) { if (e.status === 409) await conflict(); else toast(e.message, { error: true }); }
   });
   drawDraft();
   pane.append(
@@ -265,11 +276,11 @@ export async function renderStoryEditor(root, id) {
     h("div.story-read", h("h2.sr-only", "Preview"), preview));
   clear(root, h("div.page.story-editor",
     h("div.page-head", h("a.back", { href: isNew ? "#/stories" : `#/story/${id}` }, "‹ Back"), h("h1", isNew ? "Write a story" : "Edit story"), h("a.button.primary", { href: "#/stories", onclick: async (e) => { e.preventDefault(); await save(); if (Object.keys(dirty()).length && title.value.trim()) return; location.hash = sid ? storyHref(sid) : "#/stories"; } }, "Done")),
-    h("div.save-line", stat, undoBtn, nowBtn),
+    h("div.save-line", stat, undoBtn, nowBtn), conflictBox,
     h("label.field", h("span.lbl", "Headline"), title),
     h("label.field", h("span.lbl", "When did it happen?"), whenIn),
     pane, linkBox,
-    h("div.field", draftBtn, h("small.muted", " New stories are drafts: only you and the admin see them until you publish."))));
+    h("div.field", draftBtn, h("small.muted", " New stories are drafts: only you see them until you publish."))));
   drawLinks(); drawPreview(); show("idle", "");
   // Don't lose words: save when the page goes away or the address changes.
   const leave = () => { if (root.isConnected && Object.keys(dirty()).length && title.value.trim()) save({ keepalive: true }); };

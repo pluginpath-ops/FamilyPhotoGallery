@@ -1646,3 +1646,6 @@ button.switch:hover:not(:disabled) { background: none; }
   .story-edit .story-read, .story-edit.show-preview .story-read { display: block; }
   .story-edit.show-preview .story-write textarea, .story-edit.show-preview .story-write .story-tools { display: revert; }
 }
+.story-conflict { margin: var(--s2) 0 var(--s3); }
+.story-conflict p { margin: 0 0 var(--s2); }
+.conflict-acts { display: flex; flex-wrap: wrap; gap: var(--s2); margin-bottom: var(--s2); }

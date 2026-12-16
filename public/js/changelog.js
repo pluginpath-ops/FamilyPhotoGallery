@@ -6,7 +6,8 @@ export const CHANGELOG = [
     items: [
       "The Albums tab is now the Library, with Albums and Stories side by side. A story is a family anecdote: a headline, some text, and optional links to photos and people. It doesn't need any photos, and you can add them later.",
       "The text can have headings, bold, italic, lists and quotes. A preview shows beside it (or under a Preview button on a phone).",
-      "New stories are drafts that only you and the admin see until you press Publish. Contributors and trusted browsers can write and edit stories; everyone else can read them.",
+      "New stories are drafts that only you see until you press Publish. Contributors and trusted browsers can write and edit stories; everyone else can read them.",
+      "If two people edit the same story at once, the later save is held back with a choice, so nobody's words are overwritten by accident.",
       "Everything about a story is in the Edit log, so it can be undone, and a story from a browser that isn't trusted yet waits for the admin to accept it.",
     ],
   },

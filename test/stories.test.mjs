@@ -56,11 +56,12 @@ test("a headline is needed, and limits hold", async () => {
   await assert.rejects(edit(r.id, { body: "x".repeat(100_001) }), /100,000/);
 });
 
-test("drafts are seen by their author and the admin only; published ones by every member", async () => {
+test("drafts are seen by their author only (not even the admin); published ones by every member", async () => {
   const { make, edit, list, one } = site();
   const { id } = await make({ title: "Secret draft" }, trusted);
   assert.deepEqual((await list(trusted)).map((s) => s.title), ["Secret draft"]);
-  assert.equal((await list(admin)).length, 1);
+  assert.equal((await list(admin)).length, 0);
+  await assert.rejects(one(id, admin), /No such story/);
   assert.equal((await list(member)).length, 0);
   assert.equal((await list(lurker)).length, 0);
   await assert.rejects(one(id, member), /No such story/);
@@ -234,4 +235,35 @@ test("the story's when is parsed like a photo's date, and is optional", async ()
   await edit(id, { when: "" });
   assert.equal(row(id).date_text, null);
   assert.equal(row(id).date_from, null);
+});
+
+test("a save from an older copy is refused instead of overwriting a newer one", async () => {
+  const { make, edit, one, row } = site();
+  const { id, ver } = await make({ title: "Shared", body: "start", draft: false });
+  assert.equal(ver, (await one(id)).story.ver);
+  // Two browsers open the story at the same version; the first saves.
+  const a = await edit(id, { body: "from A", ver }, trusted);
+  assert.ok(a.ver > ver);
+  // The second still holds the old version: refused, nothing changes.
+  await assert.rejects(edit(id, { body: "from B", ver }, admin), /changed by someone else/);
+  assert.equal(row(id).body, "from A");
+  // With the newer version (they reloaded, or chose to overwrite) it goes through.
+  const b = await edit(id, { body: "from B", ver: a.ver }, admin);
+  assert.equal(row(id).body, "from B");
+  assert.ok(b.ver > a.ver);
+  // The same browser saving again with the version it got back is fine, any number of times.
+  const c = await edit(id, { title: "Shared 2", ver: b.ver }, admin);
+  const d = await edit(id, { body: "again", ver: c.ver }, admin);
+  assert.ok(d.ver > c.ver);
+});
+
+test("links don't move the version, and a save with no real change never conflicts", async () => {
+  const { make, edit, photo } = site();
+  const p = photo(1);
+  const { id, ver } = await make({ title: "Linked", body: "x", draft: false });
+  const l = await edit(id, { add: [{ kind: "photo", id: p }], ver }, admin);
+  assert.equal(l.ver, ver);
+  await edit(id, { body: "y", ver }, trusted); // text saved on the same version still works: only text moves it
+  const same = await edit(id, { body: "y", ver }, admin); // nothing differs from what's there: no conflict, nothing saved
+  assert.equal(same.changed, 0);
 });
