@@ -75,3 +75,14 @@ export async function decideLink(request, env, device, id) {
   } else throw new HttpError(400, "Approve or deny.");
   return json({ ok: true });
 }
+
+/**
+ * GET /api/me/person — who this browser's group says it is, for More → You: { me: { id, name } | null, request: { person_id, name } | null,
+ * can_choose } (can_choose: a confirmed email, so the person picks for themselves; otherwise they ask an admin). Works whether or not email alerts are on.
+ */
+export async function myPerson(env, device) {
+  requireMember(device);
+  const syncId = await ensureGroup(env, device.id);
+  const row = await env.DB.prepare("SELECT p.id, p.name FROM alert_prefs a JOIN people p ON p.id = a.me_person_id AND p.hidden = 0 WHERE a.sync_id = ?").bind(syncId).first();
+  return json({ me: row ? { id: row.id, name: row.name } : null, request: await pendingLink(env, syncId), can_choose: await hasEmail(env, syncId) });
+}

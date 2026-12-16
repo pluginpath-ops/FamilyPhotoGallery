@@ -6,7 +6,7 @@ import { api, state, thumbUrl, untilDone } from "./api.js";
 import { h, clear, toast, confirmDialog, timeAgo, fmtBytes, icon } from "./ui.js";
 import { pickName } from "./devices-page.js";
 import { renderFamilyAdmin } from "./family-import.js";
-import { renderAlertsAdmin } from "./alerts-admin.js";
+import { renderAlertsAdmin, linkRequests } from "./alerts-admin.js";
 import { renderAppearance } from "./appearance.js";
 import { adminRoute } from "./lib/admin-tabs.js";
 import { drawHub, setNavStatus, fetchWaiting, wide, wideQuery } from "./hub.js";
@@ -185,6 +185,7 @@ async function accessRequests(body) {
   const [{ requests, denied, levels }, s] = await Promise.all([api("/api/admin/access"), api("/api/admin/settings")]);
   window.dispatchEvent(new CustomEvent("admin-waiting", { detail: { access: requests.length } }));
   const again = () => accessRequests(body).catch((e) => clear(body, h("p.error", e.message)));
+  const names = await linkRequests(again); // people asking to be linked to a person ("this is me"), the other kind of request to answer here
   const decide = async (r, payload, done) => {
     try { await api(`/api/admin/access/${r.id}`, { method: "POST", body: payload }); toast(done); again(); } catch (e) { toast(e.message, { error: true }); }
   };
@@ -203,6 +204,7 @@ async function accessRequests(body) {
           : h("button.danger", { onclick: () => decide(r, { action: "deny" }, "Denied. That browser can't ask again.") }, "Deny")));
   };
   clear(body,
+    names,
     h("h2", `Waiting for you (${requests.length})`),
     requests.length ? h("ul.access-list", requests.map((r) => card(r, false))) : h("p.muted", "No one is waiting."),
     h("p.muted", "View only: look at the photos, change nothing. Family member: also tag and edit. Contributor: also upload. Admin access can't be given from here."),

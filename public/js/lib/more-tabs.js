@@ -29,21 +29,21 @@ export const pageLabel = (me, page) => moreGroups(me).flatMap(([, items]) => ite
 
 /** One line under each page's title. */
 export const LEADS = {
-  me: "Your name, the theme, and signing out of this browser.",
+  me: "Your name, who you are in the family, the theme, and signing out of this browser.",
   "alerts-me": "What you hear about by email, and who you follow.",
   "devices-me": "Your own browsers: put them together so they count as one person.",
   share: "Let someone look at the photos without the family password.",
   manage: "Looking after the library. Some tools need a trusted browser or the admin.",
   elevate: "Enter the admin password to make this browser an admin.",
   devices: "Every browser that has signed in: trust, uploads, and undoing what one did.",
-  access: "People without the password who asked to be let in.",
+  access: "People without the password who asked to be let in, and people asking to be linked to a person (“This is me”).",
   edits: "Every change, newest first. Revert one that was a mistake.",
   trash: "Photos people deleted (hidden) or flagged (still visible). Restore them, or delete them for good.",
   tools: "Rarely needed jobs for the whole site.",
   family: "Bring in a family tree from a GEDCOM file, or take one out.",
   settings: "Who can do what on this site.",
   sharing: "Who can view the photos, and the view-only links.",
-  alerts: "Email alerts: the switch, mail status, previews, and requests to be linked.",
+  alerts: "Email alerts: the switch, mail status and previews.",
   appearance: "The site's own colours, kept readable in light and dark.",
 };
 
