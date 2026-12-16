@@ -2,6 +2,13 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 52, date: "2026-12-16", title: "Family map: tapping tiny circles picks the right one",
+    items: [
+      "On the family map, tapping a very small circle (for example in “Not in a tree yet”) now picks that circle, not a neighbour. Every circle keeps a finger-sized tap area, and a tap goes to the nearest one.",
+      "The highlight on the picked circle stays inside its own outline, so it no longer covers the circles next to it.",
+    ],
+  },
+  {
     id: 51, date: "2026-12-14", title: "Alerts: who you follow is easier to follow",
     items: [
       "On the Alerts page, “Who you follow” now has three clearly separate parts: Add a person, Add a saved group, and Add a lineage. Each has its own Add button, and nothing is added until you press it.",
