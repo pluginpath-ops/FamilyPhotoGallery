@@ -57,7 +57,7 @@ async function devicesPage(body) {
     if (confirmText && !(await confirmDialog("Are you sure?", confirmText, "Yes", true))) return;
     try {
       let r = null;
-      if (action === "revert" || action === "trust") r = await untilDone(`/api/admin/devices/${d.id}`, { action }, (r) => r.remaining && toast(`Working… ${r.remaining} left`));
+      if (action === "revert" || action === "trust" || action === "accept") r = await untilDone(`/api/admin/devices/${d.id}`, { action }, (r) => r.remaining && toast(`Working… ${r.remaining} left`));
       else await api(`/api/admin/devices/${d.id}`, { method: "POST", body: { action } });
       // Better copies this browser uploaded that couldn't be taken back (each was replaced again since): say which.
       if (r?.stuck?.length) toast(`Done, except the better ${r.stuck.length === 1 ? "copy" : "copies"} on ${r.stuck.map((id) => `#${id}`).join(", ")} (replaced again since, so they stay as they are)`, { error: true, ms: 10000 });
@@ -119,6 +119,7 @@ async function devicesPage(body) {
   };
   const actions = (d) => [
     d.status !== "trusted" && d.status !== "blocked" ? [d.provisional ? "Trust & accept" : "Trust", () => act(d, "trust")] : null,
+    d.status === "untrusted" && d.provisional ? [`Accept ${d.provisional} edit${d.provisional === 1 ? "" : "s"}`, () => act(d, "accept")] : null,
     d.status === "trusted" && !d.is_admin ? ["Untrust", () => act(d, "untrust")] : null,
     d.edits - d.reverted > 0 ? ["Revert all", () => act(d, "revert", `Revert all ${d.edits - d.reverted} edits by ${who(d)}? Photos they deleted come back.`), true] : null,
     d.id !== me && d.status !== "blocked" ? ["Block", () => act(d, "block", `Block ${who(d)}? It won't be able to see or edit anything, and any view-only links it made stop working.`), true] : null,
@@ -292,9 +293,13 @@ async function edits(body) {
         h("strong", e.author_name || e.device_name || "Someone"), ...(e.entity === "relation" ? relationText(e) : /^circle/.test(e.entity) ? circleText(e) : e.entity === "dismissal" ? dismissalText(e) : e.entity === "person" && e.field === "create" ? [` added “${val(e.new_value, e.field)}” as a person`] : e.entity === "person" && e.field === "merged" ? mergeText(e) : [e.entity === "point" ? ` changed where ${e.person_name || "someone"} is: ` : ` changed ${e.entity === "person" ? `person “${e.person_name}” ` : e.entity === "face" ? "a face" : ""}${e.entity === "face" ? "" : e.field}: `,
         h("span.old", val(e.old_value, e.field)), " → ", h("span.new", val(e.new_value, e.field))]),
         h("br"), h("small", `${timeAgo(e.created_at)} · ${e.status}`)),
-      e.status !== "reverted" ? h("button", {
-        onclick: async () => { try { await api(`/api/admin/edits/${e.id}/revert`, { method: "POST" }); toast("Reverted"); edits(body); } catch (err) { toast(err.message, { error: true }); } },
-      }, "Revert") : null)])) : h("p.muted", "No edits yet."));
+      h("span.edit-actions",
+        e.status === "provisional" ? h("button", {
+          onclick: async () => { try { await api(`/api/admin/edits/${e.id}/accept`, { method: "POST" }); toast("Accepted"); edits(body); } catch (err) { toast(err.message, { error: true }); } },
+        }, "Accept") : null,
+        e.status !== "reverted" ? h("button", {
+          onclick: async () => { try { await api(`/api/admin/edits/${e.id}/revert`, { method: "POST" }); toast("Reverted"); edits(body); } catch (err) { toast(err.message, { error: true }); } },
+        }, "Revert") : null))])) : h("p.muted", "No edits yet."));
 }
 
 async function sharing(body) {

@@ -24,7 +24,7 @@ const forget = (env) => env.DB.raw.prepare("DELETE FROM cached WHERE key = 'flag
 
 test("nothing waiting: zeros, no tab", async () => {
   const env = setup();
-  assert.deepEqual(await adminWaiting(env), { access: 0, untrusted: 0, links: 0, flagged: 0, total: 0, tab: null });
+  assert.deepEqual(await adminWaiting(env), { access: 0, untrusted: 0, links: 0, review: 0, flagged: 0, total: 0, tab: null });
 });
 
 test("counts what needs the admin, and opens the most urgent tab first", async () => {
@@ -35,11 +35,11 @@ test("counts what needs the admin, and opens the most urgent tab first", async (
   addDevice(env, "gone", "denied"); // not waiting for an answer
   addPhoto(env, "a", "Pat"); addPhoto(env, "b", "Sam"); addPhoto(env, "c"); addPhoto(env, "d", null, "2026-01-01"); // only the first two are flagged
   const w = await adminWaiting(env);
-  assert.deepEqual(w, { access: 2, untrusted: 1, links: 0, flagged: 2, total: 5, tab: "access" });
+  assert.deepEqual(w, { access: 2, untrusted: 1, links: 0, review: 0, flagged: 2, total: 5, tab: "access" });
   env.DB.raw.prepare("UPDATE devices SET status = 'trusted' WHERE status = 'requested'").run();
   assert.equal((await adminWaiting(env)).tab, "devices");
   env.DB.raw.prepare("UPDATE devices SET status = 'trusted' WHERE id = 'u1'").run();
-  assert.deepEqual(await adminWaiting(env), { access: 0, untrusted: 0, links: 0, flagged: 2, total: 2, tab: "tools" });
+  assert.deepEqual(await adminWaiting(env), { access: 0, untrusted: 0, links: 0, review: 0, flagged: 2, total: 2, tab: "tools" });
 });
 
 test("browsers waiting for trust only count when trust is manual", async () => {
@@ -57,7 +57,7 @@ test("meInfo: admins get admin_waiting (and access_waiting for older pages); mem
   addDevice(env, "r1", "requested");
   addPhoto(env, "a", "Pat");
   const a = await meInfo(env, dev(env, "adm"));
-  assert.deepEqual(a.admin_waiting, { access: 1, untrusted: 0, links: 0, flagged: 1, total: 2, tab: "access" });
+  assert.deepEqual(a.admin_waiting, { access: 1, untrusted: 0, links: 0, review: 0, flagged: 1, total: 2, tab: "access" });
   assert.equal(a.access_waiting, 1);
   for (const who of [dev(env, "fam"), { viewer: true, via: "link", status: "viewer" }, { ...dev(env, "fam"), can_upload: 1 }]) {
     const m = await meInfo(env, who);
@@ -88,7 +88,7 @@ test("the count route gives the full summary, admins only", async () => {
 });
 
 test("summarize: the sum, and the tab order access > devices > trash", () => {
-  assert.deepEqual(summarize({}), { access: 0, untrusted: 0, links: 0, flagged: 0, total: 0, tab: null });
+  assert.deepEqual(summarize({}), { access: 0, untrusted: 0, links: 0, review: 0, flagged: 0, total: 0, tab: null });
   assert.equal(summarize({ untrusted: 1, flagged: 4 }).tab, "devices");
   assert.equal(summarize({ flagged: 4 }).tab, "tools");
   assert.equal(summarize({ access: 1, untrusted: 1, flagged: 1 }).total, 3);
@@ -116,13 +116,13 @@ test("link-me requests are counted, open Access requests, and ignore hidden peop
   const ann = d.prepare("INSERT INTO people (name) VALUES ('Ann') RETURNING id").get().id;
   const gone = d.prepare("INSERT INTO people (name, hidden) VALUES ('Gone', 1) RETURNING id").get().id;
   d.prepare("INSERT INTO alert_me_requests (sync_id, person_id) VALUES ('s1', ?), ('s2', ?)").run(ann, gone);
-  assert.deepEqual(await adminWaiting(env), { access: 0, untrusted: 0, links: 1, flagged: 0, total: 1, tab: "access" });
+  assert.deepEqual(await adminWaiting(env), { access: 0, untrusted: 0, links: 1, review: 0, flagged: 0, total: 1, tab: "access" });
   addPhoto(env, "a", "Pat");
   assert.equal((await adminWaiting(env)).tab, "access", "ahead of the trash");
   addDevice(env, "r1", "requested");
   assert.equal((await adminWaiting(env)).tab, "access", "an access request is still first");
   assert.equal((await meInfo(env, dev(env, "adm"))).admin_waiting.links, 1);
-  assert.deepEqual(summarize({ links: 2 }), { access: 0, untrusted: 0, links: 2, flagged: 0, total: 2, tab: "access" });
+  assert.deepEqual(summarize({ links: 2 }), { access: 0, untrusted: 0, links: 2, review: 0, flagged: 0, total: 2, tab: "access" });
 });
 
 test("More → You: who this browser says it is, whether it can choose itself or must ask an admin", async () => {
@@ -141,4 +141,19 @@ test("More → You: who this browser says it is, whether it can choose itself or
   d.prepare("UPDATE alert_prefs SET me_person_id = ? WHERE sync_id = ?").run(ann, syncId);
   assert.deepEqual((await (await myPerson(env, me)).json()).me, { id: ann, name: "Ann" });
   await assert.rejects(myPerson(env, { viewer: true }), (e) => e.status === 403);
+});
+
+test("edits waiting for the admin to accept are counted once per browser, and open Browsers & devices", async () => {
+  const env = setup();
+  const d = env.DB.raw;
+  addDevice(env, "u1", "untrusted");
+  d.prepare("INSERT INTO people (name) VALUES ('Joe')").run();
+  for (let i = 0; i < 3; i++) d.prepare("INSERT INTO edits (entity, entity_id, field, old_value, new_value, device_id, status) VALUES ('person', 1, 'died', 'null', '\"1990\"', 'u1', 'provisional')").run();
+  // trust mode isn't manual here, so the browser isn't counted as "waiting for trust": its waiting edits are what the admin hears about
+  assert.deepEqual(await adminWaiting(env), { access: 0, untrusted: 0, links: 0, review: 1, flagged: 0, total: 1, tab: "devices" });
+  d.prepare("UPDATE edits SET status = 'accepted'").run();
+  assert.equal((await adminWaiting(env)).review, 0);
+  d.prepare("UPDATE edits SET status = 'provisional'").run();
+  d.prepare("INSERT INTO settings (key, value) VALUES ('trust_mode', 'manual') ON CONFLICT(key) DO UPDATE SET value = 'manual'").run();
+  assert.deepEqual([(await adminWaiting(env)).untrusted, (await adminWaiting(env)).review], [1, 0], "in manual mode the browser is already counted: not twice");
 });
