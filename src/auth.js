@@ -173,6 +173,8 @@ export const forgetSetting = (key) => forgetCached(`setting:${key}`);
 /** 'public' (anyone can view) or 'link' (family password or a share link). */
 export const viewMode = (env) => siteSetting(env, "view_mode", "link");
 /** 'allowed' (only browsers the admin allows, the default) or 'everyone' (every signed-in browser can upload). */
+/** devices.can_upload: 0 = not specially allowed (the site's upload mode decides), 1 = allowed, -1 = stopped by the admin (always wins). */
+export const UPLOADS_STOPPED = -1;
 export const uploadMode = (env) => siteSetting(env, "upload_mode", "allowed");
 /** Warm-up mode: while "on", every trusted family-password browser gets the helper powers (see requireDevice). */
 export const warmup = (env) => siteSetting(env, "warmup", "off");
@@ -244,6 +246,8 @@ export async function loadDevice(env, id) {
   // Approved to look but not to change anything (Request access → "View only"): the same read-only visitor as a share link.
   if (device.status === "viewonly") return { ...viewer(null), via: "approved", name: device.name };
   if (device.status === "requested" || device.status === "denied") throw new HttpError(401, "Sign in required");
+  // "Stop uploads" (can_upload = UPLOADS_STOPPED) is an explicit decision about this browser: it wins over "Everyone signed in" and warm-up.
+  if (device.can_upload === UPLOADS_STOPPED) { device.can_upload = 0; device.uploads_stopped = 1; return device; }
   if (!device.can_upload && (await uploadMode(env)) === "everyone") device.can_upload = 1;
   // Warm-up: trusted browsers can upload, rotate, find faces and merge people, with no edit rate limit.
   // The admin page itself (devices, settings, trash, reverting) still needs the admin password.
