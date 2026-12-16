@@ -61,6 +61,8 @@ export async function listStories(env, device, url) {
     const terms = fold(q).split(/[^\p{L}\p{N}]+/u).filter(Boolean).slice(0, 8);
     if (terms.length) { where.push("s.id IN (SELECT rowid FROM stories_fts WHERE stories_fts MATCH ?)"); binds.push(terms.map((t) => `"${t}"*`).join(" AND ")); }
   }
+  const album = Number(sp.get("album"));
+  if (album) { where.push("s.id IN (SELECT src_id FROM text_links WHERE src_kind = 'story' AND target_kind = 'album' AND target_id = ? AND live = 1)"); binds.push(album); }
   for (const kind of ["person", "photo"]) {
     const id = Number(sp.get(kind));
     // A person merged into another is still what older stories link to: asking for the kept person finds those stories too.

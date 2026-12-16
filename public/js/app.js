@@ -19,7 +19,7 @@ import { downloadZip, downloadFiles } from "./download.js";
 import { onUploaded } from "./uploadnotify.js";
 // Pages not needed for the first screen load when first opened (the browser fetches each once; see src/assets.js).
 const later = {
-  stories: () => import("./stories-page.js"), about: () => import("./bio-page.js"),
+  stories: () => import("./stories-page.js"), about: () => import("./bio-page.js"), albumAbout: () => import("./album-about.js"),
   upload: () => import("./upload.js"), people: () => import("./people-page.js"), family: () => import("./family-page.js"),
   admin: () => import("./admin-page.js"), manage: () => import("./manage-page.js"), more: () => import("./more-page.js"), alerts: () => import("./alerts-page.js"), access: () => import("./access.js"),
 };
@@ -255,6 +255,7 @@ function renderPhotosView(params) {
   chipsBar = h("div.chips-bar");
   matchesBox = h("section.search-matches", { hidden: true, "aria-label": "Stories, albums and people matching your search" });
   jumpBar = h("div.jump-bar");
+  aboutBox = h("div.album-about", { hidden: true });
   countEl = h("span.count");
   const sort = sortOf(params);
   const sortSel = h("select.tool-select", { title: "Order", "aria-label": "Order", onchange: () => {
@@ -277,7 +278,7 @@ function renderPhotosView(params) {
     h("button", { type: "button", onclick: () => later.people().then((m) => m.leaderboardDialog()) }, "🏆 Leaderboard")) : null;
   const container = h("div.grid-wrap");
   // The selection bar takes the place of the count/sort/select row while selecting, so it's right where you tapped Select.
-  clear(view, h("div.photos-head", chipsBar, tools, selBar, jumpBar), matchesBox, needs, container);
+  clear(view, h("div.photos-head", chipsBar, tools, selBar, jumpBar), matchesBox, aboutBox, needs, container);
   grid?.destroy();
   grid = new Grid(container, { onOpen: (id) => setParams({ photo: id }, { histState: { lb: true } }), onSelect: renderSelBar, askedFirst: isAskedView(params),
     empty: params.get("asked") === "open" ? "No questions right now. Use “Ask for help” in any photo's details to ask one."
@@ -302,6 +303,7 @@ const isAskedView = (params) => !!(params.get("needs") || params.get("asked"));
 const storyTitles = new Map(); // story id -> headline, for the story= filter chip
 let foundBios = { q: "", list: [] }; // people whose biography matches the search, for the matches row
 let foundStories = { q: "", list: [] }; // the stories matching the current search words
+let aboutBox = null; // an album's About story, above its photos
 let matchesBox = null; // the Stories, Albums, and People found by a search, above the photos
 function renderChips(params) {
   const chips = [];
@@ -334,6 +336,13 @@ function renderChips(params) {
   } }, "Edit person"));
   if (one) chips.push(h("a.fchip.add-chip", { href: `#/people/${one.id}/about`, title: `What's written about ${one.name}` }, "About"));
   for (const g of params.getAll("group")) chip(groupName(g), "group", g, "people");
+  if (aboutBox) {
+    const id = state.me.viewer ? "" : params.get("album") || "";
+    if (aboutBox.dataset.album !== id) {
+      aboutBox.dataset.album = id; aboutBox.hidden = true; clear(aboutBox);
+      if (id) later.albumAbout().then((m) => m.fillAlbumAbout(aboutBox, Number(id)));
+    }
+  }
   if (params.get("album")) {
     const a = state.collections.albums.find((x) => x.id === Number(params.get("album")));
     chip(albumName(params.get("album")), "album", undefined, "album");

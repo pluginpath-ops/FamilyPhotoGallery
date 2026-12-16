@@ -2,6 +2,13 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 59, date: "2026-12-16", title: "Write about an album",
+    items: [
+      "Open an album and press Write about this album to tell its story: where you went, who was there. It shows above the album's photos, and you can edit it any time.",
+      "It starts as a draft only you can see, like any story, until you publish it. Other stories that mention the album are listed under it.",
+    ],
+  },
+  {
     id: 58, date: "2026-12-16", title: "Biographies",
     items: [
       "Every person can have a page about them: who they were, written in the same simple editor as stories. Open People and press About under a name, or press About next to a person in the gallery.",
