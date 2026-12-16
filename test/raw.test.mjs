@@ -204,3 +204,24 @@ test("an untrusted browser can't push a trusted browser's RAW out, or replace a 
   assert.equal(db.raw.prepare("SELECT live FROM file_links WHERE file_id = ? AND target_kind = 'story'").get(f1.id).live, 1);
   assert.equal((await (await linkFiles(post({ target: { kind: "story", id: s }, replace: { from: f1.id, to: f2.id } }), env, ann)).json()).changed, 2);
 });
+
+test("the Edit log and My edits say which file went where, with the photo's picture", async () => {
+  const { env, photo, put, attach, detach } = site();
+  const { listEdits, listOwnEdits } = await import("../src/admin.js");
+  const a = photo(1);
+  const f = await put(cr2(1), { name: "IMG_2261.CR2" });
+  await attach(a, f.id);
+  await detach(a, f.id);
+  const log = await (await listEdits(env, admin, new URL("https://x/api/admin/edits"))).json();
+  const links = log.filter((e) => e.entity === "file_link");
+  assert.equal(links.length, 2);
+  for (const e of links) {
+    assert.equal(e.file_name, "IMG_2261.CR2");
+    assert.equal(e.file_target_kind, "photo");
+    assert.equal(e.photo_id, a, "so the log can show the photo");
+    assert.match(e.thumb_key, /^t\//);
+  }
+  const mine = (await (await listOwnEdits(env, ann)).json()).edits.filter((e) => e.entity === "file_link");
+  assert.equal(mine.length, 2);
+  assert.ok(mine.every((e) => e.file_name === "IMG_2261.CR2" && e.photo_id === a && e.thumb_key));
+});
