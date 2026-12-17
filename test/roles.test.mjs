@@ -203,6 +203,8 @@ const ROUTES = [
   R("family: photo filter tree_of (count)", "GET", "/api/photos/count?tree_of=1&partners=1", undefined, trusted, "tree", { viewerWhy: "tree" }),
   R("family: save a group from a branch of the family", "POST", "/api/groups", { name: "Branch", members: [1], rule: { branches: [{ k: "descendants", of: 1 }] } }, trusted, "tree"),
   R("people: one person's dates (no relations)", "GET", "/api/people/1/life", undefined, everyone, "tree"),
+  R("people: edit a person, names included (issue #112): every signed-in browser, an untrusted one only adds", "POST", "/api/people/1", { birth_name: "Ann B. Smith" }, members, "member"),
+  R("people: everyone's full names at birth and other names (issue #112)", "GET", "/api/people/names", undefined, trusted, "tree"),
 
   // --- 15. people: merge (the admin or a trusted uploader; warm-up makes every trusted browser one) and delete (trusted) ---
   // PR 5 (issue #90): merge is requireTrustedUploader. The old /api/admin address stays as an alias for pages still on the old code.

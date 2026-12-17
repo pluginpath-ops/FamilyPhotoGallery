@@ -1,5 +1,6 @@
 // API client and shared app state.
 import { closeSpelling } from "./lib/names.js";
+import { nameWords, foldName } from "./lib/pnames.js";
 import { photoStore } from "./lib/photocache.js";
 import { LIST_NAMES, whoIs, readStored, writeStored, clearStored, bootQuery, listsFromBoot } from "./lib/listcache.js";
 
@@ -121,11 +122,24 @@ async function bootRequest1() {
 }
 
 // Reload one list; false if the server said it hasn't changed.
+/**
+ * Trusted browsers and the admin are also sent everyone's full name at birth and other names (/api/people/names): they are put on
+ * each person as birth_name and others, so search, the pickers and the name line all see every name. Anyone else is refused
+ * and the people just have their display name and "Also known as" names (src/privacy.js).
+ */
+async function mergeNames() {
+  if (!state.me || state.me.viewer || !(state.me.is_admin || state.me.status === "trusted")) return;
+  try {
+    const names = await api("/api/people/names");
+    for (const p of state.people) { const n = names[p.id]; p.birth_name = n?.birth_name || null; p.others = n?.others || []; }
+  } catch { /* the display names still work */ }
+}
 async function loadList(name, path) {
   const have = held.who ? held.lists[name] : null;
   const r = await api(path, { tagged: true, tag: have?.tag });
-  if (r.notModified) return false;
+  if (r.notModified) { if (name === "people") await mergeNames(); return false; }
   state[name] = r.data;
+  if (name === "people") await mergeNames();
   if (held.who && r.tag) { held.lists[name] = { tag: r.tag, data: structuredClone(r.data) }; remember(); }
   return true;
 }
@@ -155,13 +169,13 @@ export function noteFacet(kind, v) {
   if (hit) hit.n++; else list.push({ v, n: 1 });
 }
 
-const fold = (s) => String(s || "").normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase();
+const fold = foldName;
 
 /** People matching a query by name or alias (word prefix). */
 export function matchPeople(q) {
   const t = fold(q).trim();
   if (!t) return [];
-  const words = (p) => fold(`${p.name} ${p.aliases || ""}`).split(/[^\p{L}\p{N}]+/u);
+  const words = (p) => nameWords(p); // the display name, the full name at birth, every other name (folded: accents and case ignored)
   const starts = state.people.filter((p) => words(p).some((w) => w.startsWith(t)) || fold(p.name).startsWith(t));
   // Then near-misses, so a misspelling finds the person instead of creating a second one ("Margret" → Margaret).
   const near = t.length >= 3 && !t.includes(" ") ? state.people.filter((p) => !starts.includes(p) && words(p).some((w) => closeSpelling(w, t))) : [];

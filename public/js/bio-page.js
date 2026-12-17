@@ -8,6 +8,7 @@ import { markdownToolbar, pickPhotosDialog, when } from "./stories-page.js";
 import { filesSection } from "./files.js";
 import { viewersToggle } from "./viewers-toggle.js";
 import { editPerson } from "./people-page.js";
+import { nameLine } from "./lib/pnames.js";
 import { canSeeTree } from "./lib/manage-tabs.js";
 
 const SAVE_DELAY = 10000; // ms after the last change, as for stories and photo details
@@ -54,7 +55,7 @@ export async function renderAboutPage(root, id) {
       h("span.avatar.about-avatar", row?.cover ? h("img", { src: imgUrl(row.cover), alt: "" }) : h("span", p.name[0])),
       h("div.about-id",
         h("h1", p.name),
-        p.aliases ? h("p.muted.aka", `aka ${p.aliases}`) : null,
+        nameLine(p) ? h("p.muted.aka.name-line", nameLine(p)) : p.aliases ? h("p.muted.aka", `aka ${p.aliases}`) : null,
         p.life ? h("p.about-life", p.life) : null,
         has && edited(bio) ? h("p.muted.story-meta", edited(bio)) : null,
         h("p.about-links", dotted(h("a", { href: `#/?person=${id}` }, `See ${p.name}'s photos`), canSeeTree(state.me) ? h("a", { href: `#/people/family?focus=${id}` }, "See on Family Tree") : null)))),

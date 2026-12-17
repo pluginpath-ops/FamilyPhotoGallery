@@ -1707,3 +1707,14 @@ body.has-selbar .album-about { display: none; }
 .album-about-acts { display: flex; gap: var(--s3); margin: var(--s2) 0 0; }
 .album-about-stories { margin: var(--s2) 0 0; font-size: var(--text-sm); }
 .album-about-start { margin: 0; }
+
+/* ---------- Names (issue #112): the quiet line under a name, and "More names" in Edit person ---------- */
+.name-line { margin: 0.125rem 0 0; font-size: 0.875rem; overflow-wrap: anywhere; }
+.more-names { margin: var(--s2) 0; }
+.more-names > summary { cursor: pointer; padding: var(--s2) 0; font-weight: 600; min-height: 2rem; }
+.name-rows { display: grid; gap: var(--s2); margin: var(--s2) 0; }
+.name-row { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s2); align-items: center; }
+.name-row input { flex: 1 1 100%; min-width: 0; }
+.name-row select { flex: 1 1 0; min-width: 0; }
+.name-row .name-x { flex: 0 0 auto; min-width: var(--control-h); }
+@media (min-width: 560px) { .name-row input { flex: 1 1 10rem; } .name-row select { flex: 0 0 11rem; } }

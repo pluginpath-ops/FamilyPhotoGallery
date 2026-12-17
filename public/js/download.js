@@ -161,9 +161,15 @@ export async function downloadFiles(ids) {
 export async function downloadAllMetadata(format) {
   const records = await api("/api/export");
   for (const r of records) r.filename = photoFilename(r);
+  // The JSON also carries everyone's names (trusted browsers and the admin are sent them; for anyone else this is left out).
+  let names = null;
+  if (format !== "csv") try {
+    const [list, extra] = await Promise.all([api("/api/people"), api("/api/people/names")]);
+    names = list.map((p) => ({ id: p.id, name: p.name, birth_name: extra[p.id]?.birth_name ?? null, other_names: extra[p.id]?.others ?? [] }));
+  } catch { names = null; }
   const blob = format === "csv"
     ? new Blob([toCsv(records, [...EXPORT_COLUMNS, ...SOURCE_COLUMNS])], { type: "text/csv" })
-    : new Blob([JSON.stringify({ exported_at: new Date().toISOString(), photos: records }, null, 2)], { type: "application/json" });
+    : new Blob([JSON.stringify({ exported_at: new Date().toISOString(), ...(names ? { people: names } : {}), photos: records }, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   anchorDownload(url, `family-photos-metadata_${new Date().toISOString().slice(0, 10)}.${format}`);
   setTimeout(() => URL.revokeObjectURL(url), 60000);

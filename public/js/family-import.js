@@ -42,7 +42,7 @@ export async function renderFamilyAdmin(body) {
       // Anyone with a family link always goes (leaving them out would drop their links too); "not in the family tree"
       // only keeps out the unlinked, like pets or places tagged as people.
       .filter((p) => linked.has(p.id) || (exportWho.value === "all" && extra.get(p.id)?.inTree !== 0))
-      .map((p) => ({ id: p.id, name: p.name, aliases: String(p.aliases || "").split(",").map((a) => a.trim()).filter(Boolean),
+      .map((p) => ({ id: p.id, name: p.name, aliases: String(p.aliases || "").split(",").map((a) => a.trim()).filter(Boolean), birth_name: p.birth_name || null, others: p.others || null,
         born: extra.get(p.id)?.born, died: extra.get(p.id)?.died, sex: extra.get(p.id)?.sex, uid: uid.get(p.id) }));
     if (!people.length) { toast(exportWho.value === "linked" ? "Nobody has family links yet." : "Nobody to export."); return; }
     const title = state.site?.title || "Family Photos";

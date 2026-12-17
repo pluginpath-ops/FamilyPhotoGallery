@@ -4,6 +4,7 @@ import { editFamilyDialog } from "./family-edit.js";
 import { peopleViews } from "./family-page.js";
 import { indexLinks, parentsOf, childrenOf, siblingsOf } from "./lib/family.js";
 import { h, clear, dialog, toast, confirmDialog, chipInput } from "./ui.js";
+import { nameHaystack, foldName, KINDS, cleanOthers, othersFromAliases } from "./lib/pnames.js";
 import { nameLikeness, possibleDuplicates } from "./lib/names.js";
 import { canFix, canManage, canSeeTree, TRUSTED_ONLY } from "./lib/manage-tabs.js";
 import { reviewGroup, scanAll, onScanProgress, regroupNow, canRegroup, choosePicture, recheckAll } from "./faces.js";
@@ -43,7 +44,7 @@ export async function renderPeoplePage(root) {
           state.me.viewer ? null : h("button", { type: "button", onclick: async () => { if (await groupDialog(null, [...picked])) { picking = false; picked.length = 0; groupsEl.refresh(); draw(); } } }, "Save as a group"))]
       : h("span.muted", "Tap the people you want together in a photo."));
     const q = filter.value.trim().toLowerCase();
-    const list = state.people.filter((p) => !q || `${p.name} ${p.aliases}`.toLowerCase().includes(q));
+    const list = state.people.filter((p) => !q || nameHaystack(p).includes(foldName(q)));
     clear(grid, list.length ? list.map(card) : h("p.muted", state.people.length ? "Nobody matches." : state.me.viewer ? "No people yet." : "No people yet. Open a photo and add who's in it."));
   }
   function card(p) {
@@ -140,9 +141,9 @@ export async function leaderboardDialog() {
 export async function editPerson(p) {
   // A new name keeps the old one as an alias (so searches for it still work), unless only case or spacing changed.
   const renamed = () => squash(name.value) && squash(name.value) !== squash(p.name);
-  const renameHint = h("p.muted", { hidden: true }, "The old name is kept as an also-known-as, so searches for it still work; remove it there if it was just a typo.");
+  const renameHint = h("p.muted", { hidden: true }, "The old name is kept under More names (Also known as), so searches for it still work; remove it there if it was just a typo.");
   const name = h("input", { type: "text", value: p.name, oninput: () => { renameHint.hidden = !renamed(); } });
-  const aliases = h("input", { type: "text", value: p.aliases || "", placeholder: "Nicknames, maiden name… (comma-separated)" });
+  const names = namesEditor(p);
   const tree = canSeeTree(state.me); // who is related to whom is for trusted browsers; everyone else gets this one person's dates only
   let life = {};
   try { life = await api(`/api/people/${p.id}/life`); } catch {}
@@ -163,9 +164,9 @@ export async function editPerson(p) {
     h("div.field.cover-row", h("span.lbl", "Picture"),
       h("span.cover-now", h("span.avatar.small", p.cover ? h("img", { src: imgUrl(p.cover), alt: "" }) : h("span", p.name[0])),
         h("button", { type: "button", onclick: () => dlg?.close("picture") }, "Choose picture…"))),
-    h("label.field", h("span.lbl", "Name"), name),
-    h("label.field", h("span.lbl", "Also known as"), aliases),
-    h("p.muted", "Searching for any of these names finds this person."), renameHint,
+    h("label.field", h("span.lbl", "Display name"), name), renameHint,
+    h("label.field", h("span.lbl", "Full name at birth"), names.birth, h("small.muted", "Optional. One box, however you like: “Susan B. Palmer”.")),
+    names.more,
     h("div.family-grid", h("label.field", h("span.lbl", "Born"), born), h("label.field", h("span.lbl", "Died"), died)),
     h("label.field", h("span.lbl", "Sex"), sex),
     h("label.tree-check", inTree, " Part of the family tree ", h("small.muted", "(untick for pets, animals or places tagged like people)")),
@@ -176,16 +177,39 @@ export async function editPerson(p) {
   if (r === "merge") return mergePerson(p);
   if (r === "delete") return deletePerson(p);
   if (!r) return false;
-  let akas = aliases.value;
+  const others = names.value();
   const old = p.name.trim().replace(/\s+/g, " ");
-  if (renamed() && !akas.split(",").some((a) => a.trim().replace(/\s+/g, " ").toLowerCase() === old.toLowerCase()))
-    akas = akas.trim() ? `${akas.trim().replace(/,\s*$/, "")}, ${old}` : old;
+  if (renamed() && !others.some((o) => foldName(o.n) === foldName(old))) others.push({ n: old, k: "aka" });
   try {
-    await api(`/api/people/${p.id}`, { method: "POST", body: { name: name.value, aliases: akas, born: born.value, died: died.value, sex: sex.value || null, in_tree: inTree.checked } });
+    await api(`/api/people/${p.id}`, { method: "POST", body: { name: name.value, birth_name: names.birth.value, other_names: others, born: born.value, died: died.value, sex: sex.value || null, in_tree: inTree.checked } });
     await loadPeople();
     toast("Saved");
     return true;
   } catch (e) { toast(e.message, { error: true }); return false; }
+}
+/**
+ * The names part of Edit person: the "Full name at birth" box, and "More names" (closed unless asked) with one row per other name:
+ * free text, a small kind picker and a remove button, plus "Add a name". Rows are added and removed in place, so a box never
+ * loses focus. value() reads the rows as [{ n, k }]; the server drops empty ones.
+ */
+function namesEditor(p) {
+  const birth = h("input", { type: "text", value: p.birth_name || "", placeholder: "Optional", autocomplete: "off" });
+  const rows = h("div.name-rows");
+  const count = h("span.muted");
+  const sync = () => { const n = rows.children.length; count.textContent = n ? ` (${n})` : ""; };
+  const add = (o = { n: "", k: "married" }, focus = false) => {
+    const input = h("input", { type: "text", value: o.n, "aria-label": "Name", placeholder: "e.g. Johnson", autocomplete: "off" });
+    const kind = h("select", { "aria-label": "Kind of name" }, KINDS.map(([k, label]) => h("option", { value: k, selected: k === o.k }, label)));
+    const row = h("div.name-row", input, kind, h("button.name-x", { type: "button", "aria-label": "Remove this name", onclick: () => { row.remove(); sync(); } }, "✕"));
+    rows.append(row); sync();
+    if (focus) input.focus();
+  };
+  for (const o of p.others || othersFromAliases(p.aliases)) add(o);
+  const more = h("details.more-names", { open: false },
+    h("summary", "More names", count),
+    h("p.muted", "Married name, nickname, another spelling. A last name alone is fine. Searching for any of them finds this person."),
+    rows, h("button.name-add", { type: "button", onclick: () => add(undefined, true) }, "+ Add a name"));
+  return { birth, more, value: () => cleanOthers([...rows.children].map((r) => ({ n: r.querySelector("input").value, k: r.querySelector("select").value }))) };
 }
 /** Who someone is related to, from the family tree, with "Edit family…" (onEdit) and a way to the Family page. */
 function familyList(id, onEdit) {

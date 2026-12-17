@@ -10,9 +10,16 @@ const MAX_GAP = 90; // born further apart than this: not worth asking
 /** Surnames a person goes by: the last word of their name and of each other name, when it has two words or more. */
 export function surnames(p) {
   const out = new Set();
-  for (const n of [p?.name, ...String(p?.aliases || "").split(/\s*,\s*/)]) {
-    const words = String(n || "").replace(/\(.*?\)/g, " ").toLowerCase().split(/[^\p{L}'-]+/u).filter(Boolean);
+  const last = (n) => String(n || "").replace(/\(.*?\)/g, " ").toLowerCase().split(/[^\p{L}'-]+/u).filter(Boolean);
+  // The display name, the full name at birth ("Susan B. Palmer" → palmer) and the "Also known as" names: the last word of two or more.
+  for (const n of [p?.name, p?.birth_name, ...String(p?.aliases || "").split(/\s*,\s*/)]) {
+    const words = last(n);
     if (words.length >= 2 && words.at(-1).length >= 2) out.add(words.at(-1));
+  }
+  // Other names: "Johnson" alone is a surname when it is a married or legal name; a nickname or spelling alone is not.
+  for (const o of p?.others || []) {
+    const words = last(o.n);
+    if ((words.length >= 2 || (words.length === 1 && (o.k === "married" || o.k === "legal"))) && words.at(-1).length >= 2) out.add(words.at(-1));
   }
   return out;
 }

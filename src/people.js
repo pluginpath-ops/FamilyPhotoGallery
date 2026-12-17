@@ -2,7 +2,9 @@ import { HttpError, json, rawJson, body, parseJson, cachedJson, cachedRow, cache
 import { saveBio } from "./bios.js";
 import { MAX_LEN } from "../public/js/lib/markdown.js";
 import { createPerson, applyPersonEdit, applyPhotoEdits, bumpRev, editStatus } from "./edits.js";
-import { requireTrustedUploader } from "./auth.js";
+import { requireTrustedUploader, requireTrusted } from "./auth.js";
+import { trustLevel, safeNames } from "./privacy.js";
+import { cleanOthers, allNames, foldName } from "../public/js/lib/pnames.js";
 import { editPersonFamily, moveLinks } from "./family.js";
 import { moveCircles } from "./circles.js";
 import { moveAlertPerson } from "./alertprefs.js";
@@ -60,11 +62,30 @@ export async function addPerson(request, env, device) {
   return json({ id: await createPerson(env, device, name) }, { status: 201 });
 }
 
-/** POST /api/people/:id { name?, aliases? } */
+/**
+ * GET /api/people/names — { [id]: { birth_name, others: [{ n, k }] } } for everyone who has any (trusted browsers and the admin only:
+ * a maiden or married name is not for a share link or a browser nobody has vouched for; src/privacy.js). Not cached: one small query.
+ */
+export async function peopleNames(env, device) {
+  requireTrusted(device);
+  const { results } = await env.DB.prepare("SELECT id, birth_name, other_names FROM people WHERE hidden = 0 AND (birth_name IS NOT NULL OR other_names != '[]')").all();
+  return json(Object.fromEntries(results.map((r) => [r.id, safeNames(r, trustLevel(device))])));
+}
+
+/** POST /api/people/:id { name?, birth_name?, other_names?, aliases? } */
 export async function editPerson(request, env, device, id) {
   const b = await body(request);
   if (b.name !== undefined) await applyPersonEdit(env, device, id, "name", b.name);
   if (b.aliases !== undefined) await applyPersonEdit(env, device, id, "aliases", b.aliases);
+  if (b.birth_name !== undefined || b.other_names !== undefined) {
+    // An untrusted browser is never shown the names already there, so what it sends can only add: it can't blank or replace
+    // a name it can't see (its edit is provisional anyway). Trusted browsers and the admin set the whole lot.
+    const trusted = trustLevel(device) === "trusted";
+    const p = await env.DB.prepare("SELECT birth_name, other_names FROM people WHERE id = ?").bind(id).first();
+    if (!p) throw new HttpError(404, "No such person");
+    if (b.birth_name !== undefined && (trusted || !p.birth_name)) await applyPersonEdit(env, device, id, "birth_name", b.birth_name);
+    if (b.other_names !== undefined) await applyPersonEdit(env, device, id, "other_names", trusted ? b.other_names : [...cleanOthers(p.other_names), ...cleanOthers(b.other_names)]);
+  }
   if (b.cover !== undefined) await applyPersonEdit(env, device, id, "cover", b.cover);
   await editPersonFamily(env, device, id, b);
   return json({ ok: true });
@@ -123,9 +144,13 @@ export async function mergePeople(request, env, device) {
     db.prepare("SELECT COALESCE(MAX(id), 0) AS id FROM edits"),
   ])).map((r) => r.results);
   const filled = FILLED.filter((k) => b[k] == null && a[k] != null);
-  const aliases = [...new Set([...(b.aliases ? b.aliases.split(/\s*,\s*/) : []), a.name, ...(a.aliases ? a.aliases.split(/\s*,\s*/) : [])])]
-    .filter((x) => x && x.toLowerCase() !== b.name.toLowerCase()).join(", ");
-  await applyPersonEdit(env, device, into, "aliases", aliases);
+  // Every name of theirs goes into the kept person's Other names (nothing lost): their display name and full name at birth as "also
+  // known as", their other names with their kinds. A name the kept person already goes by isn't repeated. It is an edit made after
+  // `mark`, so a revert of the merge takes it back (recomputePeople).
+  const have = new Set(allNames({ name: b.name, birth_name: b.birth_name, other_names: b.other_names }).map(foldName));
+  const moved = cleanOthers([...cleanOthers(b.other_names), ...[a.name, a.birth_name].map((n) => ({ n, k: "aka" })), ...cleanOthers(a.other_names), ...cleanOthers(a.aliases ? a.aliases.split(/\s*,\s*/).map((n) => ({ n, k: "aka" })) : [])]
+    .filter((o, i) => i < cleanOthers(b.other_names).length || !have.has(foldName(o.n))));
+  await applyPersonEdit(env, device, into, "other_names", moved);
   // Their biography goes with them: it becomes the kept person's, or is added to theirs under "From <name>" (an edit after `mark`, so a revert of the merge takes it back).
   if (a.bio?.trim()) {
     const merged = b.bio?.trim() ? `${b.bio.trimEnd()}\n\n## From ${a.name}\n\n${a.bio.trim()}` : a.bio;

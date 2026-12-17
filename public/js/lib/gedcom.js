@@ -333,7 +333,7 @@ function gedcomName(name) {
  * DIV; two parents who were never a couple have _STAT "Not a couple" (parseGedcom then makes no partner link). Friends
  * are ASSO with RELA. Photos, places, captions and notes aren't part of it.
  *
- * people: [{ id, name, aliases: [..], born, died, sex, uid? }] (uid: a person's id from the tree they were imported
+ * people: [{ id, name, aliases: [..], birth_name?, others?: [{ n, k }], born, died, sex, uid? }] (uid: a person's id from the tree they were imported
  * from, written as _UID so that tree's program can match them again). links: as GET /api/family's rows,
  * [id, kind, a, b, subtype, label, start, end]. Links to people not in `people` are left out.
  */
@@ -399,8 +399,15 @@ export function toGedcom({ people, links, source = "Family Photo Gallery", title
   const PEDI_OUT = { adopted: "adopted", foster: "foster", birth: "birth" };
   for (const p of people) {
     line(0, "INDI", undefined, I(p.id));
-    line(1, "NAME", gedcomName(p.name) || "(no name)");
-    for (const a of p.aliases || []) if (a && a !== p.name) { line(1, "NAME", gedcomName(a)); line(2, "TYPE", "aka"); }
+    // The full name at birth (when there is one) is the main NAME and the display name an extra one; nicknames are the main NAME's NICK;
+    // a married name is an extra NAME of TYPE married, the other kinds TYPE aka. Older callers pass `aliases` (all "aka") only.
+    const birth = p.birth_name && p.birth_name !== p.name ? p.birth_name : "";
+    const others = p.others ? p.others : (p.aliases || []).map((n) => ({ n, k: "aka" }));
+    line(1, "NAME", gedcomName(birth || p.name) || "(no name)");
+    if (birth) line(2, "TYPE", "birth");
+    for (const o of others) if (o.k === "nickname" && o.n) line(2, "NICK", o.n);
+    const extra = [...(birth ? [{ n: p.name, k: "aka" }] : []), ...others.filter((o) => o.k !== "nickname")];
+    for (const o of extra) if (o.n && o.n !== (birth || p.name)) { line(1, "NAME", o.k === "married" && !/\s/.test(o.n.trim()) ? `/${o.n.trim().replace(/\//g, " ")}/` : gedcomName(o.n)); line(2, "TYPE", o.k === "married" ? "married" : "aka"); }
     if (p.sex === "M" || p.sex === "F") line(1, "SEX", p.sex);
     for (const [tag, text] of [["BIRT", p.born], ["DEAT", p.died]]) {
       if (!text) continue;
