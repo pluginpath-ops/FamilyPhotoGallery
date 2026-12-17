@@ -6,7 +6,7 @@ import { canSeeTree, TREE_LOCKED } from "./lib/manage-tabs.js";
 import { state, loadPeople, loadFamily, loadCollections, api, imgUrl, personName } from "./api.js";
 import { h, clear, toast, icon } from "./ui.js";
 import { indexLinks, parentsOf, childrenOf, partnersOf, siblingsOf, lifeDate, lifeYear } from "./lib/family.js";
-import { focusLayout, overview, treeDots, treeSegments, siteTreeName, partnersInOrder, CW, CH } from "./lib/tree.js";
+import { focusLayout, overview, treeDots, treeSegments, siteTreeName, siblingBands, nameLines, TREE_SIZE, partnersInOrder, CW, CH } from "./lib/tree.js";
 import { editFamilyDialog } from "./family-edit.js";
 import { circleSheet, editCircleDialog } from "./circle-edit.js";
 import { indexCircles, circlesFor, circleTitle } from "./lib/circles.js";
@@ -306,18 +306,26 @@ export async function renderFamilyPage(view) {
     const out = [];
     const extent = { x1: 0, y1: 0, x2: 0, y2: 0 };
     const grow = (x1, y1, x2, y2) => { extent.x1 = Math.min(extent.x1, x1); extent.y1 = Math.min(extent.y1, y1); extent.x2 = Math.max(extent.x2, x2); extent.y2 = Math.max(extent.y2, y2); };
-    const R = 16; // everyone in a tree the same size, room for a face
+    const R = TREE_SIZE.R; // everyone in a tree the same size (a placeholder for someone unknown too), room for a face
+    // Experiment, off: a soft band behind each group of siblings, tinted from the colour tokens. "off" | "band" | "pill" | "line".
+    const SIBLING_SHADING = "off";
     const where = new Map(); // id -> [x, y] of everyone drawn as a dot
+    let stepNow = TREE_SIZE.dx;
     const dotsOf = (t, ox, oy) => {
       const labelAll = t.ids.length <= 45;
-      const d = treeDots(ix, t.ids, { year, photos, dx: labelAll ? 104 : 70, dy: 116 });
+      const d = treeDots(ix, t.ids, { year, photos, dx: labelAll ? TREE_SIZE.dx : TREE_SIZE.dxLarge, dy: TREE_SIZE.dy });
       const xs = [...d.dots.values()].map((p) => p.x), minX = Math.min(...xs);
       const cut = [...t.ids].map(photos).sort((a, b) => b - a)[Math.min(t.ids.length - 1, 24)] || 1;
       const g = [];
-      const step = labelAll ? 104 : 70;
+      const step = stepNow = labelAll ? TREE_SIZE.dx : TREE_SIZE.dxLarge;
       const X = (p) => ox + p.x - minX;
       // The lines are segments computed in lib/tree.js (a test checks that no two families share a stretch of line);
       // each couple's link and each family's drop and bar is one path.
+      if (SIBLING_SHADING !== "off") for (const b of siblingBands(d, { R })) {
+        const x = X({ x: b.x1 }), w = b.x2 - b.x1, y = oy + b.y;
+        g.push(s("rect", SIBLING_SHADING === "line" ? { class: `sib t${b.tint}`, x, y: y + R + 30, width: w, height: 3, rx: 1.5 }
+          : { class: `sib t${b.tint}`, x, y: y - R - 5, width: w, height: 2 * R + 40, rx: SIBLING_SHADING === "pill" ? R + 5 : 6 }));
+      }
       const paths = new Map();
       for (const sg of treeSegments(ix, d, { step, R }).segments) {
         const k = `${sg.kind}|${sg.fam}`;
@@ -328,7 +336,7 @@ export async function renderFamilyPage(view) {
         const x = ox + p.x - minX, y = oy + p.y, r = R;
         where.set(id, [x, y]);
         g.push(dot(id, x, y, r, labelAll || photos(id) >= cut));
-        grow(x - 60, y - r - 10, x + 60, y + r + 22);
+        grow(x - 50, y - r - 10, x + 50, y + r + 22);
       }
       return { g, w: Math.max(...xs) - minX, h: Math.max(...[...d.dots.values()].map((p) => p.y)) };
     };
@@ -338,9 +346,9 @@ export async function renderFamilyPage(view) {
       onkeydown: (e) => { if (e.key === "Enter" || (pick.on && e.key === " ")) { e.preventDefault(); pick.on ? togglePick(id) : go(id); } } },
       s("title", `${personName(id)}\n${subline(id)}`),
       s("circle", { cx: x, cy: y, r }),
-      photos(id) ? null : s("text", { x, y: y + 4, class: "q", "text-anchor": "middle" }, "?"),
+      photos(id) ? null : s("text", { x, y: y + 5, class: "q", "text-anchor": "middle" }, "?"),
       ...face(id, x, y, r),
-      named ? s("text", { x, y: y + r + 14, class: "dn", "text-anchor": "middle" }, short(personName(id))) : null,
+      named ? nameText(id, x, y + r + 14, stepNow) : null,
       badge(id, x + r * 0.75, y - r * 0.75, Math.max(8, r * 0.5)),
       // Someone a suggestion is about: a small amber "?" (tap them to answer it in their panel).
       !pick.on && suggested(id) ? s("g", { class: "sg-badge", transform: `translate(${x + r * 0.8},${y - r * 0.8})` }, s("circle", { r: 5.5 }), s("text", { y: 3.5, "text-anchor": "middle" }, "?")) : null);
@@ -353,7 +361,11 @@ export async function renderFamilyPage(view) {
         s("image", { "data-src": imgUrl(cover), x: x - r, y: y - r, width: 2 * r, height: 2 * r, preserveAspectRatio: "xMidYMid slice", "clip-path": `url(#${clip})`, onerror: (e) => e.target.remove() }),
         s("circle", { class: "ring", cx: x, cy: y, r })];
     };
-    const short = (n) => (n.length > 15 ? `${n.slice(0, 14)}…` : n);
+    // A name has to fit the column (about 6 px a letter): wrapped onto two lines when the whole of it doesn't.
+    const nameText = (id, x, y, step) => {
+      const ls = nameLines(personName(id), Math.floor((step - 4) / 6.2));
+      return s("text", { x, y, class: "dn", "text-anchor": "middle" }, ls.map((l, i) => s("tspan", { x, dy: i ? 12 : 0 }, l)));
+    };
 
     let bottom = 0, by = 0, bx = 360;
     if (o.trees.length) {

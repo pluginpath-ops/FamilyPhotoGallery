@@ -445,9 +445,10 @@ export function overview(ix, people, { year = () => null, name = (id) => String(
 // ---- the lines of a tree drawing, as straight segments ----
 // Everything in a tree is horizontal or vertical, so the lines are a list of segments { fam, kind, x1, y1, x2, y2 }
 // ('fam' says which couple or family a segment belongs to). Pure, so a test can check that two families never share a stretch of line.
-const LABEL = 36; // from a dot's centre to under its name
-const BAR0 = 40, BAR_STEP = 6; // first bar's depth under the parents, and the gap between stacked bars
-const ELBOW0 = 8, ELBOW_STEP = 6; // first partner elbow's height over a dot's top, and the gap between stacked ones
+/** The Map's tree sizes: a dot's radius, the column spacing (roomy for a tree whose people are all named, tight for a big one) and the row spacing. */
+export const TREE_SIZE = { R: 22, dx: 84, dxLarge: 62, dy: 112 };
+const BAR_STEP = 6; // the gap between stacked bars (the first is just under the dot's name)
+const ELBOW0 = 6, ELBOW_STEP = 6; // first partner elbow's height over a dot's top, and the gap between stacked ones
 
 /**
  * The segments for `treeDots` output `d`. Partners side by side get a plain line; a partner who isn't next to their person
@@ -456,7 +457,8 @@ const ELBOW0 = 8, ELBOW_STEP = 6; // first partner elbow's height over a dot's t
  * a level no other family in that gap shares or crosses, and from the bar a drop to each child.
  * Returns { segments, levels } (levels: the deepest bar level used, for the room it needs).
  */
-export function treeSegments(ix, d, { step = 104, R = 16 } = {}) {
+export function treeSegments(ix, d, { step = TREE_SIZE.dx, R = TREE_SIZE.R } = {}) {
+  const LABEL = R + 28, BAR0 = R + 31; // from a dot's centre to under its (up to two line) name; to the first bar
   const segments = [];
   const seg = (fam, kind, x1, y1, x2, y2) => segments.push({ fam, kind, x1, y1, x2, y2 });
   const near = step * 1.2;
@@ -536,7 +538,7 @@ export function segmentOverlaps(segments) {
 }
 
 /** Segments that run through a dot other than the ones they start or end in: [{ seg, id }]. */
-export function segmentsThroughDots(segments, dots, R = 16) {
+export function segmentsThroughDots(segments, dots, R = TREE_SIZE.R) {
   const out = [];
   for (const s of segments) {
     const x1 = Math.min(s.x1, s.x2), x2 = Math.max(s.x1, s.x2), y1 = Math.min(s.y1, s.y2), y2 = Math.max(s.y1, s.y2);
@@ -547,4 +549,41 @@ export function segmentsThroughDots(segments, dots, R = 16) {
     }
   }
   return out;
+}
+
+/**
+ * Soft bands behind each group of siblings (the children of one couple), for the shading experiment: [{ fam, x1, x2, y, tint }]
+ * with y the dots' row and tint 0..n-1, cycling along each row so neighbours differ. Spans are clipped to not overlap in a row.
+ */
+export function siblingBands(d, { R = TREE_SIZE.R, tints = 3 } = {}) {
+  const rows = new Map();
+  for (const f of d.families) {
+    const cs = f.children.map((c) => d.dots.get(c));
+    if (cs.length < 2) continue;
+    const y = cs[0].y;
+    if (!cs.every((c) => c.y === y)) continue;
+    if (!rows.has(y)) rows.set(y, []);
+    rows.get(y).push({ fam: `fam:${f.parents.join(",")}`, x1: Math.min(...cs.map((c) => c.x)) - R - 5, x2: Math.max(...cs.map((c) => c.x)) + R + 5, y });
+  }
+  const out = [];
+  for (const list of rows.values()) {
+    list.sort((a, b) => a.x1 - b.x1).forEach((b, i) => {
+      const prev = list[i - 1];
+      if (prev && b.x1 < prev.x2) { const mid = (b.x1 + prev.x2) / 2; prev.x2 = mid - 1; b.x1 = mid + 1; }
+    });
+    list.forEach((b, i) => out.push({ ...b, tint: i % tints }));
+  }
+  return out;
+}
+
+/** A name as one or two lines that fit `max` letters each: words kept together, the rest cut with … if even two lines aren't enough. */
+export function nameLines(name, max) {
+  const n = String(name || "").trim();
+  if (n.length <= max) return [n];
+  const cut = (w) => (w.length > max ? `${w.slice(0, max - 1)}…` : w);
+  const words = n.split(/\s+/);
+  let first = words[0], i = 1;
+  while (i < words.length && `${first} ${words[i]}`.length <= max) first += ` ${words[i++]}`;
+  const rest = words.slice(i).join(" ");
+  return [cut(first), ...(rest ? [cut(rest)] : [])];
 }

@@ -4,11 +4,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { indexLinks } from "../public/js/lib/family.js";
-import { treeDots, treeSegments, segmentOverlaps, segmentsThroughDots, overview } from "../public/js/lib/tree.js";
+import { treeDots, treeSegments, segmentOverlaps, segmentsThroughDots, TREE_SIZE, nameLines } from "../public/js/lib/tree.js";
 
-export const names = { 1: "Gram", 2: "Marieta", 3: "Leland", 4: "Eleanor", 5: "Pa", 6: "Ma", 7: "Cindy", 8: "Randy", 9: "Wes", 10: "Jill",
-  11: "Bill", 12: "Third", 13: "Gus", 14: "Josh", 15: "Ex", 16: "Sandy", 17: "Hil", 18: "Delbert", 19: "Kristen", 20: "Wife", 21: "Drew", 22: "Kid",
-  23: "Kathy", 24: "Son", 25: "Daughter", 26: "Son2", 27: "Mate", 28: "Mate2", 29: "Sarah", 30: "Richard", 31: "JoHanna", 32: "Sawyer", 33: "Liam", 34: "SonWife", 35: "DauHusb", 36: "Autumn", 37: "Auntie" };
+export const names = { 1: "Gram (Marieta)", 2: "Marieta", 3: "Leland", 4: "Eleanor", 5: "Pa", 6: "Ma", 7: "Cindy", 8: "Randy", 9: "Wes", 10: "Jill",
+  11: "Bill Nelson", 12: "Third", 13: "Gus", 14: "Josh", 15: "Ex", 16: "Sandy", 17: "Hil", 18: "Delbert", 19: "Kristen", 20: "Wife", 21: "Drew", 22: "Kid",
+  23: "Kathy", 24: "Son", 25: "Daughter", 26: "Son2", 27: "Mate", 28: "Mate2", 29: "Sarah", 30: "Richard", 31: "JoHanna Richard", 32: "Sawyer Richard", 33: "Liam", 34: "SonWife", 35: "DauHusb", 36: "Autumn", 37: "Auntie" };
 const P = (a, b, sub = "married") => ["partner", a, b, sub];
 const C = (a, b) => ["parent", a, b, "birth"];
 const edges = [
@@ -22,24 +22,29 @@ const rows = edges.map(([t, a, b, sub], i) => (t === "partner" ? [i + 1, "partne
 export const ix = indexLinks(rows);
 export const ids = Object.keys(names).map(Number).filter((n) => n !== 37);
 
-for (const dx of [104, 70]) {
+const { dy } = TREE_SIZE;
+for (const dx of [TREE_SIZE.dx, TREE_SIZE.dxLarge]) {
   test(`main tree lines (spacing ${dx}): families never share a line, nothing runs through a dot`, () => {
-    const d = treeDots(ix, ids, { dx, dy: 116 });
+    const d = treeDots(ix, ids, { dx, dy });
     const { segments } = treeSegments(ix, d, { step: dx });
     assert.ok(segments.length > 40);
     const over = segmentOverlaps(segments).map(([a, b]) => `${a.fam} & ${b.fam} at ${JSON.stringify(a)}`);
     assert.deepEqual(over, []);
+    for (const f of d.families) { // every bar leaves room above its children
+      const top = Math.min(...f.children.map((c) => d.dots.get(c).y)) - TREE_SIZE.R - 8;
+      assert.deepEqual(segments.filter((s) => s.fam === `fam:${f.parents.join(",")}` && s.y1 === s.y2 && s.y1 > top), [], `bar of ${f.parents.map((x) => names[x])} too low`);
+    }
     assert.deepEqual(segmentsThroughDots(segments, d.dots).map((h) => `${h.seg.fam} through ${names[h.id]}`), []);
   });
 }
 
 test("a person with two partners sits between them: both links are plain lines, each couple drops from its own middle", () => {
-  const d = treeDots(ix, ids, { dx: 104, dy: 116 });
+  const d = treeDots(ix, ids, { dx: TREE_SIZE.dx, dy });
   for (const [mid, a, b] of [[7, 11, 12], [8, 15, 16], [10, 27, 28]]) {
     const [m, l, r] = [mid, a, b].map((x) => d.dots.get(x));
     assert.ok(l.x < m.x && m.x < r.x && l.y === m.y && m.y === r.y, `${names[mid]} is between their partners`);
   }
-  const { segments } = treeSegments(ix, d, { step: 104 });
+  const { segments } = treeSegments(ix, d, { step: TREE_SIZE.dx });
   assert.ok(!segments.some((s) => s.fam.startsWith("link:") && s.x1 !== s.x2 && s.y1 !== s.y2), "only straight segments");
   const cindy = d.dots.get(7), bill = d.dots.get(11);
   const drop = segments.find((s) => s.fam === "fam:7,11" && s.x1 === s.x2 && s.y1 === bill.y);
@@ -48,8 +53,8 @@ test("a person with two partners sits between them: both links are plain lines, 
 
 test("a third partner is an elbow over the others, at its own height, not on the near links or any bar", () => {
   const more = indexLinks([...rows, [900, "partner", 7, 37, "married", null, null, null]]);
-  const d = treeDots(more, [...ids, 37], { dx: 104, dy: 116 });
-  const { segments } = treeSegments(more, d, { step: 104 });
+  const d = treeDots(more, [...ids, 37], { dx: TREE_SIZE.dx, dy });
+  const { segments } = treeSegments(more, d, { step: TREE_SIZE.dx });
   assert.ok(segments.some((s) => s.fam === "link:7-37" && s.y1 === s.y2 && s.y1 < d.dots.get(7).y - 16));
   assert.deepEqual(segmentOverlaps(segments), []);
 });
@@ -59,4 +64,11 @@ test("the checker finds shared stretches of line", () => {
   assert.equal(segmentOverlaps([a, b]).length, 1);
   assert.equal(segmentOverlaps([a, { ...b, x1: 10 }]).length, 0, "touching at a point is fine");
   assert.equal(segmentOverlaps([a, { ...b, fam: "a" }]).length, 0, "same family");
+});
+
+test("names wrap onto two lines to fit a column, and are cut only when even that isn't enough", () => {
+  assert.deepEqual(nameLines("Cindy", 9), ["Cindy"]);
+  assert.deepEqual(nameLines("JoHanna Richard", 9), ["JoHanna", "Richard"]);
+  assert.deepEqual(nameLines("Mary Ann Smith", 9), ["Mary Ann", "Smith"]);
+  assert.deepEqual(nameLines("Bartholomew Featherstonehaugh", 9), ["Bartholo…", "Feathers…"]);
 });
