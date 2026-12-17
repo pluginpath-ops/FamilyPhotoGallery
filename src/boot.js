@@ -10,7 +10,8 @@ import { adminWaiting } from "./nudge.js";
 import { answeredStatement } from "./questions.js";
 import { computePeople, peopleForViewers, viewerPeopleTag, PEOPLE_MS } from "./people.js";
 import { computeFacets, FACETS_MS, LIST_FORMAT } from "./photos.js";
-import { computeCollections, COLLECTIONS_MS } from "./collections.js";
+import { computeCollections, COLLECTIONS_MS, collectionsLimited, limitedCollectionsTag } from "./collections.js";
+import { isTrusted } from "./auth.js";
 
 const LISTS = [
   { name: "people", max: PEOPLE_MS, compute: computePeople },
@@ -61,6 +62,8 @@ export async function boot(env, device, url) {
     if (!row || Date.now() - row.at >= max) row = await computeCached(env, name, () => compute(env));
     // View-only visitors get the people list without face crops, so it has its own version tag.
     if (device.viewer && name === "people") return { name, tag: viewerPeopleTag(row.at), value: peopleForViewers(row.value) };
+    // Groups made from a branch of the family are for trusted browsers only (collectionsLimited), so everyone else has a version of their own.
+    if (name === "collections" && !isTrusted(device)) return { name, tag: limitedCollectionsTag(row.at), value: collectionsLimited(row.value) };
     return { name, tag: cacheTag(name, row.at), value: row.value };
   }));
   const have = Object.fromEntries(names.map((n) => [n, url.searchParams.get(n)]));

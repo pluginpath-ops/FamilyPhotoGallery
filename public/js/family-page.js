@@ -2,6 +2,7 @@
 // People → Family view (#/people/family?focus=<id>): one person's family around them. Layouts come from lib/tree.js; this file draws them as SVG, pans and
 // zooms, and shows the selected person beside the drawing.
 import { wantsPicture } from "./lib/avatars.js";
+import { canSeeTree, TREE_LOCKED } from "./lib/manage-tabs.js";
 import { state, loadPeople, loadFamily, loadCollections, api, imgUrl, personName } from "./api.js";
 import { h, clear, toast, icon } from "./ui.js";
 import { indexLinks, parentsOf, childrenOf, partnersOf, siblingsOf, lifeDate, lifeYear } from "./lib/family.js";
@@ -34,6 +35,7 @@ function s(tag, attrs = {}, ...children) {
  * Family view goes to whoever is picked (pick()), else the last person shown. set(name) marks the current one.
  */
 export function peopleViews(active, pick = () => state.familyLast) {
+  if (!canSeeTree(state.me)) return null; // Map and Family view are for trusted browsers (a lone "Pictures" button would do nothing)
   // Each has an icon, shown only where the bar is too narrow for the words (the Family view's phone toolbar).
   const a = (name, ic, label, href, title) => h("a.seg-btn", { href, title, "aria-label": label, "data-view": name, onclick: name === "family" ? (e) => { const id = pick(); e.currentTarget.href = id ? `#/people/family?focus=${id}` : "#/people/family"; } : null }, icon(ic), h("span.seg-t", label));
   const el = h("nav.seg.people-views", { "aria-label": "People views" },
@@ -60,8 +62,14 @@ const pickRule = () => ({ people: pick.people, branches: pick.branches, partners
 const BRANCH_WORDS = { descendants: "Descendants", ancestors: "Ancestors", siblings: "Brothers and sisters", tree: "Whole family" };
 const plural = (n, one, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 
+/** The short, friendly page a deep link to the Map or Family view lands on for a caller who may not see them. */
+export function renderTreeLocked(view) {
+  clear(view, h("div.page", h("h1", "Family map and tree"), h("p.muted", TREE_LOCKED), h("p", h("a.button", { href: "#/people" }, "Back to People"))));
+}
+
 export async function renderFamilyPage(view) {
   unmount?.();
+  if (!canSeeTree(state.me)) return renderTreeLocked(view); // also guarded by the router; the server refuses these callers too
   clear(view, h("div.page", h("p.muted", "Loading the family…")));
   try { await Promise.all([loadPeople(), loadFamily()]); } catch (e) { clear(view, h("div.page", h("p.error", e.message))); return; }
 

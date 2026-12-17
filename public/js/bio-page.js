@@ -8,6 +8,7 @@ import { markdownToolbar, pickPhotosDialog, when } from "./stories-page.js";
 import { filesSection } from "./files.js";
 import { viewersToggle } from "./viewers-toggle.js";
 import { editPerson } from "./people-page.js";
+import { canSeeTree } from "./lib/manage-tabs.js";
 
 const SAVE_DELAY = 10000; // ms after the last change, as for stories and photo details
 const aboutHref = (id) => `#/people/${id}/about`;
@@ -56,7 +57,7 @@ export async function renderAboutPage(root, id) {
         p.aliases ? h("p.muted.aka", `aka ${p.aliases}`) : null,
         p.life ? h("p.about-life", p.life) : null,
         has && edited(bio) ? h("p.muted.story-meta", edited(bio)) : null,
-        h("p.about-links", dotted(h("a", { href: `#/?person=${id}` }, `See ${p.name}'s photos`), h("a", { href: `#/people/family?focus=${id}` }, "See on Family Tree"))))),
+        h("p.about-links", dotted(h("a", { href: `#/?person=${id}` }, `See ${p.name}'s photos`), canSeeTree(state.me) ? h("a", { href: `#/people/family?focus=${id}` }, "See on Family Tree") : null)))),
     h("div.story-pills", bio.provisional ? h("span.status-chip.attention", "Waiting for the admin to review") : null),
     sharing,
     has ? renderMarkdown(bio.body) : h("p.muted", r.can_write ? `Nobody has written about ${p.name} yet. A few lines is a good start: where they lived, what they were like, what the family remembers.` : `Nobody has written about ${p.name} yet.`),

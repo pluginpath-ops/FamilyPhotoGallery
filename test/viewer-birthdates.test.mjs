@@ -28,7 +28,6 @@ async function site(view = "private") {
   return { env, raw, cookies };
 }
 const get = (s, who, path, headers = {}) => worker.fetch(new Request(`https://x${path}`, { headers: { cookie: `ph=${s.cookies[who]}`, ...headers } }), s.env, { waitUntil() {} });
-const family = async (s, who) => Object.fromEntries(JSON.parse(await (await get(s, who, "/api/family")).text()).people.map((p) => [p[0], p]));
 
 test("safeBorn: only a trusted caller sees a living person's full date", () => {
   const live = { born_text: FULL, born_from: FULL }, dead = { ...live, died_text: "2001" };
@@ -50,30 +49,20 @@ test("safeBorn: only a trusted caller sees a living person's full date", () => {
   assert.equal(trustLevel({ status: "trusted", can_upload: 1, warmup: 1 }), "trusted", "warm-up only adds upload rights");
 });
 
-test("/api/family: viewer, untrusted member and untrusted uploader get the year; trusted and admin get everything", async () => {
+// The family tree itself is trusted-only (test/tree-trusted.test.mjs); the Edit person dialog gets one person's dates from /life.
+const life = async (s, who, id, headers) => JSON.parse(await (await get(s, who, `/api/people/${id}/life`, headers)).text());
+
+test("/api/people/:id/life: viewer, untrusted member and untrusted uploader get the year; trusted and admin get everything", async () => {
   const s = await site("public");
   for (const who of ["viewer", "unt", "upl"]) {
-    const res = await get(s, who, "/api/family"), text = await res.text(), by = Object.fromEntries(JSON.parse(text).people.map((p) => [p[0], p]));
+    const res = await get(s, who, "/api/people/1/life"), text = await res.text();
     assert.ok(!leaks(text), `${who}: ${text}`);
-    assert.equal(by[1][1], "1962", who);
-    assert.equal(by[2][1], GONE, who);
-    assert.equal(by[3]?.[1] ?? null, null, who);
-    assert.match(res.headers.get("etag"), /family-(viewer|untrusted)/);
+    assert.equal(JSON.parse(text).born, "1962", who);
+    assert.equal((await life(s, who, 2)).born, GONE, who);
+    assert.equal((await life(s, who, 3)).born, null, who);
   }
   for (const who of ["tru", "adm"]) {
-    const by = await family(s, who);
-    assert.equal(by[1][1], FULL, who); assert.equal(by[3][1], "April 17", who);
-  }
-});
-
-test("a trusted copy cached first is never served to an untrusted caller, in either order", async () => {
-  for (const order of [["tru", "unt"], ["unt", "tru"]]) {
-    const s = await site();
-    for (const who of order) assert.equal((await family(s, who))[1][1], who === "unt" ? "1962" : FULL, `${order} ${who}`);
-    // a born/died edit clears the one cached row (edits.js); every copy follows
-    s.raw.prepare("UPDATE people SET died_text = '2020', died_from = '2020' WHERE id = 1").run();
-    s.raw.prepare("DELETE FROM cached WHERE key = 'family'").run();
-    assert.equal((await family(s, "unt"))[1][1], FULL, "once they have died the full date is shown");
+    assert.equal((await life(s, who, 1)).born, FULL, who); assert.equal((await life(s, who, 3)).born, "April 17", who);
   }
 });
 
@@ -81,16 +70,14 @@ test("an untrusted browser still sees its own provisional birth date, and the pe
   const s = await site();
   const edit = s.raw.prepare("INSERT INTO edits (entity, entity_id, field, old_value, new_value, device_id, author_name, status) VALUES ('person', ?, 'born', 'null', ?, ?, ?, ?)");
   edit.run(1, JSON.stringify(FULL), "unt", "Unt", "provisional");
-  const before = await get(s, "unt", "/api/family");
-  assert.equal((await family(s, "unt"))[1][1], FULL, "own edit shows back");
-  assert.equal((await family(s, "upl"))[1][1], "1962", "someone else's does not");
-  assert.notEqual(before.headers.get("etag"), (await get(s, "upl", "/api/family")).headers.get("etag"));
+  assert.equal((await life(s, "unt", 1)).born, FULL, "own edit shows back");
+  assert.equal((await life(s, "upl", 1)).born, "1962", "someone else's does not");
   // "this is me"
   s.raw.prepare("INSERT INTO device_syncs (id) VALUES ('g1')").run();
   s.raw.prepare("INSERT INTO device_sync_members (device_id, sync_id, via) VALUES ('upl', 'g1', 'first')").run();
   s.raw.prepare("INSERT INTO alert_prefs (sync_id, me_person_id) VALUES ('g1', 4)").run();
-  assert.equal((await family(s, "upl"))[4][1], "17 Apr 1962");
-  assert.equal((await family(s, "upl"))[1][1], "1962");
+  assert.equal((await life(s, "upl", 4)).born, "17 Apr 1962");
+  assert.equal((await life(s, "upl", 1)).born, "1962");
 });
 
 test("biography page: the life line follows the same rule", async () => {

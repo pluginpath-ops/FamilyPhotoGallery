@@ -10,6 +10,7 @@
 import { HttpError, json, body, placeholders, parseJson, forgetCachedJson, runBatches } from "./util.js";
 import { bumpRev, editStatus, checkRate } from "./edits.js";
 import { applyLinks, cleanLink } from "./family.js";
+import { requireTrusted } from "./auth.js";
 
 export const MAX_CIRCLE_SET = 60;
 const text = (v, max) => { const s = String(v ?? "").trim().replace(/\s+/g, " ").slice(0, max); return s || null; };
@@ -150,6 +151,7 @@ export const CIRCLE_ENTITIES = Object.keys(UPDATES);
  * same batch, so "Undo this save" takes back both. The group goes first: if it is refused, no link is touched.
  */
 export async function saveCircle(request, env, device) {
+  requireTrusted(device);
   const b = await body(request);
   const set = cleanCircleSet(b);
   const unfriend = (Array.isArray(b.unfriend) ? b.unfriend : []).slice(0, MAX_CIRCLE_SET).map((pair) => cleanLink({ kind: "friend", a: pair?.[0], b: pair?.[1], remove: true }));

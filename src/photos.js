@@ -1,5 +1,5 @@
 import { HttpError, json, rawJson, body, parseJson, placeholders, randomId, cleanMidSpec, cachedResponse, cachedRow, computeCached, forgetCachedJson } from "./util.js";
-import { requireUploader, requireAdmin, requireTrustedUploader, requireDevice, canView, uploadExif, midSpec } from "./auth.js";
+import { requireUploader, requireAdmin, requireTrustedUploader, requireTrusted, isTrusted, requireDevice, canView, uploadExif, midSpec } from "./auth.js";
 import { buildFtsQuery, applyPhotoEdits, ftsStatements, bumpRev, currentValue } from "./edits.js";
 import { buildHeader, pointRegion } from "./metadata.js";
 import { checkStripped, stripJpeg, swapsAxes } from "../public/js/lib/jpeg.js";
@@ -93,6 +93,7 @@ async function filters(env, device, sp) {
   // links, so a big branch isn't held to the 50 people above and people added later are included. Each branch and each
   // person= is one part: with pmode=any a photo needs someone from any part, otherwise someone from every part.
   const rule = ruleFromParams(sp);
+  if (hasBranches(rule) || rule.partners) requireTrusted(device); // a branch of the family is a relation: only trusted browsers may ask for one
   if (hasBranches(rule)) {
     const parts = rule.any ? [await peopleInRule(env, rule)] : await peopleClauses(env, rule);
     for (const set of parts) {
@@ -105,7 +106,8 @@ async function filters(env, device, sp) {
   // group=<id>: anyone in that people group.
   for (const g of sp.getAll("group")) {
     const ruled = await env.DB.prepare("SELECT 1 AS x FROM person_groups WHERE id = ? AND rule IS NOT NULL").bind(Number(g)).first();
-    if (ruled) { // a group with a rule: its hand-picked people and whatever the rule stands for now
+    if (ruled) { // a group with a rule: its hand-picked people and whatever the rule stands for now (a relation, so trusted browsers only)
+      requireTrusted(device);
       where.push("p.id IN (SELECT photo_id FROM photo_people WHERE person_id IN (SELECT value FROM json_each(?)))");
       binds.push(JSON.stringify([...(await peopleInGroup(env, Number(g)))]));
       continue;
