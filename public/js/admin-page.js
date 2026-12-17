@@ -333,8 +333,20 @@ async function edits(body) {
         try { await untilDone("/api/admin/family/import/undo", { batch: e.batch }); toast("Undone"); edits(body); } catch (err) { toast(err.message, { error: true }); }
       } }, live === all.length ? "Undo this save" : `Undo the other ${live}`) : null);
   };
+  // Accept everything provisional in view, browser by browser (the same accept as Browsers & devices: a browser's whole backlog, not just the 100 shown).
+  const waiting = list.filter((e) => e.status === "provisional" && e.device_id);
+  const waitingDevices = [...new Set(waiting.map((e) => e.device_id))];
+  const acceptAll = waiting.length ? h("p", h("button.primary", { type: "button", onclick: async () => {
+    const n = waiting.length;
+    if (!(await confirmDialog("Accept all?", `Accept ${n} provisional edit${n === 1 ? "" : "s"} shown here${waitingDevices.length > 1 ? `, from ${waitingDevices.length} browsers` : ""}? Every provisional edit those browsers have waiting is accepted, including any older than this list shows. They stay untrusted.`, "Accept all"))) return;
+    try {
+      for (const id of waitingDevices) await untilDone(`/api/admin/devices/${id}`, { action: "accept" }, (r) => r.remaining && toast(`Working… ${r.remaining} left`));
+      toast("Accepted"); fetchWaiting(); edits(body);
+    } catch (err) { toast(err.message, { error: true }); }
+  } }, `Accept all ${waiting.length} provisional`)) : null;
   clear(body,
     qs ? h("p", params.get("person") ? `Showing ${list[0]?.author_name || list[0]?.device_name || "one person"}'s edits, from all their browsers. ` : "Showing one browser's edits. ", h("a", { href: "#/admin/edits" }, "Show everyone")) : null,
+    acceptAll,
     list.length ? h("ul.edit-log", list.flatMap((e, i) => [saveHead(e, i), h(`li.${e.status}${savedTogether(e) ? ".in-save" : ""}`,
       e.thumb_key ? h("a", { href: `#/?photo=${e.photo_id}` }, h("img", { src: `/img/${e.thumb_key}`, alt: "", loading: "lazy" })) : h("span.ph", "👤"),
       h("div",
