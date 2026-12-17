@@ -12,11 +12,50 @@ import { recomputeFiles, recomputeFileLinks, FILE_ENTITIES, settlePending } from
 import { revokeDeviceShares } from "./shares.js";
 import { undoReplace } from "./photos.js";
 import { unmergePeople } from "./people.js";
+import { SNOOZED_SQL } from "./nudge.js";
 import { LIMITS } from "./access.js";
 import { colorSetting, defaultAction } from "./webapp.js";
 import { ROLE_DEFAULTS } from "../public/js/lib/colors.js";
 
 const CHUNK = 25;
+
+const SNOOZE_DAYS = 7;
+export const IDLE_HOURS = 24;
+const idleHours = (v) => Math.min(24 * 365, Math.max(1, Math.floor(Number(v)) || IDLE_HOURS));
+
+/**
+ * SQL: a browser that is only a visit. No name, no edits of any kind, nothing uploaded, no view-only links or share codes, not in a "together" group,
+ * not asking to be linked to a person, not an admin, not one the admin stopped uploads for, not hidden already, and not seen for `hours`.
+ * Anything that points at the device id keeps it out. `d` is the devices alias; binds: hours, then the asker's own device id.
+ */
+const IDLE_SQL = `(d.hidden_at IS NULL AND d.is_admin = 0 AND d.status IN ('trusted', 'untrusted') AND d.can_upload != ${UPLOADS_STOPPED}
+  AND TRIM(COALESCE(d.name, '')) = '' AND d.last_seen < datetime('now', '-' || ? || ' hours') AND d.id != ?
+  AND NOT EXISTS (SELECT 1 FROM edits e WHERE e.device_id = d.id)
+  AND NOT EXISTS (SELECT 1 FROM photos p WHERE p.uploaded_by = d.id)
+  AND NOT EXISTS (SELECT 1 FROM share_links l WHERE l.device_id = d.id)
+  AND NOT EXISTS (SELECT 1 FROM share_codes c WHERE c.device_id = d.id)
+  AND NOT EXISTS (SELECT 1 FROM share_claims c WHERE c.device_id = d.id)
+  AND NOT EXISTS (SELECT 1 FROM alert_me_requests r WHERE r.device_id = d.id)
+  AND NOT EXISTS (SELECT 1 FROM device_sync_members m WHERE m.device_id = d.id))`;
+
+/** GET /api/admin/devices/idle?hours= — how many browsers "Remove idle browsers" would hide, and a sample. */
+export async function idleDevices(env, device, url) {
+  requireAdmin(device);
+  const hours = idleHours(url.searchParams.get("hours"));
+  const [n, sample] = await env.DB.batch([
+    env.DB.prepare(`SELECT COUNT(*) AS n FROM devices d WHERE ${IDLE_SQL}`).bind(hours, device.id),
+    env.DB.prepare(`SELECT d.id, d.ua, d.status, d.last_seen FROM devices d WHERE ${IDLE_SQL} ORDER BY d.last_seen DESC LIMIT 8`).bind(hours, device.id),
+  ]);
+  return json({ hours, count: n.results[0].n, sample: sample.results });
+}
+
+/** POST /api/admin/devices/remove-idle { hours } — hides exactly the idle browsers (see IDLE_SQL). Rows are kept: other tables point at device ids. */
+export async function removeIdleDevices(request, env, device) {
+  requireAdmin(device);
+  const hours = idleHours((await body(request)).hours);
+  const r = await env.DB.prepare(`UPDATE devices SET hidden_at = datetime('now') WHERE id IN (SELECT d.id FROM devices d WHERE ${IDLE_SQL})`).bind(hours, device.id).run();
+  return json({ removed: r.meta?.changes ?? 0 });
+}
 
 export async function listDevices(env, device) {
   requireAdmin(device);
@@ -25,16 +64,22 @@ export async function listDevices(env, device) {
       (SELECT COUNT(*) FROM edits e WHERE e.device_id = d.id) AS edits,
       (SELECT COUNT(*) FROM edits e WHERE e.device_id = d.id AND e.status = 'provisional') AS provisional,
       (SELECT COUNT(*) FROM edits e WHERE e.device_id = d.id AND e.status = 'reverted') AS reverted,
-      (SELECT COUNT(*) FROM photos p WHERE p.uploaded_by = d.id) AS uploads
+      (SELECT COUNT(*) FROM photos p WHERE p.uploaded_by = d.id) AS uploads,
+      CASE WHEN ${SNOOZED_SQL} THEN d.snoozed_until END AS snoozed_until,
+      (SELECT value FROM settings WHERE key = 'trust_mode') AS trust_mode,
+      CASE WHEN ${IDLE_SQL} THEN 1 ELSE 0 END AS idle
     FROM devices d LEFT JOIN device_sync_members m ON m.device_id = d.id LEFT JOIN device_syncs s ON s.id = m.sync_id
-    WHERE d.status NOT IN ('requested', 'denied') ORDER BY d.last_seen DESC`).all();
+    WHERE d.status NOT IN ('requested', 'denied') AND (d.hidden_at IS NULL OR d.last_seen > d.hidden_at) ORDER BY d.last_seen DESC`).bind(IDLE_HOURS, device.id).all();
   // What each browser can do now, as the server decides it (see loadDevice): "Stop uploads" wins; otherwise a browser may upload when allowed,
   // when the site lets everyone signed in, or when warm-up is on and it is trusted.
   const [mode, warm] = await Promise.all([uploadMode(env), warmup(env)]);
   const devices = results.map((d) => {
     const stopped = d.can_upload === UPLOADS_STOPPED;
     const can = !stopped && !!(d.can_upload || d.is_admin || mode === "everyone" || (warm === "on" && d.status === "trusted"));
-    return { ...d, can_upload: can ? 1 : 0, uploads_stopped: stopped ? 1 : 0 };
+    // Counted in the badge (nudge.js): untrusted in manual mode, or edits waiting for review. Only those can be snoozed.
+    const waiting = (d.status === "untrusted" && d.trust_mode === "manual") || d.provisional > 0;
+    const { trust_mode, ...rest } = d;
+    return { ...rest, can_upload: can ? 1 : 0, uploads_stopped: stopped ? 1 : 0, waiting: waiting ? 1 : 0 };
   });
   return json({ devices, me: device.id });
 }
@@ -120,6 +165,8 @@ export async function deviceAction(request, env, device, id) {
   const target = await env.DB.prepare("SELECT * FROM devices WHERE id = ?").bind(id).first();
   if (!target) throw new HttpError(404, "No such device");
   if (id === device.id && ["block", "untrust", "remove_admin"].includes(action)) throw new HttpError(400, "You can't do that to your own browser");
+  // Deciding about a browser ends its "Not now".
+  if (["trust", "accept", "untrust", "revert", "block", "unsnooze"].includes(action)) await env.DB.prepare("UPDATE devices SET snoozed_until = NULL, snoozed_prov = 0 WHERE id = ?").bind(id).run();
   const set = (sql, ...b) => env.DB.prepare(`UPDATE devices SET ${sql} WHERE id = ?`).bind(...b, id).run();
   switch (action) {
     case "trust":
@@ -131,6 +178,16 @@ export async function deviceAction(request, env, device, id) {
     case "unblock": await set("status = 'untrusted'"); break;
     case "allow_upload": await set("can_upload = 1"); break;
     case "deny_upload": await set("can_upload = ?", UPLOADS_STOPPED); break;
+    case "snooze":
+      await env.DB.prepare(`UPDATE devices SET snoozed_until = datetime('now', '+${SNOOZE_DAYS} days'), snoozed_prov = (SELECT COUNT(*) FROM edits e WHERE e.device_id = devices.id AND e.status = 'provisional') WHERE id = ?`).bind(id).run();
+      break;
+    case "unsnooze": break;
+    case "remove": {
+      // Only a browser that is idle (IDLE_SQL, at the default age), never the asker's own.
+      const r = await env.DB.prepare(`UPDATE devices SET hidden_at = datetime('now') WHERE id IN (SELECT d.id FROM devices d WHERE d.id = ? AND ${IDLE_SQL})`).bind(id, IDLE_HOURS, device.id).run();
+      if (!(r.meta?.changes)) throw new HttpError(400, "That browser isn't idle: it has a name, edits, uploads, links, or was seen recently");
+      break;
+    }
     case "make_admin": await set("is_admin = 1, can_upload = 1, status = 'trusted'"); break;
     case "remove_admin": await set("is_admin = 0"); break;
     case "revert": return json(await processDeviceEdits(env, id, "revert"));

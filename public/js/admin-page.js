@@ -3,7 +3,7 @@
 // Sharing, Alerts & email, Appearance). What anyone who can upload may do (duplicates, copy requests, phone-size copies,
 // face re-check, export) is on the Manage page instead (manage-page.js). Addresses: lib/admin-tabs.js.
 import { api, state, thumbUrl, untilDone } from "./api.js";
-import { h, clear, toast, confirmDialog, timeAgo, fmtBytes, icon } from "./ui.js";
+import { h, clear, toast, confirmDialog, dialog, timeAgo, fmtBytes, icon } from "./ui.js";
 import { renderFilesPage, trashFiles } from "./files.js";
 import { pickName } from "./devices-page.js";
 import { renderFamilyAdmin } from "./family-import.js";
@@ -54,7 +54,10 @@ export function elevateForm() {
   }, h("p", "Enter the admin password to make this browser an admin."), pw, h("button.primary", "Continue"));
 }
 async function devicesPage(body) {
-  const { devices, me } = await api("/api/admin/devices");
+  const { devices: all, me } = await api("/api/admin/devices");
+  // Idle browsers (no name, no edits, seen over a day ago; see IDLE_SQL in src/admin.js) are hidden unless asked for.
+  const idleCount = all.filter((d) => d.idle).length;
+  const devices = showIdle ? all : all.filter((d) => !d.idle);
   const act = async (d, action, confirmText) => {
     if (confirmText && !(await confirmDialog("Are you sure?", confirmText, "Yes", true))) return;
     try {
@@ -65,6 +68,7 @@ async function devicesPage(body) {
       if (r?.stuck?.length) toast(`Done, except the better ${r.stuck.length === 1 ? "copy" : "copies"} on ${r.stuck.map((id) => `#${id}`).join(", ")} (replaced again since, so they stay as they are)`, { error: true, ms: 10000 });
       else toast("Done");
       devices_();
+      fetchWaiting(); // the badge follows (deciding ends a "Not now")
     } catch (e) { toast(e.message, { error: true }); }
   };
   const devices_ = () => devicesPage(body).catch((e) => clear(body, h("p.error", e.message)));
@@ -107,6 +111,7 @@ async function devicesPage(body) {
   } }) : null;
   const chips = (d) => [d.id === me ? h("span.tag", "this browser") : null, d.is_admin ? h("span.tag", "admin") : null,
     d.uploads_stopped ? h("span.tag", { title: "The admin stopped uploads from this browser" }, "uploads stopped") : d.can_upload && !d.is_admin ? h("span.tag", "uploader") : null,
+    d.snoozed_until ? h("span.tag", { title: "Not counted in the badge until then, or until it makes more edits" }, `snoozed until ${new Date(d.snoozed_until.replace(" ", "T") + "Z").toLocaleDateString(undefined, { month: "short", day: "numeric" })}`) : null,
     d.sync_id ? h("span.tag.sync", { title: d.sync_forced ? "Put together by the admin; they can leave" : "Together with the same letter (a code, or the admin)" }, `together ${letters.get(d.sync_id)}${d.sync_forced ? " · by admin" : ""}`) : null].filter(Boolean);
   // In the table: "4 (1 provisional) · 2 uploads". The count opens this browser's edits in the Edit log.
   const editsText = (d) => [h("a", { href: `#/admin/edits?device=${d.id}` }, `${d.edits}`),
@@ -128,6 +133,9 @@ async function devicesPage(body) {
     d.status === "blocked" ? ["Unblock", () => act(d, "unblock")] : null,
     !d.is_admin ? [d.can_upload ? "Stop uploads" : "Allow uploads", () => act(d, d.can_upload ? "deny_upload" : "allow_upload")] : null,
     d.sync_id ? ["Separate", () => separate(d)] : null,
+    d.waiting && !d.snoozed_until ? ["Not now", async () => { await act(d, "snooze"); fetchWaiting(); }] : null,
+    d.snoozed_until ? ["Stop snoozing", async () => { await act(d, "unsnooze"); fetchWaiting(); }] : null,
+    d.idle ? ["Remove", () => act(d, "remove", `Remove ${shortUa(d.ua) || "this browser"}, seen ${timeAgo(d.last_seen)}? It has no name and no edits. If it comes back it signs in as a new one.`), true] : null,
   ].filter(Boolean);
   const actionButton = ([label, run, danger]) => h(`button${danger ? ".danger" : ""}`, { type: "button", onclick: run }, label);
   // Up to two buttons in a row; more than two, the first stays and the rest go behind "⋯" (so a table row stays one line).
@@ -163,7 +171,30 @@ async function devicesPage(body) {
     h("p.muted", state.me.trust_mode === "manual"
       ? "Manual trust: new browsers' edits are provisional until you trust them."
       : "Every browser that signs in is trusted, so its edits count straight away. Untrust a browser to make its future edits provisional, or revert everything it did."),
-    bar, list);
+    bar, idleLine(idleCount, devices_), list);
+}
+let showIdle = false;
+/** "N idle browsers hidden. Show them" (or "Hide them"), and the admin's "Remove idle browsers…". */
+function idleLine(n, again) {
+  if (!n && !showIdle) return null;
+  const toggle = h("button.link", { type: "button", onclick: () => { showIdle = !showIdle; again(); } }, showIdle ? "Hide them" : "Show them");
+  const remove = h("button.link", { type: "button", onclick: removeIdle }, "Remove idle browsers…");
+  return h("p.muted.idle-line", showIdle ? `Showing ${n} idle browser${n === 1 ? "" : "s"}. ` : `${n} idle browser${n === 1 ? "" : "s"} hidden. `, toggle, " · ", remove);
+  async function removeIdle() {
+    try {
+      const { count, sample, hours } = await api("/api/admin/devices/idle");
+      if (!count) return toast("No idle browsers");
+      const list = h("ul", sample.map((d) => h("li", `${shortUa(d.ua) || "Unknown browser"}, seen ${timeAgo(d.last_seen)}`)));
+      const ok = await dialog(`Remove ${count} idle browser${count === 1 ? "" : "s"}?`, h("div",
+        h("p", `No name, no edits, no uploads, no links, and not seen for ${hours} hours. A browser that comes back signs in again as a new one.`),
+        list, count > sample.length ? h("p.muted", `…and ${count - sample.length} more like them`) : null),
+        [{ label: "Cancel", value: false }, { label: "Remove", value: true, primary: true }]);
+      if (!ok) return;
+      const r = await api("/api/admin/devices/remove-idle", { method: "POST", body: { hours } });
+      toast(`Removed ${r.removed}`);
+      again();
+    } catch (e) { toast(e.message, { error: true }); }
+  }
 }
 // The browsers list is a table beside the sidebar and cards on a phone; turning the phone redraws it (ticks are kept).
 let redrawDevices = null;
