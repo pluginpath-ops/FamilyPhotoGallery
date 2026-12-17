@@ -26,7 +26,7 @@ export async function renderStoriesPage(root) {
   const list = h("div.story-list", h("p.muted", "Loading…"));
   const search = h("input", { type: "search", placeholder: "Search stories", "aria-label": "Search stories", autocomplete: "off" });
   const newBtn = h("a.button.primary", { href: "#/story/new", hidden: true }, icon("edit"), "Write a story");
-  clear(root, h("div.page", h("div.page-head", h("h1", "Library"), newBtn), libraryTabs("stories"), h("label.field.story-search", h("span.sr-only", "Search stories"), search), list));
+  clear(root, h("div.page.wide", h("div.page-head", h("h1", "Library"), newBtn), libraryTabs("stories"), h("label.field.story-search", h("span.sr-only", "Search stories"), search), list));
   let timer = 0, seq = 0;
   const load = async () => {
     const mine = ++seq;

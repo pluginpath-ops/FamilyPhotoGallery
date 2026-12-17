@@ -67,6 +67,8 @@ The usual causes (all met so far):
 - **A box that draws itself.** A callout or card has a border or fill, so its *box* (its margin edge) is what must line up with its neighbours, not the text inside it. Padding inside the box is fine.
 - **Negative margins** (`margin: 0 -0.625rem`) to make a highlight bleed past the padding. Fine for a highlight; not for a block that holds content.
 
+**Screens that share a tab share one page width.** Albums and Stories (the Library tab) are both `.page.wide`; if one were narrower, the content would jump sideways when you switched. A story's reading and editing pages are their own narrow screens. `test/page-width.test.mjs` lists the groups: add a screen to its group when it joins a tab.
+
 **What checks it.** `npm run check` runs `scripts/check-edges.mjs` over `public/app.css`: blocks that sit one above the other on a screen (`EDGE_GROUPS`) must have the same left and right inset on desktop and on a phone, and page blocks (`FLUSH`) must not set their own. It reads the CSS only, so it can't see computed layout (a flex or grid parent, a transform, content wider than the screen); a browser-based test of the screens is not possible in CI here (no browser or DOM library is installed). So the check is a net, and the line in `docs/PRE-DEPLOY-CHECKLIST.md` ("left and right edges of every block on the page line up, checked at 312 px and on desktop") is the real test. **When you add a screen, add its blocks to `EDGE_GROUPS`.**
 
 ## Icons and emoji
