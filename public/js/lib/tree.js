@@ -207,6 +207,10 @@ export function treeName(group, name, root) {
   return best && best[1] >= 2 ? `${best[0]} family` : `${name(root)}'s family`;
 }
 
+/** A person and their partners left to right: with two or more, the person goes between the first and the rest, so each of
+ * the first two couples is side by side (a plain line, a drop from its middle) and no link has to arc over another person. */
+export const arrange = (x, prt) => (prt.length >= 2 ? [prt[0], x, ...prt.slice(1)] : [x, ...prt]);
+
 /**
  * Dots for one tree, a row per generation: each person under their parents, partners side by side.
  * Returns { dots: Map id -> { x, y, gen }, lines: [{ a, b, kind: 'blood'|'partner' }], root }.
@@ -249,21 +253,23 @@ export function treeDots(ix, group, { year = () => null, photos = () => 0, dx = 
     const order = row.slice().sort((a, b) => (anchored(a) ? 0 : 1) - (anchored(b) ? 0 : 1) || target(a) - target(b) || (seq.get(a) ?? 1e9) - (seq.get(b) ?? 1e9));
     for (const x of order) {
       if (taken.has(x)) continue;
-      const members = [x, ...partnersInOrder(ix, x, year).map((p) => p.id).filter((p) => inRow.has(p) && !taken.has(p) && !anchored(p))];
+      const others = partnersInOrder(ix, x, year).map((p) => p.id).filter((p) => inRow.has(p) && !taken.has(p) && !anchored(p));
+      const members = arrange(x, others);
       members.forEach((m) => taken.add(m));
-      blocks.push({ members, t: target(x), s: seq.get(x) ?? 1e9 });
+      blocks.push({ members, lead: x, t: target(x), s: seq.get(x) ?? 1e9 });
     }
     blocks.sort((a, b) => a.t - b.t || a.s - b.s);
     let next = -Infinity;
     const pos = [];
     for (const b of blocks) {
       const start = Math.max(b.t - ((b.members.length - 1) * dx) / 2, next);
+      b.start = start;
       b.members.forEach((m, i) => pos.push([m, start + i * dx]));
       next = start + b.members.length * dx;
     }
     // Centre the row on where it wanted to be.
     const want = blocks.reduce((n, b) => n + b.t, 0) / blocks.length;
-    const got = blocks.reduce((n, b) => n + pos.find(([m]) => m === b.members[0])[1], 0) / blocks.length;
+    const got = blocks.reduce((n, b) => n + b.start + (b.members.length - 1) * dx / 2, 0) / blocks.length;
     for (const [m, x] of pos) X.set(m, x + (recentre ? want - got : 0));
   };
   const rootRow = gen.get(root) ?? 0;
@@ -276,17 +282,19 @@ export function treeDots(ix, group, { year = () => null, photos = () => 0, dx = 
     const prt = partnersInOrder(ix, x, year).map((p) => p.id).filter((p) => inGroup.has(p) && !claimed.has(p) && p !== x);
     const members = [x, ...prt];
     members.forEach((m) => claimed.add(m));
-    const pos = new Map(members.map((m, i) => [m, i * dx]));
+    const slot = arrange(x, prt);
+    const pos = new Map(members.map((m) => [m, slot.indexOf(m) * dx]));
     const left = new Map(), right = new Map();
     const ext = (g, lo, hi) => { left.set(g, Math.min(left.get(g) ?? Infinity, lo)); right.set(g, Math.max(right.get(g) ?? -Infinity, hi)); };
     members.forEach((m) => ext(gen.get(m) ?? 0, pos.get(m), pos.get(m)));
-    // Families in order: x's children with nobody else here, then each partner's with x, then that partner's own.
-    const fams = [{ drop: 0, kids: childrenOf(ix, x).filter((c) => !parentsOf(ix, c).some((p) => p !== x && members.includes(p))) }];
-    for (const p of prt) {
-      // Side by side, the line drops between the two; a later partner's (drawn with an arc) from the partner.
-      fams.push({ drop: p === prt[0] ? pos.get(p) / 2 : pos.get(p), kids: childrenOf(ix, x).filter((c) => parentsOf(ix, c).includes(p)) });
-      fams.push({ drop: pos.get(p), kids: childrenOf(ix, p).filter((c) => !parentsOf(ix, c).includes(x)) });
-    }
+    // Families, left to right as the people are: a partner left of x first, then x's own, then the later partners'.
+    // Side by side, the line drops between the two; a later partner's (an elbow over the ones between) from the partner.
+    const joint = (p) => ({ drop: Math.abs(pos.get(p) - pos.get(x)) === dx ? (pos.get(p) + pos.get(x)) / 2 : pos.get(p), kids: childrenOf(ix, x).filter((c) => parentsOf(ix, c).includes(p)) });
+    const own = (p) => ({ drop: pos.get(p), kids: childrenOf(ix, p).filter((c) => !parentsOf(ix, c).includes(x)) });
+    const fams = [];
+    if (prt.length >= 2) fams.push(own(prt[0]), joint(prt[0]));
+    fams.push({ drop: pos.get(x), kids: childrenOf(ix, x).filter((c) => !parentsOf(ix, c).some((p) => p !== x && members.includes(p))) });
+    for (const p of prt.slice(prt.length >= 2 ? 1 : 0)) fams.push(joint(p), own(p));
     const subs = [], drops = [];
     for (const f of fams) {
       const kids = f.kids.filter((c) => inGroup.has(c) && !claimed.has(c)).sort(byYear(year));
@@ -418,4 +426,111 @@ export function overview(ix, people, { year = () => null, name = (id) => String(
     return { trees: keep, pool, circles: bubbles };
   }
   return { trees: list, pool, circles: bubbles };
+}
+
+// ---- the lines of a tree drawing, as straight segments ----
+// Everything in a tree is horizontal or vertical, so the lines are a list of segments { fam, kind, x1, y1, x2, y2 }
+// ('fam' says which couple or family a segment belongs to). Pure, so a test can check that two families never share a stretch of line.
+const LABEL = 36; // from a dot's centre to under its name
+const BAR0 = 40, BAR_STEP = 6; // first bar's depth under the parents, and the gap between stacked bars
+const ELBOW0 = 8, ELBOW_STEP = 6; // first partner elbow's height over a dot's top, and the gap between stacked ones
+
+/**
+ * The segments for `treeDots` output `d`. Partners side by side get a plain line; a partner who isn't next to their person
+ * (a third partner, a co-parent) gets an elbow over the dots between, entering the dot slightly off-centre, each at its own
+ * height. Each family drops from its couple's line (or from under the parent nearest the children) to a bar of its own, at
+ * a level no other family in that gap shares or crosses, and from the bar a drop to each child.
+ * Returns { segments, levels } (levels: the deepest bar level used, for the room it needs).
+ */
+export function treeSegments(ix, d, { step = 104, R = 16 } = {}) {
+  const segments = [];
+  const seg = (fam, kind, x1, y1, x2, y2) => segments.push({ fam, kind, x1, y1, x2, y2 });
+  const near = step * 1.2;
+  const links = d.lines.map((l) => ({ a: l.a, b: l.b, kind: l.kind }));
+  for (const f of d.families) {
+    if (f.parents.length !== 2 || partnersOf(ix, f.parents[0]).includes(f.parents[1])) continue;
+    const [p, q] = f.parents.map((x) => d.dots.get(x));
+    if (p.y === q.y) links.push({ a: f.parents[0], b: f.parents[1], kind: "coparent" });
+  }
+  // Partner links: plain when side by side, else an elbow (inner ones lower, so outer legs never cross inner lines).
+  const elbows = [];
+  for (const l of links) {
+    const A = d.dots.get(l.a), B = d.dots.get(l.b), fam = `link:${Math.min(l.a, l.b)}-${Math.max(l.a, l.b)}`;
+    const [L, Rt] = A.x <= B.x ? [A, B] : [B, A];
+    if (L.y === Rt.y && Rt.x - L.x <= near) seg(fam, l.kind, L.x + R, L.y, Rt.x - R, Rt.y);
+    else elbows.push({ fam, kind: l.kind, L, R: Rt, top: Math.min(L.y, Rt.y) });
+  }
+  const placedElbows = [];
+  for (const e of elbows.sort((a, b) => (a.R.x - a.L.x) - (b.R.x - b.L.x))) {
+    let k = 0;
+    while (placedElbows.some((o) => o.top === e.top && o.k === k && o.L.x - 6 < e.R.x && e.L.x - 6 < o.R.x)) k++;
+    e.k = k;
+    placedElbows.push(e);
+    const off = Math.min(12, 5 + 3 * k), h = e.top - R - ELBOW0 - k * ELBOW_STEP;
+    const lx = e.L.x + off, rx = e.R.x - off;
+    seg(e.fam, e.kind, lx, e.L.y - 10, lx, h);
+    seg(e.fam, e.kind, lx, h, rx, h);
+    seg(e.fam, e.kind, rx, h, rx, e.R.y - 10);
+  }
+  // Families.
+  let levels = 0;
+  const fams = d.families.map((f) => {
+    const ps = f.parents.map((p) => d.dots.get(p)), cs = f.children.map((c) => d.dots.get(c));
+    const cx = cs.reduce((n, c) => n + c.x, 0) / cs.length;
+    const ay = Math.max(...ps.map((p) => p.y)), cy = Math.min(...cs.map((c) => c.y));
+    const side = ps.length === 2 && ps[0].y === ps[1].y && Math.abs(ps[0].x - ps[1].x) <= near;
+    const low = ps.filter((p) => p.y === ay).sort((a, b) => Math.abs(a.x - cx) - Math.abs(b.x - cx))[0];
+    const ax = side ? (ps[0].x + ps[1].x) / 2 : low.x;
+    const sy = side ? ay : ay + LABEL; // from the line between a couple, else from under the parent's name
+    const xs = cs.map((c) => c.x);
+    return { fam: `fam:${f.parents.join(",")}`, ax, ay, sy, cy, cs, kids: xs, lo: Math.min(ax, ...xs), hi: Math.max(ax, ...xs) };
+  }).sort((a, b) => a.ay - b.ay || a.lo - b.lo);
+  const crosses = (u, l) => (l.ax > u.lo + 1 && l.ax < u.hi - 1 && u.lo < u.hi) || (l.lo < l.hi && u.kids.some((x) => x > l.lo + 1 && x < l.hi - 1));
+  const gaps = new Map();
+  for (const f of fams) {
+    const done = gaps.get(f.ay) || [];
+    const room = Math.max(0, Math.floor((f.cy - R - 12 - ELBOW0 - 2 * ELBOW_STEP - (f.ay + BAR0)) / BAR_STEP));
+    const clear = (lv, strict) => done.every((o) => (o.lv === lv ? !(o.f.lo - 6 < f.hi && f.lo - 6 < o.f.hi) : !strict || !(o.lv < lv ? crosses(o.f, f) : crosses(f, o.f))));
+    let lv = 0;
+    while (!clear(lv, true) && lv < 12) lv++;
+    if (lv >= 12) for (lv = 0; !clear(lv, false); lv++);
+    done.push({ f, lv });
+    gaps.set(f.ay, done);
+    levels = Math.max(levels, lv + 1);
+    const by = f.ay + BAR0 + lv * BAR_STEP;
+    if (lv >= room && room > 0) f.tight = true;
+    seg(f.fam, "blood", f.ax, f.sy, f.ax, by);
+    if (f.lo < f.hi) seg(f.fam, "blood", f.lo, by, f.hi, by);
+    for (const c of f.cs) seg(f.fam, "blood", c.x, by, c.x, c.y - R);
+  }
+  return { segments, levels };
+}
+
+/** Pairs of segments from different families (or links) that lie on the same line and share a stretch of it. */
+export function segmentOverlaps(segments) {
+  const out = [];
+  const norm = (s) => ({ ...s, x1: Math.min(s.x1, s.x2), x2: Math.max(s.x1, s.x2), y1: Math.min(s.y1, s.y2), y2: Math.max(s.y1, s.y2) });
+  const n = segments.map(norm);
+  for (let i = 0; i < n.length; i++) for (let j = i + 1; j < n.length; j++) {
+    const a = n[i], b = n[j];
+    if (a.fam === b.fam) continue;
+    const horiz = a.y1 === a.y2 && b.y1 === b.y2 && Math.abs(a.y1 - b.y1) < 0.5 && Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1) > 0.5;
+    const vert = a.x1 === a.x2 && b.x1 === b.x2 && Math.abs(a.x1 - b.x1) < 0.5 && Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1) > 0.5;
+    if (horiz || vert) out.push([segments[i], segments[j]]);
+  }
+  return out;
+}
+
+/** Segments that run through a dot other than the ones they start or end in: [{ seg, id }]. */
+export function segmentsThroughDots(segments, dots, R = 16) {
+  const out = [];
+  for (const s of segments) {
+    const x1 = Math.min(s.x1, s.x2), x2 = Math.max(s.x1, s.x2), y1 = Math.min(s.y1, s.y2), y2 = Math.max(s.y1, s.y2);
+    for (const [id, p] of dots) {
+      const inside = (x, y) => (x - p.x) ** 2 + (y - p.y) ** 2 <= R * R + 1;
+      if (inside(s.x1, s.y1) || inside(s.x2, s.y2)) continue;
+      if (x2 > p.x - R + 3 && x1 < p.x + R - 3 && y2 > p.y - R + 3 && y1 < p.y + R - 3) out.push({ seg: s, id });
+    }
+  }
+  return out;
 }

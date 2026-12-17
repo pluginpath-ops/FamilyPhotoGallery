@@ -6,7 +6,7 @@ import { canSeeTree, TREE_LOCKED } from "./lib/manage-tabs.js";
 import { state, loadPeople, loadFamily, loadCollections, api, imgUrl, personName } from "./api.js";
 import { h, clear, toast, icon } from "./ui.js";
 import { indexLinks, parentsOf, childrenOf, partnersOf, siblingsOf, lifeDate, lifeYear } from "./lib/family.js";
-import { focusLayout, overview, treeDots, partnersInOrder, CW, CH } from "./lib/tree.js";
+import { focusLayout, overview, treeDots, treeSegments, partnersInOrder, CW, CH } from "./lib/tree.js";
 import { editFamilyDialog } from "./family-edit.js";
 import { circleSheet, editCircleDialog } from "./circle-edit.js";
 import { indexCircles, circlesFor, circleTitle } from "./lib/circles.js";
@@ -310,44 +310,20 @@ export async function renderFamilyPage(view) {
     const where = new Map(); // id -> [x, y] of everyone drawn as a dot
     const dotsOf = (t, ox, oy) => {
       const labelAll = t.ids.length <= 45;
-      const d = treeDots(ix, t.ids, { year, photos, dx: labelAll ? 104 : 70, dy: 96 });
+      const d = treeDots(ix, t.ids, { year, photos, dx: labelAll ? 104 : 70, dy: 116 });
       const xs = [...d.dots.values()].map((p) => p.x), minX = Math.min(...xs);
       const cut = [...t.ids].map(photos).sort((a, b) => b - a)[Math.min(t.ids.length - 1, 24)] || 1;
       const g = [];
       const step = labelAll ? 104 : 70;
       const X = (p) => ox + p.x - minX;
-      for (const l of d.lines) {
-        const a = d.dots.get(l.a), b = d.dots.get(l.b);
-        // A partner who isn't next to their person (a second spouse) gets an arc over the first, not a line through them.
-        const far = Math.abs(a.x - b.x) > step * 1.2;
-        g.push(s("path", { class: `ln ${l.kind}`, d: far ? `M${X(a)},${oy + a.y}Q${(X(a) + X(b)) / 2},${oy + a.y - 46} ${X(b)},${oy + b.y}` : `M${X(a)},${oy + a.y}H${X(b)}` }));
+      // The lines are segments computed in lib/tree.js (a test checks that no two families share a stretch of line);
+      // each couple's link and each family's drop and bar is one path.
+      const paths = new Map();
+      for (const sg of treeSegments(ix, d, { step, R }).segments) {
+        const k = `${sg.kind}|${sg.fam}`;
+        paths.set(k, `${paths.get(k) || ""}M${X({ x: sg.x1 })},${oy + sg.y1}L${X({ x: sg.x2 })},${oy + sg.y2}`);
       }
-      // Each family: one drop from the couple (the middle of their line when side by side, else the parent nearest
-      // the children) to a bar over the children. Bars that would overlap in the same gap go at different heights.
-      const fams = d.families.map((f) => {
-        const ps = f.parents.map((p) => d.dots.get(p)), cs = f.children.map((c) => d.dots.get(c));
-        const cx = cs.reduce((n, c) => n + c.x, 0) / cs.length;
-        const side = ps.length === 2 && ps[0].y === ps[1].y && Math.abs(ps[0].x - ps[1].x) <= step * 1.2;
-        // Parents with a child but no couple link (co-parents) are joined by a faint line, so the drop has somewhere to start.
-        // Further apart (a co-parent after a partner), an arc over whoever is between, like a second partner's.
-        if (ps.length === 2 && !partnersOf(ix, f.parents[0]).includes(f.parents[1]) && ps[0].y === ps[1].y) {
-          const [l, r] = ps[0].x < ps[1].x ? ps : [ps[1], ps[0]];
-          g.push(s("path", { class: "ln coparent", d: side ? `M${X(l)},${oy + l.y}H${X(r)}` : `M${X(l)},${oy + l.y}Q${(X(l) + X(r)) / 2},${oy + l.y - 46} ${X(r)},${oy + r.y}` }));
-        }
-        const ax = side ? (ps[0].x + ps[1].x) / 2 : ps.slice().sort((a, b) => Math.abs(a.x - cx) - Math.abs(b.x - cx))[0].x;
-        const ay = Math.max(...ps.map((p) => p.y)), cy = Math.min(...cs.map((c) => c.y));
-        return { ax, ay, cy, cs, lo: Math.min(ax, ...cs.map((c) => c.x)), hi: Math.max(ax, ...cs.map((c) => c.x)) };
-      }).sort((a, b) => a.ay - b.ay || a.lo - b.lo);
-      const ends = new Map(); // gap (parents' y) -> the right end of the last bar at each height
-      for (const f of fams) {
-        const used = ends.get(f.ay) || [];
-        let lv = used.findIndex((r) => r < f.lo - 6);
-        if (lv < 0) lv = used.length;
-        used[lv] = f.hi;
-        ends.set(f.ay, used);
-        const by = oy + f.ay + Math.min(48 + lv * 8, f.cy - f.ay - 26);
-        g.push(s("path", { class: "ln blood", d: `M${ox + f.ax - minX},${oy + f.ay}V${by}` + (f.lo < f.hi ? `M${ox + f.lo - minX},${by}H${ox + f.hi - minX}` : "") + f.cs.map((c) => `M${X(c)},${by}V${oy + c.y}`).join("") }));
-      }
+      for (const [k, dd] of paths) g.push(s("path", { class: `ln ${k.split("|")[0]}`, d: dd }));
       for (const [id, p] of d.dots) {
         const x = ox + p.x - minX, y = oy + p.y, r = R;
         where.set(id, [x, y]);
