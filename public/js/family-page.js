@@ -6,7 +6,7 @@ import { canSeeTree, TREE_LOCKED } from "./lib/manage-tabs.js";
 import { state, loadPeople, loadFamily, loadCollections, api, imgUrl, personName } from "./api.js";
 import { h, clear, toast, icon } from "./ui.js";
 import { indexLinks, parentsOf, childrenOf, partnersOf, siblingsOf, lifeDate, lifeYear } from "./lib/family.js";
-import { focusLayout, overview, treeDots, treeSegments, partnersInOrder, CW, CH } from "./lib/tree.js";
+import { focusLayout, overview, treeDots, treeSegments, siteTreeName, partnersInOrder, CW, CH } from "./lib/tree.js";
 import { editFamilyDialog } from "./family-edit.js";
 import { circleSheet, editCircleDialog } from "./circle-edit.js";
 import { indexCircles, circlesFor, circleTitle } from "./lib/circles.js";
@@ -359,7 +359,7 @@ export async function renderFamilyPage(view) {
     if (o.trees.length) {
       // The biggest tree as dots; every other tree a bubble beside it, tied by its friend link if it has one.
       const main = o.trees[0];
-      out.push(s("text", { x: 0, y: -40, class: "lb head" }, `${main.name} · ${main.ids.length} people`));
+      out.push(s("text", { x: 0, y: -40, class: "lb head" }, `${siteTreeName(state.site?.title) || main.name} · ${main.ids.length} people`));
       const m = dotsOf(main, 0, 0);
       out.push(m.g);
       bottom = m.h;

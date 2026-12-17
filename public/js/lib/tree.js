@@ -196,6 +196,20 @@ export function treeRoot(ix, group, { year = () => null, photos = () => 0 } = {}
   return (tops.length ? tops : group).slice().sort((a, b) => score(b) - score(a) || (year(a) ?? 9999) - (year(b) ?? 9999) || photos(b) - photos(a) || a - b)[0];
 }
 
+/**
+ * The name for the Map's main tree, from the site's own title ("Myers Family Photos" -> "Myers family", "Palmer Gallery" ->
+ * "Palmer family"): the Map isn't filtered, so its one big tree is the site's family. "" when the title says nothing
+ * ("Family Photos", "Photos"), and the caller falls back to treeName.
+ */
+export function siteTreeName(title) {
+  let w = String(title || "").trim().split(/\s+/).filter(Boolean);
+  while (w.length && /^(photos?|pictures?|pics|gallery|galleries|albums?|archive|site|the|our|my)$/i.test(w[w.length - 1])) w.pop();
+  while (w.length && /^(the|our|my)$/i.test(w[0])) w.shift();
+  if (w.length && /^family$/i.test(w[w.length - 1])) w.pop();
+  const rest = w.join(" ");
+  return rest && !/^(family|families)$/i.test(rest) ? `${rest} family` : "";
+}
+
 /** A tree's name: the surname most of its people share ("Example family"), else its root's name. */
 export function treeName(group, name, root) {
   const counts = new Map();
