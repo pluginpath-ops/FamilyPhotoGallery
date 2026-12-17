@@ -1,7 +1,7 @@
 // People → Map (#/people/map): the overview map of every tree, friends' families and everyone not placed yet; and
 // People → Family view (#/people/family?focus=<id>): one person's family around them. Layouts come from lib/tree.js; this file draws them as SVG, pans and
 // zooms, and shows the selected person beside the drawing.
-import { nameHaystack, foldName, nameLine } from "./lib/pnames.js";
+import { nameHaystack, foldName } from "./lib/pnames.js";
 import { wantsPicture } from "./lib/avatars.js";
 import { canSeeTree, TREE_LOCKED } from "./lib/manage-tabs.js";
 import { state, loadPeople, loadFamily, loadCollections, api, imgUrl, personName } from "./api.js";
@@ -728,7 +728,7 @@ export async function renderFamilyPage(view) {
     const { full, half } = siblingsOf(ix, sel);
     clear(sideBody,
       h("div.side-head", h("span.avatar", p.cover ? h("img", { src: imgUrl(p.cover), alt: "", onerror: (e) => e.target.replaceWith(h("span", p.name[0])) }) : h("span", p.name[0])),
-        h("div", h("h2", p.name), nameLine(p) ? h("p.muted.name-line", nameLine(p)) : null, h("p.muted", [i.born || i.died ? `${i.born || "?"} – ${i.died || ""}` : null, i.inTree === false ? "not in the family tree" : null].filter(Boolean).join(" · ") || "No dates yet"))),
+        h("div", h("h2", p.name), h("p.muted", [i.born || i.died ? `${i.born || "?"} – ${i.died || ""}` : null, i.inTree === false ? "not in the family tree" : null].filter(Boolean).join(" · ") || "No dates yet"))),
       sugg.some((x) => x.id === sel || x.other === sel) ? h("div.sg-mine", h("b", "Maybe family"), h("ul.sg-list", sugg.filter((x) => x.id === sel || x.other === sel).slice(0, 3).map(suggestionRow))) : null,
       shortcuts(sel),
       h("ul.family-list",
