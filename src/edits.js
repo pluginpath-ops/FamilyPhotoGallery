@@ -8,6 +8,7 @@ import { answerStatements } from "./questions.js";
 import { photoEvent } from "./alertevents.js";
 import { lifeDate } from "../public/js/lib/family.js";
 import { plainText } from "../public/js/lib/markdown.js";
+import { cleanBirth, cleanOthers, akaText, othersFromAliases, allNames } from "../public/js/lib/pnames.js";
 
 export const FIELDS = {
   caption: { kind: "text", max: 5000 },
@@ -327,6 +328,8 @@ export async function recomputePeople(env, ids) {
     s[e.field] = f;
   }
   const stmts = [], bios = [];
+  const { results: cur } = await db.prepare(`SELECT id, other_names FROM people WHERE id IN (${placeholders(ids.length)})`).bind(...ids).all();
+  const curOthers = new Map(cur.map((r) => [r.id, r.other_names]));
   for (const [id, s] of state) {
     const val = (f) => (f.last ? parseJson(f.last.new_value, null) : parseJson(f.first.old_value, null));
     const createdName = s.create ? parseJson(s.create.first.new_value, null) : null;
@@ -334,7 +337,12 @@ export async function recomputePeople(env, ids) {
     const name = s.name ? val(s.name) : createdName;
     const sets = ["hidden = CASE WHEN merged_into IS NULL THEN ? ELSE 1 END"], binds = [hidden];
     if (name) { sets.push("name = ?"); binds.push(name); }
-    if (s.aliases) { sets.push("aliases = ?"); binds.push(val(s.aliases) || ""); }
+    if (s.other_names) { const o = cleanOthers(val(s.other_names)); sets.push("other_names = ?", "aliases = ?"); binds.push(JSON.stringify(o), akaText(o)); }
+    else if (s.aliases) { // an older edit of the "also known as" text: it is the aka entries, the other kinds stay
+      const o = cleanOthers([...cleanOthers(curOthers.get(id)).filter((x) => x.k !== "aka"), ...othersFromAliases(val(s.aliases) || "")]);
+      sets.push("other_names = ?", "aliases = ?"); binds.push(JSON.stringify(o), akaText(o));
+    }
+    if (s.birth_name) { sets.push("birth_name = ?"); binds.push(cleanBirth(val(s.birth_name))); }
     if (s.cover) { sets.push("cover_face_id = ?"); binds.push(Number.isInteger(val(s.cover)) ? val(s.cover) : null); }
     for (const f of ["born", "died"]) if (s[f]) { const d = lifeDate(val(s[f])); sets.push(`${f}_text = ?`, `${f}_from = ?`, `${f}_to = ?`); binds.push(d?.text ?? null, d?.from ?? null, d?.to ?? null); }
     if (s.sex) { sets.push("sex = ?"); binds.push(val(s.sex)); }
@@ -364,9 +372,13 @@ export async function refreshBioIndex(env, ids) {
   if (stmts.length) await db.batch(stmts);
 }
 
-/** Apply a person field edit: name, aliases, or cover (one of their named faces; null = automatic). */
+/**
+ * Apply a person field edit: name, birth_name (the full name at birth), other_names (a list of { n, k }), aliases (the old
+ * "also known as" text: it sets the aka entries and leaves the other kinds), or cover (one of their named faces; null = automatic).
+ * Every one is an edit-log row, so an untrusted browser's change is provisional and Undo and Revert work.
+ */
 export async function applyPersonEdit(env, device, id, field, value) {
-  if (!["name", "aliases", "cover"].includes(field)) throw new HttpError(400, "Unknown field");
+  if (!["name", "aliases", "birth_name", "other_names", "cover"].includes(field)) throw new HttpError(400, "Unknown field");
   const person = await env.DB.prepare("SELECT * FROM people WHERE id = ?").bind(id).first();
   if (!person) throw new HttpError(404, "No such person");
   if (field === "cover") {
@@ -384,16 +396,37 @@ export async function applyPersonEdit(env, device, id, field, value) {
     ]);
     return;
   }
-  let next = String(value ?? "").trim().replace(/\s+/g, " ");
-  if (field === "aliases") next = next.split(/\s*,\s*/).filter(Boolean).join(", ").slice(0, 500);
-  else if (!next) throw new HttpError(400, "Name required");
-  else next = next.slice(0, 100);
-  if (next === person[field]) return;
+  if (field === "birth_name" || field === "other_names" || field === "aliases") {
+    const oldOthers = cleanOthers(person.other_names);
+    let log = field, old, next, sets;
+    if (field === "birth_name") {
+      old = person.birth_name ?? null; next = cleanBirth(value);
+      sets = { birth_name: next };
+    } else {
+      log = "other_names";
+      old = oldOthers;
+      next = field === "aliases" ? cleanOthers([...oldOthers.filter((x) => x.k !== "aka"), ...othersFromAliases(value)]) : cleanOthers(value);
+      sets = { other_names: JSON.stringify(next), aliases: akaText(next) };
+    }
+    if (JSON.stringify(next) === JSON.stringify(old)) return;
+    await checkRate(env, device, 1);
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO edits (entity, entity_id, field, old_value, new_value, device_id, author_name, status) VALUES ('person', ?, ?, ?, ?, ?, ?, ?)")
+        .bind(id, log, JSON.stringify(old), JSON.stringify(next), device.id, device.name, editStatus(device)),
+      env.DB.prepare(`UPDATE people SET ${Object.keys(sets).map((c) => `${c} = ?`).join(", ")} WHERE id = ?`).bind(...Object.values(sets), id),
+      bumpRev(env.DB),
+      forgetCachedJson(env.DB, "people"),
+    ]);
+    return;
+  }
+  const next = String(value ?? "").trim().replace(/\s+/g, " ").slice(0, 100);
+  if (!next) throw new HttpError(400, "Name required");
+  if (next === person.name) return;
   await checkRate(env, device, 1);
   await env.DB.batch([
-    env.DB.prepare("INSERT INTO edits (entity, entity_id, field, old_value, new_value, device_id, author_name, status) VALUES ('person', ?, ?, ?, ?, ?, ?, ?)")
-      .bind(id, field, JSON.stringify(person[field]), JSON.stringify(next), device.id, device.name, editStatus(device)),
-    env.DB.prepare(`UPDATE people SET ${field} = ? WHERE id = ?`).bind(next, id),
+    env.DB.prepare("INSERT INTO edits (entity, entity_id, field, old_value, new_value, device_id, author_name, status) VALUES ('person', ?, 'name', ?, ?, ?, ?, ?)")
+      .bind(id, JSON.stringify(person.name), JSON.stringify(next), device.id, device.name, editStatus(device)),
+    env.DB.prepare("UPDATE people SET name = ? WHERE id = ?").bind(next, id),
     bumpRev(env.DB),
     forgetCachedJson(env.DB, "people"),
   ]);
@@ -406,7 +439,7 @@ const fold = (s) => String(s || "").normalize("NFKD").replace(/[̀-ͯ]/g, "").to
 export function buildFtsQuery(q, people) {
   const terms = fold(q).split(/[^\p{L}\p{N}]+/u).filter(Boolean).slice(0, 8);
   if (!terms.length) return null;
-  const words = people.map((p) => ({ id: p.id, words: fold(`${p.name} ${p.aliases || ""}`).split(/[^\p{L}\p{N}]+/u).filter(Boolean) }));
+  const words = people.map((p) => ({ id: p.id, words: fold(allNames({ name: p.name, aliases: p.aliases, birth_name: p.birth_name, other_names: p.other_names }).join(" ")).split(/[^\p{L}\p{N}]+/u).filter(Boolean) }));
   return terms.map((t) => {
     const ids = words.filter((p) => p.words.some((w) => w.startsWith(t))).map((p) => p.id).slice(0, 50);
     return `("${t}"*${ids.map((id) => ` OR ${PERSON_TOKEN(id)}`).join("")})`;

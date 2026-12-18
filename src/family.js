@@ -9,7 +9,8 @@ import { bumpRev, editStatus, checkRate, recomputePeople } from "./edits.js";
 import { requireAdmin, requireTrusted } from "./auth.js";
 import { indexLinks, parentLinkProblem, orderPair, KINDS, SUBTYPES, lifeDate } from "../public/js/lib/family.js";
 import { resolveRule, ruleClauses, cleanRule } from "../public/js/lib/group.js";
-import { safeBorn, trustLevel, ownDates } from "./privacy.js";
+import { akaText, othersFromAliases } from "../public/js/lib/pnames.js";
+import { safeBorn, safeNames, trustLevel, ownDates } from "./privacy.js";
 import { familyCircles, recomputeCircles, CIRCLE_ENTITIES } from "./circles.js";
 
 export const FAMILY_MS = 5 * 60_000;
@@ -38,11 +39,11 @@ export async function getFamily(request, env, device) {
  * Born is cut to the year for a living person unless the caller is trusted or it is their own (privacy.js).
  */
 export async function getLife(env, device, id) {
-  const p = await env.DB.prepare("SELECT born_text, born_from, died_text, died_from, sex, in_tree FROM people WHERE id = ? AND hidden = 0").bind(id).first();
+  const p = await env.DB.prepare("SELECT born_text, born_from, died_text, died_from, sex, in_tree, birth_name, other_names FROM people WHERE id = ? AND hidden = 0").bind(id).first();
   if (!p) throw new HttpError(404, "No such person");
   const level = trustLevel(device);
   const exempt = level === "untrusted" && (await ownDates(env, device)).has(id);
-  return json({ born: safeBorn(p, level, exempt), died: p.died_text ?? null, sex: p.sex ?? null, in_tree: p.in_tree });
+  return json({ born: safeBorn(p, level, exempt), died: p.died_text ?? null, sex: p.sex ?? null, in_tree: p.in_tree, ...(safeNames(p, level) || {}) });
 }
 export async function computeFamily(env) {
   const [{ results: links }, { results: people }, { results: dismissed }, groups] = await Promise.all([
@@ -373,7 +374,7 @@ export async function importPeople(request, env, device) {
       if (!name) throw new HttpError(400, "Name required");
       // The person and their "create" edit go in together, so undoing the import always finds everyone it added.
       const [made] = await db.batch([
-        db.prepare("INSERT INTO people (name, aliases, created_by, ext_ref) VALUES (?, ?, ?, ?) RETURNING *").bind(name, text(p.aliases, 500) || "", device.id, ref),
+        db.prepare("INSERT INTO people (name, aliases, other_names, created_by, ext_ref) VALUES (?, ?, ?, ?, ?) RETURNING *").bind(name, akaText(othersFromAliases(p.aliases)), JSON.stringify(othersFromAliases(p.aliases)), device.id, ref),
         db.prepare("INSERT INTO edits (entity, entity_id, field, old_value, new_value, device_id, author_name, status, batch) VALUES ('person', last_insert_rowid(), 'create', ?, ?, ?, ?, ?, ?)")
           .bind(JSON.stringify(null), JSON.stringify(name), device.id, device.name, editStatus(device), batch),
       ]);

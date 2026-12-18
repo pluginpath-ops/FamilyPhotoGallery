@@ -11,6 +11,7 @@ import { photoPoints, photoPointsStatement } from "./points.js";
 import { cleanFingerprint, cleanMatches, pairStatements, lookalikesStatement } from "./dupes.js";
 import { whoKey } from "./collections.js";
 import { storyVisibility } from "./stories.js";
+import { trustLevel } from "./privacy.js";
 import { fileVisibility, rawViewersOn } from "./files.js";
 import { DATE_ORDER, datedAroundSql } from "./dateorder.js";
 import { betterCopyDone, openRequests, openRequestsStatement, shapeRequests } from "./requests.js";
@@ -62,8 +63,10 @@ export async function serveImage(request, env, path) {
 }
 
 // ---------- listing and search ----------
-async function visiblePeople(env) {
-  const { results } = await env.DB.prepare("SELECT id, name, aliases FROM people WHERE hidden = 0").all();
+// Search finds a person by every name they go by, but only for a trusted caller: matching "Palmer" to Sue would tell anyone else her
+// maiden name (src/privacy.js). Everyone else matches the display name and the "Also known as" names, as before.
+async function visiblePeople(env, device) {
+  const { results } = await env.DB.prepare(trustLevel(device) === "trusted" ? "SELECT id, name, aliases, birth_name, other_names FROM people WHERE hidden = 0" : "SELECT id, name, aliases FROM people WHERE hidden = 0").all();
   return results;
 }
 
@@ -84,7 +87,7 @@ async function filters(env, device, sp) {
   } else where.push("p.deleted_at IS NULL");
   const q = (sp.get("q") || "").trim();
   if (q) {
-    const match = buildFtsQuery(q, await visiblePeople(env));
+    const match = buildFtsQuery(q, await visiblePeople(env, device));
     if (match) { where.push("p.id IN (SELECT rowid FROM photos_fts WHERE photos_fts MATCH ?)"); binds.push(match); }
   }
   // person=…&person=…: everyone together; with pmode=any, any of them.

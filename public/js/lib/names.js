@@ -104,7 +104,7 @@ export function closeSpelling(a, b) {
  * Different surnames ("Bob Smith" / "Bob Brown") are never flagged.
  */
 export function nameLikeness(a, b) {
-  const all = (p) => [p.name, ...String(p.aliases || "").split(",")].map(foldName).filter(Boolean);
+  const all = (p) => [p.name, p.birth_name, ...(p.others || []).map((o) => o.n), ...String(p.aliases || "").split(",")].map(foldName).filter(Boolean);
   const A = all(a), B = all(b);
   if (!A.length || !B.length) return null;
   if (A.some((x) => B.includes(x))) return "same name";
