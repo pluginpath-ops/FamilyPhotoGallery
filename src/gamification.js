@@ -21,7 +21,7 @@ const SHOWN_ROW = `CASE WHEN ${EFF} IS NULL THEN d.name ELSE COALESCE(NULLIF(tri
 const PERSON = `LEFT JOIN device_sync_members m ON m.device_id = d.id LEFT JOIN vname v ON m.sync_id IS NULL AND v.k = lower(trim(d.name)) LEFT JOIN device_syncs s ON s.id = ${EFF}`;
 const NOT_MUTED = `COALESCE(d.points_muted, 0) = 0 AND (${EFF} IS NOT NULL OR trim(COALESCE(d.name, '')) != '')`;
 
-const BOARD_CACHE_MS = 10 * 60_000;
+const BOARD_CACHE_MS = 30_000; // 30s so tagging sprees show up promptly without hammering D1
 
 /** Drop both cached leaderboard payloads when scores, albums, or muting change. */
 export const forgetGamificationCache = (db) => [
