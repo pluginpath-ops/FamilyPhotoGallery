@@ -101,6 +101,7 @@ const routes = [
   ["POST", /^\/api\/dupes\/keep$/, ({ request, env, device }) => dupes.keepBoth(request, env, device)],
 
   ["GET", /^\/api\/people$/, ({ request, env, url, device }) => people.listPeople(request, env, url, device), VIEW],
+  ["GET", /^\/api\/people\/names$/, ({ env, device }) => people.peopleNames(env, device)],
   ["GET", /^\/api\/people\/(\d+)\/faces$/, ({ env }, id) => people.personFaces(env, Number(id))],
   ["GET", /^\/api\/leaderboard$/, ({ env }) => people.leaderboard(env)],
   ["GET", /^\/api\/collections$/, ({ request, env, device }) => coll.collections(request, env, device), VIEW],

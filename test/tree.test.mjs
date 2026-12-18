@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { indexLinks } from "../public/js/lib/family.js";
-import { focusLayout, partnersInOrder, treeDots, overview, treeName, CW } from "../public/js/lib/tree.js";
+import { focusLayout, partnersInOrder, treeDots, overview, treeName, siteTreeName, CW } from "../public/js/lib/tree.js";
 
 // 1 Arthur + 2 Beatrice -> 3 Clara. Clara: former spouse 4 Dennis (1940) -> 5 Eli; spouse 6 Frank (1948) -> 7 Grace, 8 Hal.
 // 9 Ivy is Clara's sister. 10 Jo is Eli's child with 11 Kim (never a couple). 12 Lou is Arthur's friend. 13 Max: no links.
@@ -192,4 +192,11 @@ test("map overview: a group of friends and neighbours is a bubble of its own, ti
   const plain = overview(ix2, people);
   assert.deepEqual(plain.circles, []);
   assert.equal(plain.trees.length, 2);
+});
+
+test("the Map's main tree is named from the site's title, with the surname rule as the fallback", () => {
+  for (const [title, want] of [["Myers Family Photos", "Myers family"], ["Palmer Photo Gallery", "Palmer family"], ["Dog Photos (test site)", "Dog family"], ["Family Photos (test)", ""], ["The Joneses' Album", "Joneses' family"],
+    ["Our Family Photos", ""], ["Family Photos", ""], ["Photos", ""], ["", ""], [undefined, ""]]) assert.equal(siteTreeName(title), want, String(title));
+  // Focused and other trees keep the surname rule.
+  assert.equal(treeName([1, 2, 3], (x) => ["", "Ann Lee", "Bob Lee", "Cy Fox"][x], 1), "Lee family");
 });

@@ -8,7 +8,7 @@
 // drawing is still on screen.
 
 export const MIN_K = 0.08, MAX_K = 3;
-const SLOP = 6; // px a single finger must travel before it is a drag and not a tap
+import { isTap } from "./hit.js"; // how far a single pointer must travel before it is a drag and not a tap (4 px mouse, 8 px touch)
 
 /**
  * Keep at least `margin` px of the drawing's box on screen (or all of it, if it is smaller than that), whatever the
@@ -29,6 +29,7 @@ export class Gesture {
   constructor({ get, set, size = () => null, box = () => null }) {
     this.get = get; this.set = set; this.size = size; this.box = box;
     this.pointers = new Map(); // id -> [x, y], in the order the fingers came down
+    this.types = new Map(); // id -> "mouse" | "touch" | "pen"
     this.base = null;
     this.moved = false; // since the first finger went down: a drag or a pinch happened (so the click that follows isn't a click)
   }
@@ -37,16 +38,17 @@ export class Gesture {
   rebase() {
     const pts = [...this.pointers.values()], v = this.get();
     if (!pts.length) this.base = null;
-    else if (pts.length === 1) this.base = { mode: "pan", x: pts[0][0], y: pts[0][1], tx: v.tx, ty: v.ty, k: v.k, dragging: this.moved };
+    else if (pts.length === 1) this.base = { mode: "pan", x: pts[0][0], y: pts[0][1], tx: v.tx, ty: v.ty, k: v.k, dragging: this.moved, type: this.types.get([...this.pointers.keys()][0]) };
     else {
       const [a, b] = pts;
       this.base = { mode: "pinch", d: Math.max(1, Math.hypot(a[0] - b[0], a[1] - b[1])), cx: (a[0] + b[0]) / 2, cy: (a[1] + b[1]) / 2, tx: v.tx, ty: v.ty, k: v.k };
     }
   }
 
-  down(id, x, y) {
+  down(id, x, y, type = "touch") {
     if (!this.pointers.size) this.moved = false;
     this.pointers.set(id, [x, y]);
+    this.types.set(id, type);
     this.rebase();
   }
 
@@ -57,7 +59,7 @@ export class Gesture {
     if (!b) return;
     if (b.mode === "pan") {
       const dx = x - b.x, dy = y - b.y;
-      if (!b.dragging && Math.abs(dx) + Math.abs(dy) <= SLOP) return;
+      if (!b.dragging && isTap(dx, dy, b.type)) return;
       if (!b.dragging) { b.dragging = true; this.moved = true; }
       this.set({ k: b.k, tx: b.tx + dx, ty: b.ty + dy });
       return;
@@ -72,13 +74,14 @@ export class Gesture {
 
   /** A finger went up or the browser cancelled it: its last position is ignored, the rest carry on from here. */
   up(id) {
+    this.types.delete(id);
     if (!this.pointers.delete(id)) return;
     this.rebase();
     if (!this.pointers.size) this.settle();
   }
 
   /** Everything is let go (window blur, the page being rebuilt). */
-  reset() { this.pointers.clear(); this.base = null; }
+  reset() { this.pointers.clear(); this.types.clear(); this.base = null; }
 
   /** After a gesture: never leave an empty screen. */
   settle() {

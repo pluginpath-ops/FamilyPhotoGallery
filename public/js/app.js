@@ -1,7 +1,7 @@
 // App shell: sign-in, routing, the photo grid view, search and filters, live updates.
 import { aboutDialog } from "./about.js";
 import { noteNewest, newSince, caughtUp, hasNewChange, reshuffle } from "./news.js";
-import { api, state, photoCache, forgetPhotoList, bootSettled, loadPeople, loadFacets, loadCollections, refreshLists, showStored, bootRequest, forgetLists, remember, matchPeople, personName, albumName, groupName } from "./api.js";
+import { api, state, photoCache, forgetPhotoList, nameHint, bootSettled, loadPeople, loadFacets, loadCollections, refreshLists, showStored, bootRequest, forgetLists, remember, matchPeople, personName, albumName, groupName } from "./api.js";
 import { whoIs, shellOf } from "./lib/listcache.js";
 import { CACHE_VERSION, planFor, changesCover, applyChanges, recordToSave } from "./lib/photocache.js";
 import { setStars, setVote, addToAlbumDialog, moveToAlbumDialog, renderAlbumsPage, editAlbumDialog, groupDialog } from "./collections.js";
@@ -29,6 +29,7 @@ import { savedSort, saveSort } from "./lib/sortpref.js";
 import { NONE, withTotal, waitingHref, waitingLabel, waitingTitle } from "./lib/waiting.js";
 import { shouldPing } from "./lib/visits.js";
 import { canManage, canFix, canSeeTree } from "./lib/manage-tabs.js";
+import { matchedName } from "./lib/pnames.js";
 import { nonAdminRoute } from "./lib/admin-tabs.js";
 import { watchViewport } from "./viewport.js";
 
@@ -153,14 +154,14 @@ function renderShell() {
       // Picking a person adds them to anyone already chosen: photos with all of them together.
       const chosen = route().path === "/" ? route().params.getAll("person") : [];
       for (const p of matchPeople(q).filter((p) => !chosen.includes(String(p.id))).slice(0, 4)) {
-        items.push({ label: p.name, kind: chosen.length ? "And person" : "Person", set: { person: [...chosen, p.id], q: null } });
+        items.push({ label: p.name, hint: matchedName(p, q), kind: chosen.length ? "And person" : "Person", set: { person: [...chosen, p.id], q: null } });
       }
       for (const g of state.collections.groups.filter((x) => x.name.toLowerCase().includes(q)).slice(0, 3)) items.push({ label: g.name, kind: "Group", set: { group: g.id, q: null } });
       for (const a of state.collections.albums.filter((x) => x.name.toLowerCase().includes(q)).slice(0, 3)) items.push({ label: a.name, kind: "Album", set: { album: a.id, q: null } });
       for (const p of state.facets.places.filter((x) => x.v.toLowerCase().includes(q)).slice(0, 3)) items.push({ label: p.v, kind: "Place", set: { place: p.v, q: null } });
       for (const x of state.facets.tags.filter((x) => x.v.toLowerCase().startsWith(q)).slice(0, 3)) items.push({ label: x.v, kind: "Tag", set: { tag: x.v, q: null } });
     }
-    clear(suggest, items.map((it) => h("li", { onmousedown: (e) => { e.preventDefault(); searchInput.value = ""; suggest.hidden = true; setParams(it.set); } }, h("small", it.kind), it.label)));
+    clear(suggest, items.map((it) => h("li", { onmousedown: (e) => { e.preventDefault(); searchInput.value = ""; suggest.hidden = true; setParams(it.set); } }, h("small", it.kind), it.hint ? h("span", it.label, h("span.name-hint", ` · ${it.hint}`)) : it.label)));
     suggest.hidden = !items.length;
     // Stories match by their words too (asked of the server, so a little later than the rest).
     clearTimeout(storyTimer);
@@ -423,10 +424,10 @@ function renderMatches(params) {
   const found = q.length < 2 ? [] : [
     ...stories.slice(0, 6).map((s) => ["Story", s.title, `#/story/${s.id}`]),
     ...state.collections.albums.filter((a) => a.name.toLowerCase().includes(low)).slice(0, 6).map((a) => ["Album", a.name, `#/?album=${a.id}`]),
-    ...matchPeople(low).slice(0, 6).map((p) => ["Person", p.name, `#/?person=${p.id}`]),
+    ...matchPeople(low).slice(0, 6).map((p) => ["Person", p.name, `#/?person=${p.id}`, matchedName(p, low)]),
     ...(q.length >= 2 ? foundBios.list.filter((b) => foundBios.q === q && !matchPeople(low).slice(0, 6).some((p) => p.id === b.id)).slice(0, 4).map((b) => ["Biography", b.name, `#/people/${b.id}/about`]) : [])];
   clear(matchesBox, found.length ? [h("h2.matches-title", "Stories, Albums, and People"),
-    h("div.matches-row", found.map(([kind, label, href]) => h("a.chip.match", { href }, h("small", kind), label)))] : []);
+    h("div.matches-row", found.map(([kind, label, href, hint]) => h("a.chip.match", { href }, h("small", kind), label, hint ? h("span.name-hint", ` · ${hint}`) : null)))] : []);
   matchesBox.hidden = !found.length;
 }
 
@@ -442,7 +443,7 @@ function sinceLabel(added) {
 async function addPersonDialog(persons) {
   let dlg = null, picked = null;
   const picker = chipInput({ values: [], placeholder: "Type a name",
-    suggest: (q) => matchPeople(q).filter((p) => !persons.includes(String(p.id))).map((p) => ({ id: p.id, label: p.name, hint: p.aliases || null })),
+    suggest: (q) => matchPeople(q).filter((p) => !persons.includes(String(p.id))).map((p) => ({ id: p.id, label: p.name, hint: nameHint(p, q) })),
     onAdd: (it) => { picked = it; dlg?.close(""); }, onRemove: () => {} });
   await dialog("Add a person", h("div", h("p.muted", `Photos with ${persons.map((id) => personName(Number(id))).join(route().params.get("pmode") === "any" ? " or " : ", ")} ${route().params.get("pmode") === "any" ? "or" : "and"}…`), picker),
     [{ label: "Cancel", value: false }], { onOpen: (d) => { dlg = d; setTimeout(() => d.querySelector(".chip-input input")?.focus(), 50); } });
@@ -455,7 +456,7 @@ async function filtersDialog() {
   let people = params.getAll("person").map(Number).map((id) => ({ id, label: personName(id) }));
   const pickerWrap = h("div");
   const redraw = () => { clear(pickerWrap, chipInput({ values: people, placeholder: people.length ? "And…" : "Add a person",
-    suggest: (q) => matchPeople(q).filter((p) => !people.some((x) => x.id === p.id)).map((p) => ({ id: p.id, label: p.name, hint: p.aliases || null })),
+    suggest: (q) => matchPeople(q).filter((p) => !people.some((x) => x.id === p.id)).map((p) => ({ id: p.id, label: p.name, hint: nameHint(p, q) })),
     onAdd: (it) => { people = [...people, { id: it.id, label: it.label }]; redraw(); pickerWrap.querySelector("input")?.focus(); },
     onRemove: (it) => { people = people.filter((x) => x.id !== it.id); redraw(); } })); };
   redraw();

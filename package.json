@@ -18,6 +18,7 @@
     "icons": "node scripts/build-icons.mjs",
     "local-copy": "node scripts/local-copy.mjs",
     "smoke": "node scripts/smoke-test.mjs",
+    "seed:names": "node scripts/seed-test-names.mjs",
     "messages": "node scripts/print-messages.mjs"
   },
   "devDependencies": {

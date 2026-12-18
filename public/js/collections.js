@@ -1,5 +1,5 @@
 // Stars (each person's own), albums (named collections of photos) and people groups (saved sets of people).
-import { api, state, loadCollections, thumbUrl, matchPeople, personName } from "./api.js";
+import { api, state, loadCollections, thumbUrl, matchPeople, nameHint, personName } from "./api.js";
 import { h, clear, toast, dialog, confirmDialog, chipInput, icon } from "./ui.js";
 import { branchLabel } from "./lib/group.js";
 import { libraryTabs } from "./library-tabs.js";
@@ -121,7 +121,7 @@ export async function groupDialog(group = null, preset = [], presetRule = null) 
   drawRule();
   const wrap = h("div");
   const redraw = () => clear(wrap, chipInput({ values: members, placeholder: members.length ? "Add someone else" : "Add a person",
-    suggest: (q) => matchPeople(q).filter((p) => !members.some((m) => m.id === p.id)).map((p) => ({ id: p.id, label: p.name, hint: p.aliases || null })),
+    suggest: (q) => matchPeople(q).filter((p) => !members.some((m) => m.id === p.id)).map((p) => ({ id: p.id, label: p.name, hint: nameHint(p, q) })),
     onAdd: (it) => { members = [...members, { id: it.id, label: it.label }]; redraw(); wrap.querySelector("input")?.focus(); },
     onRemove: (it) => { members = members.filter((m) => m.id !== it.id); redraw(); } }));
   redraw();

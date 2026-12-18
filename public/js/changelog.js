@@ -2,6 +2,14 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 62, date: "2026-12-18", title: "Maiden names, married names and nicknames",
+    items: [
+      "Edit person has a new box, Full name at birth, and a folded-away More names list: married name, nickname, another spelling, or a name that was legally changed. Add as many as you like, in your own words.",
+      "A person's page shows a quiet line under their name, like “Born Susan B. Palmer · also Johnson (married), Dick”. The People cards show it too, and search and the name pickers show the other name you typed a match for. Searching for any of a person's names finds them.",
+      "Birth names and married names are shown only to trusted browsers; everyone else sees the name the site shows today.",
+    ],
+  },
+  {
     id: 61, date: "2026-12-17", title: "A person's page shows who they are",
     items: [
       "A person's About page now starts with their round picture, their name and nicknames, their dates, and links to their photos and to the family tree.",

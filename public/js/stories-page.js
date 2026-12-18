@@ -1,7 +1,7 @@
 // Stories: the list (Library → Stories), a story's page, and the editor.
 // A story is its own item: one headline, a body in the markdown subset (lib/markdown.js), and links to photos and people.
 // It can have no links at all; they can be added any time. docs/plans/attachments-stories-bios.md.
-import { api, state, thumbUrl, matchPeople } from "./api.js";
+import { api, state, thumbUrl, matchPeople, nameHint } from "./api.js";
 import { h, clear, toast, dialog, confirmDialog, chipInput, icon } from "./ui.js";
 import { libraryTabs } from "./library-tabs.js";
 import { renderMarkdown } from "./lib/markdown-dom.js";
@@ -310,7 +310,7 @@ export async function renderStoryEditor(root, id, { photos: startWith = [] } = {
   let staleWarned = false;
   const peopleValues = [];
   const peopleBox = chipInput({ values: peopleValues, placeholder: "Add a person…",
-    suggest: (q) => matchPeople(q).filter((p) => !links.people.some((x) => x.id === p.id)).map((p) => ({ id: p.id, label: p.name })),
+    suggest: (q) => matchPeople(q).filter((p) => !links.people.some((x) => x.id === p.id)).map((p) => ({ id: p.id, label: p.name, hint: nameHint(p, q) })),
     onAdd: (it) => change({ add: [{ kind: "person", id: it.id }] }), onRemove: (v) => change({ remove: [{ kind: "person", id: v.id }] }),
     extra: (v) => (v.inline ? h("span.sr-only", " (mentioned in the text)") : null) });
   const photoLabel = h("span.lbl");
