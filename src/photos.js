@@ -10,7 +10,7 @@ import { toUpright, pointToUpright } from "../public/js/lib/faces.js";
 import { photoPoints, photoPointsStatement } from "./points.js";
 import { cleanFingerprint, cleanMatches, pairStatements, lookalikesStatement } from "./dupes.js";
 import { whoKey } from "./collections.js";
-import { publicVouches } from "./gamification.js";
+import { publicVouches, photoVouchMeta } from "./gamification.js";
 import { storyVisibility } from "./stories.js";
 import { trustLevel } from "./privacy.js";
 import { fileVisibility, rawViewersOn } from "./files.js";
@@ -421,7 +421,7 @@ export async function getPhoto(env, device, id) {
     if (head) found.push(db.prepare("INSERT OR IGNORE INTO file_sizes (key, bytes) VALUES (?, ?)").bind(key, head.size));
     return head ? head.size : null;
   };
-  const [displaySize, midSize] = await Promise.all([sizeOf(p.display_key), sizeOf(p.mid_key)]);
+  const [displaySize, midSize, vouchMeta] = await Promise.all([sizeOf(p.display_key), sizeOf(p.mid_key), photoVouchMeta(env, device, p)]);
   if (found.length) await db.batch(found).catch(() => {});
   const history = { results: rows("history") }, faces = { results: rows("faces") }, dupes = rows("dupes"), albums = { results: rows("albums") }, storyRows = rows("stories"), rawRows = rows("raw");
   const mine = rows("mine")[0], nearby = rows("nearby")[0], taken = rows("taken")[0], points = rows("points");
@@ -433,6 +433,8 @@ export async function getPhoto(env, device, id) {
     sizes: { original: p.bytes, display: heads[0]?.size ?? null, mid: heads[1]?.size ?? null },
     nearby: parseJson(nearby?.j, []), taken: parseJson(taken?.j, []),
     requests, questions,
+    is_bounty: vouchMeta.is_bounty,
+    vouchable: vouchMeta.vouchable,
   };
   if (device.is_admin) Object.assign(out, { original_filename: p.original_filename, raw_filename: p.raw_filename, source: parseJson(p.source_json, null), scanned_at: p.scanned_at });
   // View-only visitors don't see who edited what, or unconfirmed suggestions.

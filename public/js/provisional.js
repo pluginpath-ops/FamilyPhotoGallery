@@ -1,25 +1,20 @@
 // Local provisional points tracker + compact "+# pts" floating popup.
 // Keeps tagging sprees snappy with zero extra D1 writes; reconciles to the server
-// whenever /api/leaderboard is fetched.
+// using server `computed_at` so stale 30s cache responses never drop your score backwards.
 import { POINTS, weekStart } from "./lib/scoring.js";
 
-const KEY = "gallery-provisional-pts";
-let state = load();
+const KEY_PREFIX = "gallery-provisional-pts:";
+let currentUserKey = "anon";
+let state = load(currentUserKey);
 const listeners = new Set();
 
-function load() {
-  try {
-    const raw = localStorage.getItem(KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === "object" && parsed.weekStart === weekStart()) return parsed;
-    }
-  } catch {}
+function fresh(userKey) {
   return {
+    userKey,
     weekStart: weekStart(),
     weekBase: 0,
     allBase: 0,
-    pending: 0,
+    pendingEvents: [], // [{ pts, at }]
     streakLen: 0,
     streakBonus: 0,
     muted: false,
@@ -27,8 +22,22 @@ function load() {
   };
 }
 
+function load(userKey) {
+  try {
+    const raw = localStorage.getItem(`${KEY_PREFIX}${userKey}`);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object" && parsed.weekStart === weekStart()) {
+        parsed.pendingEvents = Array.isArray(parsed.pendingEvents) ? parsed.pendingEvents : [];
+        return parsed;
+      }
+    }
+  } catch {}
+  return fresh(userKey);
+}
+
 function save() {
-  try { localStorage.setItem(KEY, JSON.stringify(state)); } catch {}
+  try { localStorage.setItem(`${KEY_PREFIX}${currentUserKey}`, JSON.stringify(state)); } catch {}
   for (const fn of listeners) try { fn(getScore()); } catch {}
 }
 
@@ -37,13 +46,25 @@ export function onScoreChange(fn) {
   return () => listeners.delete(fn);
 }
 
+/** Bind local provisional state to the signed-in user and apply their server muted flag. */
+export function setUser({ name = "", muted = false } = {}) {
+  const key = (name || "").trim().toLowerCase() || "anon";
+  if (key !== currentUserKey) {
+    currentUserKey = key;
+    state = load(key);
+  }
+  state.muted = !!muted;
+  save();
+}
+
 /** Current displayed score including local pending points not yet reflected by the server. */
 export function getScore() {
-  if (state.weekStart !== weekStart()) state = load();
+  if (state.weekStart !== weekStart()) state = fresh(currentUserKey);
+  const pending = (state.pendingEvents || []).reduce((sum, ev) => sum + (ev.pts || 0), 0);
   return {
-    week: state.weekBase + state.pending,
-    all: state.allBase + state.pending,
-    pending: state.pending,
+    week: state.weekBase + pending,
+    all: state.allBase + pending,
+    pending,
     streakLen: state.streakLen,
     streakBonus: state.streakBonus,
     threshold: POINTS.streakThreshold,
@@ -52,21 +73,38 @@ export function getScore() {
   };
 }
 
-/** Reconcile local provisional score with an authoritative /api/leaderboard response. */
+/**
+ * Reconcile local provisional score with an authoritative /api/leaderboard response.
+ * Uses `data.me` (works even if ranked #26+) and only drops pending deltas older than `data.computed_at`,
+ * so a 30s cached response never drops your score backwards right after an edit.
+ */
 export function syncFromBoard(data, myName) {
-  if (!data || !Array.isArray(data.scores)) return;
-  const me = (myName || "").trim().toLowerCase();
-  const mine = me ? data.scores.find((r) => (r.name || "").trim().toLowerCase() === me) : null;
-  state.weekStart = data.week_start || weekStart();
-  if (data.range === "week") {
-    state.weekBase = mine?.week_points ?? 0;
-  } else {
-    state.allBase = mine?.points ?? 0;
-    if (mine?.week_points !== undefined) state.weekBase = mine.week_points;
+  if (!data) return;
+  const meKey = (myName || "").trim().toLowerCase();
+  if (meKey && meKey !== currentUserKey) {
+    currentUserKey = meKey;
+    state = load(meKey);
   }
-  state.streakLen = mine?.streak_len ?? 0;
-  state.streakBonus = mine?.streak_bonus ?? 0;
-  state.pending = 0;
+  const mine = data.me || (meKey && Array.isArray(data.scores)
+    ? data.scores.find((r) => (r.name || "").trim().toLowerCase() === meKey)
+    : null);
+
+  state.weekStart = data.week_start || weekStart();
+  if (mine) {
+    if (mine.week_points !== undefined) state.weekBase = mine.week_points;
+    if (mine.all_points !== undefined) state.allBase = mine.all_points;
+    else if (data.range === "all" && mine.points !== undefined) state.allBase = mine.points;
+    state.streakLen = mine.streak_len ?? 0;
+    state.streakBonus = mine.streak_bonus ?? 0;
+  } else if (data.range === "week") {
+    state.weekBase = 0;
+    state.streakLen = 0;
+    state.streakBonus = 0;
+  }
+
+  // Only prune pending events that occurred at or before the server's computation timestamp.
+  const cutoff = Number(data.computed_at) || Date.now();
+  state.pendingEvents = (state.pendingEvents || []).filter((ev) => ev.at > cutoff);
   state.synced = true;
   save();
 }
@@ -75,13 +113,13 @@ export function syncFromBoard(data, myName) {
 export function awardPoints(pts, reason = "") {
   const n = Math.floor(Number(pts) || 0);
   if (n <= 0 || state.muted) return;
-  if (state.weekStart !== weekStart()) state = load();
-  state.pending += n;
+  if (state.weekStart !== weekStart()) state = fresh(currentUserKey);
+  state.pendingEvents.push({ pts: n, at: Date.now() });
   save();
   showPointsPopup(n, reason);
 }
 
-/** Small floating "+10 pts" pill anchored near the top-right user button. */
+/** Small floating "+10 pts" pill anchored near the top-right user button (lasts ~1s). */
 export function showPointsPopup(pts, reason = "") {
   const btn = document.querySelector("button.me, [data-me-btn], header button:last-of-type");
   const el = document.createElement("div");

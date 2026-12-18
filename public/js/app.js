@@ -1,6 +1,6 @@
 // App shell: sign-in, routing, the photo grid view, search and filters, live updates.
 import { aboutDialog } from "./about.js";
-import { getScore, syncFromBoard, onScoreChange } from "./provisional.js";
+import { getScore, setUser, syncFromBoard, onScoreChange } from "./provisional.js";
 import { noteNewest, newSince, caughtUp, hasNewChange, reshuffle } from "./news.js";
 import { api, state, photoCache, forgetPhotoList, nameHint, bootSettled, loadPeople, loadFacets, loadCollections, refreshLists, showStored, bootRequest, forgetLists, remember, matchPeople, personName, albumName, groupName } from "./api.js";
 import { whoIs, shellOf } from "./lib/listcache.js";
@@ -197,6 +197,7 @@ function renderShell() {
     ? h("button.signin", { type: "button", onclick: () => renderLogin("", { back: true }), title: "Sign in with the family password to add names, dates and places" }, "Sign in")
     : h("button.me", { type: "button", "data-me-btn": "", onclick: meMenu, title: "You" }, (state.me.name || "?")[0].toUpperCase());
   if (!state.me.viewer) {
+    setUser({ name: state.me.name, muted: !!state.me.points_muted });
     const syncDot = () => {
       const s = getScore();
       meBtn.classList.toggle("has-pts-dot", !s.muted && s.week < s.threshold);
@@ -233,9 +234,10 @@ async function meMenu() {
         h("button.link", { type: "button", onclick: () => { document.querySelector("dialog.dlg[open]")?.close("board"); } }, "Leaderboard")));
   };
   drawCard();
-  // Quietly refresh from server so the card reconciles pending provisional points.
-  api("/api/leaderboard?range=week", { quiet: true }).then((d) => { syncFromBoard(d, state.me.name); drawCard(); }).catch(() => {});
-  api("/api/leaderboard?range=all", { quiet: true }).then((d) => { syncFromBoard(d, state.me.name); drawCard(); }).catch(() => {});
+  // Quietly refresh from server in ONE request (carries both week_points and all_points in `me`).
+  if (!state.me.points_muted) {
+    api("/api/leaderboard?range=all", { quiet: true }).then((d) => { syncFromBoard(d, state.me.name); drawCard(); }).catch(() => {});
+  }
 
   const r = await dialog(state.me.name || "You", h("div",
     card,

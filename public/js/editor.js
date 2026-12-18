@@ -50,30 +50,30 @@ function paintDot(el) {
   el.classList.toggle("error", s === "error");
 }
 onStatus((id) => document.querySelectorAll(`.save-dot[data-photo="${id}"]`).forEach(paintDot));
+// Remember whether recently-opened photos are in a bounty album so local "+# pts" popups reflect 2x accurately.
+const bountyPhotos = new Set();
+
 // Tags and places used in a save are suggested at once (the server's counts catch up later).
 onSaved((id, r, changes) => {
   if (!r) return;
   for (const t of changes.tags?.add || []) noteFacet("tags", t);
   if (changes.place?.value) noteFacet("places", changes.place.value);
   // Optimistic local provisional points popup (+# pts) immediately on save.
+  const mult = bountyPhotos.has(id) ? POINTS.bountyMultiplier : 1;
   let pts = 0;
   for (const k of ["caption", "date_text", "place", "city", "state", "country", "geo"]) {
-    if (changes[k] && changes[k].value) pts += POINTS.detail;
+    if (changes[k] && changes[k].value) pts += POINTS.detail * mult;
   }
-  if (changes.tags?.add?.length) pts += POINTS.detail;
-  if (changes.people?.add?.length) pts += changes.people.add.length * POINTS.name;
-  if (pts > 0) awardPoints(pts, "saved");
+  if (changes.tags?.add?.length) pts += POINTS.detail * mult;
+  if (changes.people?.add?.length) pts += changes.people.add.length * POINTS.name * mult;
+  if (pts > 0) awardPoints(pts, mult > 1 ? "2× bounty" : "saved");
 });
 
 /** Inline "Looks right" / "✓ Verified" pill beside a populated photo detail field. */
 function vouchPill(photo, field) {
   if (state.me.viewer || !field) return null;
-  const populated = field === "people" ? (photo.people?.length || 0) > 0
-    : field === "tags" ? (photo.tags?.length || 0) > 0
-    : field === "geo" ? photo.lat !== null && photo.lat !== undefined
-    : Boolean(photo[field] && String(photo[field]).trim());
-  if (!populated) return null;
   const vouched = !!photo.vouches?.[field];
+  if (!vouched && !photo.vouchable?.[field]) return null;
   const btn = h(`button.vouch-pill${vouched ? ".verified" : ""}`, {
     type: "button",
     disabled: vouched,
@@ -85,6 +85,7 @@ function vouchPill(photo, field) {
       try {
         const res = await api(`/api/photos/${photo.id}/vouch`, { method: "POST", body: { field } });
         photo.vouches = res.vouches || { ...(photo.vouches || {}), [field]: true };
+        if (photo.vouchable) delete photo.vouchable[field];
         btn.classList.add("verified");
         btn.textContent = "✓ Verified";
         btn.title = "Confirmed by another family member";
@@ -260,6 +261,7 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
   const id = photo.id;
   const me = state.me;
   const view = applyPending(photo, pendingFor(id), personName);
+  if (photo.is_bounty) bountyPhotos.add(id); else bountyPhotos.delete(id);
   const tf = (field, opts) => textField({ photo, photoId: id, key: field, prov: provNote(photo, field), onLocal: () => onLocal(false), ...opts });
   const dateHint = h("small.hint", datePreview(view.date_text));
 

@@ -33,7 +33,18 @@ async function waitingFields(env) {
 /** GET /api/me: who this browser is. `trustMode` and `answered` are looked up by the caller (see bootAnswer). */
 export async function meInfo(env, device, trustMode, answered) {
   if (device.viewer) return { viewer: true, via: device.via, shared_by: device.shared_by, status: "viewer", can_upload: false, is_admin: false, view_mode: await viewMode(env) };
-  return { id: device.id, name: device.name, status: device.status, can_upload: !!device.can_upload, is_admin: !!device.is_admin, warmup: !!device.warmup, trust_mode: trustMode, view_mode: await viewMode(env), upload_exif: await uploadExif(env), mid: await midSpec(env), answered, ...(device.is_admin ? await waitingFields(env) : {}) };
+  // Check if this device or any device in its sync group has points muted.
+  let pointsMuted = !!device.points_muted;
+  if (!pointsMuted) {
+    const m = await env.DB.prepare(
+      `SELECT 1 AS muted FROM device_sync_members m1
+       JOIN device_sync_members m2 ON m2.sync_id = m1.sync_id
+       JOIN devices d ON d.id = m2.device_id
+       WHERE m1.device_id = ? AND COALESCE(d.points_muted, 0) = 1 LIMIT 1`
+    ).bind(device.id).first();
+    pointsMuted = !!m;
+  }
+  return { id: device.id, name: device.name, status: device.status, can_upload: !!device.can_upload, is_admin: !!device.is_admin, points_muted: pointsMuted, warmup: !!device.warmup, trust_mode: trustMode, view_mode: await viewMode(env), upload_exif: await uploadExif(env), mid: await midSpec(env), answered, ...(device.is_admin ? await waitingFields(env) : {}) };
 }
 
 /** The body of the answer: { site, me, tags: { name: tag }, <name>: the list, or null if the browser has this version }. */

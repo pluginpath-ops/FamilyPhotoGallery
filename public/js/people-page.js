@@ -145,7 +145,7 @@ export async function leaderboardDialog() {
     syncFromBoard(data, state.me.name);
     const rules = data.rules || {};
     const threshold = data.streak_threshold || 100;
-    const mine = (data.scores || []).find((r) => r.name.trim().toLowerCase() === me);
+    const mine = data.me || (data.scores || []).find((r) => r.name.trim().toLowerCase() === me);
     const myWeek = mine?.week_points || 0;
     const remaining = Math.max(0, threshold - myWeek);
     const toggle = h("div.leader-toggle",

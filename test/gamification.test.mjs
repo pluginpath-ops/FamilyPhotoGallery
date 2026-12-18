@@ -39,7 +39,7 @@ test("leaderboard computes 2x points, bounty album multiplier, age bonus, and fi
   const albumId = Number(env.DB.raw.prepare("INSERT INTO albums (name, created_by, is_bounty) VALUES ('Xmas Bounty', 'adm', 1)").run().lastInsertRowid);
   env.DB.raw.prepare("INSERT INTO album_photos (album_id, photo_id, added_by) VALUES (?, ?, 'adm')").run(albumId, p2);
 
-  // Ann adds place on p1 (+6) and tags Grandma for the first time (+100 firstPhoto bounty)
+  // Ann adds place on p1 (+6) and tags Grandma for the first time (+10 manual people + 100 firstPhoto bounty)
   env.DB.raw.prepare("INSERT INTO edits (entity, entity_id, field, old_value, new_value, device_id, author_name, status, created_at) VALUES ('photo', ?, 'place', 'null', '\"Home\"', 'ann', 'Ann', 'accepted', ?)").run(p1, laterTs);
   env.DB.raw.prepare("INSERT INTO edits (entity, entity_id, field, old_value, new_value, device_id, author_name, status, created_at) VALUES ('photo', ?, 'people', '[]', ?, 'ann', 'Ann', 'accepted', ?)").run(p1, JSON.stringify([person1]), laterTs);
 
@@ -53,7 +53,7 @@ test("leaderboard computes 2x points, bounty album multiplier, age bonus, and fi
   const annAge = Math.floor((refYear - 1964) / 10) * 10;
   const bobAge = Math.floor((refYear - 1984) / 10) * 10;
 
-  assert.equal(byName.Ann.points, annAge + 6 + 100);
+  assert.equal(byName.Ann.points, annAge + 6 + 10 + 100);
   assert.equal(byName.Bob.points, bobAge + 12);
 });
 
@@ -146,6 +146,64 @@ test("vouchField awards 1 pt, prevents self-vouch, strips private identity, and 
   assert.equal(JSON.stringify(gamification.publicVouches(stored)).includes("bob"), false);
 
   // Vouch count shows up on Bob's leaderboard score
-  const board = await (await gamification.leaderboard(env, "week")).json();
+  const board = await (await gamification.leaderboard(env, "week", bob)).json();
   assert.equal(board.scores.find((r) => r.name === "Bob").points, 1);
+  assert.equal(board.me.week_points, 1);
+  assert.ok(board.computed_at > 0);
+});
+
+test("regression: answered question with multiple devices for same name scores 20 pts exact (not multiplied)", async () => {
+  const env = setup();
+  const thisW = weekStart(new Date());
+  // Add 2 more devices with the same name 'Ann'
+  env.DB.raw.prepare("INSERT INTO devices (id, name, status, can_upload, is_admin) VALUES ('ann2', 'Ann', 'trusted', 1, 0)").run();
+  env.DB.raw.prepare("INSERT INTO devices (id, name, status, can_upload, is_admin) VALUES ('ann3', 'Ann', 'trusted', 1, 0)").run();
+
+  const p = addPhoto(env, { sha: "7".repeat(64), uploadedBy: "bob", uploadedAt: `${thisW} 09:00:00` });
+  env.DB.raw.prepare(
+    `INSERT INTO photo_questions (photo_id, field, note, who, device_id, author_name, state, answered_at, answered_by)
+     VALUES (?, 'place', 'Where?', 'n:bob', 'bob', 'Bob', 'answered', ?, 'Ann')`
+  ).run(p, `${thisW} 10:00:00`);
+
+  const board = await (await gamification.leaderboard(env, "week")).json();
+  assert.equal(board.scores.find((r) => r.name === "Ann").points, 20);
+});
+
+test("regression: auto face suggestion confirm & face reject earn 1 pt each, while manual face naming earns 10 pts", async () => {
+  const env = setup();
+  const thisW = weekStart(new Date());
+  const p = addPhoto(env, { sha: "6".repeat(64), uploadedBy: "adm", uploadedAt: `${thisW} 09:00:00` });
+  const f1 = Number(env.DB.raw.prepare("INSERT INTO faces (photo_id, x, y, w, h) VALUES (?, 0.1, 0.1, 0.2, 0.2)").run(p).lastInsertRowid);
+  const f2 = Number(env.DB.raw.prepare("INSERT INTO faces (photo_id, x, y, w, h) VALUES (?, 0.4, 0.1, 0.2, 0.2)").run(p).lastInsertRowid);
+  const f3 = Number(env.DB.raw.prepare("INSERT INTO faces (photo_id, x, y, w, h) VALUES (?, 0.7, 0.1, 0.2, 0.2)").run(p).lastInsertRowid);
+
+  // f1: confirming matching auto suggestion -> 1 pt
+  env.DB.raw.prepare("INSERT INTO edits (entity, entity_id, field, old_value, new_value, device_id, author_name, status, created_at) VALUES ('face', ?, 'person', '{\"p\":5,\"s\":\"suggested\"}', '{\"p\":5,\"s\":\"named\"}', 'ann', 'Ann', 'accepted', ?)").run(f1, `${thisW} 10:00:00`);
+  // f2: rejecting face -> 1 pt
+  env.DB.raw.prepare("INSERT INTO edits (entity, entity_id, field, old_value, new_value, device_id, author_name, status, created_at) VALUES ('face', ?, 'person', '{\"p\":null,\"s\":\"detected\"}', '{\"p\":null,\"s\":\"rejected\"}', 'ann', 'Ann', 'accepted', ?)").run(f2, `${thisW} 10:01:00`);
+  // f3: naming from scratch -> 10 pts
+  env.DB.raw.prepare("INSERT INTO edits (entity, entity_id, field, old_value, new_value, device_id, author_name, status, created_at) VALUES ('face', ?, 'person', '{\"p\":null,\"s\":\"detected\"}', '{\"p\":7,\"s\":\"named\"}', 'ann', 'Ann', 'accepted', ?)").run(f3, `${thisW} 10:02:00`);
+
+  const board = await (await gamification.leaderboard(env, "week")).json();
+  assert.equal(board.scores.find((r) => r.name === "Ann").points, 1 + 1 + 10);
+});
+
+test("regression: all-time breakdown bars include frozen weeks, and photoVouchMeta hides own edits", async () => {
+  const env = setup();
+  const now = new Date();
+  const w2 = addWeeks(weekStart(now), -2);
+  const p = addPhoto(env, { sha: "5".repeat(64), uploadedBy: "ann", uploadedAt: `${w2} 10:00:00`, dateFrom: "1970-01-01" });
+  env.DB.raw.prepare("UPDATE photos SET place = 'Cabin' WHERE id = ?").run(p);
+  env.DB.raw.prepare("INSERT INTO edits (entity, entity_id, field, old_value, new_value, device_id, author_name, status, created_at) VALUES ('photo', ?, 'place', 'null', '\"Cabin\"', 'ann', 'Ann', 'accepted', ?)").run(p, `${w2} 11:00:00`);
+
+  await gamification.freezeClosedWeeks(env, now);
+  const allBoard = await (await gamification.leaderboard(env, "all")).json();
+  assert.equal(allBoard.uploads.find((r) => r.name === "Ann")?.n, 1);
+  assert.equal(allBoard.details.find((r) => r.name === "Ann")?.n, 1);
+
+  const photo = env.DB.raw.prepare("SELECT * FROM photos WHERE id = ?").get(p);
+  const ann = env.DB.raw.prepare("SELECT * FROM devices WHERE id = 'ann'").get();
+  const bob = env.DB.raw.prepare("SELECT * FROM devices WHERE id = 'bob'").get();
+  assert.equal((await gamification.photoVouchMeta(env, ann, photo)).vouchable.place, undefined);
+  assert.equal((await gamification.photoVouchMeta(env, bob, photo)).vouchable.place, true);
 });

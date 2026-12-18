@@ -7,6 +7,8 @@ import { fromUpright, toUpright, nearestCluster, addToCentroid, f32ToHex, hexToF
 import { cropJpeg } from "./imaging.js";
 import { canFix } from "./lib/manage-tabs.js";
 import { queueEdit, offerUndo } from "./saving.js";
+import { POINTS } from "./lib/scoring.js";
+import { awardPoints } from "./provisional.js";
 
 export const SOURCE = "face-api-1.7.15-ssd";
 const MIN_SCORE = 0.5;    // detector confidence
@@ -414,6 +416,7 @@ function offerFaceUndo(photoId, r, label, iconName) {
 export async function acceptSuggestion(face, photoId = null) {
   const r = await nameOnPhoto("/api/faces/name", { faces: [face.id], person: face.suggest_id });
   offerFaceUndo(photoId, r, `Named ${face.suggest_name}`, "face");
+  if (r?.changed) awardPoints(r.changed * POINTS.confirm, "confirmed");
   return !!r;
 }
 
@@ -421,6 +424,7 @@ export async function acceptSuggestion(face, photoId = null) {
 export async function rejectFace(face, photoId = null) {
   const r = await nameOnPhoto("/api/faces/reject", { faces: [face.id] });
   offerFaceUndo(photoId, r, "Face dismissed", "close");
+  if (r?.changed) awardPoints(r.changed * POINTS.confirm, "dismissed");
   return !!r;
 }
 
