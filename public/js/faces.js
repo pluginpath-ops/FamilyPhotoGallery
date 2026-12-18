@@ -416,7 +416,7 @@ function offerFaceUndo(photoId, r, label, iconName) {
 export async function acceptSuggestion(face, photoId = null) {
   const r = await nameOnPhoto("/api/faces/name", { faces: [face.id], person: face.suggest_id });
   offerFaceUndo(photoId, r, `Named ${face.suggest_name}`, "face");
-  if (r?.changed) awardPoints(r.changed * POINTS.confirm, "confirmed");
+  if (r?.changed) awardPoints(r.changed * POINTS.confirm);
   return !!r;
 }
 
@@ -424,7 +424,7 @@ export async function acceptSuggestion(face, photoId = null) {
 export async function rejectFace(face, photoId = null) {
   const r = await nameOnPhoto("/api/faces/reject", { faces: [face.id] });
   offerFaceUndo(photoId, r, "Face dismissed", "close");
-  if (r?.changed) awardPoints(r.changed * POINTS.confirm, "dismissed");
+  if (r?.changed) awardPoints(r.changed * POINTS.confirm);
   return !!r;
 }
 
@@ -454,6 +454,7 @@ export async function nameFace(face, photoId = null) {
     const ok = await nameOnPhoto("/api/faces/name", { faces: [face.id], person: personBody(picked) });
     if (ok && picked.create) await loadPeople().catch(() => {});
     if (unnamed) offerFaceUndo(photoId, ok, `Named ${picked.create || picked.label}`, "face");
+    if (ok?.changed) awardPoints(ok.changed * POINTS.name);
     return !!ok;
   }
   if (r === "yes") return acceptSuggestion(face, photoId);

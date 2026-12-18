@@ -218,6 +218,7 @@ function renderShell() {
 
 async function meMenu() {
   const card = h("div.me-pts-card");
+  let openBoard = false;
   const drawCard = () => {
     const s = getScore();
     if (s.muted) { card.hidden = true; return; }
@@ -231,7 +232,7 @@ async function meMenu() {
       h("div.me-pts-bar", h("span", { style: { width: `${pct}%` } })),
       h("div.me-pts-foot",
         h("small.muted", rem > 0 ? `${rem} to keep streak · All time: ${s.all.toLocaleString()}` : `Streak secured!${s.streakBonus ? ` (+${s.streakBonus} bonus)` : ""} · All time: ${s.all.toLocaleString()}`),
-        h("button.link", { type: "button", onclick: () => { document.querySelector("dialog.dlg[open]")?.close("board"); } }, "Leaderboard")));
+        h("button.link", { type: "button", onclick: () => { openBoard = true; document.querySelector("dialog.dlg[open]")?.close(); } }, "Leaderboard")));
   };
   drawCard();
   // Quietly refresh from server in ONE request (carries both week_points and all_points in `me`).
@@ -246,7 +247,7 @@ async function meMenu() {
       { label: "Change name", value: "name", row: 1, center: true }, { label: "My devices…", value: "devices", row: 1, center: true },
       { label: "Alerts…", value: "alerts", row: 1, center: true },
       { label: "Sign out", value: "out", row: 2, start: true, danger: true }, { label: "Close", value: false, primary: true, row: 2 }]);
-  if (r === "board") later.people().then((m) => m.leaderboardDialog());
+  if (openBoard) { later.people().then((m) => m.leaderboardDialog()); return; }
   if (r === "name") askName(true);
   if (r === "devices") location.hash = "#/devices";
   if (r === "alerts") location.hash = "#/alerts";

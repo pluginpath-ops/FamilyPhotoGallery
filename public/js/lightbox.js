@@ -2,6 +2,8 @@
 import { api, state, imgUrl, thumbUrl, personName } from "./api.js";
 import { h, clear, icon, iconButton, toast } from "./ui.js";
 import { renderInfo, fieldText } from "./editor.js";
+import { POINTS } from "./lib/scoring.js";
+import { awardPoints } from "./provisional.js";
 import { flush, pendingFor, onSaved } from "./saving.js";
 import { savePill } from "./savepill.js";
 import { applyPending } from "./lib/pending.js";
@@ -258,6 +260,7 @@ export class Lightbox {
     }
     this.stopMarking();
     toast(pt ? `Marked where ${m.person.name} is` : `Took away where ${m.person.name} is`);
+    if (pt) awardPoints(POINTS.name);
     if (this.id !== m.photo) return;
     await this.render(m.photo, true);
     this.o.onChanged(m.photo);

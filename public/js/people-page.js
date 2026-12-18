@@ -169,14 +169,15 @@ export async function leaderboardDialog() {
         h("li", `Weekly streak (${threshold}+ pts/wk): +${rules.streakStep ?? 20} per consecutive week, capped at +${rules.streakCap ?? 60}`),
         h("li", "Past weeks stay open for 1 week so reverts and new dates still count before freezing.")));
 
-    wrap.replaceChildren(
+    wrap.replaceChildren(...[
       toggle,
       progress,
       board("Points", range === "week" ? `this week (since ${data.week_start})` : "all time (incl. streak bonuses)", data.scores || [], "points", { streaks: true, threshold }),
       board("Faces", "named or pinned", data.faces || []),
       board("Details", "dates, places, captions and tags", data.details || []),
       board("Uploads", "photos uploaded", data.uploads || []),
-      legend);
+      legend,
+    ].filter(Boolean));
   };
 
   await render("week");
