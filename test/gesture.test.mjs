@@ -165,3 +165,21 @@ test("an unknown finger and a reset do nothing odd", () => {
   g.down(1, 10, 10); g.reset(); g.move(1, 300, 300);
   assert.deepEqual(v, { k: 1, tx: 20, ty: 40 });
 });
+
+test("a drag that starts on a person pans from the first pixel past the slop; one that crosses people keeps panning", () => {
+  for (const [type, slop] of [["mouse", 4], ["touch", 8]]) {
+    let v = { k: 1, tx: 0, ty: 0 };
+    const g = new Gesture({ get: () => v, set: (n) => { v = n; } });
+    g.down(1, 100, 100, type); // on a face: the gesture can't know, and needn't
+    g.move(1, 100 + slop - 1, 100); assert.equal(g.moved, false, `${type}: within the slop is a tap`);
+    g.move(1, 100 + slop + 2, 100); assert.equal(g.moved, true);
+    for (const x of [140, 190, 260, 320]) { g.move(1, x, 100); assert.equal(v.tx, x - 100, `${type}: still following at ${x}`); } // across several people
+    g.up(1);
+  }
+});
+test("a mouse press after a release nobody saw is a pan, not a pinch (the page resets before a mouse goes down)", () => {
+  let v = { k: 1, tx: 0, ty: 0 };
+  const g = new Gesture({ get: () => v, set: (n) => { v = n; } });
+  g.down(7, 10, 10, "mouse"); g.reset(); g.down(8, 50, 50, "mouse"); g.move(8, 80, 50);
+  assert.equal(v.tx, 30); assert.equal(v.k, 1);
+});

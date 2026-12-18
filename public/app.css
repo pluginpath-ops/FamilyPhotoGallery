@@ -1028,6 +1028,10 @@ body.fam-open { overflow: hidden; padding-bottom: 0; overscroll-behavior: none; 
 .family-side .side-head { display: flex; gap: 0.75rem; align-items: center; margin-bottom: 0.5rem; }
 .family-side .side-head h2 { margin: 0; font-size: 1.125rem; }
 .family-side .side-head p { margin: 0.125rem 0 0; font-size: 0.8125rem; }
+.family-side .person-head { flex-wrap: wrap; }
+.family-side .side-name { flex: 1 1 8rem; min-width: 0; }
+.family-side .photos-link { display: block; margin-top: 0.125rem; font-size: 0.8125rem; }
+.family-side .show-family { flex: none; margin-left: auto; }
 .family-side .avatar { width: 3.5rem; height: 3.5rem; font-size: 1.375rem; flex: none; }
 .family-side .family-list { margin: 0.75rem 0; }
 /* The phone toolbar's icons and the panel's sheet controls show only in the COMPACT layout below. */
@@ -1059,7 +1063,12 @@ body.fam-open { overflow: hidden; padding-bottom: 0; overscroll-behavior: none; 
   .family-stage { display: block; position: relative; }
   .family-side { position: absolute; z-index: 3; left: 0; right: 0; bottom: 0; max-height: 65%; display: flex; flex-direction: column; padding: 0;
     border: 0; border-top: 1px solid var(--line); border-radius: 14px 14px 0 0; box-shadow: var(--shadow); overflow: hidden; }
-  .family-side .sheet-grab { display: block; position: absolute; top: 0.3125rem; left: 50%; width: 2.5rem; height: 0.25rem; margin-left: -1.25rem; border-radius: 2px; background: var(--line-strong); }
+  /* the handle: a button (a 44 x 28 px area) drawn as a short line */
+  .family-side .sheet-grab { display: block; position: absolute; z-index: 2; top: 0; left: 50%; width: 2.75rem; height: 1.75rem; margin-left: -1.375rem; padding: 0; border: 0; background: none; min-height: 0; cursor: pointer; }
+  .family-side .sheet-grab::before { content: ""; position: absolute; top: 0.3125rem; left: 0.1875rem; right: 0.1875rem; height: 0.25rem; border-radius: 2px; background: var(--line-strong); }
+  .family-side { will-change: transform; } /* moved by script with transform only: see sheetMode in family-page.js */
+  /* the bar and the open sheet's handle and head are swiped by us; the open list keeps its own scrolling */
+  .family-side:not(.open), .family-side.open .sheet-grab, .family-side.open .person-head, .family-side.open .sheet-toggle { touch-action: none; }
   .family-side .sheet-toggle { display: inline-flex; position: absolute; z-index: 2; top: var(--s1); right: var(--s1); min-width: 44px; min-height: 44px; color: var(--fg-2); }
   .family-side .sheet-toggle .icon { transition: transform .15s; }
   .family-side.open .sheet-toggle .icon { transform: rotate(180deg); }
@@ -1069,13 +1078,16 @@ body.fam-open { overflow: hidden; padding-bottom: 0; overscroll-behavior: none; 
   .family-side .pk-actions { flex-wrap: wrap; }
   /* the peek: the first part only (the person's face and name, or what is selected and Show photos) */
   .family-side:not(.open) { cursor: pointer; }
-  .family-side:not(.open) .side-body > :not(:first-child), .family-side:not(.open) .select-panel > :not(:first-child),
-  .family-side:not(.open) .side-head p, .family-side:not(.open) .pk-top > :not(.select-head):not(.pk-actions) { display: none; }
-  .family-side:not(.open) .side-head { margin: 0; }
   .family-side .side-head { margin-bottom: var(--s2); }
   .family-side .avatar { width: 2.75rem; height: 2.75rem; font-size: 1.125rem; }
   .family-side p { margin: var(--s1) 0; }
   .family-side .family-list { margin: var(--s2) 0; }
+  /* The collapsed bar: face, name with the photos link under it, and "Show family" on the right (full tap height), the
+     chevron above it. The name takes what is left and is cut with … rather than pushing the button off. */
+  .family-side .sheet-toggle { top: 0; height: 1.75rem; min-height: 1.75rem; }
+  .family-side .person-head { flex-wrap: nowrap; padding: 1.25rem 0 0; margin-bottom: 0; }
+  .family-side .side-name h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .family-side .show-family { min-height: var(--control-h); align-self: center; }
 }
 @media (min-width: 601px) and (max-width: 860px), (min-width: 601px) and (pointer: coarse) and (max-height: 500px) {
   .family-bar .people-views .seg-t { display: inline; }
@@ -1089,6 +1101,10 @@ body.fam-open { overflow: hidden; padding-bottom: 0; overscroll-behavior: none; 
 /* Short screens (a phone on its side): the panel is a sheet down the right instead, the full height when open; and the
    site's navigation moves into a slimmer top bar as icons, in place of the bottom bar. */
 @media (max-width: 860px) and (max-height: 500px), (pointer: coarse) and (max-height: 500px) {
+  /* here the sheet is a column down the right and opens by growing, so its collapsed form hides the rest */
+  .family-side:not(.open) .side-body > :not(:first-child), .family-side:not(.open) .select-panel > :not(:first-child),
+  .family-side:not(.open) .side-head p, .family-side:not(.open) .pk-top > :not(.select-head):not(.pk-actions) { display: none; }
+  .family-side:not(.open) .side-head { margin: 0; }
   .family-side { left: auto; top: auto; width: min(20rem, 45%); max-height: none; border-top: 0; border-left: 1px solid var(--line); border-radius: 14px 0 0 0; }
   .family-side.open { top: 0; border-radius: 0; }
   .family-side.open .side-body { flex: 1; }
@@ -1131,7 +1147,7 @@ body.fam-open { overflow: hidden; padding-bottom: 0; overscroll-behavior: none; 
 .family-svg .act text, .family-svg .act-link { font-size: 13px; fill: var(--action-text); cursor: pointer; }
 .family-svg .act { cursor: pointer; }
 .family-svg .dot circle { fill: color-mix(in srgb, var(--action-fill) 30%, var(--bg)); stroke: var(--action-line); stroke-width: 1.2; }
-.family-svg .dot.blank circle { fill: var(--bg); stroke: var(--attention-line); stroke-dasharray: 3 3; }
+.family-svg .dot.blank circle { fill: var(--bg); stroke: var(--attention-line); stroke-width: 1.8; stroke-dasharray: 4 3; } /* same radius as a face; unknown by its dashes and "?" */
 /* The selected dot (and the keyboard's focus) is shown inside the dot's own footprint: a fixed 3 px outline that can't grow with
    the zoom or reach a neighbour, over a stronger fill. Taps are decided in family-page.js (nearest centre), not by this circle. */
 .family-svg .dot.sel circle:not(.ring), .family-svg .dot:focus-visible circle:not(.ring) { stroke: var(--action-line); stroke-width: 3px; vector-effect: non-scaling-stroke; fill: color-mix(in srgb, var(--action-fill) 55%, var(--bg)); }
@@ -1139,7 +1155,7 @@ body.fam-open { overflow: hidden; padding-bottom: 0; overscroll-behavior: none; 
 .family-svg .dot circle.ring { fill: none; }
 .family-svg .dot { cursor: pointer; }
 .family-svg .dot:hover circle:not(.ring) { stroke-width: 2.5px; vector-effect: non-scaling-stroke; }
-.family-svg .dot .q { font-size: 11px; fill: var(--attention-text); }
+.family-svg .dot .q { font-size: 15px; fill: var(--attention-text); }
 .family-svg .dot .dn { font-size: 11.5px; fill: var(--fg); paint-order: stroke; stroke: var(--bg-2); stroke-width: 3px; }
 .family-svg .bubble rect { fill: color-mix(in srgb, var(--success-fill) 9%, var(--bg)); stroke: color-mix(in srgb, var(--success-line) 60%, var(--line)); }
 .family-svg .bubble { cursor: pointer; }
@@ -1707,3 +1723,8 @@ body.has-selbar .album-about { display: none; }
 .album-about-acts { display: flex; gap: var(--s3); margin: var(--s2) 0 0; }
 .album-about-stories { margin: var(--s2) 0 0; font-size: var(--text-sm); }
 .album-about-start { margin: 0; }
+
+/* Experiment (SIBLING_SHADING in family-page.js, off): a soft tint behind each group of siblings, from the role colours. */
+.family-svg .sib.t0 { fill: color-mix(in srgb, var(--action-fill) 9%, var(--bg)); }
+.family-svg .sib.t1 { fill: color-mix(in srgb, var(--success-fill) 9%, var(--bg)); }
+.family-svg .sib.t2 { fill: color-mix(in srgb, var(--attention-fill) 9%, var(--bg)); }

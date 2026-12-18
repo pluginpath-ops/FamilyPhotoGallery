@@ -6,14 +6,14 @@ import { canSeeTree, TREE_LOCKED } from "./lib/manage-tabs.js";
 import { state, loadPeople, loadFamily, loadCollections, api, imgUrl, personName } from "./api.js";
 import { h, clear, toast, icon } from "./ui.js";
 import { indexLinks, parentsOf, childrenOf, partnersOf, siblingsOf, lifeDate, lifeYear } from "./lib/family.js";
-import { focusLayout, overview, treeDots, partnersInOrder, CW, CH } from "./lib/tree.js";
+import { focusLayout, overview, treeDots, treeSegments, siteTreeName, siblingBands, nameLines, TREE_SIZE, partnersInOrder, CW, CH } from "./lib/tree.js";
 import { editFamilyDialog } from "./family-edit.js";
 import { circleSheet, editCircleDialog } from "./circle-edit.js";
 import { indexCircles, circlesFor, circleTitle } from "./lib/circles.js";
 import { editPerson } from "./people-page.js";
 import { groupDialog } from "./collections.js";
 import { Gesture, MIN_K, MAX_K } from "./lib/gesture.js";
-import { nearestHit } from "./lib/hit.js";
+import { nearestHit, sheetSnap, sheetResist, sheetMs } from "./lib/hit.js";
 import { resolveRule, ruleQuery, isEmptyRule, branchLabel, BRANCHES } from "./lib/group.js";
 import { suggestions as findSuggestions, reasons } from "./lib/suggest.js";
 
@@ -79,20 +79,96 @@ export async function renderFamilyPage(view) {
   // The panel about the selected person. On phones (COMPACT) it is a sheet over the drawing that starts collapsed to
   // their face and name ("peek") and opens on a tap; on a desktop it sits beside the drawing, always open.
   const sideBody = h("div.side-body");
-  const sheetBtn = h("button.icon-btn.sheet-toggle", { type: "button", "aria-expanded": "false", "aria-label": "Show details", title: "Show details", onclick: () => openSheet(!side.classList.contains("open")) }, icon("up"));
-  const side = h("aside.family-side", h("span.sheet-grab", { "aria-hidden": "true" }), sheetBtn, sideBody);
-  const openSheet = (on) => {
+  // On a phone held upright the panel is a bottom sheet: always as tall as its content (up to 65%), moved with `transform` only,
+  // so that the collapsed "peek" is the part of it showing above the stage's bottom edge. 0 is open; closedY() is collapsed.
+  // One path moves it (goTo): a tap on the bar or handle, Enter or Space on the handle, and the end of a drag all call it.
+  const sheetMode = matchMedia("(max-width: 860px) and (min-height: 501px)");
+  const still = matchMedia("(prefers-reduced-motion: reduce)");
+  const isOpen = () => side.classList.contains("open");
+  const peekBottom = () => { // from the sheet's top to the bottom of its head (the person, or what is selected)
+    const top = side.getBoundingClientRect().top;
+    const hs = [...side.querySelectorAll(".person-head, .select-head, .pk-actions")];
+    return hs.length ? Math.max(...hs.map((x) => x.getBoundingClientRect().bottom)) - top + 12 : 72;
+  };
+  const closedY = () => Math.max(0, side.offsetHeight - peekBottom());
+  const restY = () => (isOpen() ? 0 : closedY());
+  const nowY = () => { try { return new DOMMatrix(getComputedStyle(side).transform).m42; } catch { return restY(); } };
+  let anim = null;
+  const park = () => { // at rest, where the open/closed state says (also after the content or the screen changes size)
+    if (anim) return;
+    side.style.transform = sheetMode.matches ? `translateY(${restY()}px)` : "";
+    for (const el of sideBody.children) el.inert = false;
+    if (sheetMode.matches && !isOpen()) [...sideBody.children].slice(1).forEach((el) => { el.inert = true; }); // nothing to tab to in the part that is off screen
+  };
+  const goTo = (on, v = 0) => {
+    const from = nowY();
     side.classList.toggle("open", on);
-    sheetBtn.setAttribute("aria-expanded", String(on));
-    sheetBtn.setAttribute("aria-label", on ? "Hide details" : "Show details");
+    for (const b of [sheetBtn, grab]) { b.setAttribute("aria-expanded", String(on)); b.setAttribute("aria-label", on ? "Hide details" : "Show details"); }
     sheetBtn.title = on ? "Hide details" : "Show details";
     if (!on) sideBody.scrollTop = 0;
+    anim?.cancel(); anim = null;
+    if (!sheetMode.matches) { side.style.transform = ""; return; }
+    const to = on ? 0 : closedY();
+    side.style.transform = `translateY(${to}px)`; // the end state is set at once; the animation only draws the way there
+    if (!still.matches && Math.abs(to - from) > 1 && side.animate) {
+      const a = anim = side.animate([{ transform: `translateY(${from}px)` }, { transform: `translateY(${to}px)` }], { duration: sheetMs(to - from, v), easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
+      a.onfinish = a.oncancel = () => { if (anim === a) { anim = null; park(); } };
+    }
+    park();
   };
+  const toggleSheet = () => goTo(!isOpen());
+  const sheetBtn = h("button.icon-btn.sheet-toggle", { type: "button", "aria-expanded": "false", "aria-label": "Show details", title: "Show details", onclick: toggleSheet }, icon("up"));
+  // The little line at the top is a real control too: Enter and Space (a button's own), a tap, or a drag on it or on the bar.
+  const grab = h("button.sheet-grab", { type: "button", "aria-expanded": "false", "aria-label": "Show details", onclick: toggleSheet });
+  const side = h("aside.family-side", grab, sheetBtn, sideBody);
+  const openSheet = (on) => goTo(on);
+  new ResizeObserver(() => park()).observe(side);
+  new MutationObserver(() => park()).observe(sideBody, { childList: true }); // a new person or panel: re-measure, keep the off-screen part out of the tab order
+  sheetMode.addEventListener("change", () => { anim?.cancel(); anim = null; park(); });
   // Tapping the peek (not a link or button in it) opens the sheet.
   side.addEventListener("click", (e) => {
-    if (!compact.matches || side.classList.contains("open") || e.target.closest("a, button, input, select, label")) return;
-    openSheet(true);
+    if (!sheetMode.matches || isOpen() || e.target.closest("a, button, input, select, label")) return;
+    goTo(true);
   });
+  // Dragging: the sheet follows the finger 1:1 with no transition (resisting past either end), and on release goes to the end
+  // that sheetSnap picks from where it is and how fast it was going, starting from where the finger left it. A new touch during
+  // the snap takes hold of it where it is. Up from the bar opens, down from the handle or head closes; inside the open list a
+  // swipe scrolls it. A drag that starts on a button or link and moves isn't a tap on it (its click is swallowed).
+  let sw = null, swallow = 0;
+  side.addEventListener("pointerdown", (e) => {
+    if (!sheetMode.matches || e.pointerType === "mouse" || (e.button ?? 0) !== 0) return;
+    const grabbing = !!anim;
+    if (!grabbing && isOpen() && !e.target.closest(".sheet-grab, .person-head, .sheet-toggle")) return; // the open list is for scrolling
+    const y0 = nowY();
+    if (anim) { anim.cancel(); anim = null; side.style.transform = `translateY(${y0}px)`; }
+    sw = { id: e.pointerId, x: e.clientX, y: e.clientY, y0, on: false, grabbing, pts: [[e.timeStamp, e.clientY]], type: e.pointerType };
+  });
+  side.addEventListener("pointermove", (e) => {
+    if (!sw || e.pointerId !== sw.id) return;
+    const dx = e.clientX - sw.x, dy = e.clientY - sw.y;
+    if (!sw.on) {
+      if (!sw.grabbing && Math.hypot(dx, dy) <= 8) return;
+      if (!sw.grabbing && Math.abs(dy) < Math.abs(dx) * 1.2) { sw = null; return; }
+      sw.on = true;
+      side.setPointerCapture?.(e.pointerId);
+    }
+    sw.pts.push([e.timeStamp, e.clientY]);
+    if (sw.pts.length > 6) sw.pts.shift();
+    side.style.transform = `translateY(${sheetResist(sw.y0 + dy, 0, closedY())}px)`;
+  });
+  const endSwipe = (e, cancelled) => {
+    if (!sw || e.pointerId !== sw.id) return;
+    const s = sw; sw = null;
+    if (!s.on) { if (s.grabbing) { goTo(isOpen()); } return; } // a touch that only caught the moving sheet: let it finish where it was going
+    swallow = e.timeStamp + 400;
+    const [t0, y0] = s.pts.find(([t]) => e.timeStamp - t <= 100) || s.pts[0];
+    const v = e.timeStamp > t0 ? (e.clientY - y0) / (e.timeStamp - t0) : 0;
+    const y = nowY();
+    goTo(cancelled ? isOpen() : sheetSnap({ y, closedY: closedY(), v }) === "open", cancelled ? 0 : v);
+  };
+  side.addEventListener("pointerup", (e) => endSwipe(e, false));
+  side.addEventListener("pointercancel", (e) => endSwipe(e, true));
+  side.addEventListener("click", (e) => { if (e.timeStamp < swallow) { e.stopPropagation(); e.preventDefault(); } }, true);
   const find = h("input", { type: "search", placeholder: "Find someone", "aria-label": "Find someone in the family", autocomplete: "off" });
   const findList = h("div.fe-results.family-find-results");
   const views = peopleViews(null, () => sel ?? state.familyLast);
@@ -169,13 +245,15 @@ export async function renderFamilyPage(view) {
     }
     for (const im of todo) { im.setAttribute("href", im.dataset.src); delete im.dataset.src; }
   }
+  const peekHeight = () => (sheetMode.matches && !isOpen() ? side.offsetHeight - closedY() : 0); // the part of the sheet showing over the drawing
   function fit(b = box) {
     if (!b) return;
     const r = svg.getBoundingClientRect();
     if (!r.width || !r.height) return;
-    k = Math.min(1.4, Math.max(0.15, Math.min((r.width - 40) / Math.max(b.w, 1), (r.height - 40) / Math.max(b.h, 1))));
+    const h = r.height - peekHeight(); // on a phone the collapsed pane covers the bottom of the drawing: fit above it
+    k = Math.min(1.4, Math.max(0.15, Math.min((r.width - 40) / Math.max(b.w, 1), (h - 40) / Math.max(b.h, 1))));
     tx = r.width / 2 - (b.x + b.w / 2) * k;
-    ty = r.height / 2 - (b.y + b.h / 2) * k;
+    ty = h / 2 - (b.y + b.h / 2) * k;
     apply();
   }
   function zoomBy(f, cx, cy) {
@@ -190,20 +268,24 @@ export async function renderFamilyPage(view) {
   const gesture = new Gesture({
     get: () => ({ k, tx, ty }),
     set: (v) => { k = v.k; tx = v.tx; ty = v.ty; apply(); },
-    size: () => { const r = svg.getBoundingClientRect(); return r.width && r.height ? { w: r.width, h: r.height } : null; },
+    size: () => { const r = svg.getBoundingClientRect(); return r.width && r.height ? { w: r.width, h: r.height - peekHeight() } : null; },
     box: () => box,
   });
   const at = (e) => { const r = svg.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
   svg.addEventListener("pointerdown", (e) => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
-    gesture.down(e.pointerId, ...at(e));
+    if (e.pointerType === "mouse") gesture.reset(); // a mouse is one pointer: a release that was never seen must not make the next drag a pinch
+    gesture.down(e.pointerId, ...at(e), e.pointerType);
   });
   svg.addEventListener("pointermove", (e) => {
     const was = gesture.moved;
     gesture.move(e.pointerId, ...at(e));
     if (!was && gesture.moved && gesture.pointers.size === 1) svg.setPointerCapture?.(e.pointerId); // a drag keeps following the finger off the drawing
   });
-  const up = (e) => gesture.up(e.pointerId);
+  // A touch is captured by whatever it lands on (a face, a card) from the start; taking the drag over for the drawing releases
+  // that capture, and that "lostpointercapture" (which bubbles up from the face) must not end the drag it was taken over for.
+  // Only the drawing's own capture ending, or the finger lifting, does.
+  const up = (e) => { if (e.type === "lostpointercapture" && e.target !== svg) return; gesture.up(e.pointerId); };
   for (const t of ["pointerup", "pointercancel", "lostpointercapture"]) svg.addEventListener(t, up);
   window.addEventListener("blur", () => gesture.reset());
   svg.addEventListener("wheel", (e) => {
@@ -306,53 +388,37 @@ export async function renderFamilyPage(view) {
     const out = [];
     const extent = { x1: 0, y1: 0, x2: 0, y2: 0 };
     const grow = (x1, y1, x2, y2) => { extent.x1 = Math.min(extent.x1, x1); extent.y1 = Math.min(extent.y1, y1); extent.x2 = Math.max(extent.x2, x2); extent.y2 = Math.max(extent.y2, y2); };
-    const R = 16; // everyone in a tree the same size, room for a face
+    const R = TREE_SIZE.R; // everyone in a tree the same size (a placeholder for someone unknown too), room for a face
+    // Experiment, off: a soft band behind each group of siblings, tinted from the colour tokens. "off" | "band" | "pill" | "line".
+    const SIBLING_SHADING = "off";
     const where = new Map(); // id -> [x, y] of everyone drawn as a dot
+    let stepNow = TREE_SIZE.dx;
     const dotsOf = (t, ox, oy) => {
       const labelAll = t.ids.length <= 45;
-      const d = treeDots(ix, t.ids, { year, photos, dx: labelAll ? 104 : 70, dy: 96 });
+      const d = treeDots(ix, t.ids, { year, photos, dx: labelAll ? TREE_SIZE.dx : TREE_SIZE.dxLarge, dy: TREE_SIZE.dy });
       const xs = [...d.dots.values()].map((p) => p.x), minX = Math.min(...xs);
       const cut = [...t.ids].map(photos).sort((a, b) => b - a)[Math.min(t.ids.length - 1, 24)] || 1;
       const g = [];
-      const step = labelAll ? 104 : 70;
+      const step = stepNow = labelAll ? TREE_SIZE.dx : TREE_SIZE.dxLarge;
       const X = (p) => ox + p.x - minX;
-      for (const l of d.lines) {
-        const a = d.dots.get(l.a), b = d.dots.get(l.b);
-        // A partner who isn't next to their person (a second spouse) gets an arc over the first, not a line through them.
-        const far = Math.abs(a.x - b.x) > step * 1.2;
-        g.push(s("path", { class: `ln ${l.kind}`, d: far ? `M${X(a)},${oy + a.y}Q${(X(a) + X(b)) / 2},${oy + a.y - 46} ${X(b)},${oy + b.y}` : `M${X(a)},${oy + a.y}H${X(b)}` }));
+      // The lines are segments computed in lib/tree.js (a test checks that no two families share a stretch of line);
+      // each couple's link and each family's drop and bar is one path.
+      if (SIBLING_SHADING !== "off") for (const b of siblingBands(d, { R })) {
+        const x = X({ x: b.x1 }), w = b.x2 - b.x1, y = oy + b.y;
+        g.push(s("rect", SIBLING_SHADING === "line" ? { class: `sib t${b.tint}`, x, y: y + R + 30, width: w, height: 3, rx: 1.5 }
+          : { class: `sib t${b.tint}`, x, y: y - R - 5, width: w, height: 2 * R + 40, rx: SIBLING_SHADING === "pill" ? R + 5 : 6 }));
       }
-      // Each family: one drop from the couple (the middle of their line when side by side, else the parent nearest
-      // the children) to a bar over the children. Bars that would overlap in the same gap go at different heights.
-      const fams = d.families.map((f) => {
-        const ps = f.parents.map((p) => d.dots.get(p)), cs = f.children.map((c) => d.dots.get(c));
-        const cx = cs.reduce((n, c) => n + c.x, 0) / cs.length;
-        const side = ps.length === 2 && ps[0].y === ps[1].y && Math.abs(ps[0].x - ps[1].x) <= step * 1.2;
-        // Parents with a child but no couple link (co-parents) are joined by a faint line, so the drop has somewhere to start.
-        // Further apart (a co-parent after a partner), an arc over whoever is between, like a second partner's.
-        if (ps.length === 2 && !partnersOf(ix, f.parents[0]).includes(f.parents[1]) && ps[0].y === ps[1].y) {
-          const [l, r] = ps[0].x < ps[1].x ? ps : [ps[1], ps[0]];
-          g.push(s("path", { class: "ln coparent", d: side ? `M${X(l)},${oy + l.y}H${X(r)}` : `M${X(l)},${oy + l.y}Q${(X(l) + X(r)) / 2},${oy + l.y - 46} ${X(r)},${oy + r.y}` }));
-        }
-        const ax = side ? (ps[0].x + ps[1].x) / 2 : ps.slice().sort((a, b) => Math.abs(a.x - cx) - Math.abs(b.x - cx))[0].x;
-        const ay = Math.max(...ps.map((p) => p.y)), cy = Math.min(...cs.map((c) => c.y));
-        return { ax, ay, cy, cs, lo: Math.min(ax, ...cs.map((c) => c.x)), hi: Math.max(ax, ...cs.map((c) => c.x)) };
-      }).sort((a, b) => a.ay - b.ay || a.lo - b.lo);
-      const ends = new Map(); // gap (parents' y) -> the right end of the last bar at each height
-      for (const f of fams) {
-        const used = ends.get(f.ay) || [];
-        let lv = used.findIndex((r) => r < f.lo - 6);
-        if (lv < 0) lv = used.length;
-        used[lv] = f.hi;
-        ends.set(f.ay, used);
-        const by = oy + f.ay + Math.min(48 + lv * 8, f.cy - f.ay - 26);
-        g.push(s("path", { class: "ln blood", d: `M${ox + f.ax - minX},${oy + f.ay}V${by}` + (f.lo < f.hi ? `M${ox + f.lo - minX},${by}H${ox + f.hi - minX}` : "") + f.cs.map((c) => `M${X(c)},${by}V${oy + c.y}`).join("") }));
+      const paths = new Map();
+      for (const sg of treeSegments(ix, d, { step, R }).segments) {
+        const k = `${sg.kind}|${sg.fam}`;
+        paths.set(k, `${paths.get(k) || ""}M${X({ x: sg.x1 })},${oy + sg.y1}L${X({ x: sg.x2 })},${oy + sg.y2}`);
       }
+      for (const [k, dd] of paths) g.push(s("path", { class: `ln ${k.split("|")[0]}`, d: dd }));
       for (const [id, p] of d.dots) {
         const x = ox + p.x - minX, y = oy + p.y, r = R;
         where.set(id, [x, y]);
         g.push(dot(id, x, y, r, labelAll || photos(id) >= cut));
-        grow(x - 60, y - r - 10, x + 60, y + r + 22);
+        grow(x - 50, y - r - 10, x + 50, y + r + 22);
       }
       return { g, w: Math.max(...xs) - minX, h: Math.max(...[...d.dots.values()].map((p) => p.y)) };
     };
@@ -362,9 +428,9 @@ export async function renderFamilyPage(view) {
       onkeydown: (e) => { if (e.key === "Enter" || (pick.on && e.key === " ")) { e.preventDefault(); pick.on ? togglePick(id) : go(id); } } },
       s("title", `${personName(id)}\n${subline(id)}`),
       s("circle", { cx: x, cy: y, r }),
-      photos(id) ? null : s("text", { x, y: y + 4, class: "q", "text-anchor": "middle" }, "?"),
+      photos(id) ? null : s("text", { x, y: y + 5, class: "q", "text-anchor": "middle" }, "?"),
       ...face(id, x, y, r),
-      named ? s("text", { x, y: y + r + 14, class: "dn", "text-anchor": "middle" }, short(personName(id))) : null,
+      named ? nameText(id, x, y + r + 14, stepNow) : null,
       badge(id, x + r * 0.75, y - r * 0.75, Math.max(8, r * 0.5)),
       // Someone a suggestion is about: a small amber "?" (tap them to answer it in their panel).
       !pick.on && suggested(id) ? s("g", { class: "sg-badge", transform: `translate(${x + r * 0.8},${y - r * 0.8})` }, s("circle", { r: 5.5 }), s("text", { y: 3.5, "text-anchor": "middle" }, "?")) : null);
@@ -377,16 +443,20 @@ export async function renderFamilyPage(view) {
         s("image", { "data-src": imgUrl(cover), x: x - r, y: y - r, width: 2 * r, height: 2 * r, preserveAspectRatio: "xMidYMid slice", "clip-path": `url(#${clip})`, onerror: (e) => e.target.remove() }),
         s("circle", { class: "ring", cx: x, cy: y, r })];
     };
-    const short = (n) => (n.length > 15 ? `${n.slice(0, 14)}…` : n);
+    // A name has to fit the column (about 6 px a letter): wrapped onto two lines when the whole of it doesn't.
+    const nameText = (id, x, y, step) => {
+      const ls = nameLines(personName(id), Math.floor((step - 4) / 6.2));
+      return s("text", { x, y, class: "dn", "text-anchor": "middle" }, ls.map((l, i) => s("tspan", { x, dy: i ? 12 : 0 }, l)));
+    };
 
-    let bottom = 0, by = 0, bx = 360;
+    let bottom = 0, treeW = 0, by = 0, bx = 360;
     if (o.trees.length) {
       // The biggest tree as dots; every other tree a bubble beside it, tied by its friend link if it has one.
       const main = o.trees[0];
-      out.push(s("text", { x: 0, y: -40, class: "lb head" }, `${main.name} · ${main.ids.length} people`));
+      out.push(s("text", { x: 0, y: -40, class: "lb head" }, `${siteTreeName(state.site?.title) || main.name} · ${main.ids.length} people`));
       const m = dotsOf(main, 0, 0);
       out.push(m.g);
-      bottom = m.h;
+      bottom = m.h; treeW = m.w;
       bx = Math.max(m.w, 200) + 160;
       o.trees.slice(1).forEach((t, i) => {
         const isOpen = open.has(t.root);
@@ -465,19 +535,19 @@ export async function renderFamilyPage(view) {
     }
     // Everyone tagged but in no tree yet, most photos first.
     if (o.pool.length) {
-      const py = bottom + 120, cols = Math.max(10, Math.ceil(Math.sqrt(o.pool.length * 3))), gap = 26;
-      out.push(s("text", { x: extent.x1, y: py - 34, class: "lb head" }, `Not in a tree yet · ${o.pool.length} ${o.pool.length === 1 ? "person" : "people"}, most photos first`));
-      // Sized by photos against this group only, so the family's counts don't squash it: the top few percent here are
-      // the biggest (one person with far more doesn't shrink everyone else).
-      const most = Math.max(1, photos(o.pool[Math.floor(o.pool.length * 0.03)]));
+      // Everyone at the same size as in the tree (and "?" for someone with no photos), in rows as wide as the tree above (at
+      // least 600 wide), most photos first. About 160 people is 11 rows; the list stops at 600.
+      const gap = 2 * R + 8, py = bottom + 130, cols = Math.max(1, Math.min(o.pool.length, Math.floor((Math.max(treeW, 600) + gap) / gap)));
+      out.push(s("text", { x: extent.x1, y: py - R - 18, class: "lb head" }, `Not in a tree yet · ${o.pool.length} ${o.pool.length === 1 ? "person" : "people"}, most photos first`));
       o.pool.slice(0, 600).forEach((id, i) => {
-        const x = extent.x1 + (i % cols) * gap + 10, y = py + Math.floor(i / cols) * gap;
-        out.push(dot(id, x, y, photos(id) ? 4 + 7 * Math.sqrt(Math.min(1, photos(id) / most)) : 4, false));
+        const x = (i % cols) * gap, y = py + Math.floor(i / cols) * gap;
+        out.push(dot(id, x, y, R, false));
+        grow(x - R, y - R, x + R, y + R);
       });
       const rowsN = Math.ceil(Math.min(600, o.pool.length) / cols);
       const top = o.pool.slice(0, 6).map((id) => `${personName(id)} ${photos(id)}`).join(", ");
-      out.push(s("text", { x: extent.x1, y: py + rowsN * gap + 10, class: "lb" }, `Most photos: ${top}. Click one to place them.`));
-      grow(extent.x1, py - 50, extent.x1 + cols * gap, py + rowsN * gap + 20);
+      out.push(s("text", { x: extent.x1, y: py + (rowsN - 1) * gap + R + 22, class: "lb" }, `Most photos: ${top}. Click one to place them.`));
+      grow(extent.x1, py - R - 40, extent.x1 + cols * gap, py + (rowsN - 1) * gap + R + 30);
     }
     box = { x: extent.x1, y: extent.y1 - 50, w: extent.x2 - extent.x1, h: extent.y2 - extent.y1 + 60 };
     clear(world, out);
@@ -661,10 +731,10 @@ export async function renderFamilyPage(view) {
       return h("li", h("a", { href: `#/?${q}` }, label), cnt);
     };
     const one = (k) => ({ people: [], branches: [{ k, of: id }], partners: pick.partners });
-    return h("div.shortcuts", h("b", "Photos of"),
-      h("ul", photos(id) ? h("li", h("a", { href: `#/?person=${id}` }, `Just ${personName(id).split(" ")[0]}`), h("small.muted", ` ${plural(photos(id), "photo")}`)) : h("li.muted", "Nothing tagged for them yet"),
-        link("Them and their descendants", one("descendants"), true), link("Them and their ancestors", one("ancestors"), true),
-        link("Them and their brothers and sisters", one("siblings"), true), link("Their whole family", one("tree"), true)),
+    const more = [link("Them and their descendants", one("descendants"), true), link("Them and their ancestors", one("ancestors"), true),
+      link("Them and their brothers and sisters", one("siblings"), true), link("Their whole family", one("tree"), true)].filter(Boolean);
+    return h("div.shortcuts", photos(id) && !more.length ? null : h("b", "Photos of"),
+      photos(id) && !more.length ? null : h("ul", photos(id) ? null : h("li.muted", "Nothing tagged for them yet"), more), // (their own photos: the link under their name)
       state.me.viewer ? null : h("p.about-link", h("a", { href: `#/people/${id}/about` }, `Read about ${personName(id).split(" ")[0]}`)),
       h("label.inline.partners-opt", h("input", { type: "checkbox", checked: pick.partners, onchange: (e) => { pick.partners = e.target.checked; keepPick(); drawSide(); } }), "Include partners"));
   }
@@ -726,8 +796,13 @@ export async function renderFamilyPage(view) {
     const prt = partnersInOrder(ix, sel, year);
     const { full, half } = siblingsOf(ix, sel);
     clear(sideBody,
-      h("div.side-head", h("span.avatar", p.cover ? h("img", { src: imgUrl(p.cover), alt: "", onerror: (e) => e.target.replaceWith(h("span", p.name[0])) }) : h("span", p.name[0])),
-        h("div", h("h2", p.name), h("p.muted", [i.born || i.died ? `${i.born || "?"} – ${i.died || ""}` : null, i.inTree === false ? "not in the family tree" : null].filter(Boolean).join(" · ") || "No dates yet"))),
+      // The face and name, the link to their photos right under it, and the one big action on the right: on a phone these are
+      // all that shows while the panel is collapsed. (Optional quiet lines about the name go in div.side-name.)
+      h("div.side-head.person-head", h("span.avatar", p.cover ? h("img", { src: imgUrl(p.cover), alt: "", onerror: (e) => e.target.replaceWith(h("span", p.name[0])) }) : h("span", p.name[0])),
+        h("div.side-name", h("h2", p.name),
+          photos(sel) ? h("a.photos-link", { href: `#/?person=${sel}` }, `Photos of ${personName(sel).split(" ")[0]}`) : null,
+          h("p.muted", [i.born || i.died ? `${i.born || "?"} – ${i.died || ""}` : null, i.inTree === false ? "not in the family tree" : null].filter(Boolean).join(" · ") || "No dates yet")),
+        sel !== focus ? h("button.primary.show-family", { type: "button", onclick: () => go(sel) }, "Show family") : null),
       sugg.some((x) => x.id === sel || x.other === sel) ? h("div.sg-mine", h("b", "Maybe family"), h("ul.sg-list", sugg.filter((x) => x.id === sel || x.other === sel).slice(0, 3).map(suggestionRow))) : null,
       shortcuts(sel),
       h("ul.family-list",
@@ -737,7 +812,6 @@ export async function renderFamilyPage(view) {
         list("Friends", (ix.friends.get(sel) || []).map((x) => x.id)),
         circlesFor(ix, cx, sel).length ? h("li", h("b", "Groups"), circlesFor(ix, cx, sel).map((c) => h("a.ce-link", { href: "#", onclick: (e) => { e.preventDefault(); openCircle(c.circle); } }, circleTitle(cx.circles.get(c.circle)))).flatMap((a, n) => (n ? [", ", a] : [a]))) : null),
       h("div.row-buttons",
-        sel !== focus ? h("button.primary", { type: "button", onclick: () => go(sel) }, "Show their family") : null,
         state.me.viewer ? null : h("button", { type: "button", title: "Name, other names, born, died, picture", onclick: () => details(sel) }, "Edit details…"),
         state.me.viewer ? null : h("button", { type: "button", title: "Parents, partners, children and friends", onclick: () => edit(sel) }, "Edit family…")));
   }

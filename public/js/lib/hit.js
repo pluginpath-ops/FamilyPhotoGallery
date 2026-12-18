@@ -11,3 +11,27 @@ export function nearestHit(targets, x, y, reach = 22) {
   }
   return best;
 }
+
+// Tap or drag? Decided by how far the pointer has moved from where it went down, never by what is under it: a press on a
+// person that moves more than the slop is a pan like any other, and a press that stays within it is a tap on whoever is nearest.
+export const tapSlop = (pointerType) => (pointerType === "mouse" ? 4 : 8); // px: a finger wobbles more than a mouse
+export const isTap = (dx, dy, pointerType = "touch") => Math.hypot(dx, dy) <= tapSlop(pointerType);
+
+/**
+ * Where a released bottom sheet goes: "open" or "closed". y is its offset now (0 open, `closedY` collapsed), v its speed in
+ * px/ms (down is positive). A flick (0.4 px/ms or more) goes the way it was thrown; otherwise the nearer end wins.
+ */
+export function sheetSnap({ y, closedY, v = 0 }) {
+  if (Math.abs(v) >= 0.4) return v < 0 ? "open" : "closed";
+  return y > closedY / 2 ? "closed" : "open";
+}
+/** A sheet dragged past either end gives way with resistance: the first few px follow the finger, then less and less (never more than `dim` past). */
+export function sheetResist(y, lo, hi, dim = 96) {
+  const soft = (d) => dim * (1 - 1 / (1 + (0.55 * d) / dim));
+  return y < lo ? lo - soft(lo - y) : y > hi ? hi + soft(y - hi) : y;
+}
+/** How long the snap takes, 200 to 280 ms: longer for a longer way and a gentler release, shorter at a flick. */
+export function sheetMs(distance, v = 0) {
+  const base = 200 + Math.min(80, Math.abs(distance) * 0.35);
+  return Math.round(Math.max(200, Math.min(280, Math.abs(v) >= 0.4 ? base - 40 : base)));
+}
