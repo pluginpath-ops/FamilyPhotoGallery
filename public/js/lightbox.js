@@ -294,7 +294,7 @@ export class Lightbox {
     if (this.cache.has(id)) try { before = await this.cache.get(id); } catch {}
     if (r?.photo && before) {
       const on = new Set(r.photo.people.map((p) => p.id));
-      this.cache.set(id, Promise.resolve({ ...before, ...r.photo, history: r.history, questions: r.questions, points: (before.points || []).filter((pt) => on.has(pt.person_id)) }));
+      this.cache.set(id, Promise.resolve({ ...before, ...r.photo, history: r.history, history_count: r.history?.length ?? before.history_count, questions: r.questions, points: (before.points || []).filter((pt) => on.has(pt.person_id)) }));
     } else this.cache.delete(id); // refused (show what the server has), or not loaded here
     if (this.isOpen && this.id === id) this.render(id);
     this.o.onSaved?.(id, r, changes, before);

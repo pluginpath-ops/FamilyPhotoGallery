@@ -279,3 +279,9 @@ export function regroup(faces, not = new Map(), old = new Map()) {
     }),
   };
 }
+
+/** Has this photo been rotated since its faces were scanned? */
+export const needsRecheck = (photo) => !!(photo.faces_scanned && photo.faces_scan_o && photo.faces_scan_o !== photo.orientation);
+
+/** Label for a face chip: its name, a suggested name with "?", or "?". */
+export const faceLabel = (f) => (f.status === "named" ? f.name : f.suggest_name ? `${f.suggest_name}?` : "?");

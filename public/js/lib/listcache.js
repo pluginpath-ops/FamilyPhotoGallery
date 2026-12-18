@@ -23,11 +23,18 @@ export function readStored(storage) {
       const l = v.lists?.[n];
       if (l && typeof l.tag === "string" && l.data !== undefined && l.data !== null) lists[n] = { tag: l.tag, data: l.data };
     }
-    return { who: v.who, site: v.site && typeof v.site === "object" ? v.site : null, me: v.me, lists };
+    const out = { who: v.who, site: v.site && typeof v.site === "object" ? v.site : null, me: v.me, lists };
+    if (Number.isInteger(v.listFormat) && v.listFormat > 0) out.listFormat = v.listFormat;
+    return out;
   } catch { return null; }
 }
-export function writeStored(storage, { who, site, me, lists }) {
-  try { if (who) storage.setItem(STORE_KEY, JSON.stringify({ who, site, me, lists })); } catch {}
+export function writeStored(storage, { who, site, me, lists, listFormat }) {
+  try {
+    if (!who) return;
+    const payload = { who, site, me, lists };
+    if (Number.isInteger(listFormat) && listFormat > 0) payload.listFormat = listFormat;
+    storage.setItem(STORE_KEY, JSON.stringify(payload));
+  } catch {}
 }
 export function clearStored(storage) {
   try { storage.removeItem(STORE_KEY); } catch {}

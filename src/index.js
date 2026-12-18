@@ -13,6 +13,7 @@ import * as points from "./points.js";
 import * as family from "./family.js";
 import * as circles from "./circles.js";
 import * as stories from "./stories.js";
+import * as print from "./print.js";
 import * as bios from "./bios.js";
 import * as albumAbout from "./album-about.js";
 import * as files from "./files.js";
@@ -55,6 +56,7 @@ const routes = [
   ["GET", /^\/api\/facets$/, ({ request, env }) => photos.facets(request, env), VIEW],
   ["GET", /^\/api\/photos\/copies$/, ({ env, device, url }) => photos.photoCopies(env, device, url), VIEW],
   ["GET", /^\/api\/photos\/(\d+)$/, ({ env, device }, id) => photos.getPhoto(env, device, Number(id)), VIEW],
+  ["GET", /^\/api\/photos\/(\d+)\/history$/, ({ env, device }, id) => photos.getPhotoHistory(env, device, Number(id)), VIEW],
   ["POST", /^\/api\/photos\/(\d+)\/edit$/, ({ request, env, device, url }, id) => photos.editPhotos(request, env, device, Number(id), url)],
   ["POST", /^\/api\/edit$/, ({ request, env, device }) => photos.editPhotos(request, env, device, null)],
   // The save pill's Undo: this browser takes back its own edits from the last few minutes (see admin.undoOwnEdits).
@@ -127,6 +129,10 @@ const routes = [
   ["POST", /^\/api\/stories$/, ({ request, env, device }) => stories.createStory(request, env, device)],
   ["GET", /^\/api\/stories\/(\d+)$/, ({ env, device }, id) => stories.getStory(env, device, Number(id)), VIEW],
   ["POST", /^\/api\/stories\/(\d+)$/, ({ request, env, device }, id) => stories.editStory(request, env, device, Number(id))],
+  ["GET", /^\/api\/print\/story\/(\d+)$/, ({ env, device }, id) => print.getStoryPrint(env, device, Number(id)), VIEW],
+  ["GET", /^\/api\/print\/album\/(\d+)$/, ({ env, device }, id) => print.getAlbumPrint(env, device, Number(id)), VIEW],
+  ["GET", /^\/api\/print\/person\/(\d+)$/, ({ env, device }, id) => print.getBioPrint(env, device, Number(id)), VIEW],
+  ["GET", /^\/api\/print\/photos$/, ({ env, device, url }) => print.getPhotosPrint(env, device, url), VIEW],
   // A person's biography (bios.js): a field of the person, saved through the edit log.
   ["GET", /^\/api\/people\/(\d+)\/about$/, ({ env, device }, id) => bios.getAbout(env, device, Number(id)), VIEW],
   ["POST", /^\/api\/people\/(\d+)\/bio$/, ({ request, env, device }, id) => bios.editBio(request, env, device, Number(id))],

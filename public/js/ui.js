@@ -60,6 +60,7 @@ export function icon(name) {
     left: "M15 5l-7 7 7 7",
     right: "M9 5l7 7-7 7",
     download: "M12 4v11m0 0l-4-4m4 4l4-4M5 20h14",
+    print: "M6 9V4h12v5M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v7H6z",
     trash: "M5 7h14M10 11v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3",
     rotl: "M4 9a8 8 0 1 1 1.5 7M4 4v5h5",
     rotr: "M20 9a8 8 0 1 0-1.5 7M20 4v5h-5",

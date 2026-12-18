@@ -148,11 +148,15 @@ test("H3 & policy #1: untrusted browsers get no edit history and cannot write bi
   assert.equal((await req("untrustedUp", "GET", "/api/edits/mine")).status, 403);
   assert.equal((await req("trusted", "GET", "/api/edits/mine")).status, 200);
 
-  // Photo, story, and bio history hidden from untrusted, visible to trusted
+  // Photo, story, and bio history hidden from untrusted, visible to trusted (including lazy /history endpoint)
   const pUnt = await (await req("untrusted", "GET", "/api/photos/1")).json();
   const pTru = await (await req("trusted", "GET", "/api/photos/1")).json();
   assert.deepEqual(pUnt.history, []);
-  assert.ok(pTru.history.length >= 1);
+  assert.equal(pUnt.history_count, 0);
+  assert.ok(pTru.history_count >= 1);
+  assert.deepEqual((await (await req("untrusted", "GET", "/api/photos/1/history")).json()).history, []);
+  assert.deepEqual((await (await req("viewer", "GET", "/api/photos/1/history")).json()).history, []);
+  assert.ok((await (await req("trusted", "GET", "/api/photos/1/history")).json()).history.length >= 1);
 
   const stUnt = await (await req("untrusted", "GET", `/api/stories/${sRes.id}`)).json();
   const stTru = await (await req("trusted", "GET", `/api/stories/${sRes.id}`)).json();
