@@ -1718,3 +1718,4 @@ body.has-selbar .album-about { display: none; }
 .name-row select { flex: 1 1 0; min-width: 0; }
 .name-row .name-x { flex: 0 0 auto; min-width: var(--control-h); }
 @media (min-width: 560px) { .name-row input { flex: 1 1 10rem; } .name-row select { flex: 0 0 11rem; } }
+.name-hint { color: var(--fg-2); font-size: 0.8em; font-weight: 400; }

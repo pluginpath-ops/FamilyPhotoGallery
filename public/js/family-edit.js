@@ -3,6 +3,7 @@
 // straight away, checked against the parent rules as they're made) and sent together on Save, all or none: one save is
 // one group in the edit log, undone together. Used by the Family page and the Edit person dialog.
 import { api, state, loadPeople, loadFamily, matchPeople, personName } from "./api.js";
+import { matchedName } from "./lib/pnames.js";
 import { h, clear, toast, dialog, confirmDialog, icon } from "./ui.js";
 import { indexLinks, SUBTYPES, parentLinkProblem, orderPair } from "./lib/family.js";
 import { partnersInOrder } from "./lib/tree.js";
@@ -215,7 +216,7 @@ export function personPicker(placeholder, taken, onpick) {
     const found = matchPeople(q).filter((p) => !taken.has(p.id));
     const exact = state.people.some((p) => p.name.toLowerCase() === q.toLowerCase());
     clear(list,
-      found.map((p) => h("button", { type: "button", onclick: () => pick(p.id) }, p.name, h("small.muted", ` ${p.n} photo${p.n === 1 ? "" : "s"}`))),
+      found.map((p) => h("button", { type: "button", onclick: () => pick(p.id) }, p.name, h("small.muted", ` ${p.n} photo${p.n === 1 ? "" : "s"}${matchedName(p, q) ? ` · ${matchedName(p, q)}` : ""}`))),
       exact ? null : h("button.new", { type: "button", onclick: async () => {
         try {
           const r = await api("/api/people", { method: "POST", body: { name: q } });

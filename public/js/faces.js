@@ -1,7 +1,7 @@
 // Faces in the browser: detection with face-api (TensorFlow.js, WebGL), grouping, and the naming dialogs.
 // Nothing leaves the site: the browser downloads each photo's display copy, finds faces, and sends back only
 // boxes, 128-number descriptors and small crops. face-api and its models (~13 MB) load only when scanning.
-import { api, state, loadPeople, imgUrl, matchPeople, ApiError } from "./api.js";
+import { api, state, loadPeople, imgUrl, matchPeople, nameHint, ApiError } from "./api.js";
 import { h, clear, toast, dialog, chipInput } from "./ui.js";
 import { fromUpright, toUpright, nearestCluster, addToCentroid, f32ToHex, hexToF32, b64ToF32, nms, regroup, matchFaces } from "./lib/faces.js";
 import { cropJpeg } from "./imaging.js";
@@ -376,7 +376,7 @@ export function regroupNow() {
 
 // ---------- naming ----------
 function personSuggest(q) {
-  const out = matchPeople(q).map((p) => ({ id: p.id, label: p.name, hint: p.aliases || null }));
+  const out = matchPeople(q).map((p) => ({ id: p.id, label: p.name, hint: nameHint(p, q) }));
   if (!state.people.some((p) => p.name.toLowerCase() === q.trim().toLowerCase())) out.push({ create: q.trim(), label: `Add “${q.trim()}” as a new person` });
   return out;
 }

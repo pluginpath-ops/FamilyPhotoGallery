@@ -1,5 +1,5 @@
 // Info panel: inline metadata editors for one photo, plus the bulk-edit dialog.
-import { api, state, imgUrl, thumbUrl, matchPeople, loadPeople, loadCollections, noteFacet, personName } from "./api.js";
+import { api, state, imgUrl, thumbUrl, matchPeople, nameHint, loadPeople, loadCollections, noteFacet, personName } from "./api.js";
 import { h, clear, chipInput, toast, dialog, confirmDialog, icon, iconButton, moreRow, timeAgo, fmtBytes } from "./ui.js";
 import { parseDate, formatRange } from "./lib/dates.js";
 import { applyPending, parseGeo } from "./lib/pending.js";
@@ -116,7 +116,7 @@ function datePreview(text) {
 
 function peopleSuggest(q, current) {
   const have = new Set(current.map((p) => p.id));
-  const out = matchPeople(q).filter((p) => !have.has(p.id)).map((p) => ({ id: p.id, label: p.name, hint: p.aliases || null }));
+  const out = matchPeople(q).filter((p) => !have.has(p.id)).map((p) => ({ id: p.id, label: p.name, hint: nameHint(p, q) }));
   if (!state.people.some((p) => p.name.toLowerCase() === q.trim().toLowerCase())) out.push({ create: q.trim(), label: `Add “${q.trim()}” as a new person` });
   return out;
 }

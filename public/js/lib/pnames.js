@@ -66,3 +66,21 @@ export function nameLine(p) {
   if (others.length) parts.push(`also ${others.map((o) => `${o.n}${SUFFIX[o.k] || ""}`).join(", ")}`);
   return parts.join(" · ");
 }
+
+/**
+ * The name that made `q` match this person, when it is not their display name: the full name at birth, or an other name with a
+ * short kind ("Johnson (married)"), or an Also known as name. null when the display name matches, or nothing else does. Every
+ * typed word must start a word of that one name (accents and case ignored). Shown as a small hint after the display name in
+ * pickers and search results; only trusted browsers have the birth and other names loaded, so nobody else can get one.
+ */
+export function matchedName(p, q) {
+  const terms = wordsOf(q);
+  if (!terms.length) return null;
+  const hit = (s) => { const w = wordsOf(s); return terms.every((t) => w.some((x) => x.startsWith(t))); };
+  if (hit(p?.name)) return null;
+  const SUFFIX = { married: " (married)", spelled: " (spelling)", legal: " (legal)" };
+  if (p?.birth_name && hit(p.birth_name)) return squash(p.birth_name);
+  for (const o of cleanOthers(p?.others ?? p?.other_names)) if (hit(o.n)) return `${o.n}${SUFFIX[o.k] || ""}`;
+  for (const a of String(p?.aliases || "").split(/\s*,\s*/)) if (a && hit(a)) return a;
+  return null;
+}

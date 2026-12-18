@@ -4,7 +4,7 @@ import { editFamilyDialog } from "./family-edit.js";
 import { peopleViews } from "./family-page.js";
 import { indexLinks, parentsOf, childrenOf, siblingsOf } from "./lib/family.js";
 import { h, clear, dialog, toast, confirmDialog, chipInput } from "./ui.js";
-import { nameHaystack, foldName, KINDS, cleanOthers, othersFromAliases } from "./lib/pnames.js";
+import { nameHaystack, foldName, KINDS, cleanOthers, othersFromAliases, nameLine, matchedName } from "./lib/pnames.js";
 import { nameLikeness, possibleDuplicates } from "./lib/names.js";
 import { canFix, canManage, canSeeTree, TRUSTED_ONLY } from "./lib/manage-tabs.js";
 import { reviewGroup, scanAll, onScanProgress, regroupNow, canRegroup, choosePicture, recheckAll } from "./faces.js";
@@ -47,12 +47,15 @@ export async function renderPeoplePage(root) {
     const list = state.people.filter((p) => !q || nameHaystack(p).includes(foldName(q)));
     clear(grid, list.length ? list.map(card) : h("p.muted", state.people.length ? "Nobody matches." : state.me.viewer ? "No people yet." : "No people yet. Open a photo and add who's in it."));
   }
+  // The small line after the photo count, where "aka" has always been: for a trusted browser the full name at birth (when it differs)
+  // and the other names ("Born Susan B. Palmer · also Johnson (married), Susie"); for everyone else the Also known as names, as before.
+  const cardNames = (p) => { const t = p.others || p.birth_name !== undefined ? nameLine(p) : ""; return t ? ` · ${t}` : p.aliases ? ` · aka ${p.aliases}` : ""; };
   function card(p) {
     const on = picked.includes(p.id);
     const inner = [
       h("div.avatar", p.cover ? h("img", { src: imgUrl(p.cover), loading: "lazy", alt: "" }) : h("span", p.name[0])),
       h("strong", p.name),
-      h("small", `${p.n} photo${p.n === 1 ? "" : "s"}${p.aliases ? ` · aka ${p.aliases}` : ""}`)];
+      h("small", `${p.n} photo${p.n === 1 ? "" : "s"}${cardNames(p)}`)];
     if (picking) return h(`div.person${on ? ".picked" : ""}`,
       h("button.person-link", { type: "button", "aria-pressed": String(on), onclick: () => { on ? picked.splice(picked.indexOf(p.id), 1) : picked.push(p.id); draw(); } }, inner));
     return h("div.person",
@@ -240,7 +243,7 @@ async function mergePerson(p, preset = null) {
   };
   const pick = (x) => { into = x; show(); };
   const picker = chipInput({ values: [], placeholder: "Type a name", onRemove: () => {},
-    suggest: (q) => matchPeople(q).filter((x) => x.id !== p.id).map((x) => ({ id: x.id, label: x.name, hint: `${x.n} photo${x.n === 1 ? "" : "s"}${x.aliases ? ` · aka ${x.aliases}` : ""}` })),
+    suggest: (q) => matchPeople(q).filter((x) => x.id !== p.id).map((x) => ({ id: x.id, label: x.name, hint: `${x.n} photo${x.n === 1 ? "" : "s"}${matchedName(x, q) ? ` · ${matchedName(x, q)}` : x.aliases ? ` · aka ${x.aliases}` : ""}` })),
     onAdd: (it) => pick(others.find((x) => x.id === it.id)) });
   const likely = others.filter((x) => nameLikeness(p, x)).sort((a, b) => b.n - a.n).slice(0, 6);
   const ok = await dialog(`Merge ${p.name}`, h("div",

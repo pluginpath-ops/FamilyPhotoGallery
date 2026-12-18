@@ -1,6 +1,6 @@
 // A person's biography: the page (#/people/<id>/about) and its editor (#/people/<id>/about/edit). The biography is a field of the person
 // (people.bio, saved through the edit log), written in the same markdown subset and editor as a story; docs/plans/attachments-stories-bios.md §3.
-import { api, state, thumbUrl, matchPeople, loadPeople, imgUrl } from "./api.js";
+import { api, state, thumbUrl, matchPeople, nameHint, loadPeople, imgUrl } from "./api.js";
 import { h, clear, toast, chipInput, icon, dotted } from "./ui.js";
 import { renderMarkdown } from "./lib/markdown-dom.js";
 import { MAX_LEN } from "./lib/markdown.js";
@@ -8,6 +8,7 @@ import { markdownToolbar, pickPhotosDialog, when } from "./stories-page.js";
 import { filesSection } from "./files.js";
 import { viewersToggle } from "./viewers-toggle.js";
 import { editPerson } from "./people-page.js";
+import { nameLine } from "./lib/pnames.js";
 import { canSeeTree } from "./lib/manage-tabs.js";
 
 const SAVE_DELAY = 10000; // ms after the last change, as for stories and photo details
@@ -54,7 +55,7 @@ export async function renderAboutPage(root, id) {
       h("span.avatar.about-avatar", row?.cover ? h("img", { src: imgUrl(row.cover), alt: "" }) : h("span", p.name[0])),
       h("div.about-id",
         h("h1", p.name),
-        p.aliases ? h("p.muted.aka", `aka ${p.aliases}`) : null,
+        nameLine(p) ? h("p.muted.aka.name-line", nameLine(p)) : p.aliases ? h("p.muted.aka", `aka ${p.aliases}`) : null,
         p.life ? h("p.about-life", p.life) : null,
         has && edited(bio) ? h("p.muted.story-meta", edited(bio)) : null,
         h("p.about-links", dotted(h("a", { href: `#/?person=${id}` }, `See ${p.name}'s photos`), canSeeTree(state.me) ? h("a", { href: `#/people/family?focus=${id}` }, "See on Family Tree") : null)))),
@@ -157,7 +158,7 @@ export async function renderBioEditor(root, id) {
   // The people box and the photo strip are made once and only updated in place, so typing a name isn't interrupted.
   const peopleValues = [];
   const peopleBox = chipInput({ values: peopleValues, placeholder: "Add a person…",
-    suggest: (q) => matchPeople(q).filter((p) => p.id !== id && !links.people.some((x) => x.id === p.id)).map((p) => ({ id: p.id, label: p.name })),
+    suggest: (q) => matchPeople(q).filter((p) => p.id !== id && !links.people.some((x) => x.id === p.id)).map((p) => ({ id: p.id, label: p.name, hint: nameHint(p, q) })),
     onAdd: (it) => change({ add: [{ kind: "person", id: it.id }] }), onRemove: (v) => change({ remove: [{ kind: "person", id: v.id }] }),
     extra: (v) => (v.inline ? h("span.sr-only", " (mentioned in the text)") : null) });
   const photoLabel = h("span.lbl");

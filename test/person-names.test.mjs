@@ -10,7 +10,7 @@ import { forgetSetting, sign } from "../src/auth.js";
 import { buildFtsQuery } from "../src/edits.js";
 import { mergePeople } from "../src/people.js";
 import { revertEdit } from "../src/admin.js";
-import { cleanOthers, nameLine, allNames, akaText, surnameOf, nameWords, nameHaystack } from "../public/js/lib/pnames.js";
+import { matchedName, cleanOthers, nameLine, allNames, akaText, surnameOf, nameWords, nameHaystack } from "../public/js/lib/pnames.js";
 import { surnames, suggestions } from "../public/js/lib/suggest.js";
 import { nameLikeness } from "../public/js/lib/names.js";
 import { toGedcom } from "../public/js/lib/gedcom.js";
@@ -207,4 +207,20 @@ test("search: a trusted browser finds Sue's photos by her birth or married name;
   for (const q of ["palmer", "Pálmer", "johnson", "smith"]) assert.equal(await ids("tru", q), 1, `trusted ${q}`);
   assert.equal(await ids("unt", "smith"), 1);
   for (const q of ["palmer", "johnson"]) assert.equal(await ids("unt", q), 0, `untrusted ${q}`);
+});
+
+test("hint: pickers and search results show the non-display name the query matched, after the display name", () => {
+  const sue = { name: "Sue Smith", aliases: "Susie", birth_name: "Susan B. Palmer", others: [{ n: "Johnson", k: "married" }, { n: "Suzy", k: "spelled" }, { n: "Susie", k: "aka" }] };
+  assert.equal(matchedName(sue, "palm"), "Susan B. Palmer");
+  assert.equal(matchedName(sue, "PÁLMER"), "Susan B. Palmer");
+  assert.equal(matchedName(sue, "john"), "Johnson (married)");
+  assert.equal(matchedName(sue, "suz"), "Suzy (spelling)");
+  assert.equal(matchedName(sue, "susie"), "Susie");
+  assert.equal(matchedName(sue, "smi"), null, "the display name matched: no hint");
+  assert.equal(matchedName(sue, "susan pal"), "Susan B. Palmer", "every typed word must start a word of that one name");
+  assert.equal(matchedName(sue, "zzz"), null);
+  assert.equal(matchedName(sue, ""), null);
+  // a browser that was never sent the names (viewer, untrusted) has only the display name and aliases: nothing new to show
+  assert.equal(matchedName({ name: "Sue Smith", aliases: "" }, "palmer"), null);
+  assert.equal(matchedName({ name: "Sue Smith", aliases: "Susie" }, "susie"), "Susie");
 });

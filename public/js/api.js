@@ -1,6 +1,6 @@
 // API client and shared app state.
 import { closeSpelling } from "./lib/names.js";
-import { nameWords, foldName } from "./lib/pnames.js";
+import { nameWords, foldName, matchedName } from "./lib/pnames.js";
 import { photoStore } from "./lib/photocache.js";
 import { LIST_NAMES, whoIs, readStored, writeStored, clearStored, bootQuery, listsFromBoot } from "./lib/listcache.js";
 
@@ -181,6 +181,9 @@ export function matchPeople(q) {
   const near = t.length >= 3 && !t.includes(" ") ? state.people.filter((p) => !starts.includes(p) && words(p).some((w) => closeSpelling(w, t))) : [];
   return [...starts, ...near].slice(0, 8);
 }
+
+/** The small hint after a person's name in a picker or search result: the other name the query matched, else their Also known as names. */
+export const nameHint = (p, q) => matchedName(p, q) || p.aliases || null;
 
 export function personName(id) {
   return state.people.find((p) => p.id === id)?.name || `#${id}`;
