@@ -132,6 +132,7 @@ async function devicesPage(body) {
     d.id !== me && d.status !== "blocked" ? ["Block", () => act(d, "block", `Block ${who(d)}? It won't be able to see or edit anything, and any view-only links it made stop working.`), true] : null,
     d.status === "blocked" ? ["Unblock", () => act(d, "unblock")] : null,
     !d.is_admin ? [d.can_upload ? "Stop uploads" : "Allow uploads", () => act(d, d.can_upload ? "deny_upload" : "allow_upload")] : null,
+    [d.points_muted ? "Unmute points" : "Mute points", () => act(d, d.points_muted ? "unmute_points" : "mute_points")],
     d.sync_id ? ["Separate", () => separate(d)] : null,
     d.waiting && !d.snoozed_until ? ["Not now", async () => { await act(d, "snooze"); fetchWaiting(); }] : null,
     d.snoozed_until ? ["Stop snoozing", async () => { await act(d, "unsnooze"); fetchWaiting(); }] : null,

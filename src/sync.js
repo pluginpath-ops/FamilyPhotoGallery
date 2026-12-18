@@ -51,8 +51,8 @@ async function hashCode(env, code) {
   return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** Drop the cached leaderboard: who counts as whom just changed. */
-export const forgetBoard = (env) => forgetCachedJson(env.DB, "leaderboard");
+/** Drop the cached leaderboard (legacy + week/all ranges): who counts as whom just changed. */
+export const forgetBoard = (env) => env.DB.prepare("DELETE FROM cached WHERE key IN ('leaderboard', 'leaderboard:week', 'leaderboard:all')");
 
 /**
  * Groups with a confirmed email ("verified"), by their name (same letters, capitals and end spaces ignored). A name held by

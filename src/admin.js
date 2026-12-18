@@ -12,6 +12,7 @@ import { recomputeFiles, recomputeFileLinks, FILE_ENTITIES, settlePending } from
 import { revokeDeviceShares } from "./shares.js";
 import { undoReplace } from "./photos.js";
 import { unmergePeople } from "./people.js";
+import { forgetGamificationCache } from "./gamification.js";
 import { SNOOZED_SQL } from "./nudge.js";
 import { LIMITS } from "./access.js";
 import { colorSetting, defaultAction } from "./webapp.js";
@@ -60,7 +61,7 @@ export async function removeIdleDevices(request, env, device) {
 export async function listDevices(env, device) {
   requireAdmin(device);
   const { results } = await env.DB.prepare(`
-    SELECT d.id, d.name, d.status, d.can_upload, d.is_admin, d.ua, d.created_at, d.last_seen, m.sync_id, s.forced AS sync_forced,
+    SELECT d.id, d.name, d.status, d.can_upload, d.is_admin, COALESCE(d.points_muted, 0) AS points_muted, d.ua, d.created_at, d.last_seen, m.sync_id, s.forced AS sync_forced,
       (SELECT COUNT(*) FROM edits e WHERE e.device_id = d.id) AS edits,
       (SELECT COUNT(*) FROM edits e WHERE e.device_id = d.id AND e.status = 'provisional') AS provisional,
       (SELECT COUNT(*) FROM edits e WHERE e.device_id = d.id AND e.status = 'reverted') AS reverted,
@@ -190,6 +191,8 @@ export async function deviceAction(request, env, device, id) {
     }
     case "make_admin": await set("is_admin = 1, can_upload = 1, status = 'trusted'"); break;
     case "remove_admin": await set("is_admin = 0"); break;
+    case "mute_points": await set("points_muted = 1"); await env.DB.batch(forgetGamificationCache(env.DB)); break;
+    case "unmute_points": await set("points_muted = 0"); await env.DB.batch(forgetGamificationCache(env.DB)); break;
     case "revert": return json(await processDeviceEdits(env, id, "revert"));
     default: throw new HttpError(400, "Unknown action");
   }
@@ -426,6 +429,12 @@ export async function putSettings(request, env, device) {
     if (!(n >= 0 && n <= 10000)) throw new HttpError(400, "files_max_gb must be 0 (no limit) to 10000");
     await env.DB.prepare("INSERT INTO settings (key, value) VALUES ('files_max_gb', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(String(n)).run();
     forgetSetting("files_max_gb");
+  }
+  if (b.upload_points_cap_per_day !== undefined) {
+    const n = b.upload_points_cap_per_day === "" || b.upload_points_cap_per_day === null ? 0 : Number(b.upload_points_cap_per_day);
+    if (!Number.isInteger(n) || n < 0 || n > 1000000) throw new HttpError(400, "upload_points_cap_per_day must be 0 (unlimited) or a whole number");
+    await env.DB.prepare("INSERT INTO settings (key, value) VALUES ('upload_points_cap_per_day', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(String(n)).run();
+    await env.DB.batch(forgetGamificationCache(env.DB));
   }
   const choices = { view_mode: ["link", "public"], upload_mode: ["allowed", "everyone"], upload_exif: ["ignore", "use"], warmup: ["off", "on"], request_access: ["off", "on"], files_enabled: ["on", "off"], files_raw_viewers: ["off", "on"], bios_viewers: ["off", "on"], mid_edge: MID_EDGES, mid_quality: MID_QUALITIES };
   for (const [key, allowed] of Object.entries(choices)) {

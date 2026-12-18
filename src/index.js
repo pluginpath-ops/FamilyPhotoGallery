@@ -5,6 +5,7 @@ import { login, logout, elevate, requireDevice } from "./auth.js";
 import * as shares from "./shares.js";
 import * as photos from "./photos.js";
 import * as people from "./people.js";
+import * as gamification from "./gamification.js";
 import * as admin from "./admin.js";
 import * as requests from "./requests.js";
 import * as questions from "./questions.js";
@@ -103,7 +104,7 @@ const routes = [
   ["GET", /^\/api\/people$/, ({ request, env, url, device }) => people.listPeople(request, env, url, device), VIEW],
   ["GET", /^\/api\/people\/names$/, ({ env, device }) => people.peopleNames(env, device)],
   ["GET", /^\/api\/people\/(\d+)\/faces$/, ({ env }, id) => people.personFaces(env, Number(id))],
-  ["GET", /^\/api\/leaderboard$/, ({ env }) => people.leaderboard(env)],
+  ["GET", /^\/api\/leaderboard$/, ({ env, url }) => gamification.leaderboard(env, url.searchParams.get("range"))],
   ["GET", /^\/api\/collections$/, ({ request, env, device }) => coll.collections(request, env, device), VIEW],
   ["POST", /^\/api\/star$/, ({ request, env, device }) => coll.vote(request, env, device, "star")],
   ["POST", /^\/api\/down$/, ({ request, env, device }) => coll.vote(request, env, device, "down")],
@@ -271,7 +272,7 @@ function hsts(res) {
 }
 
 /** Daily: delete shared photos nobody took in time, and pairing codes and email links that ran out. */
-const dailyJob = (env) => Promise.all([share.cleanup(env, Date.now(), 500), sync.cleanup(env), alertEmail.cleanup(env), sweepJob.cleanup(env)]);
+const dailyJob = (env) => Promise.all([share.cleanup(env, Date.now(), 500), sync.cleanup(env), alertEmail.cleanup(env), sweepJob.cleanup(env), gamification.freezeClosedWeeks(env).catch(() => console.error("gamification: freeze failed"))]);
 /**
  * Hourly (the entry `17 * * * *`): the alerts sweep, and at 03:xx UTC the daily jobs too (so one trigger per site covers both).
  * A failed sweep never stops the daily jobs, and the other way round.
