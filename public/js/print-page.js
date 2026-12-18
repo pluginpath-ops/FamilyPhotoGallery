@@ -5,7 +5,7 @@ import { api, state, imgUrl } from "./api.js";
 import { h, clear, icon } from "./ui.js";
 import { renderMarkdown } from "./lib/markdown-dom.js";
 import { nameLine } from "./lib/pnames.js";
-import { photoOrientation, bestFitRows, MAX_PRINT_PHOTOS } from "./lib/print-layout.js";
+import { photoOrientation, bestFitRows, bestFitLargeRows, MAX_PRINT_PHOTOS } from "./lib/print-layout.js";
 import { when } from "./stories-page.js";
 import { addToAlbumDialog } from "./collections.js";
 
@@ -121,7 +121,7 @@ function renderPhotoGrid(photos, { order, isKeepsake = false, quality, details, 
 /** Render photos into Large (2 / page) plates; under Best fit, paired portraits sit side by side cleanly. */
 function renderLargePlates(photos, { order, quality, details, images }) {
   if (order === "best_fit") {
-    const rows = bestFitRows(photos);
+    const rows = bestFitLargeRows(photos);
     const children = [];
     for (const row of rows) {
       if (row.kind === "pair" && row.orientation === "portrait") {

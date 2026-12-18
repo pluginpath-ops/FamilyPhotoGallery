@@ -1,7 +1,7 @@
 // Pure print layout tests (#100): orientation classification and gentle "Best fit" row pairing.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { photoOrientation, bestFitRows } from "../public/js/lib/print-layout.js";
+import { photoOrientation, bestFitRows, bestFitLargeRows } from "../public/js/lib/print-layout.js";
 
 const P = (id) => ({ id, w: 900, h: 1200 });
 const L = (id) => ({ id, w: 1600, h: 1200 });
@@ -46,4 +46,14 @@ test("bestFitRows falls back to a mixed pair when no same-orientation photo is w
   assert.equal(rows[0].kind, "pair");
   assert.equal(rows[0].orientation, "mixed");
   assert.deepEqual(rows[0].photos.map((x) => x.id), [1, 2]);
+});
+
+test("bestFitLargeRows keeps landscapes solo so they never steal a portrait's partner", () => {
+  const rows = bestFitLargeRows([L(1), P(2), L(3), P(4), P(5), P(6)]);
+  assert.deepEqual(rows.map((r) => [r.kind, r.orientation, r.photos.map((x) => x.id)]), [
+    ["single", "landscape", [1]],
+    ["pair", "portrait", [2, 4]],
+    ["single", "landscape", [3]],
+    ["pair", "portrait", [5, 6]],
+  ]);
 });

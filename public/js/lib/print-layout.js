@@ -66,3 +66,38 @@ export function bestFitRows(photos, { windowSize = 8 } = {}) {
   }
   return rows;
 }
+
+/**
+ * Group `photos` for Large (2 / page) plates: landscapes and panoramas always take their own full-width plate,
+ * so they never steal a portrait's partner; portraits pair with the nearest unused portrait within `windowSize`.
+ */
+export function bestFitLargeRows(photos, { windowSize = 10 } = {}) {
+  const n = photos.length;
+  const used = new Uint8Array(n);
+  const oris = photos.map(photoOrientation);
+  const rows = [];
+
+  for (let i = 0; i < n; i++) {
+    if (used[i]) continue;
+    used[i] = 1;
+    const ori = oris[i];
+    if (ori !== "portrait") {
+      rows.push({ kind: "single", orientation: ori, photos: [photos[i]] });
+      continue;
+    }
+    let partner = -1;
+    let seen = 0;
+    for (let j = i + 1; j < n && seen < windowSize; j++) {
+      if (used[j]) continue;
+      seen++;
+      if (oris[j] === "portrait") { partner = j; break; }
+    }
+    if (partner !== -1) {
+      used[partner] = 1;
+      rows.push({ kind: "pair", orientation: "portrait", photos: [photos[i], photos[partner]] });
+    } else {
+      rows.push({ kind: "single", orientation: "portrait", photos: [photos[i]] });
+    }
+  }
+  return rows;
+}
