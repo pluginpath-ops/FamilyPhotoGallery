@@ -170,11 +170,15 @@ export async function getAlbumPrint(env, device, id) {
 
 const lifeText = (p) => (p.born_text ? `${p.born_text} –${p.died_text ? ` ${p.died_text}` : ""}` : p.died_text ? `– ${p.died_text}` : null);
 
-/** Cover picture for a person's biography: face crop for signed-in members, viewer-safe photo thumbnail (never f/) for viewers. */
+/** Cover picture for a person's biography: matches computePeople() in people.js for signed-in members, and viewer-safe photo thumbnail (never f/) for viewers. */
 async function personCover(db, device, personId) {
   const row = await db.prepare(
     `SELECT
-       (SELECT f.crop_key FROM faces f WHERE f.id = pe.cover_face_id AND f.person_id = pe.id AND f.status = 'named') AS face_cover,
+       COALESCE(
+         (SELECT f.crop_key FROM faces f JOIN photos p4 ON p4.id = f.photo_id AND p4.deleted_at IS NULL
+          WHERE f.id = pe.cover_face_id AND f.person_id = pe.id AND f.status = 'named'),
+         (SELECT f.crop_key FROM faces f JOIN photos p3 ON p3.id = f.photo_id AND p3.deleted_at IS NULL
+          WHERE f.person_id = pe.id AND f.status = 'named' ORDER BY f.score DESC LIMIT 1)) AS face_cover,
        (SELECT p2.thumb_key FROM photo_people pp2 JOIN photos p2 ON p2.id = pp2.photo_id
         WHERE pp2.person_id = pe.id AND p2.deleted_at IS NULL ORDER BY pp2.pos, p2.date_from LIMIT 1) AS thumb_cover
      FROM people pe WHERE pe.id = ?`

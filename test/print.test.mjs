@@ -174,6 +174,11 @@ test("bio print returns biography, portrait, linked photos and mentioning storie
   assert.equal(m.photos.length, 1);
   assert.deepEqual(m.links.stories, [{ title: "Bear dinner", when: "1978" }]);
 
+  // Without an explicit cover_face_id, member still gets the highest-scoring named face crop (matching computePeople)
+  db.raw.prepare("UPDATE people SET cover_face_id = NULL WHERE id = ?").run(sue);
+  assert.equal((await printBio(sue, member)).person.cover, "f/crop1.jpg");
+  db.raw.prepare("UPDATE people SET cover_face_id = ? WHERE id = ?").run(faceId, sue);
+
   // Viewer is refused while bios_viewers is off
   forgetSetting("bios_viewers");
   await assert.rejects(printBio(sue, viewer), /No such person/);

@@ -355,8 +355,8 @@ function renderChips(params) {
   if (params.get("album")) {
     const a = state.collections.albums.find((x) => x.id === Number(params.get("album")));
     chip(albumName(params.get("album")), "album", undefined, "album");
-    if (a && !state.me.viewer) chips.push(h("button.fchip.add-chip", { type: "button", onclick: async () => { const r = await editAlbumDialog(a); if (r === "deleted") setParams({ album: null }); else if (r) renderChips(route().params); } }, "Edit album"));
-    if (a) chips.push(h("a.fchip.add-chip", { href: `#/album/${a.id}/print`, title: `Print ${a.name}` }, "Print album"));
+    if (a && !state.me.viewer) chips.push(h("button.button.chip-act", { type: "button", onclick: async () => { const r = await editAlbumDialog(a); if (r === "deleted") setParams({ album: null }); else if (r) renderChips(route().params); } }, icon("edit"), "Edit album"));
+    if (a) chips.push(h("a.button.chip-act", { href: `#/album/${a.id}/print`, title: `Print ${a.name}` }, icon("print"), "Print album"));
   }
   if (params.get("story")) {
     const sid = Number(params.get("story"));

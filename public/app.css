@@ -1746,6 +1746,8 @@ body.has-selbar .album-about { display: none; }
 
 /* ---------- Print preview & @media print (#100) ---------- */
 .print-page { max-width: 60rem; margin: 0 auto; padding: var(--s4) 1rem var(--s6); }
+.chip-act { min-height: 2rem; padding: 0.25rem 0.6875rem; font-size: var(--text-sm); border-radius: var(--r-sm); }
+.chip-act .icon { width: 1rem; height: 1rem; }
 .print-bar { display: grid; gap: var(--s3); padding: var(--s3) var(--s4); margin-bottom: var(--s5); background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--radius); }
 .print-bar-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s3); }
 .print-bar-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); }
@@ -1843,14 +1845,22 @@ body.has-selbar .album-about { display: none; }
   .print-grid { grid-template-columns: 1fr; }
 }
 
-@page { margin: 0.55in; }
+@page { margin: 0.4in; }
 @media print {
-  html, body { background: var(--paper-bg) !important; color: var(--paper-fg) !important; padding: 0 !important; margin: 0 !important; font-size: 11pt; }
+  html, body { background: var(--paper-bg) !important; color: var(--paper-fg) !important; padding: 0 !important; margin: 0 !important; }
   .top, nav.bottom, #toast, .no-print { display: none !important; }
-  .print-page { max-width: none; padding: 0; margin: 0; }
-  .print-stage { display: block; }
-  .print-sheet { max-width: none; padding: 0; border: 0; border-radius: 0; box-shadow: none; }
-  .print-frame { background: transparent; }
-  .print-grid, .print-portrait-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14pt; }
+  .print-page { max-width: none; width: 100%; padding: 0; margin: 0; }
+  .print-stage { display: block; width: 100%; }
+  .print-sheet {
+    max-width: none; width: 100%; padding: 0.25in 0.3in;
+    border: 0; border-radius: 0; box-shadow: none;
+    font-size: 0.9375rem; line-height: 1.58;
+  }
+  .print-fig { width: 100%; }
+  .print-frame {
+    width: 100%; background: var(--paper-frame); border: 1px solid var(--paper-line);
+    print-color-adjust: exact; -webkit-print-color-adjust: exact;
+  }
+  .print-grid, .print-portrait-pair { display: grid; width: 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s4); align-items: start; }
   .print-prose a { text-decoration: none; }
 }
