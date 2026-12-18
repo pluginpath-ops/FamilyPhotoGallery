@@ -202,7 +202,7 @@ export function treeRoot(ix, group, { year = () => null, photos = () => 0 } = {}
  * ("Family Photos", "Photos"), and the caller falls back to treeName.
  */
 export function siteTreeName(title) {
-  let w = String(title || "").trim().split(/\s+/).filter(Boolean);
+  let w = String(title || "").replace(/\s*\([^)]*\)\s*$/, "").trim().split(/\s+/).filter(Boolean); // "Dog Photos (test site)" -> "Dog Photos"
   while (w.length && /^(photos?|pictures?|pics|gallery|galleries|albums?|archive|site|the|our|my)$/i.test(w[w.length - 1])) w.pop();
   while (w.length && /^(the|our|my)$/i.test(w[0])) w.shift();
   if (w.length && /^family$/i.test(w[w.length - 1])) w.pop();

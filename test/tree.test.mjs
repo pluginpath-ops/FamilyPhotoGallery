@@ -195,7 +195,7 @@ test("map overview: a group of friends and neighbours is a bubble of its own, ti
 });
 
 test("the Map's main tree is named from the site's title, with the surname rule as the fallback", () => {
-  for (const [title, want] of [["Myers Family Photos", "Myers family"], ["Palmer Photo Gallery", "Palmer family"], ["The Joneses' Album", "Joneses' family"],
+  for (const [title, want] of [["Myers Family Photos", "Myers family"], ["Palmer Photo Gallery", "Palmer family"], ["Dog Photos (test site)", "Dog family"], ["Family Photos (test)", ""], ["The Joneses' Album", "Joneses' family"],
     ["Our Family Photos", ""], ["Family Photos", ""], ["Photos", ""], ["", ""], [undefined, ""]]) assert.equal(siteTreeName(title), want, String(title));
   // Focused and other trees keep the surname rule.
   assert.equal(treeName([1, 2, 3], (x) => ["", "Ann Lee", "Bob Lee", "Cy Fox"][x], 1), "Lee family");

@@ -409,14 +409,14 @@ export async function renderFamilyPage(view) {
       return s("text", { x, y, class: "dn", "text-anchor": "middle" }, ls.map((l, i) => s("tspan", { x, dy: i ? 12 : 0 }, l)));
     };
 
-    let bottom = 0, by = 0, bx = 360;
+    let bottom = 0, treeW = 0, by = 0, bx = 360;
     if (o.trees.length) {
       // The biggest tree as dots; every other tree a bubble beside it, tied by its friend link if it has one.
       const main = o.trees[0];
       out.push(s("text", { x: 0, y: -40, class: "lb head" }, `${siteTreeName(state.site?.title) || main.name} · ${main.ids.length} people`));
       const m = dotsOf(main, 0, 0);
       out.push(m.g);
-      bottom = m.h;
+      bottom = m.h; treeW = m.w;
       bx = Math.max(m.w, 200) + 160;
       o.trees.slice(1).forEach((t, i) => {
         const isOpen = open.has(t.root);
@@ -495,19 +495,19 @@ export async function renderFamilyPage(view) {
     }
     // Everyone tagged but in no tree yet, most photos first.
     if (o.pool.length) {
-      const py = bottom + 120, cols = Math.max(10, Math.ceil(Math.sqrt(o.pool.length * 3))), gap = 26;
-      out.push(s("text", { x: extent.x1, y: py - 34, class: "lb head" }, `Not in a tree yet · ${o.pool.length} ${o.pool.length === 1 ? "person" : "people"}, most photos first`));
-      // Sized by photos against this group only, so the family's counts don't squash it: the top few percent here are
-      // the biggest (one person with far more doesn't shrink everyone else).
-      const most = Math.max(1, photos(o.pool[Math.floor(o.pool.length * 0.03)]));
+      // Everyone at the same size as in the tree (and "?" for someone with no photos), in rows as wide as the tree above (at
+      // least 600 wide), most photos first. About 160 people is 11 rows; the list stops at 600.
+      const gap = 2 * R + 8, py = bottom + 130, cols = Math.max(1, Math.min(o.pool.length, Math.floor((Math.max(treeW, 600) + gap) / gap)));
+      out.push(s("text", { x: extent.x1, y: py - R - 18, class: "lb head" }, `Not in a tree yet · ${o.pool.length} ${o.pool.length === 1 ? "person" : "people"}, most photos first`));
       o.pool.slice(0, 600).forEach((id, i) => {
-        const x = extent.x1 + (i % cols) * gap + 10, y = py + Math.floor(i / cols) * gap;
-        out.push(dot(id, x, y, photos(id) ? 4 + 7 * Math.sqrt(Math.min(1, photos(id) / most)) : 4, false));
+        const x = (i % cols) * gap, y = py + Math.floor(i / cols) * gap;
+        out.push(dot(id, x, y, R, false));
+        grow(x - R, y - R, x + R, y + R);
       });
       const rowsN = Math.ceil(Math.min(600, o.pool.length) / cols);
       const top = o.pool.slice(0, 6).map((id) => `${personName(id)} ${photos(id)}`).join(", ");
-      out.push(s("text", { x: extent.x1, y: py + rowsN * gap + 10, class: "lb" }, `Most photos: ${top}. Click one to place them.`));
-      grow(extent.x1, py - 50, extent.x1 + cols * gap, py + rowsN * gap + 20);
+      out.push(s("text", { x: extent.x1, y: py + (rowsN - 1) * gap + R + 22, class: "lb" }, `Most photos: ${top}. Click one to place them.`));
+      grow(extent.x1, py - R - 40, extent.x1 + cols * gap, py + (rowsN - 1) * gap + R + 30);
     }
     box = { x: extent.x1, y: extent.y1 - 50, w: extent.x2 - extent.x1, h: extent.y2 - extent.y1 + 60 };
     clear(world, out);
