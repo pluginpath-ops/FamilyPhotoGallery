@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { indexLinks } from "../public/js/lib/family.js";
-import { focusLayout, partnersInOrder, treeDots, overview, treeName, siteTreeName, orderMapBubbles, mapTieRoutes, segmentOverlaps, segmentsThroughDots, TREE_SIZE, CW } from "../public/js/lib/tree.js";
+import { focusLayout, partnersInOrder, treeDots, overview, treeName, siteTreeName, orderMapBubbles, splitMapBubbles, placeMapColumn, mapTieRoutes, segmentOverlaps, segmentsThroughDots, TREE_SIZE, CW } from "../public/js/lib/tree.js";
 
 // 1 Arthur + 2 Beatrice -> 3 Clara. Clara: former spouse 4 Dennis (1940) -> 5 Eli; spouse 6 Frank (1948) -> 7 Grace, 8 Hal.
 // 9 Ivy is Clara's sister. 10 Jo is Eli's child with 11 Kim (never a couple). 12 Lou is Arthur's friend. 13 Max: no links.
@@ -264,4 +264,65 @@ test("map tie lines: upward and multi-tie free-right routes stay separated and n
   })));
   assert.deepEqual(segmentOverlaps(segs), []);
   assert.deepEqual(segmentsThroughDots(segs, dots, TREE_SIZE.R), []);
+});
+
+test("map left/right split: fewer-blocker side wins, same-person ties stay together, and left gutter routes never cross", () => {
+  // Row 0: 1 (x=200) and 2 (x=300) -> 1 has 0 left / 1 right (left), 2 has 1 left / 0 right (right).
+  // Row 112: 3 (x=0), 4 (x=100), 5 (x=200), 6 (x=300), 7 (x=400) -> 3 & 4 go left (0 & 1 left blockers), 6 & 7 go right,
+  // 5 has 2 left / 2 right at midX=200 -> right.
+  const dots = new Map([
+    [1, { x: 200, y: 0 }], [2, { x: 300, y: 0 }],
+    [3, { x: 0, y: 112 }], [4, { x: 100, y: 112 }], [5, { x: 200, y: 112 }], [6, { x: 300, y: 112 }], [7, { x: 400, y: 112 }],
+  ]);
+  const items = [
+    { key: "p3", tie: { from: 3 } },
+    { key: "p1-a", tie: { from: 1 } },
+    { key: "p7", tie: { from: 7 } },
+    { key: "p4-a", tie: { from: 4 } },
+    { key: "p1-b", tie: { from: 1 } },
+    { key: "p4-b", tie: { from: 4 } },
+    { key: "p2", tie: { from: 2 } },
+    { key: "p5", tie: { from: 5 } },
+    { key: "untied-1", tie: null },
+    { key: "untied-2", tie: null },
+  ];
+  const { left, right } = splitMapBubbles(items, dots);
+  // Person 1's two ties both go left; on row 112 inner person 4 comes before outer person 3 so left-going stems don't cross.
+  assert.deepEqual(left.map((x) => x.key), ["p1-a", "p1-b", "p4-a", "p4-b", "p3"]);
+  // Right started with 3 tied items vs 5 on left, so both untied bubbles balance onto the shorter right column.
+  assert.deepEqual(right.map((x) => x.key), ["p2", "p5", "p7", "untied-1", "untied-2"]);
+
+  const ys = placeMapColumn(left.map(() => 72), left.map((x) => dots.get(x.tie.from).y), 560);
+  assert.equal(ys[0], 0);
+  assert.ok(ys.every((y, i) => i === 0 || y >= ys[i - 1] + 96), "non-overlapping");
+
+  const leftTies = left.map((x, i) => ({ key: x.key, from: x.tie.from, targetY: ys[i] + 18 }));
+  const leftRoutes = mapTieRoutes(dots, leftTies, { side: "left", bx: -180, treeEdge: -44, R: TREE_SIZE.R });
+  assert.equal(leftRoutes.length, 5);
+  assert.equal(new Set(leftRoutes.filter((r) => r.from === 1).map((r) => r.points[0].join(","))).size, 2);
+  assert.equal(new Set(leftRoutes.filter((r) => r.from === 4).map((r) => r.points[0].join(","))).size, 2);
+  assert.equal(new Set(leftRoutes.map((r) => r.laneX)).size, 5);
+  assert.ok(leftRoutes.every((r) => r.laneX < -44 && r.laneX > -180));
+
+  const segs = leftRoutes.flatMap((r) => r.points.slice(1).map((pt, i) => ({
+    fam: String(r.key), kind: "friend", x1: r.points[i][0], y1: r.points[i][1], x2: pt[0], y2: pt[1],
+  })));
+  assert.deepEqual(segmentOverlaps(segs), []);
+  assert.deepEqual(segmentsThroughDots(segs, dots, TREE_SIZE.R), []);
+  for (let i = 0; i < segs.length; i++) for (let j = i + 1; j < segs.length; j++) {
+    const a = segs[i], b = segs[j];
+    if (a.fam === b.fam) continue;
+    const ah = Math.abs(a.y1 - a.y2) < 0.5, bh = Math.abs(b.y1 - b.y2) < 0.5;
+    if (ah === bh) continue;
+    const [h, v] = ah ? [a, b] : [b, a];
+    const hx1 = Math.min(h.x1, h.x2), hx2 = Math.max(h.x1, h.x2);
+    const vy1 = Math.min(v.y1, v.y2), vy2 = Math.max(v.y1, v.y2);
+    assert.ok(!(v.x1 > hx1 + 0.5 && v.x1 < hx2 - 0.5 && h.y1 > vy1 + 0.5 && h.y1 < vy2 - 0.5),
+      `left ${a.fam} crosses ${b.fam} at (${v.x1}, ${h.y1})`);
+  }
+
+  // placeMapColumn aligns bubbles directly beside lower anchors when room allows, and pulls up to stay within treeH.
+  assert.deepEqual(placeMapColumn([72, 72], [224, 336], 560), [206, 318]);
+  const pulled = placeMapColumn([72, 72, 72], [560, 560, 560], 560);
+  assert.equal(pulled[2] + 72, 560);
 });

@@ -591,43 +591,113 @@ export function nameLines(name, max) {
 const dotXY = (v) => (Array.isArray(v) ? { x: v[0], y: v[1] } : v);
 
 /**
- * Order Map bubbles top to bottom by the height (then x) of the person each is tied to, so tie lines mostly don't
- * cross; untied bubbles follow in their existing order.
+ * Order Map bubbles top to bottom by the height (then inner-to-outer x) of the person each is tied to, so tie lines
+ * don't cross; untied bubbles follow in their existing order.
  */
-export function orderMapBubbles(items, dots) {
+export function orderMapBubbles(items, dots, { side = "right" } = {}) {
+  const dir = side === "left" ? -1 : 1;
   const anchor = (x) => (x.tie && dots.has(x.tie.from) ? dotXY(dots.get(x.tie.from)) : null);
   return items.map((item, i) => ({ item, i, a: anchor(item) })).sort((u, v) => {
     if (u.a && !v.a) return -1;
     if (!u.a && v.a) return 1;
-    if (u.a && v.a && (u.a.y !== v.a.y || u.a.x !== v.a.x)) return u.a.y - v.a.y || u.a.x - v.a.x;
+    if (u.a && v.a && (u.a.y !== v.a.y || u.a.x !== v.a.x)) return u.a.y - v.a.y || dir * (u.a.x - v.a.x);
     return u.i - v.i;
   }).map((x) => x.item);
 }
 
 /**
- * Route Map tie lines around the tree and down a gutter between the tree and the bubbles, one lane per line so they
- * never cross or stack on top of each other.
+ * Split Map bubbles into `{ left, right }` columns around the main tree: each tied bubble picks whichever side of its
+ * anchor person's row has fewer blocking dots (ties broken by `x < midX`), so multiple ties from one person always run
+ * the same direction; untied bubbles go onto whichever column has fewer bubbles (preferring right when even).
+ */
+export function splitMapBubbles(items, dots, { midX, R = TREE_SIZE.R } = {}) {
+  const pts = new Map();
+  for (const [id, v] of dots) pts.set(id, dotXY(v));
+  if (!pts.size) return { left: [], right: items.slice() };
+  const xs = [...pts.values()].map((p) => p.x);
+  const mid = midX ?? (Math.min(...xs) + Math.max(...xs)) / 2;
+  const sideCache = new Map();
+  const sideOf = (id) => {
+    if (sideCache.has(id)) return sideCache.get(id);
+    const p = pts.get(id);
+    let leftBlockers = 0, rightBlockers = 0;
+    for (const [other, q] of pts) {
+      if (other === id || Math.abs(q.y - p.y) >= R + 16) continue;
+      if (q.x < p.x + 1) leftBlockers++;
+      if (q.x > p.x - 1) rightBlockers++;
+    }
+    const s = leftBlockers !== rightBlockers ? (leftBlockers < rightBlockers ? "left" : "right") : (p.x < mid ? "left" : "right");
+    sideCache.set(id, s);
+    return s;
+  };
+  let left = [], right = [];
+  const untied = [];
+  for (const item of items) {
+    if (item.tie && pts.has(item.tie.from)) (sideOf(item.tie.from) === "left" ? left : right).push(item);
+    else untied.push(item);
+  }
+  left = orderMapBubbles(left, pts, { side: "left" });
+  right = orderMapBubbles(right, pts, { side: "right" });
+  for (const item of untied) (left.length < right.length ? left : right).push(item);
+  return { left, right };
+}
+
+/**
+ * Place a bubble column's top `y` coordinates so each tied bubble sits level with its anchor (`anchorY - 18`) when room
+ * allows, without overlapping or overhanging `treeH` unless the column itself is taller than `treeH`.
+ */
+export function placeMapColumn(heights, anchorYs, treeH = 0, gap = 24) {
+  const ys = [];
+  let next = 0;
+  for (let i = 0; i < heights.length; i++) {
+    const ideal = anchorYs[i] == null ? next : Math.max(0, anchorYs[i] - 18);
+    const y = Math.max(next, ideal);
+    ys.push(y);
+    next = y + heights[i] + gap;
+  }
+  let cap = Math.max(treeH, 0);
+  for (let i = heights.length - 1; i >= 0; i--) {
+    if (ys[i] + heights[i] > cap) ys[i] = Math.max(0, cap - heights[i]);
+    cap = ys[i] - gap;
+  }
+  next = 0;
+  for (let i = 0; i < heights.length; i++) {
+    if (ys[i] < next) ys[i] = next;
+    next = ys[i] + heights[i] + gap;
+  }
+  return ys;
+}
+
+/**
+ * Route Map tie lines around the tree and down a left or right gutter between the tree and the bubbles, one lane per
+ * line so they never cross or stack on top of each other.
  * `dots`: Map<id, {x, y} | [x, y]>; `ties`: [{ key, from, targetY }].
  * Returns [{ key, from, targetY, corridorY, laneX, blocked, points, d }].
  */
-export function mapTieRoutes(dots, ties, { bx, treeRight, R = TREE_SIZE.R, laneStep } = {}) {
+export function mapTieRoutes(dots, ties, { side = "right", bx, treeEdge, treeRight, R = TREE_SIZE.R, laneStep } = {}) {
   const pts = new Map();
   for (const [id, v] of dots) pts.set(id, dotXY(v));
   const list = ties.filter((t) => pts.has(t.from)).slice().sort((a, b) => a.targetY - b.targetY);
   if (!list.length) return [];
 
-  const maxX = Math.max(...[...pts.values()].map((p) => p.x));
-  const rightEdge = treeRight ?? maxX + R + 22;
+  const dir = side === "left" ? -1 : 1;
+  const xs = [...pts.values()].map((p) => p.x);
+  const edge = treeEdge ?? (dir === 1 ? (treeRight ?? Math.max(...xs) + R + 22) : Math.min(...xs) - R - 22);
   const step = laneStep ?? (list.length > 12 ? 8 : 10);
-  const leftBound = rightBoundCheck(rightEdge + 16, bx, list.length, step);
+  const span = (list.length - 1) * step;
+  const innerBound = edge + dir * 16;
+  const targetX = bx ?? innerBound + dir * (span + 32);
+  const outerBound = targetX - dir * 16;
+  const innerLaneX = innerBound + dir * Math.max(0, (dir * (outerBound - innerBound) - span) / 2);
+
   const blocked = (id) => {
     const p = pts.get(id);
-    for (const [other, q] of pts) if (other !== id && q.x > p.x - 1 && Math.abs(q.y - p.y) < R + 16) return true;
+    for (const [other, q] of pts) if (other !== id && dir * (q.x - p.x) > -1 && Math.abs(q.y - p.y) < R + 16) return true;
     return false;
   };
 
-  // Group free-right dots by person (spread starts vertically down the right edge), and blocked-right dots by row (step
-  // up clear of the row's dots and names, leftmost dot highest so horizontal runs pass above stems to their right).
+  // Group free-side dots by person (spread starts vertically down the outer arc), and blocked-side dots by row (step up
+  // clear of the row's dots and names, innermost dot highest so horizontal runs pass above stems closer to the gutter).
   const byDot = new Map(), byRow = new Map();
   for (const t of list) {
     const p = pts.get(t.from), blk = blocked(t.from);
@@ -646,13 +716,13 @@ export function mapTieRoutes(dots, ties, { bx, treeRight, R = TREE_SIZE.R, laneS
     const k = group.length, spread = k <= 1 ? 0 : Math.min(7, 18 / (k - 1));
     group.forEach(({ t, p }, i) => {
       const dy = (i - (k - 1) / 2) * spread;
-      const sx = p.x + Math.sqrt(Math.max(1, R * R - dy * dy));
+      const sx = p.x + dir * Math.sqrt(Math.max(1, R * R - dy * dy));
       starts.set(t, { sx, sy: p.y + dy, corridorY: p.y + dy, blocked: false });
     });
   }
   for (const group of byRow.values()) {
-    // Same-dot ties also need leftmost startX for the highest corridorY so their short vertical stems never cross.
-    group.sort((a, b) => a.p.x - b.p.x || a.t.targetY - b.t.targetY);
+    // Same-dot ties also put the highest corridorY furthest from the target gutter so their short vertical stems never cross.
+    group.sort((a, b) => dir * (a.p.x - b.p.x) || a.t.targetY - b.t.targetY);
     const countOnDot = new Map();
     for (const g of group) countOnDot.set(g.t.from, (countOnDot.get(g.t.from) || 0) + 1);
     const seenOnDot = new Map();
@@ -661,14 +731,14 @@ export function mapTieRoutes(dots, ties, { bx, treeRight, R = TREE_SIZE.R, laneS
       const k = countOnDot.get(t.from), di = seenOnDot.get(t.from) || 0;
       seenOnDot.set(t.from, di + 1);
       const dx0 = k <= 1 ? 6 : 2 + di * Math.min(5, 12 / (k - 1));
-      const sx = p.x + dx0, sy = p.y - Math.sqrt(Math.max(1, R * R - dx0 * dx0));
+      const sx = p.x + dir * dx0, sy = p.y - Math.sqrt(Math.max(1, R * R - dx0 * dx0));
       const corridorY = p.y - R - 4 - (group.length - 1 - rowIdx) * rowStep;
       starts.set(t, { sx, sy, corridorY, blocked: true });
     });
   }
 
-  // Upward ties take left lanes in top-to-bottom order; downward ties take right lanes in reverse order so same-direction
-  // lines nest without crossing (upward and downward spans don't overlap when bubbles are ordered by source height).
+  // Indexing lanes outward from the tree (0 = tree side, M-1 = bubble side): upward ties take inner lanes in top-to-bottom
+  // order; downward ties take outer lanes in reverse order so same-direction lines nest without crossing on either side.
   const upIdx = [], downIdx = [];
   list.forEach((t, i) => (t.targetY < starts.get(t).corridorY ? upIdx : downIdx).push(i));
   const laneOf = new Array(list.length);
@@ -676,21 +746,15 @@ export function mapTieRoutes(dots, ties, { bx, treeRight, R = TREE_SIZE.R, laneS
 
   return list.map((t, i) => {
     const s = starts.get(t);
-    const laneX = leftBound + laneOf[i] * step;
+    const laneX = innerLaneX + dir * laneOf[i] * step;
     const points = s.blocked
-      ? [[s.sx, s.sy], [s.sx, s.corridorY], [laneX, s.corridorY], [laneX, t.targetY], [bx, t.targetY]]
-      : [[s.sx, s.sy], [laneX, s.corridorY], [laneX, t.targetY], [bx, t.targetY]];
+      ? [[s.sx, s.sy], [s.sx, s.corridorY], [laneX, s.corridorY], [laneX, t.targetY], [targetX, t.targetY]]
+      : [[s.sx, s.sy], [laneX, s.corridorY], [laneX, t.targetY], [targetX, t.targetY]];
     const d = s.blocked
-      ? `M${r1(s.sx)},${r1(s.sy)}V${r1(s.corridorY)}H${r1(laneX)}V${r1(t.targetY)}H${r1(bx)}`
-      : `M${r1(s.sx)},${r1(s.sy)}H${r1(laneX)}V${r1(t.targetY)}H${r1(bx)}`;
+      ? `M${r1(s.sx)},${r1(s.sy)}V${r1(s.corridorY)}H${r1(laneX)}V${r1(t.targetY)}H${r1(targetX)}`
+      : `M${r1(s.sx)},${r1(s.sy)}H${r1(laneX)}V${r1(t.targetY)}H${r1(targetX)}`;
     return { key: t.key, from: t.from, targetY: t.targetY, corridorY: s.corridorY, laneX, blocked: s.blocked, points, d };
   });
 }
 
 const r1 = (n) => Math.round(n * 10) / 10;
-
-function rightBoundCheck(leftX, bx, count, step) {
-  const span = (count - 1) * step;
-  const rightX = (bx ?? leftX + span + 24) - 16;
-  return leftX + Math.max(0, (rightX - leftX - span) / 2);
-}
