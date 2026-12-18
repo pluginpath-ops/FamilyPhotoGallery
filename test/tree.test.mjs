@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { indexLinks } from "../public/js/lib/family.js";
-import { focusLayout, partnersInOrder, treeDots, overview, treeName, siteTreeName, CW } from "../public/js/lib/tree.js";
+import { focusLayout, partnersInOrder, treeDots, overview, treeName, siteTreeName, orderMapBubbles, mapTieRoutes, segmentOverlaps, segmentsThroughDots, TREE_SIZE, CW } from "../public/js/lib/tree.js";
 
 // 1 Arthur + 2 Beatrice -> 3 Clara. Clara: former spouse 4 Dennis (1940) -> 5 Eli; spouse 6 Frank (1948) -> 7 Grace, 8 Hal.
 // 9 Ivy is Clara's sister. 10 Jo is Eli's child with 11 Kim (never a couple). 12 Lou is Arthur's friend. 13 Max: no links.
@@ -199,4 +199,69 @@ test("the Map's main tree is named from the site's title, with the surname rule 
     ["Our Family Photos", ""], ["Family Photos", ""], ["Photos", ""], ["", ""], [undefined, ""]]) assert.equal(siteTreeName(title), want, String(title));
   // Focused and other trees keep the surname rule.
   assert.equal(treeName([1, 2, 3], (x) => ["", "Ann Lee", "Bob Lee", "Cy Fox"][x], 1), "Lee family");
+});
+
+test("map tie lines: bubbles order by anchor height, and lines take distinct gutter lanes around the tree without crossing", () => {
+  const dots = new Map([
+    [1, { x: 0, y: 0 }], [2, { x: 100, y: 0 }],
+    [3, { x: 0, y: 112 }], [4, { x: 100, y: 112 }], [5, { x: 200, y: 112 }],
+    [6, { x: 100, y: 224 }],
+  ]);
+  const items = [
+    { key: "low", tie: { from: 6 } },
+    { key: "none", tie: null },
+    { key: "top-left-a", tie: { from: 1 } },
+    { key: "mid", tie: { from: 5 } },
+    { key: "top-left-b", tie: { from: 1 } },
+    { key: "top-right", tie: { from: 2 } },
+  ];
+  const ordered = orderMapBubbles(items, dots);
+  assert.deepEqual(ordered.map((x) => x.key), ["top-left-a", "top-left-b", "top-right", "mid", "low", "none"]);
+
+  // Tie routes for the ordered tied bubbles (five bubbles stacked every 96px starting at y = 18).
+  const ties = ordered.filter((x) => x.tie).map((x, i) => ({ key: x.key, from: x.tie.from, targetY: 18 + i * 96 }));
+  const routes = mapTieRoutes(dots, ties, { bx: 420, treeRight: 244, R: TREE_SIZE.R });
+  assert.equal(routes.length, 5);
+
+  // Distinct start points for lines leaving the same dot (person 1) and distinct gutter lanes for all five.
+  const p1Starts = routes.filter((r) => r.from === 1).map((r) => r.points[0].join(","));
+  assert.equal(new Set(p1Starts).size, 2);
+  assert.equal(new Set(routes.map((r) => r.laneX)).size, 5);
+
+  // Build segments from each route's waypoints and check: no shared stretches, no hits on other dots, and no crossings.
+  const segs = routes.flatMap((r) => r.points.slice(1).map((pt, i) => ({
+    fam: String(r.key), kind: "friend", x1: r.points[i][0], y1: r.points[i][1], x2: pt[0], y2: pt[1],
+  })));
+  assert.deepEqual(segmentOverlaps(segs), []);
+  assert.deepEqual(segmentsThroughDots(segs, dots, TREE_SIZE.R), []);
+
+  for (let i = 0; i < segs.length; i++) for (let j = i + 1; j < segs.length; j++) {
+    const a = segs[i], b = segs[j];
+    if (a.fam === b.fam) continue;
+    const ah = Math.abs(a.y1 - a.y2) < 0.5, bh = Math.abs(b.y1 - b.y2) < 0.5;
+    if (ah === bh) continue;
+    const [h, v] = ah ? [a, b] : [b, a];
+    const hx1 = Math.min(h.x1, h.x2), hx2 = Math.max(h.x1, h.x2);
+    const vy1 = Math.min(v.y1, v.y2), vy2 = Math.max(v.y1, v.y2);
+    assert.ok(!(v.x1 > hx1 + 0.5 && v.x1 < hx2 - 0.5 && h.y1 > vy1 + 0.5 && h.y1 < vy2 - 0.5),
+      `${a.fam} crosses ${b.fam} at (${v.x1}, ${h.y1})`);
+  }
+});
+
+test("map tie lines: upward and multi-tie free-right routes stay separated and non-overlapping", () => {
+  const dots = new Map([[1, { x: 0, y: 0 }], [2, { x: 100, y: 224 }]]);
+  const ties = [
+    { key: "a", from: 1, targetY: 18 },
+    { key: "b", from: 1, targetY: 114 },
+    { key: "c", from: 1, targetY: 210 },
+    { key: "d", from: 2, targetY: 160 }, // upward from y=224 to y=160
+  ];
+  const routes = mapTieRoutes(dots, ties, { bx: 340, treeRight: 144 });
+  assert.equal(new Set(routes.filter((r) => r.from === 1).map((r) => r.points[0].join(","))).size, 3);
+  assert.equal(new Set(routes.map((r) => r.laneX)).size, 4);
+  const segs = routes.flatMap((r) => r.points.slice(1).map((pt, i) => ({
+    fam: String(r.key), kind: "friend", x1: r.points[i][0], y1: r.points[i][1], x2: pt[0], y2: pt[1],
+  })));
+  assert.deepEqual(segmentOverlaps(segs), []);
+  assert.deepEqual(segmentsThroughDots(segs, dots, TREE_SIZE.R), []);
 });

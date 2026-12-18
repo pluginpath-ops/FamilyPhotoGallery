@@ -587,3 +587,110 @@ export function nameLines(name, max) {
   const rest = words.slice(i).join(" ");
   return [cut(first), ...(rest ? [cut(rest)] : [])];
 }
+
+const dotXY = (v) => (Array.isArray(v) ? { x: v[0], y: v[1] } : v);
+
+/**
+ * Order Map bubbles top to bottom by the height (then x) of the person each is tied to, so tie lines mostly don't
+ * cross; untied bubbles follow in their existing order.
+ */
+export function orderMapBubbles(items, dots) {
+  const anchor = (x) => (x.tie && dots.has(x.tie.from) ? dotXY(dots.get(x.tie.from)) : null);
+  return items.map((item, i) => ({ item, i, a: anchor(item) })).sort((u, v) => {
+    if (u.a && !v.a) return -1;
+    if (!u.a && v.a) return 1;
+    if (u.a && v.a && (u.a.y !== v.a.y || u.a.x !== v.a.x)) return u.a.y - v.a.y || u.a.x - v.a.x;
+    return u.i - v.i;
+  }).map((x) => x.item);
+}
+
+/**
+ * Route Map tie lines around the tree and down a gutter between the tree and the bubbles, one lane per line so they
+ * never cross or stack on top of each other.
+ * `dots`: Map<id, {x, y} | [x, y]>; `ties`: [{ key, from, targetY }].
+ * Returns [{ key, from, targetY, corridorY, laneX, blocked, points, d }].
+ */
+export function mapTieRoutes(dots, ties, { bx, treeRight, R = TREE_SIZE.R, laneStep } = {}) {
+  const pts = new Map();
+  for (const [id, v] of dots) pts.set(id, dotXY(v));
+  const list = ties.filter((t) => pts.has(t.from)).slice().sort((a, b) => a.targetY - b.targetY);
+  if (!list.length) return [];
+
+  const maxX = Math.max(...[...pts.values()].map((p) => p.x));
+  const rightEdge = treeRight ?? maxX + R + 22;
+  const step = laneStep ?? (list.length > 12 ? 8 : 10);
+  const leftBound = rightBoundCheck(rightEdge + 16, bx, list.length, step);
+  const blocked = (id) => {
+    const p = pts.get(id);
+    for (const [other, q] of pts) if (other !== id && q.x > p.x - 1 && Math.abs(q.y - p.y) < R + 16) return true;
+    return false;
+  };
+
+  // Group free-right dots by person (spread starts vertically down the right edge), and blocked-right dots by row (step
+  // up clear of the row's dots and names, leftmost dot highest so horizontal runs pass above stems to their right).
+  const byDot = new Map(), byRow = new Map();
+  for (const t of list) {
+    const p = pts.get(t.from), blk = blocked(t.from);
+    if (blk) {
+      const rk = Math.round(p.y);
+      if (!byRow.has(rk)) byRow.set(rk, []);
+      byRow.get(rk).push({ t, p });
+    } else {
+      if (!byDot.has(t.from)) byDot.set(t.from, []);
+      byDot.get(t.from).push({ t, p });
+    }
+  }
+
+  const starts = new Map();
+  for (const group of byDot.values()) {
+    const k = group.length, spread = k <= 1 ? 0 : Math.min(7, 18 / (k - 1));
+    group.forEach(({ t, p }, i) => {
+      const dy = (i - (k - 1) / 2) * spread;
+      const sx = p.x + Math.sqrt(Math.max(1, R * R - dy * dy));
+      starts.set(t, { sx, sy: p.y + dy, corridorY: p.y + dy, blocked: false });
+    });
+  }
+  for (const group of byRow.values()) {
+    // Same-dot ties also need leftmost startX for the highest corridorY so their short vertical stems never cross.
+    group.sort((a, b) => a.p.x - b.p.x || a.t.targetY - b.t.targetY);
+    const countOnDot = new Map();
+    for (const g of group) countOnDot.set(g.t.from, (countOnDot.get(g.t.from) || 0) + 1);
+    const seenOnDot = new Map();
+    const rowStep = group.length > 4 ? 3 : 4;
+    group.forEach(({ t, p }, rowIdx) => {
+      const k = countOnDot.get(t.from), di = seenOnDot.get(t.from) || 0;
+      seenOnDot.set(t.from, di + 1);
+      const dx0 = k <= 1 ? 6 : 2 + di * Math.min(5, 12 / (k - 1));
+      const sx = p.x + dx0, sy = p.y - Math.sqrt(Math.max(1, R * R - dx0 * dx0));
+      const corridorY = p.y - R - 4 - (group.length - 1 - rowIdx) * rowStep;
+      starts.set(t, { sx, sy, corridorY, blocked: true });
+    });
+  }
+
+  // Upward ties take left lanes in top-to-bottom order; downward ties take right lanes in reverse order so same-direction
+  // lines nest without crossing (upward and downward spans don't overlap when bubbles are ordered by source height).
+  const upIdx = [], downIdx = [];
+  list.forEach((t, i) => (t.targetY < starts.get(t).corridorY ? upIdx : downIdx).push(i));
+  const laneOf = new Array(list.length);
+  [...upIdx, ...downIdx.reverse()].forEach((tieIdx, lane) => { laneOf[tieIdx] = lane; });
+
+  return list.map((t, i) => {
+    const s = starts.get(t);
+    const laneX = leftBound + laneOf[i] * step;
+    const points = s.blocked
+      ? [[s.sx, s.sy], [s.sx, s.corridorY], [laneX, s.corridorY], [laneX, t.targetY], [bx, t.targetY]]
+      : [[s.sx, s.sy], [laneX, s.corridorY], [laneX, t.targetY], [bx, t.targetY]];
+    const d = s.blocked
+      ? `M${r1(s.sx)},${r1(s.sy)}V${r1(s.corridorY)}H${r1(laneX)}V${r1(t.targetY)}H${r1(bx)}`
+      : `M${r1(s.sx)},${r1(s.sy)}H${r1(laneX)}V${r1(t.targetY)}H${r1(bx)}`;
+    return { key: t.key, from: t.from, targetY: t.targetY, corridorY: s.corridorY, laneX, blocked: s.blocked, points, d };
+  });
+}
+
+const r1 = (n) => Math.round(n * 10) / 10;
+
+function rightBoundCheck(leftX, bx, count, step) {
+  const span = (count - 1) * step;
+  const rightX = (bx ?? leftX + span + 24) - 16;
+  return leftX + Math.max(0, (rightX - leftX - span) / 2);
+}

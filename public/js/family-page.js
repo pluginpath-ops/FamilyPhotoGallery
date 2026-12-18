@@ -7,7 +7,7 @@ import { canSeeTree, TREE_LOCKED } from "./lib/manage-tabs.js";
 import { state, loadPeople, loadFamily, loadCollections, api, imgUrl, personName } from "./api.js";
 import { h, clear, toast, icon } from "./ui.js";
 import { indexLinks, parentsOf, childrenOf, partnersOf, siblingsOf, lifeDate, lifeYear } from "./lib/family.js";
-import { focusLayout, overview, treeDots, treeSegments, siteTreeName, siblingBands, nameLines, TREE_SIZE, partnersInOrder, CW, CH } from "./lib/tree.js";
+import { focusLayout, overview, treeDots, treeSegments, siteTreeName, siblingBands, nameLines, orderMapBubbles, mapTieRoutes, TREE_SIZE, partnersInOrder, CW, CH } from "./lib/tree.js";
 import { editFamilyDialog } from "./family-edit.js";
 import { circleSheet, editCircleDialog } from "./circle-edit.js";
 import { indexCircles, circlesFor, circleTitle } from "./lib/circles.js";
@@ -451,83 +451,95 @@ export async function renderFamilyPage(view) {
     };
 
     let bottom = 0, treeW = 0, by = 0, bx = 360;
+    const mainWhere = new Map();
     if (o.trees.length) {
-      // The biggest tree as dots; every other tree a bubble beside it, tied by its friend link if it has one.
+      // The biggest tree as dots; every other tree and group a bubble beside it, ordered by who they're tied to.
       const main = o.trees[0];
       out.push(s("text", { x: 0, y: -40, class: "lb head" }, `${siteTreeName(state.site?.title) || main.name} · ${main.ids.length} people`));
       const m = dotsOf(main, 0, 0);
       out.push(m.g);
+      for (const [id, pt] of where) mainWhere.set(id, pt);
       bottom = m.h; treeW = m.w;
-      bx = Math.max(m.w, 200) + 160;
-      o.trees.slice(1).forEach((t, i) => {
-        const isOpen = open.has(t.root);
-        const ids = t.ids;
+    }
+    const items = orderMapBubbles([
+      ...o.trees.slice(1).map((t) => ({ kind: "tree", t, tie: t.tie })),
+      ...o.circles.map((c) => ({ kind: "circle", c, tie: c.tie })),
+    ], mainWhere);
+    const mainTies = items.filter((x) => x.tie && mainWhere.has(x.tie.from)).length;
+    const laneStep = mainTies > 12 ? 8 : 10;
+    const treeRight = treeW + 44;
+    bx = Math.max(treeW, 200) + Math.max(160, 80 + Math.max(0, mainTies - 1) * laneStep);
+    const tiesToRoute = [];
+    const trim = (str, max = 38) => (str.length > max ? `${str.slice(0, max - 1)}…` : str);
+    items.forEach((item, idx) => {
+      const tie = item.tie;
+      const tieText = tie ? `${tie.label} of ${personName(tie.from)}${tie.household ? "'s household" : ""}` : "";
+      const hasTie = Boolean(tieText);
+      const yOff = hasTie ? 16 : 0;
+      let w2 = Math.max(260, hasTie ? Math.min(340, Math.round(tieText.length * 6.4 + 28)) : 260);
+      let h2 = hasTie ? 72 : 58;
+      let bub;
+      if (item.kind === "tree") {
+        const t = item.t, isOpen = open.has(t.root), ids = t.ids;
         const n = ids.reduce((a, x) => a + photos(x), 0);
-        const head = t.ids.length === 1 ? personName(ids[0]) : t.name;
-        const bub = s("g", { class: "bubble", transform: `translate(${bx},${by})`, tabindex: 0, role: "button",
+        const head = ids.length === 1 ? personName(ids[0]) : t.name;
+        bub = s("g", { class: "bubble", transform: `translate(${bx},${by})`, tabindex: 0, role: "button",
           onclick: clickable(() => { if (ids.length === 1) return pick.on ? togglePick(ids[0]) : select(ids[0]); isOpen ? open.delete(t.root) : open.add(t.root); draw(); }),
           ondblclick: () => ids.length === 1 && go(ids[0]) },
-          s("rect", { width: 260, height: 0, rx: 14 }),
-          s("text", { x: 14, y: 24, class: "nm" }, head),
-          s("text", { x: 14, y: 44, class: "sub" }, ids.length === 1 ? subline(ids[0]) : `${ids.length} people · ${n} photos · ${isOpen ? "close" : "open"}`),
-          ids.length === 1 ? badge(ids[0], 244, 16, 9) : null);
-        let h2 = 58;
+          s("rect", { width: w2, height: 0, rx: 14 }),
+          hasTie ? s("text", { x: 14, y: 20, class: "lb friend tie" }, trim(tieText, 46)) : null,
+          s("text", { x: 14, y: 24 + yOff, class: "nm" }, trim(head, 32)),
+          s("text", { x: 14, y: 44 + yOff, class: "sub" }, ids.length === 1 ? subline(ids[0]) : `${ids.length} people · ${plural(n, "photo")} · ${isOpen ? "close" : "open"}`),
+          ids.length === 1 ? badge(ids[0], w2 - 16, hasTie ? 36 : 16, 9) : null);
         if (isOpen) {
-          const inner = dotsOf(t, bx + 40 - 0, by + 90);
+          const inner = dotsOf(t, bx + 40, by + 90 + yOff);
           out.push(inner.g);
-          h2 = inner.h + 140;
-          bub.querySelector("rect").setAttribute("width", Math.max(260, inner.w + 80));
-        }
-        bub.querySelector("rect").setAttribute("height", h2);
-        out.unshift(bub);
-        if (t.tie && where.has(t.tie.from)) {
-          const [ax, ay] = where.get(t.tie.from);
-          out.unshift(s("path", { class: "ln friend", d: `M${ax},${ay}C${(ax + bx) / 2},${ay} ${(ax + bx) / 2},${by + 24} ${bx},${by + 24}` }));
-          out.push(s("text", { x: bx - 8, y: by + 18, class: "lb friend", "text-anchor": "end" }, `${t.tie.label} of ${personName(t.tie.from)}`));
-        }
-        grow(bx, by, bx + 280, by + h2);
-        by += h2 + 24;
-      });
-    }
-    // Each group of friends and neighbours: a bubble in the same column, tied to the person (or household) it belongs
-    // with. Open, it shows its own people as dots (with their parent and partner links: a friend family tree) and names
-    // the members who are drawn in a tree already.
-    for (const c of o.circles) {
-      const g = cx.circles.get(c.id), key = `c${c.id}`, isOpen = open.has(key);
-      const n = c.members.reduce((a, x) => a + photos(x), 0);
-      const toggle = () => { isOpen ? open.delete(key) : open.add(key); draw(); };
-      const bub = s("g", { class: "bubble group", transform: `translate(${bx},${by})`, tabindex: 0, role: "button", "aria-expanded": String(isOpen), "aria-label": `Group: ${circleTitle(g)}, ${plural(c.members.length, "person", "people")}`,
-        onclick: clickable(toggle), onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } } },
-        s("rect", { width: 260, height: 0, rx: 14 }),
-        s("text", { x: 14, y: 24, class: "nm" }, circleTitle(g).length > 30 ? `${circleTitle(g).slice(0, 29)}…` : circleTitle(g)),
-        s("text", { x: 14, y: 44, class: "sub" }, `group · ${plural(c.members.length, "person", "people")} · ${n} photos · ${isOpen ? "close" : "open"}`));
-      let h2 = 58, w2 = 260;
-      if (isOpen) {
-        let y = by + 74;
-        if (c.own.length) {
-          const inner = dotsOf({ ids: c.own }, bx + 40, y + 16);
-          out.push(inner.g);
-          y += inner.h + 70;
+          h2 = inner.h + 140 + yOff;
           w2 = Math.max(w2, inner.w + 80);
         }
-        if (c.elsewhere.length) {
-          const names = c.elsewhere.map(personName).join(", ");
-          out.push(s("text", { x: bx + 14, y: y + 4, class: "sub" }, `Also: ${names.length > 60 ? `${names.slice(0, 59)}…` : names}`));
-          y += 22;
+      } else {
+        const c = item.c, g = cx.circles.get(c.id), key = `c${c.id}`, isOpen = open.has(key);
+        const n = c.members.reduce((a, x) => a + photos(x), 0);
+        const toggle = () => { isOpen ? open.delete(key) : open.add(key); draw(); };
+        bub = s("g", { class: "bubble group", transform: `translate(${bx},${by})`, tabindex: 0, role: "button", "aria-expanded": String(isOpen), "aria-label": `Group: ${circleTitle(g)}, ${plural(c.members.length, "person", "people")}`,
+          onclick: clickable(toggle), onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } } },
+          s("rect", { width: w2, height: 0, rx: 14 }),
+          hasTie ? s("text", { x: 14, y: 20, class: "lb friend tie" }, trim(tieText, 46)) : null,
+          s("text", { x: 14, y: 24 + yOff, class: "nm" }, trim(circleTitle(g), 30)),
+          s("text", { x: 14, y: 44 + yOff, class: "sub" }, `group · ${plural(c.members.length, "person", "people")} · ${plural(n, "photo")} · ${isOpen ? "close" : "open"}`));
+        if (isOpen) {
+          let y = by + 74 + yOff;
+          if (c.own.length) {
+            const inner = dotsOf({ ids: c.own }, bx + 40, y + 16);
+            out.push(inner.g);
+            y += inner.h + 70;
+            w2 = Math.max(w2, inner.w + 80);
+          }
+          if (c.elsewhere.length) {
+            const names = c.elsewhere.map(personName).join(", ");
+            out.push(s("text", { x: bx + 14, y: y + 4, class: "sub" }, `Also: ${names.length > 60 ? `${names.slice(0, 59)}…` : names}`));
+            y += 22;
+          }
+          out.push(s("text", { x: bx + 14, y: y + 8, class: "act-link", onclick: clickable(() => openCircle(c.id)) }, canEdit ? "Who's in it · Edit group…" : "Who's in it"));
+          h2 = y + 24 - by;
         }
-        out.push(s("text", { x: bx + 14, y: y + 8, class: "act-link", onclick: clickable(() => openCircle(c.id)) }, canEdit ? "Who's in it · Edit group…" : "Who's in it"));
-        h2 = y + 24 - by;
       }
       bub.querySelector("rect").setAttribute("width", w2);
       bub.querySelector("rect").setAttribute("height", h2);
       out.unshift(bub);
-      if (c.tie && where.has(c.tie.from)) {
-        const [ax, ay] = where.get(c.tie.from);
-        out.unshift(s("path", { class: "ln friend", d: `M${ax},${ay}C${(ax + bx) / 2},${ay} ${(ax + bx) / 2},${by + 24} ${bx},${by + 24}` }));
-        out.push(s("text", { x: bx - 8, y: by + 18, class: "lb friend", "text-anchor": "end" }, `${c.tie.label} of ${personName(c.tie.from)}${c.tie.household ? "'s household" : ""}`));
+      if (tie && mainWhere.has(tie.from)) {
+        tiesToRoute.push({ key: idx, from: tie.from, targetY: by + 18 });
+      } else if (tie && where.has(tie.from)) {
+        const [ax, ay] = where.get(tie.from);
+        out.unshift(s("path", { class: "ln friend", d: `M${ax},${ay}C${ax - 40},${ay} ${bx - 40},${by + 18} ${bx},${by + 18}` }));
       }
       grow(bx, by, bx + w2 + 20, by + h2);
       by += h2 + 24;
+    });
+    for (const r of mapTieRoutes(mainWhere, tiesToRoute, { bx, treeRight, R, laneStep })) {
+      out.unshift(s("path", { class: "ln friend", d: r.d }));
+      const xs = r.points.map((p) => p[0]), ys = r.points.map((p) => p[1]);
+      grow(Math.min(...xs) - 4, Math.min(...ys) - 4, Math.max(...xs) + 4, Math.max(...ys) + 4);
     }
     if (!o.trees.length) {
       out.push(s("text", { x: 0, y: -10, class: "lb head" }, "No family links yet."),

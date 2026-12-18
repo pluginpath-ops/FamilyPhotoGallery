@@ -1154,6 +1154,7 @@ body.fam-open { overflow: hidden; padding-bottom: 0; overscroll-behavior: none; 
 .family-svg .lb.head { font-size: 15px; font-weight: 650; fill: var(--fg); }
 .family-svg .lb.partner { fill: var(--action-text); }
 .family-svg .lb.friend { fill: var(--success-text); }
+.family-svg .lb.friend.tie { font-size: 12px; font-weight: 600; }
 .family-svg .act rect { fill: none; stroke: var(--line); stroke-dasharray: 5 4; }
 .family-svg .act text, .family-svg .act-link { font-size: 13px; fill: var(--action-text); cursor: pointer; }
 .family-svg .act { cursor: pointer; }
