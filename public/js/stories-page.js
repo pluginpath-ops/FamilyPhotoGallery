@@ -9,6 +9,8 @@ import { MAX_LEN } from "./lib/markdown.js";
 import { wrapText, prefixText, linkText } from "./lib/mdedit.js";
 import { filesSection } from "./files.js";
 import { viewersToggle } from "./viewers-toggle.js";
+import { POINTS } from "./lib/scoring.js";
+import { awardPoints } from "./provisional.js";
 
 const SAVE_DELAY = 10000; // ms after the last change, as for photo details
 // A stored UTC time ("2026-12-16 09:30:00") as a short date in the reader's language.
@@ -95,7 +97,13 @@ export async function renderStoryPage(root, id) {
   const filesBox = h("div"); // the story's files, drawn after the page (they come from their own list)
   filesSection({ kind: "story", id }, { canWrite: r.can_write }).then((el) => filesBox.replaceWith(el), () => {});
   const publish = async () => {
-    try { await api(`/api/stories/${id}`, { method: "POST", body: { draft: false } }); toast("Published"); renderStoryPage(root, id); } catch (e) { toast(e.message, { error: true }); }
+    try {
+      const firstPub = !s.published && s.mine;
+      await api(`/api/stories/${id}`, { method: "POST", body: { draft: false } });
+      if (firstPub) awardPoints(POINTS.story);
+      toast("Published");
+      renderStoryPage(root, id);
+    } catch (e) { toast(e.message, { error: true }); }
   };
   const remove = async () => {
     if (!(await confirmDialog("Delete this story?", "It leaves the Library. The admin can bring it back from the Edit log."))) return;
@@ -341,7 +349,7 @@ export async function renderStoryEditor(root, id, { photos: startWith = [] } = {
   const drawDraft = () => { draftBtn.textContent = cur.draft ? "Publish for the family" : "Published · Make it a draft"; };
   draftBtn.addEventListener("click", async () => {
     if (!(await ensureSaved())) return;
-    try { const r = await api(`/api/stories/${sid}`, { method: "POST", body: { draft: !cur.draft, ver } }); cur.draft = !cur.draft; lastEdits = r.edits || []; if (r.moved) ver = r.ver; if (!cur.draft && !meta.published) meta = { ...meta, published: new Date().toISOString() }; touched(); drawDraft(); toast(cur.draft ? "Back to a draft: only you see it" : "Published for the family"); }
+    try { const firstPub = cur.draft && !meta.published && meta.mine; const r = await api(`/api/stories/${sid}`, { method: "POST", body: { draft: !cur.draft, ver } }); cur.draft = !cur.draft; lastEdits = r.edits || []; if (r.moved) ver = r.ver; if (!cur.draft && !meta.published) meta = { ...meta, published: new Date().toISOString() }; if (firstPub) awardPoints(POINTS.story); touched(); drawDraft(); toast(cur.draft ? "Back to a draft: only you see it" : "Published for the family"); }
     catch (e) { if (e.status === 409) await conflict(); else toast(e.message, { error: true }); }
   });
   drawDraft();

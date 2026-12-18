@@ -209,3 +209,21 @@ test("regression: all-time breakdown bars include frozen weeks, and photoVouchMe
   assert.equal((await gamification.photoVouchMeta(env, ann, photo)).vouchable.place, undefined);
   assert.equal((await gamification.photoVouchMeta(env, bob, photo)).vouchable.place, true);
 });
+
+test("stories earn 20 pts only when published, credited to author in published_at week, without double-counting album stories", async () => {
+  const env = setup();
+  const thisW = weekStart(new Date());
+  const oldW = addWeeks(thisW, -3);
+
+  // Draft story -> 0 pts
+  env.DB.raw.prepare("INSERT INTO stories (title, body, draft, created_by, created_at) VALUES ('Draft', 'wip', 1, 'ann', ?)").run(`${thisW} 10:00:00`);
+  // Story drafted 3 weeks ago, published this week -> 20 pts to author (Ann) this week
+  env.DB.raw.prepare("INSERT INTO stories (title, body, draft, created_by, created_at, published_at) VALUES ('Published', 'done', 0, 'ann', ?, ?)").run(`${oldW} 10:00:00`, `${thisW} 11:00:00`);
+  // Album about-story published this week by Bob -> 20 pts once (not 40)
+  const aboutId = Number(env.DB.raw.prepare("INSERT INTO stories (title, body, draft, created_by, created_at, published_at) VALUES ('Album about', 'notes', 0, 'bob', ?, ?)").run(`${thisW} 10:00:00`, `${thisW} 12:00:00`).lastInsertRowid);
+  env.DB.raw.prepare("INSERT INTO albums (name, created_by, story_id) VALUES ('Trip', 'adm', ?)").run(aboutId);
+
+  const board = await (await gamification.leaderboard(env, "week")).json();
+  assert.equal(board.scores.find((r) => r.name === "Ann").points, 20);
+  assert.equal(board.scores.find((r) => r.name === "Bob").points, 20);
+});

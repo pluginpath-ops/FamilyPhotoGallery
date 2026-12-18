@@ -300,21 +300,24 @@ async function computeWindowPoints(env, fromSql, toSql, refYear = new Date().get
         AND ${NOT_MUTED}
       GROUP BY ${WHO}`).bind(fromSql, toSql),
 
-    // 7. Published live stories (20 pts each).
+    // 6. Published live stories (20 pts each, credited strictly to the author in the week published; excludes album about-stories counted below).
     db.prepare(`WITH ${VERIFIED_NAMES}
       SELECT ${WHO} AS who, ${SHOWN} AS name, COUNT(*) * ${POINTS.story} AS pts, COUNT(*) AS n
       FROM stories st JOIN devices d ON d.id = st.created_by ${PERSON}
       WHERE st.draft = 0 AND st.deleted_at IS NULL AND st.hidden = 0
-        AND ${win("st.created_at")}
+        AND st.published_at IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM albums al WHERE al.story_id = st.id)
+        AND ${win("st.published_at")}
         AND ${NOT_MUTED}
       GROUP BY ${WHO}`).bind(fromSql, toSql),
 
-    // 8. Albums with a caption/about story (20 pts each).
+    // 7. Albums with a published caption/about story (20 pts each, credited to the story author in the week published).
     db.prepare(`WITH ${VERIFIED_NAMES}
       SELECT ${WHO} AS who, ${SHOWN} AS name, COUNT(*) * ${POINTS.album} AS pts, COUNT(*) AS n
-      FROM albums al JOIN devices d ON d.id = al.created_by ${PERSON}
-      WHERE al.story_id IS NOT NULL
-        AND ${win("al.created_at")}
+      FROM albums al
+      JOIN stories ast ON ast.id = al.story_id AND ast.draft = 0 AND ast.deleted_at IS NULL AND ast.hidden = 0 AND ast.published_at IS NOT NULL
+      JOIN devices d ON d.id = ast.created_by ${PERSON}
+      WHERE ${win("ast.published_at")}
         AND ${NOT_MUTED}
       GROUP BY ${WHO}`).bind(fromSql, toSql),
 
