@@ -693,7 +693,8 @@ function renderSelBar(selected) {
       if (list.length > MAX_PRINT_PHOTOS) { toast(`You can print up to ${MAX_PRINT_PHOTOS} photos at a time. Choose fewer.`, { error: true }); return; }
       const rp = route().params;
       const defaultTitle = rp.get("album") ? albumName(rp.get("album"))
-        : rp.getAll("person").length === 1 ? personName(rp.getAll("person")[0])
+        : rp.getAll("person").length === 1 ? personName(Number(rp.getAll("person")[0]))
+        : rp.getAll("group").length === 1 ? groupName(rp.getAll("group")[0])
         : rp.get("place") ? rp.get("place")
         : rp.get("decade") ? `${rp.get("decade")}s`
         : rp.get("tag") ? rp.get("tag")
