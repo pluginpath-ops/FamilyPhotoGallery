@@ -224,3 +224,14 @@ test("hint: pickers and search results show the non-display name the query match
   assert.equal(matchedName({ name: "Sue Smith", aliases: "" }, "palmer"), null);
   assert.equal(matchedName({ name: "Sue Smith", aliases: "Susie" }, "susie"), "Susie");
 });
+
+test("the Map and Family view panel shows the names line from the trusted people list only", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../public/js/family-page.js", import.meta.url), "utf8");
+  assert.match(src, /nameLine\(p\)\s*\?\s*h\("p\.muted\.name-line"/, "the panel's own element");
+  const s = await site();
+  // The panel reads state.people, which only gets birth_name and others from /api/people/names (trusted only, tested above): no one else has a line to show.
+  assert.equal(nameLine({ id: 2, name: "Sue Smith", aliases: "" }), "");
+  assert.equal(nameLine({ id: 2, name: "Sue Smith", birth_name: "Susan B. Palmer", others: [{ n: "Johnson", k: "married" }] }), "Born Susan B. Palmer · also Johnson (married)");
+  for (const who of ["viewer", "unt", "upl"]) assert.ok(!leaks(await text(s, who, "/api/people")) && !leaks(await text(s, who, "/api/family")), who);
+});
