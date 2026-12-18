@@ -692,13 +692,14 @@ function renderSelBar(selected) {
       const list = ids();
       if (list.length > MAX_PRINT_PHOTOS) { toast(`You can print up to ${MAX_PRINT_PHOTOS} photos at a time. Choose fewer.`, { error: true }); return; }
       const rp = route().params;
-      const defaultTitle = rp.get("album") ? albumName(rp.get("album"))
-        : rp.getAll("person").length === 1 ? personName(Number(rp.getAll("person")[0]))
+      const peopleIds = rp.getAll("person");
+      const defaultTitle = (rp.get("album") ? albumName(rp.get("album"))
+        : peopleIds.length ? peopleIds.map((id) => personName(Number(id))).join(rp.get("pmode") === "any" ? " or " : " & ")
         : rp.getAll("group").length === 1 ? groupName(rp.getAll("group")[0])
         : rp.get("place") ? rp.get("place")
         : rp.get("decade") ? `${rp.get("decade")}s`
         : rp.get("tag") ? rp.get("tag")
-        : "";
+        : "").slice(0, 100);
       const m = await later.print();
       grid.setSelecting(false);
       location.hash = m.buildPhotosPrintHash(list, defaultTitle);
