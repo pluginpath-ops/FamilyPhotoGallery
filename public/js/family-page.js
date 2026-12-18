@@ -169,13 +169,15 @@ export async function renderFamilyPage(view) {
     }
     for (const im of todo) { im.setAttribute("href", im.dataset.src); delete im.dataset.src; }
   }
+  const peekHeight = () => (compact.matches && !side.classList.contains("open") ? side.offsetHeight : 0);
   function fit(b = box) {
     if (!b) return;
     const r = svg.getBoundingClientRect();
     if (!r.width || !r.height) return;
-    k = Math.min(1.4, Math.max(0.15, Math.min((r.width - 40) / Math.max(b.w, 1), (r.height - 40) / Math.max(b.h, 1))));
+    const h = r.height - peekHeight(); // on a phone the collapsed pane covers the bottom of the drawing: fit above it
+    k = Math.min(1.4, Math.max(0.15, Math.min((r.width - 40) / Math.max(b.w, 1), (h - 40) / Math.max(b.h, 1))));
     tx = r.width / 2 - (b.x + b.w / 2) * k;
-    ty = r.height / 2 - (b.y + b.h / 2) * k;
+    ty = h / 2 - (b.y + b.h / 2) * k;
     apply();
   }
   function zoomBy(f, cx, cy) {
@@ -190,7 +192,7 @@ export async function renderFamilyPage(view) {
   const gesture = new Gesture({
     get: () => ({ k, tx, ty }),
     set: (v) => { k = v.k; tx = v.tx; ty = v.ty; apply(); },
-    size: () => { const r = svg.getBoundingClientRect(); return r.width && r.height ? { w: r.width, h: r.height } : null; },
+    size: () => { const r = svg.getBoundingClientRect(); return r.width && r.height ? { w: r.width, h: r.height - peekHeight() } : null; },
     box: () => box,
   });
   const at = (e) => { const r = svg.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
@@ -649,10 +651,10 @@ export async function renderFamilyPage(view) {
       return h("li", h("a", { href: `#/?${q}` }, label), cnt);
     };
     const one = (k) => ({ people: [], branches: [{ k, of: id }], partners: pick.partners });
-    return h("div.shortcuts", h("b", "Photos of"),
-      h("ul", photos(id) ? h("li", h("a", { href: `#/?person=${id}` }, `Just ${personName(id).split(" ")[0]}`), h("small.muted", ` ${plural(photos(id), "photo")}`)) : h("li.muted", "Nothing tagged for them yet"),
-        link("Them and their descendants", one("descendants"), true), link("Them and their ancestors", one("ancestors"), true),
-        link("Them and their brothers and sisters", one("siblings"), true), link("Their whole family", one("tree"), true)),
+    const more = [link("Them and their descendants", one("descendants"), true), link("Them and their ancestors", one("ancestors"), true),
+      link("Them and their brothers and sisters", one("siblings"), true), link("Their whole family", one("tree"), true)].filter(Boolean);
+    return h("div.shortcuts", photos(id) && !more.length ? null : h("b", "Photos of"),
+      photos(id) && !more.length ? null : h("ul", photos(id) ? null : h("li.muted", "Nothing tagged for them yet"), more), // (their own photos: the link under their name)
       state.me.viewer ? null : h("p.about-link", h("a", { href: `#/people/${id}/about` }, `Read about ${personName(id).split(" ")[0]}`)),
       h("label.inline.partners-opt", h("input", { type: "checkbox", checked: pick.partners, onchange: (e) => { pick.partners = e.target.checked; keepPick(); drawSide(); } }), "Include partners"));
   }
@@ -714,8 +716,13 @@ export async function renderFamilyPage(view) {
     const prt = partnersInOrder(ix, sel, year);
     const { full, half } = siblingsOf(ix, sel);
     clear(sideBody,
-      h("div.side-head", h("span.avatar", p.cover ? h("img", { src: imgUrl(p.cover), alt: "", onerror: (e) => e.target.replaceWith(h("span", p.name[0])) }) : h("span", p.name[0])),
-        h("div", h("h2", p.name), h("p.muted", [i.born || i.died ? `${i.born || "?"} – ${i.died || ""}` : null, i.inTree === false ? "not in the family tree" : null].filter(Boolean).join(" · ") || "No dates yet"))),
+      // The face and name, the link to their photos right under it, and the one big action on the right: on a phone these are
+      // all that shows while the panel is collapsed. (Optional quiet lines about the name go in div.side-name.)
+      h("div.side-head.person-head", h("span.avatar", p.cover ? h("img", { src: imgUrl(p.cover), alt: "", onerror: (e) => e.target.replaceWith(h("span", p.name[0])) }) : h("span", p.name[0])),
+        h("div.side-name", h("h2", p.name),
+          photos(sel) ? h("a.photos-link", { href: `#/?person=${sel}` }, `Photos of ${personName(sel).split(" ")[0]}`) : null,
+          h("p.muted", [i.born || i.died ? `${i.born || "?"} – ${i.died || ""}` : null, i.inTree === false ? "not in the family tree" : null].filter(Boolean).join(" · ") || "No dates yet")),
+        sel !== focus ? h("button.primary.show-family", { type: "button", onclick: () => go(sel) }, "Show family") : null),
       sugg.some((x) => x.id === sel || x.other === sel) ? h("div.sg-mine", h("b", "Maybe family"), h("ul.sg-list", sugg.filter((x) => x.id === sel || x.other === sel).slice(0, 3).map(suggestionRow))) : null,
       shortcuts(sel),
       h("ul.family-list",
@@ -725,7 +732,6 @@ export async function renderFamilyPage(view) {
         list("Friends", (ix.friends.get(sel) || []).map((x) => x.id)),
         circlesFor(ix, cx, sel).length ? h("li", h("b", "Groups"), circlesFor(ix, cx, sel).map((c) => h("a.ce-link", { href: "#", onclick: (e) => { e.preventDefault(); openCircle(c.circle); } }, circleTitle(cx.circles.get(c.circle)))).flatMap((a, n) => (n ? [", ", a] : [a]))) : null),
       h("div.row-buttons",
-        sel !== focus ? h("button.primary", { type: "button", onclick: () => go(sel) }, "Show their family") : null,
         state.me.viewer ? null : h("button", { type: "button", title: "Name, other names, born, died, picture", onclick: () => details(sel) }, "Edit details…"),
         state.me.viewer ? null : h("button", { type: "button", title: "Parents, partners, children and friends", onclick: () => edit(sel) }, "Edit family…")));
   }

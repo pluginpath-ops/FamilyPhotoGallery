@@ -1028,6 +1028,10 @@ body.fam-open { overflow: hidden; padding-bottom: 0; overscroll-behavior: none; 
 .family-side .side-head { display: flex; gap: 0.75rem; align-items: center; margin-bottom: 0.5rem; }
 .family-side .side-head h2 { margin: 0; font-size: 1.125rem; }
 .family-side .side-head p { margin: 0.125rem 0 0; font-size: 0.8125rem; }
+.family-side .person-head { flex-wrap: wrap; }
+.family-side .side-name { flex: 1 1 8rem; min-width: 0; }
+.family-side .photos-link { display: block; margin-top: 0.125rem; font-size: 0.8125rem; }
+.family-side .show-family { flex: none; margin-left: auto; }
 .family-side .avatar { width: 3.5rem; height: 3.5rem; font-size: 1.375rem; flex: none; }
 .family-side .family-list { margin: 0.75rem 0; }
 /* The phone toolbar's icons and the panel's sheet controls show only in the COMPACT layout below. */
@@ -1076,6 +1080,12 @@ body.fam-open { overflow: hidden; padding-bottom: 0; overscroll-behavior: none; 
   .family-side .avatar { width: 2.75rem; height: 2.75rem; font-size: 1.125rem; }
   .family-side p { margin: var(--s1) 0; }
   .family-side .family-list { margin: var(--s2) 0; }
+  /* The collapsed bar: face, name with the photos link under it, and "Show family" on the right (full tap height), the
+     chevron above it. The name takes what is left and is cut with … rather than pushing the button off. */
+  .family-side .sheet-toggle { top: 0; height: 1.75rem; min-height: 1.75rem; }
+  .family-side .person-head { flex-wrap: nowrap; padding: 1.25rem 0 0; margin-bottom: 0; }
+  .family-side .side-name h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .family-side .show-family { min-height: var(--control-h); align-self: center; }
 }
 @media (min-width: 601px) and (max-width: 860px), (min-width: 601px) and (pointer: coarse) and (max-height: 500px) {
   .family-bar .people-views .seg-t { display: inline; }
