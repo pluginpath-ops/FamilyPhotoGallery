@@ -16,3 +16,16 @@ export function nearestHit(targets, x, y, reach = 22) {
 // person that moves more than the slop is a pan like any other, and a press that stays within it is a tap on whoever is nearest.
 export const tapSlop = (pointerType) => (pointerType === "mouse" ? 4 : 8); // px: a finger wobbles more than a mouse
 export const isTap = (dx, dy, pointerType = "touch") => Math.hypot(dx, dy) <= tapSlop(pointerType);
+
+/**
+ * What a touch on the details sheet meant, from how it moved: "open" (a clear upward swipe on the collapsed sheet), "close" (a
+ * clear downward one on the open sheet), "tap" (it barely moved: isTap), or null (sideways, or the wrong way for the state).
+ * dx, dy in px, dt in ms. A swipe is clear when it went at least 36 px, or 14 px at a flick (0.5 px/ms or faster).
+ */
+export function sheetSwipe({ dx, dy, dt, open, type = "touch" }) {
+  if (isTap(dx, dy, type)) return "tap";
+  if (Math.abs(dy) < Math.abs(dx) * 1.2) return null;
+  const clear = Math.abs(dy) >= 36 || (Math.abs(dy) >= 14 && Math.abs(dy) / Math.max(dt, 1) >= 0.5);
+  if (!clear) return null;
+  return dy < 0 ? (open ? null : "open") : (open ? "close" : null);
+}

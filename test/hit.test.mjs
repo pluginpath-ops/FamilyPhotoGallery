@@ -29,3 +29,16 @@ test("tap or drag is decided by distance moved (4 px mouse, 8 px touch), not by 
   assert.equal(isTap(6, 6, "touch"), false, "a finger past 8 px has started a drag");
   assert.deepEqual([tapSlop("mouse"), tapSlop("touch"), tapSlop("pen")], [4, 8, 8]);
 });
+
+import { sheetSwipe } from "../public/js/lib/hit.js";
+test("details sheet: a clear upward swipe opens the collapsed one, a clear downward swipe closes the open one", () => {
+  assert.equal(sheetSwipe({ dx: 0, dy: -60, dt: 300, open: false }), "open", "far enough");
+  assert.equal(sheetSwipe({ dx: 5, dy: -20, dt: 30, open: false }), "open", "a short flick");
+  assert.equal(sheetSwipe({ dx: 0, dy: -20, dt: 400, open: false }), null, "short and slow: not yet");
+  assert.equal(sheetSwipe({ dx: 3, dy: -4, dt: 100, open: false }), "tap", "barely moved");
+  assert.equal(sheetSwipe({ dx: 1, dy: -3, dt: 100, open: false, type: "mouse" }), "tap");
+  assert.equal(sheetSwipe({ dx: 70, dy: -60, dt: 200, open: false }), null, "mostly sideways");
+  assert.equal(sheetSwipe({ dx: 0, dy: 60, dt: 200, open: false }), null, "down on the collapsed one does nothing");
+  assert.equal(sheetSwipe({ dx: 0, dy: -60, dt: 200, open: true }), null, "up on the open one does nothing (it scrolls)");
+  assert.equal(sheetSwipe({ dx: 0, dy: 50, dt: 200, open: true }), "close");
+});

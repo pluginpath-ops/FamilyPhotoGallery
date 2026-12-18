@@ -28,3 +28,10 @@ test("the collapsed bar keeps the button at full tap height, and only hides the 
 test("the drawing's pointer handling: a touch lands on its face or card, so losing that capture must not end the drag", () => {
   assert.match(js, /e\.type === "lostpointercapture" && e\.target !== svg\) return;/);
 });
+
+test("the handle is a real button, and the open list keeps its scrolling", () => {
+  assert.match(js, /h\("button\.sheet-grab", \{ type: "button", "aria-expanded"/);
+  assert.match(js, /if \(open && !e\.target\.closest\("\.sheet-grab, \.person-head, \.sheet-toggle"\)\) return;/);
+  assert.match(css, /\.family-side:not\(\.open\), \.family-side\.open \.sheet-grab[^{]*\{ touch-action: none; \}/);
+  assert.match(css, /prefers-reduced-motion: reduce\) \{ \.family-side \{ transition: none; \} \}/);
+});

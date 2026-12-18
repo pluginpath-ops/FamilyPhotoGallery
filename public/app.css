@@ -1063,7 +1063,13 @@ body.fam-open { overflow: hidden; padding-bottom: 0; overscroll-behavior: none; 
   .family-stage { display: block; position: relative; }
   .family-side { position: absolute; z-index: 3; left: 0; right: 0; bottom: 0; max-height: 65%; display: flex; flex-direction: column; padding: 0;
     border: 0; border-top: 1px solid var(--line); border-radius: 14px 14px 0 0; box-shadow: var(--shadow); overflow: hidden; }
-  .family-side .sheet-grab { display: block; position: absolute; top: 0.3125rem; left: 50%; width: 2.5rem; height: 0.25rem; margin-left: -1.25rem; border-radius: 2px; background: var(--line-strong); }
+  /* the handle: a button (a 44 x 28 px area) drawn as a short line */
+  .family-side .sheet-grab { display: block; position: absolute; z-index: 2; top: 0; left: 50%; width: 2.75rem; height: 1.75rem; margin-left: -1.375rem; padding: 0; border: 0; background: none; min-height: 0; cursor: pointer; }
+  .family-side .sheet-grab::before { content: ""; position: absolute; top: 0.3125rem; left: 0.1875rem; right: 0.1875rem; height: 0.25rem; border-radius: 2px; background: var(--line-strong); }
+  .family-side { transition: transform 0.15s ease-out; }
+  @media (prefers-reduced-motion: reduce) { .family-side { transition: none; } }
+  /* the bar and the open sheet's handle and head are swiped by us; the open list keeps its own scrolling */
+  .family-side:not(.open), .family-side.open .sheet-grab, .family-side.open .person-head, .family-side.open .sheet-toggle { touch-action: none; }
   .family-side .sheet-toggle { display: inline-flex; position: absolute; z-index: 2; top: var(--s1); right: var(--s1); min-width: 44px; min-height: 44px; color: var(--fg-2); }
   .family-side .sheet-toggle .icon { transition: transform .15s; }
   .family-side.open .sheet-toggle .icon { transform: rotate(180deg); }

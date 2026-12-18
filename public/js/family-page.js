@@ -13,7 +13,7 @@ import { indexCircles, circlesFor, circleTitle } from "./lib/circles.js";
 import { editPerson } from "./people-page.js";
 import { groupDialog } from "./collections.js";
 import { Gesture, MIN_K, MAX_K } from "./lib/gesture.js";
-import { nearestHit } from "./lib/hit.js";
+import { nearestHit, sheetSwipe } from "./lib/hit.js";
 import { resolveRule, ruleQuery, isEmptyRule, branchLabel, BRANCHES } from "./lib/group.js";
 import { suggestions as findSuggestions, reasons } from "./lib/suggest.js";
 
@@ -79,12 +79,14 @@ export async function renderFamilyPage(view) {
   // The panel about the selected person. On phones (COMPACT) it is a sheet over the drawing that starts collapsed to
   // their face and name ("peek") and opens on a tap; on a desktop it sits beside the drawing, always open.
   const sideBody = h("div.side-body");
-  const sheetBtn = h("button.icon-btn.sheet-toggle", { type: "button", "aria-expanded": "false", "aria-label": "Show details", title: "Show details", onclick: () => openSheet(!side.classList.contains("open")) }, icon("up"));
-  const side = h("aside.family-side", h("span.sheet-grab", { "aria-hidden": "true" }), sheetBtn, sideBody);
+  const toggleSheet = () => openSheet(!side.classList.contains("open"));
+  const sheetBtn = h("button.icon-btn.sheet-toggle", { type: "button", "aria-expanded": "false", "aria-label": "Show details", title: "Show details", onclick: toggleSheet }, icon("up"));
+  // The little line at the top is a real control too: Enter and Space (a button's own), a tap, or a swipe on it or on the bar.
+  const grab = h("button.sheet-grab", { type: "button", "aria-expanded": "false", "aria-label": "Show details", onclick: toggleSheet });
+  const side = h("aside.family-side", grab, sheetBtn, sideBody);
   const openSheet = (on) => {
     side.classList.toggle("open", on);
-    sheetBtn.setAttribute("aria-expanded", String(on));
-    sheetBtn.setAttribute("aria-label", on ? "Hide details" : "Show details");
+    for (const b of [sheetBtn, grab]) { b.setAttribute("aria-expanded", String(on)); b.setAttribute("aria-label", on ? "Hide details" : "Show details"); }
     sheetBtn.title = on ? "Hide details" : "Show details";
     if (!on) sideBody.scrollTop = 0;
   };
@@ -93,6 +95,40 @@ export async function renderFamilyPage(view) {
     if (!compact.matches || side.classList.contains("open") || e.target.closest("a, button, input, select, label")) return;
     openSheet(true);
   });
+  // Swiping: up on the bar opens the sheet, down on its handle or top part closes it (inside the open list, a swipe scrolls it).
+  // The sheet follows the finger a little, then opens or closes past a threshold (lib/hit.js sheetSwipe); a swipe that
+  // starts on the button or link is still a tap if it barely moves, and its click is swallowed if it did move.
+  const still = matchMedia("(prefers-reduced-motion: reduce)");
+  let sw = null, swallow = 0;
+  side.addEventListener("pointerdown", (e) => {
+    if (!compact.matches || e.pointerType === "mouse" || (e.button ?? 0) !== 0) return;
+    const open = side.classList.contains("open");
+    if (open && !e.target.closest(".sheet-grab, .person-head, .sheet-toggle")) return; // the open list is for scrolling
+    sw = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, open, type: e.pointerType, on: false };
+  });
+  side.addEventListener("pointermove", (e) => {
+    if (!sw || e.pointerId !== sw.id) return;
+    const dx = e.clientX - sw.x, dy = e.clientY - sw.y;
+    if (!sw.on) {
+      if (Math.hypot(dx, dy) <= 8) return;
+      if (Math.abs(dy) < Math.abs(dx) * 1.2) { sw = null; return; }
+      sw.on = true;
+      side.setPointerCapture?.(e.pointerId);
+    }
+    if (!still.matches) { side.style.transition = "none"; side.style.transform = `translateY(${(sw.open ? Math.max(0, dy) : Math.min(0, dy)) * 0.5}px)`; }
+  });
+  const endSwipe = (e, cancelled) => {
+    if (!sw || e.pointerId !== sw.id) return;
+    const s = sw; sw = null;
+    side.style.transition = ""; side.style.transform = "";
+    if (!s.on) return;
+    swallow = e.timeStamp + 400;
+    const act = cancelled ? null : sheetSwipe({ dx: e.clientX - s.x, dy: e.clientY - s.y, dt: e.timeStamp - s.t, open: s.open, type: s.type });
+    if (act === "open") openSheet(true); else if (act === "close") openSheet(false);
+  };
+  side.addEventListener("pointerup", (e) => endSwipe(e, false));
+  side.addEventListener("pointercancel", (e) => endSwipe(e, true));
+  side.addEventListener("click", (e) => { if (e.timeStamp < swallow) { e.stopPropagation(); e.preventDefault(); } }, true);
   const find = h("input", { type: "search", placeholder: "Find someone", "aria-label": "Find someone in the family", autocomplete: "off" });
   const findList = h("div.fe-results.family-find-results");
   const views = peopleViews(null, () => sel ?? state.familyLast);
