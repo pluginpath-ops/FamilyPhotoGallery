@@ -56,6 +56,7 @@ const routes = [
   ["GET", /^\/api\/facets$/, ({ request, env }) => photos.facets(request, env), VIEW],
   ["GET", /^\/api\/photos\/copies$/, ({ env, device, url }) => photos.photoCopies(env, device, url), VIEW],
   ["GET", /^\/api\/photos\/(\d+)$/, ({ env, device }, id) => photos.getPhoto(env, device, Number(id)), VIEW],
+  ["GET", /^\/api\/photos\/(\d+)\/history$/, ({ env, device }, id) => photos.getPhotoHistory(env, device, Number(id)), VIEW],
   ["POST", /^\/api\/photos\/(\d+)\/edit$/, ({ request, env, device, url }, id) => photos.editPhotos(request, env, device, Number(id), url)],
   ["POST", /^\/api\/edit$/, ({ request, env, device }) => photos.editPhotos(request, env, device, null)],
   // The save pill's Undo: this browser takes back its own edits from the last few minutes (see admin.undoOwnEdits).

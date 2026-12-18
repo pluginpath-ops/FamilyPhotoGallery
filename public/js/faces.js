@@ -289,7 +289,7 @@ export async function redetect(source, { total = 0 } = {}) {
 }
 
 /** Has the photo been turned since its faces were found? (`photo` as GET /api/photos/:id gives it.) */
-export const needsRecheck = (photo) => !!(photo.faces_scanned && photo.faces_scan_o && photo.faces_scan_o !== photo.orientation);
+export { needsRecheck, faceLabel } from "./lib/faces.js";
 
 /** How many photos were turned since their faces were found. */
 export const recheckCount = async () => (await api("/api/faces/recheck?limit=1")).n;
@@ -588,4 +588,4 @@ export async function choosePicture(person) {
 }
 
 /** Label for a face chip/box: the confirmed name, "Name?" for a suggestion, or "?" */
-export const faceLabel = (f) => (f.status === "named" ? f.name : f.suggest_name ? `${f.suggest_name}?` : "?");
+

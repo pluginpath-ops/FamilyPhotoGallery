@@ -62,7 +62,7 @@ const held = { who: null, lists: {} }; // what's kept for the signed-in browser:
 /** Save the lists (and who and what this site is) for the next visit. */
 export function remember() {
   const s = storage();
-  if (s && held.who) writeStored(s, { who: held.who, site: state.site, me: state.me, lists: held.lists });
+  if (s && held.who) writeStored(s, { who: held.who, site: state.site, me: state.me, lists: held.lists, listFormat: state.listFormat });
 }
 // The photo list itself (lib/photocache.js): in IndexedDB, and the last one used here in memory.
 const photoDb = (() => { try { return window.indexedDB ? photoStore(window.indexedDB) : null; } catch { return null; } })();
@@ -88,6 +88,7 @@ export function showStored() {
   held.who = s.who; held.lists = s.lists;
   if (s.site) state.site = s.site;
   state.me = s.me;
+  if (s.listFormat) state.listFormat = s.listFormat;
   for (const n of LIST_NAMES) state[n] = structuredClone(s.lists[n].data);
   return true;
 }
@@ -98,8 +99,9 @@ export function showStored() {
 let settleBoot;
 /** Resolves when the first boot request has finished, answered or not (the photo list waits for what it says). */
 export const bootSettled = new Promise((r) => { settleBoot = r; });
+export let bootDone = false;
 export async function bootRequest() {
-  try { return await bootRequest1(); } finally { settleBoot(); }
+  try { return await bootRequest1(); } finally { bootDone = true; settleBoot(); }
 }
 async function bootRequest1() {
   const q = held.who ? bootQuery(held.lists) : "";

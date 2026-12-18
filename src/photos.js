@@ -320,8 +320,20 @@ async function peopleFor(env, ids) {
 const historyQuery = (env, id) => env.DB.prepare(`SELECT * FROM (SELECT id, field, old_value, new_value, author_name, status, created_at, NULL AS person_id FROM edits WHERE entity = 'photo' AND entity_id = ?1
   UNION ALL SELECT e.id, 'point', e.old_value, e.new_value, e.author_name, e.status, e.created_at, pt.person_id FROM edits e JOIN photo_points pt ON pt.id = e.entity_id
     WHERE e.entity = 'point' AND pt.photo_id = ?1) ORDER BY id DESC LIMIT 40`).bind(id);
+const historyCountQuery = (env, id) => env.DB.prepare(`SELECT
+  (SELECT COUNT(*) FROM edits WHERE entity = 'photo' AND entity_id = ?1) +
+  (SELECT COUNT(*) FROM edits e JOIN photo_points pt ON pt.id = e.entity_id WHERE e.entity = 'point' AND pt.photo_id = ?1) AS n`).bind(id);
 // A replaced picture's record holds file names, which only the admin sees.
 const shapeHistory = (device, rows) => (device.is_admin ? rows : rows.map((e) => (e.field === "file" ? { ...e, old_value: null, new_value: null } : e)));
+
+/** GET /api/photos/:id/history — edit history for one photo, loaded on demand when the user opens History. */
+export async function getPhotoHistory(env, device, id) {
+  const p = await loadPhoto(env, id);
+  if (p.deleted_at && !canSeeDeleted(device)) throw new HttpError(404, "This photo is in the trash");
+  if (device.viewer) return json({ history: [] });
+  const { results } = await historyQuery(env, id).all();
+  return json({ history: shapeHistory(device, results) });
+}
 
 /** A photo's own fields as GET /api/photos/:id gives them (without its faces, strips, albums and so on). */
 function coreFields(p, people) {
@@ -377,7 +389,7 @@ export async function getPhoto(env, device, id) {
   const list = [], at = {};
   const add = (name, st) => { if (st) { at[name] = list.length; list.push(st); } };
   add("people", ids.length ? db.prepare(`SELECT id, name, aliases FROM people WHERE id IN (${placeholders(ids.length)})`).bind(...ids) : null);
-  add("history", historyQuery(env, id));
+  add("historyCount", device.viewer ? null : historyCountQuery(env, id));
   add("faces", db.prepare(`SELECT f.id, f.x, f.y, f.w, f.h, f.status, f.crop_key, f.person_id, pe.name, ps.id AS suggest_id, ps.name AS suggest_name
       FROM faces f LEFT JOIN people pe ON pe.id = f.person_id
       LEFT JOIN face_clusters c ON c.id = f.cluster_id LEFT JOIN people ps ON ps.id = c.person_id AND ps.hidden = 0 AND f.status = 'detected'
@@ -421,20 +433,21 @@ export async function getPhoto(env, device, id) {
   };
   const [displaySize, midSize] = await Promise.all([sizeOf(p.display_key), sizeOf(p.mid_key)]);
   if (found.length) await db.batch(found).catch(() => {});
-  const history = { results: rows("history") }, faces = { results: rows("faces") }, dupes = rows("dupes"), albums = { results: rows("albums") }, storyRows = rows("stories"), rawRows = rows("raw");
+  const historyCount = device.viewer ? 0 : (rows("historyCount")[0]?.n || 0);
+  const faces = { results: rows("faces") }, dupes = rows("dupes"), albums = { results: rows("albums") }, storyRows = rows("stories"), rawRows = rows("raw");
   const mine = rows("mine")[0], nearby = rows("nearby")[0], taken = rows("taken")[0], points = rows("points");
   const requests = shapeRequests(device, rows("requests")), questions = shapeQuestions(device, rows("questions"));
   const heads = [{ size: displaySize }, { size: midSize }];
   const out = {
     ...coreFields(p, people),
-    history: shapeHistory(device, history.results), faces: faces.results, points, dupes, albums: albums.results, stories: storyRows.map((r) => ({ id: r.id, title: r.title, draft: !!r.draft })), raw: rawRows[0] ? { id: rawRows[0].id, name: rawRows[0].name, ext: rawRows[0].ext, bytes: rawRows[0].bytes, pending: rawRows[0].status === "pending" } : null, starred: !!mine?.star, downed: !!mine?.down,
+    history: null, history_count: historyCount, faces: faces.results, points, dupes, albums: albums.results, stories: storyRows.map((r) => ({ id: r.id, title: r.title, draft: !!r.draft })), raw: rawRows[0] ? { id: rawRows[0].id, name: rawRows[0].name, ext: rawRows[0].ext, bytes: rawRows[0].bytes, pending: rawRows[0].status === "pending" } : null, starred: !!mine?.star, downed: !!mine?.down,
     sizes: { original: p.bytes, display: heads[0]?.size ?? null, mid: heads[1]?.size ?? null },
     nearby: parseJson(nearby?.j, []), taken: parseJson(taken?.j, []),
     requests, questions,
   };
   if (device.is_admin) Object.assign(out, { original_filename: p.original_filename, raw_filename: p.raw_filename, source: parseJson(p.source_json, null), scanned_at: p.scanned_at });
   // View-only visitors don't see who edited what, or unconfirmed suggestions.
-  if (device.viewer) Object.assign(out, { history: [], provisional: {}, dupes: [], faces: faceOutlines(out.faces), faces_scanned: undefined, faces_scan_o: undefined });
+  if (device.viewer) Object.assign(out, { history: [], history_count: 0, provisional: {}, dupes: [], faces: faceOutlines(out.faces), faces_scanned: undefined, faces_scan_o: undefined });
   return json(out);
 }
 
