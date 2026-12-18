@@ -18,7 +18,7 @@ export function coarseDevice(ua) {
 }
 
 /** Events the quick class reads, by class. Everything else (kind 'admin') is ordinary news for the digest. */
-export const QUICK_KINDS = { security: ["newdev", "elevate", "badlogin"], access: ["access"] };
+export const QUICK_KINDS = { security: ["newdev", "elevate", "badlogin", "birthdate", "visibility", "claimme"], access: ["access"] };
 export const ALL_QUICK_KINDS = [...QUICK_KINDS.security, ...QUICK_KINDS.access];
 
 const toSql = (ms) => new Date(ms).toISOString().slice(0, 19).replace("T", " ");

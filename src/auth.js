@@ -115,6 +115,7 @@ export async function login(request, env, ctx) {
     if (!device.is_admin) news = { status: "trusted", isAdmin: true, ua: device.ua };
   }
   const cookie = await sign(env, { d: device.id, t: Math.floor(Date.now() / 1000) });
+  forgetDevice(device.id);
   if (news) await tellAdmins(env, ctx, request, device.id, news);
   return json({ ok: true }, { headers: { "set-cookie": cookieHeader(cookie, request) } });
 }
@@ -136,7 +137,8 @@ async function noteWrongPasswords(env, ctx, request, ip) {
 }
 
 export function logout(request) {
-  return json({ ok: true }, { headers: { "set-cookie": `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0` } });
+  const secure = request && new URL(request.url).protocol === "https:" ? "; Secure" : "";
+  return json({ ok: true }, { headers: { "set-cookie": `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure}` } });
 }
 
 /** POST /api/elevate { password } — turn this device into an admin device. */
@@ -194,15 +196,25 @@ export const midSpec = async (env) => ({
 /** The share link row if it is still active (cached for 20 s, so a revoke takes effect within 20 s). */
 export const activeLink = (env, id) => cached(`link:${id}`, 20_000, () =>
   env.DB.prepare("SELECT l.*, d.status AS device_status FROM share_links l LEFT JOIN devices d ON d.id = l.device_id WHERE l.id = ? AND l.revoked_at IS NULL").bind(id).first());
+/** Whether a signed-in browser is still allowed to view images (not blocked, removed, requested or denied; cached 20 s per isolate). */
+export const deviceCanView = (env, id) => cached(`dev:${id}`, 20_000, async () => {
+  const row = await env.DB.prepare("SELECT status FROM devices WHERE id = ?").bind(id).first();
+  return !!row && ["trusted", "untrusted", "viewonly"].includes(row.status);
+});
+export const forgetDevice = (id) => forgetCached(`dev:${id}`);
+export const forgetLinks = () => { for (const k of cache.keys()) if (k.startsWith("link:")) cache.delete(k); };
 
 /** A view-only pseudo-device: can read, never write. */
 const viewer = (link) => ({ id: null, viewer: true, via: link ? "link" : "public", link_id: link?.id ?? null, shared_by: link?.author_name ?? null, name: null, status: "viewer", can_upload: 0, is_admin: 0 });
 
-/** Can this request see images? Signed-in browsers, active share links, or anyone when the site is public. */
+/** Can this request see images? Active signed-in browsers, active unblocked share links, or anyone when the site is public. */
 export async function canView(request, env) {
   const s = await readSession(request, env);
-  if (s?.d) return true;
-  if (s?.v && (await activeLink(env, s.v))) return true;
+  if (s?.d && (await deviceCanView(env, s.d))) return true;
+  if (s?.v) {
+    const link = await activeLink(env, s.v);
+    if (link && link.device_status !== "blocked") return true;
+  }
   return (await viewMode(env)) === "public";
 }
 
@@ -236,7 +248,7 @@ export async function requireDevice(request, env) {
  * uploads stops its codes too.
  */
 export async function loadDevice(env, id) {
-  const device = await env.DB.prepare("SELECT * FROM devices WHERE id = ?").bind(id).first();
+  const device = await env.DB.prepare("SELECT d.*, m.sync_id FROM devices d LEFT JOIN device_sync_members m ON m.device_id = d.id WHERE d.id = ?").bind(id).first();
   if (!device) throw new HttpError(401, "Sign in required");
   if (device.status === "blocked") throw new HttpError(403, "This browser has been blocked by the admin.");
   // Update last_seen at most every 10 minutes, to save database writes.

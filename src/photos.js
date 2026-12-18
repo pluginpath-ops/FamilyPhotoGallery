@@ -38,6 +38,7 @@ const KEY_RE = { o: /^o\/[0-9a-f]{64}\.(jpg|png|gif|webp|avif)$/, s: /^s\/[0-9a-
 const MAX_UPLOAD = 90 * 1024 * 1024;
 // A HEIC is read into memory to be converted (a Worker has 128 MB, and the Images binding takes about 20 MB), so it has a smaller cap.
 const MAX_HEIC = 20 * 1024 * 1024;
+const MAX_BLOB = { o: MAX_UPLOAD, s: MAX_HEIC, d: 20 * 1024 * 1024, m: 10 * 1024 * 1024, t: 2 * 1024 * 1024, f: 2 * 1024 * 1024 };
 /** The key of a photo's own file: o/<sha>.jpg, or .png/.gif/.webp/.avif for those formats (browsers open them, so the file itself is the photo). */
 const origKey = (sha, ext) => `o/${sha}.${["png", "gif", "webp", "avif"].includes(ext) ? ext : "jpg"}`;
 /** The extension a key ends in ("jpg", "png", "heic"...). */
@@ -199,10 +200,10 @@ const DAY_RANGES = { "1d": 1, "7d": 7, "30d": 30, "90d": 90, "365d": 365 };
 async function uploadedSince(env, device, added) {
   if (DAY_RANGES[added]) return { at: new Date(Date.now() - DAY_RANGES[added] * 864e5).toISOString().slice(0, 19).replace("T", " "), how: added };
   if (added !== "edit" || device.viewer) return null;
-  const r = await env.DB.prepare(`WITH mine AS (SELECT id, created_at FROM devices WHERE id = ?1 OR (lower(trim(name)) = lower(trim(?2)) AND trim(?2) != '')
+  const r = await env.DB.prepare(`WITH mine AS (SELECT id, created_at FROM devices WHERE id = ?1
       OR id IN (SELECT device_id FROM device_sync_members WHERE sync_id = (SELECT sync_id FROM device_sync_members WHERE device_id = ?1)))
     SELECT (SELECT MAX(e.created_at) FROM edits e WHERE e.device_id IN (SELECT id FROM mine) AND e.created_at < datetime('now', '-1 day')) AS edit,
-      (SELECT MIN(created_at) FROM mine) AS first`).bind(device.id, device.name || "").first();
+      (SELECT MIN(created_at) FROM mine) AS first`).bind(device.id).first();
   return r.edit ? { at: r.edit, how: "edit" } : { at: r.first || "1970-01-01 00:00:00", how: "first" };
 }
 
@@ -275,15 +276,25 @@ export async function revision(env) {
 }
 
 /**
- * GET /api/changes?since=N — photos changed since rev N (compact rows, including deleted ones), at most 500.
+ * GET /api/changes?since=N — photos changed since rev N (compact rows; trashed photos are minimal tombstones so their
+ * thumbnail keys and details aren't exposed), at most 500.
  * `floor`: the rev of the last permanent deletion. A permanently deleted photo has no row left to report, so a list
  * held from before `floor` can't be brought up to date from these rows: the browser fetches the whole list instead.
  */
-export async function changes(env, url) {
+export async function changes(env, device, url) {
+  // Support older 2-arg callers in tests: changes(env, url)
+  if (device instanceof URL) { url = device; device = null; }
   const since = Number(url.searchParams.get("since")) || 0;
   const rev = await getRev(env);
+  const viewer = !!device?.viewer;
+  const liveRow = viewer
+    ? `json_array(p.id, substr(p.thumb_key, 3, 20), p.thumb_w, p.thumb_h, p.date_from, p.date_to, substr(p.uploaded_at, 1, 10),
+        8 * (p.stars > 0) + 16 * (p.downs > 0) + 32 * (p.requests > 0), COALESCE(p.scanned_at, p.uploaded_at),
+        p.place, json_array_length(p.people_json), p.asked, p.batch_id)`
+    : ROW;
+  const changeRow = `CASE WHEN p.deleted_at IS NOT NULL THEN json_array(p.id, NULL, 0, 0, NULL, NULL, NULL, 4, NULL, NULL, 0, NULL, NULL) ELSE ${liveRow} END`;
   const [row, floor] = await Promise.all([
-    env.DB.prepare(`SELECT json_group_array(json(r)) AS j FROM (SELECT ${ROW} AS r FROM photos p WHERE p.rev > ? ORDER BY p.rev LIMIT 500)`).bind(since).first(),
+    env.DB.prepare(`SELECT json_group_array(json(r)) AS j FROM (SELECT ${changeRow} AS r FROM photos p WHERE p.rev > ? ORDER BY p.rev LIMIT 500)`).bind(since).first(),
     env.DB.prepare("SELECT value FROM settings WHERE key = 'purge_rev'").first(),
   ]);
   return rawJson(`{"rev":${rev},"floor":${Number(floor?.value) || 0},"photos":${row.j}}`);
@@ -326,11 +337,11 @@ const historyCountQuery = (env, id) => env.DB.prepare(`SELECT
 // A replaced picture's record holds file names, which only the admin sees.
 const shapeHistory = (device, rows) => (device.is_admin ? rows : rows.map((e) => (e.field === "file" ? { ...e, old_value: null, new_value: null } : e)));
 
-/** GET /api/photos/:id/history — edit history for one photo, loaded on demand when the user opens History. */
+/** GET /api/photos/:id/history — edit history for one photo, loaded on demand when the user opens History (trusted browsers and admin only). */
 export async function getPhotoHistory(env, device, id) {
   const p = await loadPhoto(env, id);
   if (p.deleted_at && !canSeeDeleted(device)) throw new HttpError(404, "This photo is in the trash");
-  if (device.viewer) return json({ history: [] });
+  if (!isTrusted(device)) return json({ history: [] });
   const { results } = await historyQuery(env, id).all();
   return json({ history: shapeHistory(device, results) });
 }
@@ -389,7 +400,8 @@ export async function getPhoto(env, device, id) {
   const list = [], at = {};
   const add = (name, st) => { if (st) { at[name] = list.length; list.push(st); } };
   add("people", ids.length ? db.prepare(`SELECT id, name, aliases FROM people WHERE id IN (${placeholders(ids.length)})`).bind(...ids) : null);
-  add("historyCount", device.viewer ? null : historyCountQuery(env, id));
+  // Edit history is for trusted browsers and the admin only (never view-only visitors or untrusted browsers).
+  add("historyCount", isTrusted(device) ? historyCountQuery(env, id) : null);
   add("faces", db.prepare(`SELECT f.id, f.x, f.y, f.w, f.h, f.status, f.crop_key, f.person_id, pe.name, ps.id AS suggest_id, ps.name AS suggest_name
       FROM faces f LEFT JOIN people pe ON pe.id = f.person_id
       LEFT JOIN face_clusters c ON c.id = f.cluster_id LEFT JOIN people ps ON ps.id = c.person_id AND ps.hidden = 0 AND f.status = 'detected'
@@ -433,14 +445,15 @@ export async function getPhoto(env, device, id) {
   };
   const [displaySize, midSize] = await Promise.all([sizeOf(p.display_key), sizeOf(p.mid_key)]);
   if (found.length) await db.batch(found).catch(() => {});
-  const historyCount = device.viewer ? 0 : (rows("historyCount")[0]?.n || 0);
+  const trusted = isTrusted(device);
+  const historyCount = trusted ? (rows("historyCount")[0]?.n || 0) : 0;
   const faces = { results: rows("faces") }, dupes = rows("dupes"), albums = { results: rows("albums") }, storyRows = rows("stories"), rawRows = rows("raw");
   const mine = rows("mine")[0], nearby = rows("nearby")[0], taken = rows("taken")[0], points = rows("points");
   const requests = shapeRequests(device, rows("requests")), questions = shapeQuestions(device, rows("questions"));
   const heads = [{ size: displaySize }, { size: midSize }];
   const out = {
     ...coreFields(p, people),
-    history: null, history_count: historyCount, faces: faces.results, points, dupes, albums: albums.results, stories: storyRows.map((r) => ({ id: r.id, title: r.title, draft: !!r.draft })), raw: rawRows[0] ? { id: rawRows[0].id, name: rawRows[0].name, ext: rawRows[0].ext, bytes: rawRows[0].bytes, pending: rawRows[0].status === "pending" } : null, starred: !!mine?.star, downed: !!mine?.down,
+    history: trusted ? null : [], history_count: historyCount, faces: faces.results, points, dupes, albums: albums.results, stories: storyRows.map((r) => ({ id: r.id, title: r.title, draft: !!r.draft })), raw: rawRows[0] ? { id: rawRows[0].id, name: rawRows[0].name, ext: rawRows[0].ext, bytes: rawRows[0].bytes, pending: rawRows[0].status === "pending" } : null, starred: !!mine?.star, downed: !!mine?.down,
     sizes: { original: p.bytes, display: heads[0]?.size ?? null, mid: heads[1]?.size ?? null },
     nearby: parseJson(nearby?.j, []), taken: parseJson(taken?.j, []),
     requests, questions,
@@ -481,7 +494,7 @@ export async function editPhotos(request, env, device, id, url) {
   const [people, questions] = await Promise.all([peopleFor(env, parseJson(p.people_json, [])), photoQuestions(env, device, id)]);
   return json({
     ok: true, edits: count, mine: Object.fromEntries(logged.map((e) => [e.field, e.id])), rev: Number(rev.results[0].value), others: Number.isFinite(since) && since > 0 ? !!others.results[0].x : null,
-    photo: coreFields(p, people), history: shapeHistory(device, history.results), questions, row: parseJson(list.results[0]?.r, null),
+    photo: coreFields(p, people), history: isTrusted(device) ? shapeHistory(device, history.results) : [], questions, row: parseJson(list.results[0]?.r, null),
   });
 }
 
@@ -501,6 +514,7 @@ export async function takeOver(request, env, device, id) {
   if (!Number.isInteger(from) || from === id) throw new HttpError(400, "Which photo should it take over from?");
   const [keep, old] = await Promise.all([loadPhoto(env, id), loadPhoto(env, from)]);
   if (keep.deleted_at) throw new HttpError(409, `#${id} is in the trash`);
+  if (old.deleted_at && !canSeeDeleted(device)) throw new HttpError(404, "This photo is in the trash");
   const preferOld = b.prefer === "from";
   const changes = {};
   for (const f of COPY_FIELDS) {
@@ -550,8 +564,9 @@ export async function exportRecord(env, p) {
  * AVIF can't take the details with our metadata writer, so its original is the file as uploaded (the details are in the
  * metadata.json/csv beside it in a ZIP); its smaller copies are JPEGs with the details written in.
  */
-export async function download(env, ctx, id, url) {
+export async function download(env, ctx, device, id, url) {
   const p = await loadPhoto(env, id);
+  if (p.deleted_at && !canSeeDeleted(device)) throw new HttpError(404, "This photo is in the trash");
   const size = url.searchParams.get("size");
   const inline = url.searchParams.get("inline") === "1";
   const copy = size === "display" ? { key: p.display_key, ...displaySize(p) } : size === "mid" && p.mid_key ? { key: p.mid_key, ...midSize(p) } : null;
@@ -584,6 +599,7 @@ export async function download(env, ctx, id, url) {
       "content-length": String(total),
       "content-disposition": disposition(name),
       "cache-control": "private, no-store",
+      "x-content-type-options": "nosniff",
     },
   });
 }
@@ -634,8 +650,11 @@ export async function uploadBlob(request, env, device, kind, sha) {
   else requireUploader(device);
   if (!/^[0-9a-f]{64}$/.test(sha) || !KEY_RE[kind]) throw new HttpError(400, "Bad upload path");
   const len = Number(request.headers.get("content-length"));
-  if (!len || len > MAX_UPLOAD) throw new HttpError(413, "File too large (max 90 MB)");
-  if (kind === "s" && len > MAX_HEIC) throw new HttpError(413, "This HEIC is too large to convert here (max 20 MB). Export it as JPEG.");
+  const cap = MAX_BLOB[kind] || MAX_UPLOAD;
+  if (!len || len > cap) {
+    if (kind === "s") throw new HttpError(413, "This HEIC is too large to convert here (max 20 MB). Export it as JPEG.");
+    throw new HttpError(413, `File too large (max ${cap >> 20} MB)`);
+  }
   const ext = kind === "s" ? "heic" : kind === "o" ? new URL(request.url).searchParams.get("ext") || "jpg" : "jpg";
   if (kind === "o" && ![ "jpg", ...NATIVE ].includes(ext)) throw new HttpError(400, "Bad file type");
   const key = kind === "o" ? origKey(sha, ext) : kind === "s" ? `s/${sha}.heic` : `${kind}/${sha.slice(0, 20)}.jpg`;
@@ -645,18 +664,16 @@ export async function uploadBlob(request, env, device, kind, sha) {
   } catch (e) {
     throw new HttpError(400, `Upload failed: ${e.message}`);
   }
-  if (kind === "o" || kind === "s") {
-    const head = new Uint8Array(await (await env.BUCKET.get(key, { range: { offset: 0, length: 262144 } })).arrayBuffer());
-    const format = ext === "jpg" ? "jpeg" : ext;
-    const problem = format === "jpeg" ? checkStripped(head)
-      : await checkPhotoStripped(format, head, async (offset, length) => {
-        const part = await env.BUCKET.get(key, { range: { offset, length } });
-        return part ? new Uint8Array(await part.arrayBuffer()) : null;
-      });
-    if (problem) {
-      await env.BUCKET.delete(key);
-      throw new HttpError(422, `Rejected: ${problem}`);
-    }
+  const head = new Uint8Array(await (await env.BUCKET.get(key, { range: { offset: 0, length: 262144 } })).arrayBuffer());
+  const format = ext === "jpg" ? "jpeg" : ext;
+  const problem = format === "jpeg" ? checkStripped(head)
+    : await checkPhotoStripped(format, head, async (offset, length) => {
+      const part = await env.BUCKET.get(key, { range: { offset, length } });
+      return part ? new Uint8Array(await part.arrayBuffer()) : null;
+    });
+  if (problem) {
+    await env.BUCKET.delete(key);
+    throw new HttpError(422, `Rejected: ${problem}`);
   }
   return json({ key });
 }
@@ -1025,7 +1042,7 @@ const EXPORT_SQL = `SELECT json_group_array(json_object(
   'caption', p.caption, 'place', p.place, 'city', p.city, 'state', p.state, 'country', p.country, 'lat', p.lat, 'lng', p.lng,
   'people', (SELECT json_group_array(pe.name) FROM (SELECT pe.name FROM photo_people pp JOIN people pe ON pe.id = pp.person_id WHERE pp.photo_id = p.id ORDER BY pp.pos) pe),
   'tags', json(p.tags_json), 'width', p.width, 'height', p.height, 'orientation', p.orientation, 'sha256', p.sha256,
-  'bytes', p.bytes, 'updated_at', p.updated_at, 'provisional', json(p.provisional_json),
+  'bytes', p.bytes, 'updated_at', p.updated_at, 'provisional', %PROV%,
   'ext', CASE WHEN p.orig_key LIKE '%.png' THEN 'png' WHEN p.orig_key LIKE '%.gif' THEN 'gif' WHEN p.orig_key LIKE '%.webp' THEN 'webp' WHEN p.orig_key LIKE '%.avif' THEN 'avif' ELSE 'jpg' END%ADMIN%
 )) AS j FROM (SELECT * FROM photos p WHERE %WHERE% ORDER BY p.id) p`;
 
@@ -1044,6 +1061,7 @@ export async function exportMetadata(request, env, device) {
     'scanned_at', p.scanned_at, 'source', json(p.source_json),
     'raw_file', json((SELECT json_object('id', f.id, 'name', f.name, 'bytes', f.bytes, 'ext', f.ext) FROM file_links l JOIN files f ON f.id = l.file_id
       WHERE l.target_kind = 'photo' AND l.target_id = p.id AND l.role = 'raw' AND l.live = 1 AND f.deleted_at IS NULL AND f.status = 'live' LIMIT 1))` : "";
-  const row = await env.DB.prepare(EXPORT_SQL.replace("%WHERE%", where).replace("%ADMIN%", admin)).bind(...binds).first();
+  const prov = device?.viewer ? "json('{}')" : "json(p.provisional_json)";
+  const row = await env.DB.prepare(EXPORT_SQL.replace("%WHERE%", where).replace("%ADMIN%", admin).replace("%PROV%", prov)).bind(...binds).first();
   return rawJson(row.j);
 }

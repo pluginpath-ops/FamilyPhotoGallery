@@ -86,24 +86,25 @@ export async function getStoryPrint(env, device, id) {
   ).bind(id, ...vis.binds).first();
   if (!s) throw new HttpError(404, "No such story");
 
+  const linkVis = device.viewer ? " AND NOT EXISTS (SELECT 1 FROM edits e WHERE e.entity = 'text_link' AND e.entity_id = l.id AND e.status = 'provisional')" : "";
   const [photos, people, albums, stories] = await db.batch([
     db.prepare(
       `SELECT ${PHOTO_COLS} FROM text_links l JOIN photos p ON p.id = l.target_id AND p.deleted_at IS NULL
-       WHERE l.src_kind = 'story' AND l.src_id = ? AND l.target_kind = 'photo' AND l.live = 1 ORDER BY l.id`
+       WHERE l.src_kind = 'story' AND l.src_id = ? AND l.target_kind = 'photo' AND l.live = 1${linkVis} ORDER BY l.id`
     ).bind(id),
     db.prepare(
       `SELECT pe.id, pe.name FROM text_links l JOIN people p0 ON p0.id = l.target_id
        JOIN people pe ON pe.id = COALESCE(p0.merged_into, p0.id) AND pe.hidden = 0
-       WHERE l.src_kind = 'story' AND l.src_id = ? AND l.target_kind = 'person' AND l.live = 1
+       WHERE l.src_kind = 'story' AND l.src_id = ? AND l.target_kind = 'person' AND l.live = 1${linkVis}
        GROUP BY pe.id ORDER BY MIN(l.id)`
     ).bind(id),
     db.prepare(
       `SELECT a.id, a.name FROM text_links l JOIN albums a ON a.id = l.target_id
-       WHERE l.src_kind = 'story' AND l.src_id = ? AND l.target_kind = 'album' AND l.live = 1 ORDER BY l.id`
+       WHERE l.src_kind = 'story' AND l.src_id = ? AND l.target_kind = 'album' AND l.live = 1${linkVis} ORDER BY l.id`
     ).bind(id),
     db.prepare(
       `SELECT s.id, s.title FROM text_links l JOIN stories s ON s.id = l.target_id AND ${vis.sql}
-       WHERE l.src_kind = 'story' AND l.src_id = ? AND l.target_kind = 'story' AND l.live = 1 ORDER BY l.id`
+       WHERE l.src_kind = 'story' AND l.src_id = ? AND l.target_kind = 'story' AND l.live = 1${linkVis} ORDER BY l.id`
     ).bind(...vis.binds, id),
   ]);
 
@@ -213,29 +214,30 @@ export async function getBioPrint(env, device, id) {
   }
 
   const vis = storyVisibility(device);
+  const linkVis = device.viewer ? " AND NOT EXISTS (SELECT 1 FROM edits e WHERE e.entity = 'text_link' AND e.entity_id = l.id AND e.status = 'provisional')" : "";
   const [photos, people, albums, linkedStories, mentioningStories] = await db.batch([
     db.prepare(
       `SELECT ${PHOTO_COLS} FROM text_links l JOIN photos p ON p.id = l.target_id AND p.deleted_at IS NULL
-       WHERE l.src_kind = 'person' AND l.src_id = ? AND l.target_kind = 'photo' AND l.live = 1 ORDER BY l.id`
+       WHERE l.src_kind = 'person' AND l.src_id = ? AND l.target_kind = 'photo' AND l.live = 1${linkVis} ORDER BY l.id`
     ).bind(p.id),
     db.prepare(
       `SELECT pe.id, pe.name FROM text_links l JOIN people p0 ON p0.id = l.target_id
        JOIN people pe ON pe.id = COALESCE(p0.merged_into, p0.id) AND pe.hidden = 0
-       WHERE l.src_kind = 'person' AND l.src_id = ? AND l.target_kind = 'person' AND l.live = 1
+       WHERE l.src_kind = 'person' AND l.src_id = ? AND l.target_kind = 'person' AND l.live = 1${linkVis}
        GROUP BY pe.id ORDER BY MIN(l.id)`
     ).bind(p.id),
     db.prepare(
       `SELECT a.id, a.name FROM text_links l JOIN albums a ON a.id = l.target_id
-       WHERE l.src_kind = 'person' AND l.src_id = ? AND l.target_kind = 'album' AND l.live = 1 ORDER BY l.id`
+       WHERE l.src_kind = 'person' AND l.src_id = ? AND l.target_kind = 'album' AND l.live = 1${linkVis} ORDER BY l.id`
     ).bind(p.id),
     db.prepare(
       `SELECT s.id, s.title, s.date_text FROM text_links l JOIN stories s ON s.id = l.target_id AND ${vis.sql}
-       WHERE l.src_kind = 'person' AND l.src_id = ? AND l.target_kind = 'story' AND l.live = 1 ORDER BY l.id`
+       WHERE l.src_kind = 'person' AND l.src_id = ? AND l.target_kind = 'story' AND l.live = 1${linkVis} ORDER BY l.id`
     ).bind(...vis.binds, p.id),
     db.prepare(
       `SELECT s.id, s.title, s.date_text FROM stories s WHERE ${vis.sql}
-       AND s.id IN (SELECT src_id FROM text_links WHERE src_kind = 'story' AND target_kind = 'person'
-         AND target_id IN (SELECT id FROM people WHERE id = ? OR merged_into = ?) AND live = 1)
+       AND s.id IN (SELECT l.src_id FROM text_links l WHERE l.src_kind = 'story' AND l.target_kind = 'person'
+         AND l.target_id IN (SELECT id FROM people WHERE id = ? OR merged_into = ?) AND l.live = 1${linkVis})
        ORDER BY s.updated_at DESC, s.id DESC LIMIT 50`
     ).bind(...vis.binds, p.id, p.id),
   ]);

@@ -12,6 +12,7 @@ import { resolveRule, ruleClauses, cleanRule } from "../public/js/lib/group.js";
 import { akaText, othersFromAliases } from "../public/js/lib/pnames.js";
 import { safeBorn, safeNames, trustLevel, ownDates } from "./privacy.js";
 import { familyCircles, recomputeCircles, CIRCLE_ENTITIES } from "./circles.js";
+import { signal } from "./urgent.js";
 
 export const FAMILY_MS = 5 * 60_000;
 const PERSON_FIELDS = ["born", "died", "sex", "in_tree"];
@@ -325,16 +326,20 @@ function personFieldStatements(db, device, p, field, raw, batch) {
   ];
 }
 
-/** POST /api/people/:id with born / died / sex / in_tree (the rest of that route is in people.js). */
-export async function editPersonFamily(env, device, id, b) {
+/** POST /api/people/:id with born / died / sex / in_tree (the rest of that route is in people.js). Birth and death dates are trusted-only. */
+export async function editPersonFamily(env, device, id, b, { ctx = null, request = null } = {}) {
   const fields = PERSON_FIELDS.filter((f) => b[f] !== undefined);
   if (!fields.length) return 0;
+  if (fields.includes("born") || fields.includes("died")) requireTrusted(device);
   const p = await env.DB.prepare("SELECT * FROM people WHERE id = ? AND hidden = 0").bind(id).first();
   if (!p) throw new HttpError(404, "No such person");
-  const stmts = fields.flatMap((f) => personFieldStatements(env.DB, device, p, f, b[f], null));
+  const bornStmts = fields.includes("born") ? personFieldStatements(env.DB, device, p, "born", b.born, null) : [];
+  const otherStmts = fields.filter((f) => f !== "born").flatMap((f) => personFieldStatements(env.DB, device, p, f, b[f], null));
+  const stmts = [...bornStmts, ...otherStmts];
   if (!stmts.length) return 0;
   await checkRate(env, device, stmts.length / 2);
   await env.DB.batch([...stmts, bumpRev(env.DB), forgetCachedJson(env.DB, "family")]);
+  if (bornStmts.length && !device.is_admin) await signal(env, ctx, request, "birthdate", { deviceId: device.id });
   return stmts.length / 2;
 }
 

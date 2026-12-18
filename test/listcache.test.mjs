@@ -6,8 +6,10 @@ const fake = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? n
 const me = { id: "abc", name: "A", is_admin: false, can_upload: true };
 const lists = { people: { tag: '"people-1"', data: [{ id: 1 }] }, facets: { tag: '"facets-2"', data: { total: 3 } }, collections: { tag: '"collections-3"', data: { albums: [], groups: [] } } };
 
-test("who a copy belongs to: a device, a view-only link, or nobody", () => {
-  assert.equal(whoIs(me), "device:abc");
+test("who a copy belongs to: a device (and its trust level), a view-only link, or nobody", () => {
+  assert.equal(whoIs(me), "device:abc:u");
+  assert.equal(whoIs({ ...me, status: "trusted" }), "device:abc:t");
+  assert.equal(whoIs({ ...me, status: "trusted", is_admin: true }), "device:abc:a");
   assert.equal(whoIs({ viewer: true, via: "link", shared_by: "Sam" }), "viewer:link:Sam");
   assert.equal(whoIs({ viewer: true, via: "public" }), "viewer:public:");
   assert.equal(whoIs(null), null);
@@ -17,10 +19,10 @@ test("who a copy belongs to: a device, a view-only link, or nobody", () => {
 test("stored lists come back as they went in, and clearing removes them", () => {
   const s = fake();
   assert.equal(readStored(s), null);
-  writeStored(s, { who: "device:abc", site: { title: "T" }, me, lists });
-  assert.deepEqual(readStored(s), { who: "device:abc", site: { title: "T" }, me, lists });
-  writeStored(s, { who: "device:abc", site: { title: "T" }, me, lists, listFormat: 1 });
-  assert.deepEqual(readStored(s), { who: "device:abc", site: { title: "T" }, me, lists, listFormat: 1 });
+  writeStored(s, { who: "device:abc:u", site: { title: "T" }, me, lists });
+  assert.deepEqual(readStored(s), { who: "device:abc:u", site: { title: "T" }, me, lists });
+  writeStored(s, { who: "device:abc:u", site: { title: "T" }, me, lists, listFormat: 1 });
+  assert.deepEqual(readStored(s), { who: "device:abc:u", site: { title: "T" }, me, lists, listFormat: 1 });
   clearStored(s);
   assert.equal(readStored(s), null);
   assert.equal(s.m.has(STORE_KEY), false);
@@ -29,11 +31,12 @@ test("stored lists come back as they went in, and clearing removes them", () => 
 test("a copy that doesn't match its owner, or is damaged, is ignored", () => {
   const s = fake();
   s.setItem(STORE_KEY, "{not json"); assert.equal(readStored(s), null);
-  s.setItem(STORE_KEY, JSON.stringify({ who: "device:other", me, lists })); assert.equal(readStored(s), null);
-  s.setItem(STORE_KEY, JSON.stringify({ who: "device:abc", me, lists: { people: { tag: 5, data: [] }, facets: { tag: "x", data: null }, collections: lists.collections } }));
+  s.setItem(STORE_KEY, JSON.stringify({ who: "device:other:u", me, lists })); assert.equal(readStored(s), null);
+  s.setItem(STORE_KEY, JSON.stringify({ who: "device:abc:t", me, lists })); assert.equal(readStored(s), null);
+  s.setItem(STORE_KEY, JSON.stringify({ who: "device:abc:u", me, lists: { people: { tag: 5, data: [] }, facets: { tag: "x", data: null }, collections: lists.collections } }));
   assert.deepEqual(Object.keys(readStored(s).lists), ["collections"]);
   assert.equal(readStored({ getItem() { throw new Error("blocked"); } }), null);
-  writeStored({ setItem() { throw new Error("full"); } }, { who: "device:abc", me, lists }); // doesn't throw
+  writeStored({ setItem() { throw new Error("full"); } }, { who: "device:abc:u", me, lists }); // doesn't throw
 });
 
 test("the boot request names the versions held", () => {

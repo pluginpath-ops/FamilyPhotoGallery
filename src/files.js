@@ -81,11 +81,18 @@ export async function uploadFile(request, env, device, sha) {
   const len = Number(request.headers.get("content-length"));
   if (!len || len > MAX_FILE_BYTES) throw new HttpError(413, "File too large (max 90 MB)");
   const db = env.DB;
-  const have = await db.prepare("SELECT id, status, deleted_at FROM files WHERE sha256 = ?").bind(sha).first();
+  const have = await db.prepare("SELECT id, status, deleted_at, delete_flagged_by FROM files WHERE sha256 = ?").bind(sha).first();
   if (have) {
     await request.body?.cancel();
-    // Uploading a file that was thrown away brings it back, where the people who find it can see it again.
-    if (have.deleted_at) await db.prepare("UPDATE files SET deleted_at = NULL, delete_flagged_by = NULL, purge_marked_at = NULL WHERE id = ?").bind(have.id).run();
+    // Bringing back a trashed file needs a trusted browser or the admin (and a flagged file stays for the admin to review).
+    if (have.deleted_at) {
+      if (have.delete_flagged_by && !device.is_admin) throw new HttpError(403, "That file is flagged for deletion and waiting for the admin.");
+      if (!device.is_admin && device.status !== "trusted") throw new HttpError(403, "That file is in the trash. Only a trusted browser or the admin can bring it back.");
+      await db.batch([
+        editStmt(db, device, "file", have.id, "deleted", true, false, `file-${crypto.randomUUID()}`),
+        db.prepare("UPDATE files SET deleted_at = NULL, delete_flagged_by = NULL, purge_marked_at = NULL WHERE id = ?").bind(have.id),
+      ]);
+    }
     return json({ id: have.id, status: have.status, existed: true });
   }
   const cap = await capBytes(env);
@@ -125,7 +132,14 @@ export async function listFiles(env, device, url) {
   if (view === "pending") where.push("f.status = 'pending'");
   if (view === "unattached") where.push("NOT EXISTS (SELECT 1 FROM file_links l WHERE l.file_id = f.id AND l.live = 1)");
   const target = /^(story|person):(\d+)$/.exec(sp.get("target") || "");
-  if (target) { where.push("f.id IN (SELECT file_id FROM file_links WHERE target_kind = ? AND target_id = ? AND live = 1)"); binds.push(target[1], Number(target[2])); }
+  if (target) {
+    if (target[1] === "story") {
+      const svis = storyVisibility(device);
+      const canSeeStory = await env.DB.prepare(`SELECT 1 AS x FROM stories s WHERE s.id = ? AND ${svis.sql}`).bind(Number(target[2]), ...svis.binds).first();
+      if (!canSeeStory) where.push("0");
+    }
+    where.push("f.id IN (SELECT file_id FROM file_links WHERE target_kind = ? AND target_id = ? AND live = 1)"); binds.push(target[1], Number(target[2]));
+  }
   const q = sp.get("q")?.trim();
   if (q) { where.push("(f.name LIKE ? ESCAPE '\\' OR f.note LIKE ? ESCAPE '\\')"); const like = `%${q.replace(/[\\%_]/g, "\\$&")}%`; binds.push(like, like); }
   const { results } = totalsOnly ? { results: [] } : await env.DB.prepare(`SELECT ${ROW} FROM files f LEFT JOIN devices d ON d.id = f.uploaded_by WHERE ${where.join(" AND ")} ORDER BY f.id DESC LIMIT 500`).bind(...binds).all();
@@ -218,7 +232,8 @@ export async function linkFiles(request, env, device) {
   const kind = String(b.target?.kind || ""), tid = Number(b.target?.id);
   if (!TARGETS.includes(kind) || !Number.isInteger(tid) || tid <= 0) throw new HttpError(400, "Files can be attached to stories, people and photos (a RAW)");
   const db = env.DB;
-  const exists = kind === "story" ? await db.prepare("SELECT 1 AS x FROM stories WHERE id = ? AND deleted_at IS NULL AND hidden = 0").bind(tid).first()
+  const svis = kind === "story" ? storyVisibility(device) : null;
+  const exists = kind === "story" ? await db.prepare(`SELECT 1 AS x FROM stories s WHERE s.id = ? AND ${svis.sql}`).bind(tid, ...svis.binds).first()
     : kind === "photo" ? await db.prepare("SELECT 1 AS x FROM photos WHERE id = ? AND deleted_at IS NULL").bind(tid).first()
     : await db.prepare("SELECT 1 AS x FROM people WHERE id = ? AND hidden = 0").bind(tid).first();
   if (!exists) throw new HttpError(404, `No such ${kind}`);

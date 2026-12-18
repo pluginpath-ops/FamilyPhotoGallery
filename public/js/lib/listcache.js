@@ -4,11 +4,13 @@
 export const STORE_KEY = "photos.lists.v1";
 export const LIST_NAMES = ["people", "facets", "collections"];
 
-/** Who a copy belongs to: a signed-in browser (its device), or a view-only visitor. null when unknown. */
+/** Who a copy belongs to: a signed-in browser (its device and trust level), or a view-only visitor. null when unknown. */
 export function whoIs(me) {
   if (!me) return null;
   if (me.viewer) return `viewer:${me.via || ""}:${me.shared_by || ""}`;
-  return me.id ? `device:${me.id}` : null;
+  if (!me.id) return null;
+  const role = me.is_admin ? "a" : me.status === "trusted" ? "t" : "u";
+  return `device:${me.id}:${role}`;
 }
 
 /** What's stored: { who, site, me, lists: { name: { tag, data } } }, or null if nothing usable is. */

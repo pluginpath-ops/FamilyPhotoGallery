@@ -205,9 +205,15 @@ const ROUTES = [
   R("family: photo filter descendants_of", "GET", "/api/photos?descendants_of=1", undefined, trusted, "tree", { viewerWhy: "tree" }),
   R("family: photo filter tree_of (count)", "GET", "/api/photos/count?tree_of=1&partners=1", undefined, trusted, "tree", { viewerWhy: "tree" }),
   R("family: save a group from a branch of the family", "POST", "/api/groups", { name: "Branch", members: [1], rule: { branches: [{ k: "descendants", of: 1 }] } }, trusted, "tree"),
-  R("people: one person's dates (no relations)", "GET", "/api/people/1/life", undefined, everyone, "tree"),
+  R("people: one person's dates (no relations)", "GET", "/api/people/1/life", undefined, members, "member"),
   R("people: edit a person, names included (issue #112): every signed-in browser, an untrusted one only adds", "POST", "/api/people/1", { birth_name: "Ann B. Smith" }, members, "member"),
+  R("people: edit birth date (trusted only)", "POST", "/api/people/1", { born: "1960" }, trusted, "tree"),
+  R("people: edit death date (trusted only)", "POST", "/api/people/1", { died: "2001" }, trusted, "tree"),
   R("people: everyone's full names at birth and other names (issue #112)", "GET", "/api/people/names", undefined, trusted, "tree"),
+  R("faces: face descriptors for learning (trusted only)", "GET", "/api/faces/learn", undefined, trusted, "tree"),
+  R("faces: split a person's faces (trusted only)", "POST", "/api/faces/split", { faces: [] }, trusted, "tree", { ok: 400 }),
+  R("albums: delete an album (trusted only)", "POST", "/api/albums/1/delete", undefined, trusted, "tree"),
+  R("groups: delete a group (trusted only)", "POST", "/api/groups/1/delete", undefined, trusted, "tree"),
 
   // --- 15. people: merge (the admin or a trusted uploader; warm-up makes every trusted browser one) and delete (trusted) ---
   // PR 5 (issue #90): merge is requireTrustedUploader. The old /api/admin address stays as an alias for pages still on the old code.
@@ -215,8 +221,8 @@ const ROUTES = [
   R("people: merge (old address)", "POST", "/api/admin/people/merge", { from: 2, into: 1 }, trustedUploaders, "uploader", { whyBy: UNTRUSTED_UPLOADER }),
   R("people: delete a person", "POST", "/api/people/2/delete", undefined, trusted, "trusted"),
 
-  // --- 4 (own edits): Manage → My edits lists this browser's own edits; anyone signed in (it only ever shows their own) ---
-  R("my edits: list", "GET", "/api/edits/mine", undefined, members, "member"),
+  // --- 4 (own edits): Manage → My edits lists this browser's own edits; trusted browsers and the admin only ---
+  R("my edits: list", "GET", "/api/edits/mine", undefined, trusted, "tree"),
 
   // --- 16, 17, 18, 22. settings (admin): the permission system itself ---
   R("settings: read", "GET", "/api/admin/settings", undefined, adminOnly, "admin"),

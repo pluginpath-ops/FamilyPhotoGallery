@@ -52,6 +52,9 @@ export const WORDING = {
     newdev: { one: (where) => (where ? `A new browser signed in (${where})` : "A new browser signed in"), many: (n) => `${n} new browsers signed in` },
     elevate: { one: (where) => (where ? `A browser was given admin rights (${where})` : "A browser was given admin rights"), many: (n) => `${n} browsers were given admin rights` },
     badlogin: { one: "Several wrong passwords were tried in a short time", many: (n) => `Wrong passwords were tried in ${n} separate bursts` },
+    birthdate: { one: "A person's birth date was changed", many: (n) => `${n} birth dates were changed` },
+    visibility: { one: "A biography's view-only visibility was changed", many: (n) => `${n} biographies' view-only visibility was changed` },
+    claimme: { one: "Someone linked their browser to a person in the family list", many: (n) => `${n} browsers linked themselves to a person in the family list` },
     access: { one: "1 person is waiting for access", many: (n) => `${n} people are waiting for access` },
     latest: (when) => `Latest: ${when} UTC.`,
     why: "You get quick alerts because you turned them on. You can change that on the Alerts page.",
@@ -174,12 +177,14 @@ export function quickMessage({ site, name, cls, events, waiting = 0, links }) {
   if (cls === "access") {
     lines.push({ text: waiting === 1 ? Q.access.one : Q.access.many(waiting), href: siteLink(site.base, "adminAccess"), offHref: siteLink(site.base, "unsub", links.type.a_urgent) });
   } else {
-    for (const kind of ["elevate", "newdev", "badlogin"]) {
+    const NO_WHERE = new Set(["badlogin", "birthdate", "visibility", "claimme"]);
+    const ROUTE_FOR = { birthdate: "adminEdits", visibility: "adminEdits" };
+    for (const kind of ["elevate", "newdev", "badlogin", "birthdate", "visibility", "claimme"]) {
       const of = events.filter((e) => e.kind === kind);
       if (!of.length) continue;
       const where = DEVICE_WORDS.includes(of[0].detail) ? of[0].detail : ""; // only the fixed words, whatever was stored
-      const line = of.length === 1 ? (kind === "badlogin" ? Q.badlogin.one : Q[kind].one(where)) : Q[kind].many(of.length);
-      lines.push({ text: line, href: siteLink(site.base, "adminDevices"), offHref: siteLink(site.base, "unsub", links.type.a_urgent) });
+      const line = of.length === 1 ? (NO_WHERE.has(kind) ? Q[kind].one : Q[kind].one(where)) : Q[kind].many(of.length);
+      lines.push({ text: line, href: siteLink(site.base, ROUTE_FOR[kind] || "adminDevices"), offHref: siteLink(site.base, "unsub", links.type.a_urgent) });
     }
   }
   const latest = events.reduce((a, e) => (e.created_at > a ? e.created_at : a), "");

@@ -52,9 +52,14 @@ test("safeBorn: only a trusted caller sees a living person's full date", () => {
 // The family tree itself is trusted-only (test/tree-trusted.test.mjs); the Edit person dialog gets one person's dates from /life.
 const life = async (s, who, id, headers) => JSON.parse(await (await get(s, who, `/api/people/${id}/life`, headers)).text());
 
-test("/api/people/:id/life: viewer, untrusted member and untrusted uploader get the year; trusted and admin get everything", async () => {
+test("/api/people/:id/life: viewer is refused; untrusted member and untrusted uploader get the year; trusted and admin get everything", async () => {
   const s = await site("public");
-  for (const who of ["viewer", "unt", "upl"]) {
+  {
+    const res = await get(s, "viewer", "/api/people/1/life"), text = await res.text();
+    assert.equal(res.status, 403, "viewer refused on /life");
+    assert.ok(!leaks(text), `viewer: ${text}`);
+  }
+  for (const who of ["unt", "upl"]) {
     const res = await get(s, who, "/api/people/1/life"), text = await res.text();
     assert.ok(!leaks(text), `${who}: ${text}`);
     assert.equal(JSON.parse(text).born, "1962", who);

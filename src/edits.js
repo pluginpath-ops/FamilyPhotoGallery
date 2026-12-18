@@ -348,6 +348,7 @@ export async function recomputePeople(env, ids) {
     if (s.sex) { sets.push("sex = ?"); binds.push(val(s.sex)); }
     if (s.ext_ref) { sets.push("ext_ref = ?"); binds.push(val(s.ext_ref)); }
     if (s.in_tree) { sets.push("in_tree = ?"); binds.push(val(s.in_tree) === false ? 0 : 1); }
+    if (s.bio_optin) { sets.push("bio_optin = ?"); binds.push(val(s.bio_optin) ? 1 : 0); }
     // A biography: the text is what its latest edit not reverted says. Its version moves only when the text did, so an unrelated person edit doesn't make an open editor think someone else changed it.
     if (s.bio) { const text = val(s.bio); sets.push("bio_ver = bio_ver + CASE WHEN COALESCE(bio, '') != ? THEN 1 ELSE 0 END", "bio = ?"); binds.push(typeof text === "string" ? text : "", typeof text === "string" && text.trim() ? text : null); bios.push(id); }
     stmts.push(db.prepare(`UPDATE people SET ${sets.join(", ")} WHERE id = ?`).bind(...binds, id));

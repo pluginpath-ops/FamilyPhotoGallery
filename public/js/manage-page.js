@@ -36,7 +36,7 @@ const statusChipFor = ([text, role]) => statusChip(text, role);
 async function tools(body, row) {
   const go = (tool, label, enabled = true) => enabled ? h("a.button", { href: `#/manage/${tool}` }, label) : h("button", { type: "button", disabled: true }, label);
   const fix = canFix(state.me); // changing or replacing photos that are already there needs a trusted browser (the server checks too)
-  const [dupes, copies, faces, facets, deleted, mine, filesInfo] = await Promise.allSettled([api("/api/dupes"), fix ? api("/api/mid/todo?after=1e15") : Promise.reject(new Error("trusted only")), recheckCount(), api("/api/facets", { quiet: true }), fix ? api("/api/photos?trash=1&sort=added") : Promise.reject(new Error("trusted only")), api("/api/edits/mine", { quiet: true }), api("/api/files?view=totals", { quiet: true })]);
+  const [dupes, copies, faces, facets, deleted, mine, filesInfo] = await Promise.allSettled([api("/api/dupes"), fix ? api("/api/mid/todo?after=1e15") : Promise.reject(new Error("trusted only")), recheckCount(), api("/api/facets", { quiet: true }), fix ? api("/api/photos?trash=1&sort=added") : Promise.reject(new Error("trusted only")), fix ? api("/api/edits/mine", { quiet: true }) : Promise.reject(new Error("trusted only")), api("/api/files?view=totals", { quiet: true })]);
   const failed = (r) => r.status === "rejected" ? ["Couldn't check", "neutral"] : null;
   const untrusted = [TRUSTED_ONLY, "neutral"];
 
@@ -85,10 +85,10 @@ async function tools(body, row) {
   const nDeleted = (deleted.value?.photos || []).filter((r) => r[7] & 4).length; // flagged ones are Admin → Trash's
   const deletedRow = fix ? statusRow({ key: "deleted", name: "Deleted photos", hint: "Photos someone deleted: bring one back.",
     status: failed(deleted) || (nDeleted ? [`${nDeleted} deleted`, "neutral"] : ["None", "neutral"]), actions: [go("deleted", "Open", nDeleted > 0)] }) : null;
-  // My edits: what this browser changed today, with Undo for the last few minutes (the save pill's own Undo, on a list).
+  // My edits: what this browser changed today, with Undo for the last few minutes (trusted browsers and the admin only).
   const m = mine.value?.edits || [], nUndo = m.filter((e) => e.undo).length;
   const editsRow = statusRow({ key: "edits", name: "My edits", hint: `What this browser changed today. Undo works for ${mine.value?.minutes || 10} minutes; after that, ask the admin.`,
-    status: failed(mine) || (nUndo ? [`${nUndo} can be undone`, "attention"] : m.length ? [`${m.length} today`, "neutral"] : ["None today", "neutral"]), actions: [go("edits", "Open", m.length > 0)] });
+    status: !fix ? untrusted : failed(mine) || (nUndo ? [`${nUndo} can be undone`, "attention"] : m.length ? [`${m.length} today`, "neutral"] : ["None today", "neutral"]), actions: fix ? [go("edits", "Open", m.length > 0)] : [] });
   // Files: PDFs, scans and documents attached to stories. The admin's waiting files and deletion queue show as work to do.
   const ft = filesInfo.value?.totals;
   const waiting = (ft?.pending || 0) + (ft?.trash || 0);
