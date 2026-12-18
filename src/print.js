@@ -6,6 +6,7 @@ import { HttpError, json, placeholders, parseJson } from "./util.js";
 import { storyVisibility } from "./stories.js";
 import { bioIsPublic } from "./bios.js";
 import { safeBorn, safeNames, trustLevel, ownDates } from "./privacy.js";
+import { swapsAxes } from "../public/js/lib/jpeg.js";
 import { MAX_PRINT_PHOTOS } from "../public/js/lib/print-layout.js";
 
 /** Resolve a map of person id -> display name for all non-hidden people referenced by `rows`, following merges. */
@@ -39,13 +40,16 @@ function shapePhotos(rows, names) {
       const name = names.get(id);
       if (name && !seen.has(name)) { seen.add(name); people.push(name); }
     }
+    const sw = swapsAxes(p.orientation || 1);
+    const w = p.width && p.height ? (sw ? p.height : p.width) : (p.thumb_w || 0);
+    const h = p.width && p.height ? (sw ? p.width : p.height) : (p.thumb_h || 0);
     return {
       id: p.id,
       mid: p.mid_key || null,
       display: p.display_key,
       orig: p.orig_key,
-      w: p.width || p.thumb_w || 0,
-      h: p.height || p.thumb_h || 0,
+      w,
+      h,
       caption: p.caption || "",
       when: p.date_text || "",
       place: p.place || "",
@@ -70,7 +74,7 @@ function yearSpan(rows) {
   return min === max ? String(min) : `${min} – ${max}`;
 }
 
-const PHOTO_COLS = `p.id, p.mid_key, p.display_key, p.orig_key, p.width, p.height, p.thumb_w, p.thumb_h,
+const PHOTO_COLS = `p.id, p.mid_key, p.display_key, p.orig_key, p.width, p.height, p.orientation, p.thumb_w, p.thumb_h,
   p.caption, p.date_text, p.date_from, p.date_to, p.place, p.people_json`;
 
 /** GET /api/print/story/:id */

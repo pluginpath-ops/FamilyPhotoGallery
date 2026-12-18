@@ -22,11 +22,11 @@ function site() {
   db.raw.prepare("INSERT INTO settings (key, value) VALUES ('rev', '0') ON CONFLICT(key) DO NOTHING").run();
   const env = { DB: db };
   const photo = (n, o = {}) => db.raw.prepare(
-    `INSERT INTO photos (sha256, orig_key, display_key, mid_key, thumb_key, width, height, thumb_w, thumb_h, bytes, caption, date_text, date_from, date_to, place, people_json, deleted_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 400, 300, 1000, ?, ?, ?, ?, ?, ?, ?) RETURNING id`
+    `INSERT INTO photos (sha256, orig_key, display_key, mid_key, thumb_key, width, height, orientation, thumb_w, thumb_h, bytes, caption, date_text, date_from, date_to, place, people_json, deleted_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 400, 300, 1000, ?, ?, ?, ?, ?, ?, ?) RETURNING id`
   ).get(
     `sha${n}`, `o/${n}.jpg`, `d/${n}.jpg`, o.mid === undefined ? `m/${n}.jpg` : o.mid, `t/${String(n).padStart(20, "0")}.jpg`,
-    o.w ?? 1600, o.h ?? 1200, o.caption ?? null, o.when ?? null, o.from ?? null, o.to ?? null, o.place ?? null,
+    o.w ?? 1600, o.h ?? 1200, o.orientation ?? 1, o.caption ?? null, o.when ?? null, o.from ?? null, o.to ?? null, o.place ?? null,
     JSON.stringify(o.people ?? []), o.deleted ? "2026-01-01 00:00:00" : null
   ).id;
   const person = (name, { hidden = 0, merged_into = null } = {}) =>
@@ -203,7 +203,7 @@ test("bio print returns biography, portrait, linked photos and mentioning storie
 test("photos print returns chronological selection, excludes deleted photos, and enforces 200-photo cap", async () => {
   const { photo, person, printPhotos } = site();
   const ann = person("Ann");
-  const p1 = photo(1, { caption: "Older", when: "1975", from: "1975-03-01", people: [ann] });
+  const p1 = photo(1, { caption: "Older", when: "1975", from: "1975-03-01", people: [ann], w: 4032, h: 3024, orientation: 6 });
   const p2 = photo(2, { caption: "Newer", when: "1985", from: "1985-07-04" });
   const pDel = photo(3, { caption: "Deleted", from: "1980-01-01", deleted: true });
 
@@ -212,6 +212,9 @@ test("photos print returns chronological selection, excludes deleted photos, and
   assert.equal(res.span, "1975 – 1985");
   assert.deepEqual(res.photos.map((x) => x.id), [p1, p2]);
   assert.deepEqual(res.photos[0].people, ["Ann"]);
+  // EXIF orientation 6 swaps raw 4032x3024 to upright 3024x4032 (portrait)
+  assert.equal(res.photos[0].w, 3024);
+  assert.equal(res.photos[0].h, 4032);
 
   // Empty selection -> 400
   await assert.rejects(printPhotos("", member), /at least one photo/i);
