@@ -39,12 +39,14 @@ test("leaderboard computes 2x points, bounty album multiplier, age bonus, and fi
   const albumId = Number(env.DB.raw.prepare("INSERT INTO albums (name, created_by, is_bounty) VALUES ('Xmas Bounty', 'adm', 1)").run().lastInsertRowid);
   env.DB.raw.prepare("INSERT INTO album_photos (album_id, photo_id, added_by) VALUES (?, ?, 'adm')").run(albumId, p2);
 
-  // Ann adds place on p1 (+6) and tags Grandma for the first time (+10 manual people + 100 firstPhoto bounty)
+  // Ann adds place on p1 (+6) and tags Grandma without a pin (0 pts for unpinned name, +100 firstPhoto bounty)
   env.DB.raw.prepare("INSERT INTO edits (entity, entity_id, field, old_value, new_value, device_id, author_name, status, created_at) VALUES ('photo', ?, 'place', 'null', '\"Home\"', 'ann', 'Ann', 'accepted', ?)").run(p1, laterTs);
   env.DB.raw.prepare("INSERT INTO edits (entity, entity_id, field, old_value, new_value, device_id, author_name, status, created_at) VALUES ('photo', ?, 'people', '[]', ?, 'ann', 'Ann', 'accepted', ?)").run(p1, JSON.stringify([person1]), laterTs);
 
-  // Bob adds place on bounty photo p2 (+6 * 2 = +12)
+  // Bob adds place on bounty photo p2 (+6 * 2 = +12) and pins Grandma on bounty photo p2 (+10 * 2 = +20)
   env.DB.raw.prepare("INSERT INTO edits (entity, entity_id, field, old_value, new_value, device_id, author_name, status, created_at) VALUES ('photo', ?, 'place', 'null', '\"Beach\"', 'bob', 'Bob', 'accepted', ?)").run(p2, laterTs);
+  const ptId = Number(env.DB.raw.prepare("INSERT INTO photo_points (photo_id, person_id, x, y, created_by) VALUES (?, ?, 0.5, 0.5, 'bob')").run(p2, person1).lastInsertRowid);
+  env.DB.raw.prepare("INSERT INTO edits (entity, entity_id, field, old_value, new_value, device_id, author_name, status, created_at) VALUES ('point', ?, 'xy', 'null', '{\"x\":0.5,\"y\":0.5}', 'bob', 'Bob', 'accepted', ?)").run(ptId, laterTs);
 
   const res = await (await gamification.leaderboard(env, "week")).json();
   const byName = Object.fromEntries(res.scores.map((r) => [r.name, r]));
@@ -53,8 +55,8 @@ test("leaderboard computes 2x points, bounty album multiplier, age bonus, and fi
   const annAge = Math.floor((refYear - 1964) / 10) * 10;
   const bobAge = Math.floor((refYear - 1984) / 10) * 10;
 
-  assert.equal(byName.Ann.points, annAge + 6 + 10 + 100);
-  assert.equal(byName.Bob.points, bobAge + 12);
+  assert.equal(byName.Ann.points, annAge + 6 + 100);
+  assert.equal(byName.Bob.points, bobAge + 12 + 20);
 });
 
 test("points_muted excludes a device from the leaderboard without blocking edits", async () => {

@@ -215,7 +215,6 @@ async function computeWindowPoints(env, fromSql, toSql, refYear = new Date().get
 
   const [
     detailRows,
-    manualPeopleRows,
     faceManualRows,
     faceConfirmRows,
     pointRows,
@@ -228,6 +227,7 @@ async function computeWindowPoints(env, fromSql, toSql, refYear = new Date().get
   ] = await db.batch([
     // 1. Photo detail edits (caption, date_text, place, city, state, country, geo, tags) — 6 pts (2x in bounty album).
     //    Excludes upload-time EXIF edits within 2 minutes of upload by the uploader.
+    //    Note: unpinned manual 'people' edits earn 0 pts; naming a face box or placing a manual pin earns 10 pts (2x in bounty).
     db.prepare(`WITH ${VERIFIED_NAMES}
       SELECT ${WHO} AS who, ${SHOWN} AS name,
         SUM(CASE WHEN EXISTS (SELECT 1 FROM album_photos ap JOIN albums a ON a.id = ap.album_id WHERE ap.photo_id = e.entity_id AND a.is_bounty = 1)
@@ -241,28 +241,7 @@ async function computeWindowPoints(env, fromSql, toSql, refYear = new Date().get
         AND ${NOT_MUTED}
       GROUP BY ${WHO}`).bind(fromSql, toSql),
 
-    // 2. Manual 'people' edits (typing a person into Who without a face box or pin) — 10 pts per newly added person (2x in bounty album).
-    //    Excludes people added by naming a face or placing a pin on the same photo, and upload-time edits within 2 minutes.
-    db.prepare(`WITH ${VERIFIED_NAMES}
-      SELECT ${WHO} AS who, ${SHOWN_ROW} AS name, e.old_value, e.new_value,
-        CASE WHEN EXISTS (SELECT 1 FROM album_photos ap JOIN albums a ON a.id = ap.album_id WHERE ap.photo_id = e.entity_id AND a.is_bounty = 1)
-          THEN ${POINTS.bountyMultiplier} ELSE 1 END AS mult
-      FROM edits e JOIN devices d ON d.id = e.device_id ${PERSON}
-      WHERE e.entity = 'photo' AND e.field = 'people' AND e.status != 'reverted'
-        AND ${win("e.created_at")}
-        AND NOT EXISTS (SELECT 1 FROM photos p WHERE p.id = e.entity_id AND p.uploaded_by = e.device_id AND e.created_at <= datetime(p.uploaded_at, '+2 minutes'))
-        AND NOT EXISTS (SELECT 1 FROM faces f JOIN edits fe ON fe.entity = 'face' AND fe.entity_id = f.id
-          WHERE f.photo_id = e.entity_id AND fe.device_id = e.device_id AND fe.status != 'reverted'
-            AND (fe.created_at BETWEEN datetime(e.created_at, '-5 seconds') AND datetime(e.created_at, '+5 seconds')
-              OR (fe.created_at BETWEEN datetime(e.created_at, '-1 day') AND e.created_at
-                AND json_extract(fe.new_value, '$.p') IN (SELECT value FROM json_each(e.new_value))
-                AND json_extract(fe.new_value, '$.p') NOT IN (SELECT value FROM json_each(COALESCE(e.old_value, '[]'))))))
-        AND NOT EXISTS (SELECT 1 FROM photo_points pp JOIN edits pe ON pe.entity = 'point' AND pe.entity_id = pp.id
-          WHERE pp.photo_id = e.entity_id AND pe.device_id = e.device_id AND pe.status != 'reverted'
-            AND pe.created_at BETWEEN datetime(e.created_at, '-5 seconds') AND datetime(e.created_at, '+5 seconds'))
-        AND ${NOT_MUTED}`).bind(fromSql, toSql),
-
-    // 3. Manually named faces (NOT confirming a matching auto-suggestion) — 10 pts each (2x in bounty album).
+    // 2. Manually named faces (NOT confirming a matching auto-suggestion) — 10 pts each (2x in bounty album).
     db.prepare(`WITH ${VERIFIED_NAMES}
       SELECT ${WHO} AS who, ${SHOWN} AS name,
         SUM(CASE WHEN EXISTS (SELECT 1 FROM faces f JOIN album_photos ap ON ap.photo_id = f.photo_id JOIN albums a ON a.id = ap.album_id WHERE f.id = e.entity_id AND a.is_bounty = 1)
@@ -391,12 +370,6 @@ async function computeWindowPoints(env, fromSql, toSql, refYear = new Date().get
   };
 
   for (const r of detailRows.results) add(r.who, r.name, Number(r.pts) || 0, "details", Number(r.n) || 0);
-  // Manual people edits: score newly added person IDs (diff new_value - old_value).
-  for (const r of manualPeopleRows.results) {
-    const oldSet = new Set(parseJson(r.old_value, []));
-    const added = parseJson(r.new_value, []).filter((id) => !oldSet.has(id)).length;
-    if (added > 0) add(r.who, r.name, added * POINTS.name * (Number(r.mult) || 1), "details", added);
-  }
   for (const r of faceManualRows.results) add(r.who, r.name, Number(r.pts) || 0, "faces", Number(r.n) || 0);
   for (const r of pointRows.results) add(r.who, r.name, Number(r.pts) || 0, "faces", Number(r.n) || 0);
   for (const r of answerRows.results) add(r.who, r.name, Number(r.pts) || 0, "answers", Number(r.n) || 0);

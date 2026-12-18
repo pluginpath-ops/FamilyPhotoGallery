@@ -65,7 +65,6 @@ onSaved((id, r, changes) => {
     if (changes[k] && changes[k].value) pts += POINTS.detail * mult;
   }
   if (changes.tags?.add?.length) pts += POINTS.detail * mult;
-  if (changes.people?.add?.length) pts += changes.people.add.length * POINTS.name * mult;
   if (pts > 0) awardPoints(pts, mult > 1 ? "2× bounty" : "");
 });
 

@@ -258,9 +258,13 @@ export class Lightbox {
       toast(e.message, { error: true });
       return;
     }
+    const isBounty = !!this.photo?.is_bounty;
     this.stopMarking();
     toast(pt ? `Marked where ${m.person.name} is` : `Took away where ${m.person.name} is`);
-    if (pt) awardPoints(POINTS.name);
+    if (pt) {
+      const mult = isBounty ? POINTS.bountyMultiplier : 1;
+      awardPoints(POINTS.name * mult, mult > 1 ? "2× bounty" : "");
+    }
     if (this.id !== m.photo) return;
     await this.render(m.photo, true);
     this.o.onChanged(m.photo);

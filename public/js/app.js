@@ -389,7 +389,7 @@ function renderChips(params) {
   if (params.get("album")) {
     const a = state.collections.albums.find((x) => x.id === Number(params.get("album")));
     chip(albumName(params.get("album")), "album", undefined, "album");
-    if (a && !state.me.viewer) chips.push(h("button.fchip.add-chip", { type: "button", onclick: async () => { const r = await editAlbumDialog(a); if (r === "deleted") setParams({ album: null }); else if (r) renderChips(route().params); } }, "Edit album"));
+    if (a && !state.me.viewer) chips.push(h("button.tool.edit-album-btn", { type: "button", onclick: async () => { const r = await editAlbumDialog(a); if (r === "deleted") setParams({ album: null }); else if (r) renderChips(route().params); } }, icon("edit"), "Edit album"));
   }
   if (params.get("story")) {
     const sid = Number(params.get("story"));
