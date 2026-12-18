@@ -478,6 +478,4 @@ export const CHANGELOG = [
   },
   { id: 2, date: "2026-12-02", title: "First version", items: ["Browse, search, name faces, add dates, places and captions, and download with all of it written into the file."] },
 ];
-export const LATEST_CHANGE = CHANGELOG[0].id;
-// The newest entry from before the changelog existed: a browser that has never opened it counts later ones as new.
-export const CHANGELOG_START = 5;
+export { LATEST_CHANGE, CHANGELOG_START } from "./lib/changelog-meta.js";

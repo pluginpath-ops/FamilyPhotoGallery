@@ -19,6 +19,8 @@ test("stored lists come back as they went in, and clearing removes them", () => 
   assert.equal(readStored(s), null);
   writeStored(s, { who: "device:abc", site: { title: "T" }, me, lists });
   assert.deepEqual(readStored(s), { who: "device:abc", site: { title: "T" }, me, lists });
+  writeStored(s, { who: "device:abc", site: { title: "T" }, me, lists, listFormat: 1 });
+  assert.deepEqual(readStored(s), { who: "device:abc", site: { title: "T" }, me, lists, listFormat: 1 });
   clearStored(s);
   assert.equal(readStored(s), null);
   assert.equal(s.m.has(STORE_KEY), false);

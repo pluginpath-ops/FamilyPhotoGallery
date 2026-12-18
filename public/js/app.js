@@ -1,9 +1,8 @@
 // App shell: sign-in, routing, the photo grid view, search and filters, live updates.
-import { aboutDialog } from "./about.js";
 import { noteNewest, newSince, caughtUp, hasNewChange, reshuffle } from "./news.js";
-import { api, state, photoCache, forgetPhotoList, nameHint, bootSettled, loadPeople, loadFacets, loadCollections, refreshLists, showStored, bootRequest, forgetLists, remember, matchPeople, personName, albumName, groupName } from "./api.js";
+import { api, state, photoCache, forgetPhotoList, nameHint, bootSettled, bootDone, loadPeople, loadFacets, loadCollections, refreshLists, showStored, bootRequest, forgetLists, remember, matchPeople, personName, albumName, groupName } from "./api.js";
 import { whoIs, shellOf } from "./lib/listcache.js";
-import { CACHE_VERSION, planFor, changesCover, applyChanges, recordToSave } from "./lib/photocache.js";
+import { CACHE_VERSION, validEntry, planFor, changesCover, applyChanges, recordToSave } from "./lib/photocache.js";
 import { setStars, setVote, addToAlbumDialog, moveToAlbumDialog, renderAlbumsPage, editAlbumDialog, groupDialog } from "./collections.js";
 import { BRANCHES, PARAM, branchLabel, ruleFromParams } from "./lib/group.js";
 import { h, clear, $, icon, siteLogo, setFavicons, iconButton, toast, dialog, confirmDialog, chipInput } from "./ui.js";
@@ -12,16 +11,15 @@ import { loadGate } from "./lib/loadgate.js";
 import { parseWhen } from "./lib/dates.js";
 import { Lightbox } from "./lightbox.js";
 import { bulkEdit, rotateMany } from "./editor.js";
-import { fixCrops, redetect, restoreFacesNow } from "./faces.js";
 import { flushAll, sendLeftovers } from "./saving.js";
 import { rowFacts, photoFacts, countsDelta } from "./lib/pending.js";
-import { downloadZip, downloadFiles } from "./download.js";
 import { onUploaded } from "./uploadnotify.js";
-// Pages not needed for the first screen load when first opened (the browser fetches each once; see src/assets.js).
+// Pages and action-only tools not needed for the first screen load when first opened (the browser fetches each once; see src/assets.js).
 const later = {
-  stories: () => import("./stories-page.js"), about: () => import("./bio-page.js"), albumAbout: () => import("./album-about.js"), print: () => import("./print-page.js"),
+  stories: () => import("./stories-page.js"), about: () => import("./bio-page.js"), aboutDialog: () => import("./about.js"), albumAbout: () => import("./album-about.js"), print: () => import("./print-page.js"),
   upload: () => import("./upload.js"), people: () => import("./people-page.js"), family: () => import("./family-page.js"),
   admin: () => import("./admin-page.js"), manage: () => import("./manage-page.js"), more: () => import("./more-page.js"), alerts: () => import("./alerts-page.js"), access: () => import("./access.js"),
+  faces: () => import("./faces.js"), download: () => import("./download.js"),
 };
 import { shareDialog } from "./share.js";
 import { clearShared } from "./lib/sharing.js";
@@ -76,7 +74,7 @@ function renderLogin(message, { back = false } = {}) {
     back ? h("button.link", { type: "button", onclick: () => { dropGrid(); renderShell(); lastPath = null; onRoute(); } }, "← Back to the photos") : null,
     state.site.request_access ? h("div.or-request", h("span", "or"),
       h("button", { type: "button", onclick: async () => (await later.access()).requestAccessScreen(app, state.site, { onApproved: boot, onBack: () => renderLogin("", { back }) }) }, "Request access")) : null,
-    h("button.link.about-link", { type: "button", onclick: aboutDialog }, "How this site works, and your privacy"));
+    h("button.link.about-link", { type: "button", onclick: () => later.aboutDialog().then((m) => m.aboutDialog()) }, "How this site works, and your privacy"));
   clear(app, h("div.login", form));
   pw.focus();
 }
@@ -200,7 +198,7 @@ function renderShell() {
     h("a.brand", { href: "#/" }, siteLogo(state.site), h("span", state.site.title)),
     h("form.search", { role: "search", onsubmit: (e) => e.preventDefault() }, icon("search"), searchInput, suggest),
     navLinks("side"),
-    h("button.icon-btn.about-btn", { type: "button", onclick: aboutDialog, title: "How this site works, and your privacy", "aria-label": "How this site works, and your privacy" }, icon("about")),
+    h("button.icon-btn.about-btn", { type: "button", onclick: () => later.aboutDialog().then((m) => m.aboutDialog()), title: "How this site works, and your privacy", "aria-label": "How this site works, and your privacy" }, icon("about")),
     meBtn);
   view = h("main#view");
   selBar = h("div.selbar", { hidden: true });
@@ -557,9 +555,13 @@ function syncList() {
 async function heldList() {
   const who = whoIs(state.me);
   if (!who) return null;
-  if (state.listFormat === null) await bootSettled; // a page drawn from saved lists: wait to hear what the server expects
+  if (state.listFormat === null) await bootSettled; // older stored copy without listFormat: wait to hear what the server expects
   let entry = photoCache.mem;
   if (!entry) { entry = (await photoCache.db?.read()) || null; if (entry) photoCache.mem = entry; }
+  // Before /api/boot returns, paint a valid cached list immediately; boot() will reconcile against bootRev once it arrives.
+  if (!bootDone && entry && validEntry(entry) && entry.who === who && entry.format === state.listFormat) {
+    return { rows: entry.rows, rev: entry.rev };
+  }
   const bootRev = state.bootRev; state.bootRev = null; // good for the first look only: later the server may have moved on
   const fresh = entry && entry.who === who && Date.now() - (entry.checked || 0) < RECHECK_MS;
   const plan = fresh ? "current" : planFor(entry, { who, format: state.listFormat ?? entry?.format, bootRev });
@@ -646,8 +648,8 @@ async function facesSelected(list) {
   const how = await dialog(`Faces in ${n} photo${n === 1 ? "" : "s"}`,
     h("p.muted", "Looking again only adds faces that were missed (for example in a photo that was sideways). Names, confirmed faces and dismissed faces stay as they are."),
     [{ label: "Cancel", value: false }, { label: "Bring back dismissed faces", value: "restore" }, { label: "Look for faces again", value: "again", primary: true }]);
-  if (how === "again") { if (await redetect(list)) poll(); }
-  if (how === "restore") { if (await restoreFacesNow({ photos: list })) poll(); }
+  if (how === "again") { if (await (await later.faces()).redetect(list)) poll(); }
+  if (how === "restore") { if (await (await later.faces()).restoreFacesNow({ photos: list })) poll(); }
 }
 
 function renderSelBar(selected) {
@@ -706,8 +708,8 @@ function renderSelBar(selected) {
     h("button", { type: "button", disabled: none, onclick: async () => {
       const how = await dialog(`Download ${selected.size} photos`, h("p.muted", "Each file has its date, people, place, caption and tags written into it. metadata.json and metadata.csv are included."),
         [{ label: "Cancel", value: false }, { label: "Separate files", value: "files" }, { label: "ZIP", value: "zip", primary: true }]);
-      if (how === "zip") downloadZip(ids());
-      if (how === "files") downloadFiles(ids());
+      if (how === "zip") (await later.download()).downloadZip(ids());
+      if (how === "files") (await later.download()).downloadFiles(ids());
     } }, icon("download"), h("span", "Download")),
     state.me.viewer ? null : h("button.danger", { type: "button", disabled: none, onclick: async () => {
       const n = selected.size;
@@ -737,16 +739,16 @@ document.addEventListener("visibilitychange", visitPing);
 // No background polling: a tab picks up changes when the page loads, and right after it changes something itself
 // (saving, rotating, deleting, uploading, naming faces...). Changes made elsewhere show on the next page load.
 let pollWaits = 0;
-async function poll() {
+async function poll({ knownRev = null, fromBoot = false } = {}) {
   clearTimeout(pollTimer);
   try {
     if (document.visibilityState === "visible" && state.me) {
       // The gallery's list is still on its way (and will be as new as the server is): changes are applied to it, not to nothing.
-      if (!state.rev && route().path === "/" && pollWaits++ < 20) { pollTimer = setTimeout(poll, 700); return; }
+      if (!state.rev && route().path === "/" && pollWaits++ < 20) { pollTimer = setTimeout(() => poll({ knownRev, fromBoot }), 700); return; }
       pollWaits = 0;
       if (!state.rev && state.bootRev) state.rev = state.bootRev; // another page: nothing to bring up to date yet
-      if (state.me.is_admin) api("/api/admin/access/count", { quiet: true }).then((r) => setWaiting(r.waiting)).catch(() => {});
-      const { rev } = await api("/api/rev");
+      if (state.me.is_admin && !fromBoot) api("/api/admin/access/count", { quiet: true }).then((r) => setWaiting(r.waiting)).catch(() => {});
+      const rev = knownRev ?? (await api("/api/rev")).rev;
       if (rev > state.rev) {
         state.bootRev = null; // the server has moved on since boot
         const since = state.rev;
@@ -944,6 +946,7 @@ async function boot() {
   registerServiceWorker();
   const stored = showStored();
   const shown = stored ? state.me : null;
+  const shownFormat = stored ? state.listFormat : null;
   if (stored) { document.title = state.site.title; startApp(); }
   try {
     await bootRequest();
@@ -967,12 +970,20 @@ async function boot() {
   else if (whoIs(shown) !== whoIs(state.me) || shellOf(shown) !== shellOf(state.me)) window.dispatchEvent(new CustomEvent("me-changed")); // not who the saved copy was for: draw it again
   else listsChanged();
   setWaiting(state.me.admin_waiting); // a page drawn from the saved copy shows last visit's count until now
-  poll();
+  if (shown && shownFormat && state.listFormat && shownFormat !== state.listFormat) {
+    forgetPhotoList();
+    if (route().path === "/") { listKey = null; loadList(route().params); }
+  } else if (state.bootRev && (!state.rev || state.bootRev > state.rev)) {
+    // Reconcile the cached grid against bootRev without a redundant /api/rev or /api/admin/access/count round trip.
+    poll({ knownRev: state.bootRev, fromBoot: true });
+  } else if (!state.bootRev) {
+    poll({ fromBoot: true });
+  }
   visitPing();
   if (!state.me.viewer && !state.me.name) askName();
   sendLeftovers(); // changes a previous visit didn't get to save
   // Face crops of photos rotated since their faces were found are re-cut quietly (browsers that can upload).
-  setTimeout(() => fixCrops(), 5000);
+  setTimeout(() => later.faces().then((m) => m.fixCrops()), 5000);
 }
 
 // Your own uploads aren't news to you.

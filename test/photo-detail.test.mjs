@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { testDb } from "./d1.mjs";
-import { getPhoto, photoCopies } from "../src/photos.js";
+import { getPhoto, getPhotoHistory, photoCopies } from "../src/photos.js";
 import { wantsPicture, MIN_PIC, MIN_THUMB } from "../public/js/lib/avatars.js";
 
 const admin = { id: "d1", is_admin: true, can_upload: true };
@@ -65,4 +65,20 @@ test("avatars load only when in view and big enough, thumbnails later than face 
   assert.ok(!wantsPicture("/img/f/abc.jpg", box(900, 10, 30), view), "off to the right");
   assert.ok(!wantsPicture("/img/f/abc.jpg", box(10, -300, 30), view), "far above");
   assert.ok(wantsPicture("/img/f/abc.jpg", box(-20, 10, 30), view), "just off the edge: ready for a pan");
+});
+
+test("photo edit history is counted on getPhoto and fetched on demand via getPhotoHistory", async () => {
+  const { env, db, add } = site();
+  const id = add(1);
+  db.raw.prepare("INSERT INTO edits (entity, entity_id, field, old_value, new_value, device_id, author_name, status) VALUES ('photo', ?, 'caption', NULL, '\"Hi\"', 'd1', 'Admin', 'accepted')").run(id);
+  const detail = await (await getPhoto(env, admin, id)).json();
+  assert.equal(detail.history, null, "history rows are not sent eagerly on getPhoto");
+  assert.equal(detail.history_count, 1);
+  const hist = await (await getPhotoHistory(env, admin, id)).json();
+  assert.equal(hist.history.length, 1);
+  assert.equal(hist.history[0].field, "caption");
+  const viewerDetail = await (await getPhoto(env, { viewer: true }, id)).json();
+  assert.equal(viewerDetail.history_count, 0);
+  const viewerHist = await (await getPhotoHistory(env, { viewer: true }, id)).json();
+  assert.deepEqual(viewerHist.history, []);
 });
