@@ -18,14 +18,20 @@ export const tapSlop = (pointerType) => (pointerType === "mouse" ? 4 : 8); // px
 export const isTap = (dx, dy, pointerType = "touch") => Math.hypot(dx, dy) <= tapSlop(pointerType);
 
 /**
- * What a touch on the details sheet meant, from how it moved: "open" (a clear upward swipe on the collapsed sheet), "close" (a
- * clear downward one on the open sheet), "tap" (it barely moved: isTap), or null (sideways, or the wrong way for the state).
- * dx, dy in px, dt in ms. A swipe is clear when it went at least 36 px, or 14 px at a flick (0.5 px/ms or faster).
+ * Where a released bottom sheet goes: "open" or "closed". y is its offset now (0 open, `closedY` collapsed), v its speed in
+ * px/ms (down is positive). A flick (0.4 px/ms or more) goes the way it was thrown; otherwise the nearer end wins.
  */
-export function sheetSwipe({ dx, dy, dt, open, type = "touch" }) {
-  if (isTap(dx, dy, type)) return "tap";
-  if (Math.abs(dy) < Math.abs(dx) * 1.2) return null;
-  const clear = Math.abs(dy) >= 36 || (Math.abs(dy) >= 14 && Math.abs(dy) / Math.max(dt, 1) >= 0.5);
-  if (!clear) return null;
-  return dy < 0 ? (open ? null : "open") : (open ? "close" : null);
+export function sheetSnap({ y, closedY, v = 0 }) {
+  if (Math.abs(v) >= 0.4) return v < 0 ? "open" : "closed";
+  return y > closedY / 2 ? "closed" : "open";
+}
+/** A sheet dragged past either end gives way with resistance: the first few px follow the finger, then less and less (never more than `dim` past). */
+export function sheetResist(y, lo, hi, dim = 96) {
+  const soft = (d) => dim * (1 - 1 / (1 + (0.55 * d) / dim));
+  return y < lo ? lo - soft(lo - y) : y > hi ? hi + soft(y - hi) : y;
+}
+/** How long the snap takes, 200 to 280 ms: longer for a longer way and a gentler release, shorter at a flick. */
+export function sheetMs(distance, v = 0) {
+  const base = 200 + Math.min(80, Math.abs(distance) * 0.35);
+  return Math.round(Math.max(200, Math.min(280, Math.abs(v) >= 0.4 ? base - 40 : base)));
 }

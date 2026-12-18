@@ -31,7 +31,9 @@ test("the drawing's pointer handling: a touch lands on its face or card, so losi
 
 test("the handle is a real button, and the open list keeps its scrolling", () => {
   assert.match(js, /h\("button\.sheet-grab", \{ type: "button", "aria-expanded"/);
-  assert.match(js, /if \(open && !e\.target\.closest\("\.sheet-grab, \.person-head, \.sheet-toggle"\)\) return;/);
+  assert.match(js, /if \(!grabbing && isOpen\(\) && !e\.target\.closest\("\.sheet-grab, \.person-head, \.sheet-toggle"\)\) return;/);
   assert.match(css, /\.family-side:not\(\.open\), \.family-side\.open \.sheet-grab[^{]*\{ touch-action: none; \}/);
-  assert.match(css, /prefers-reduced-motion: reduce\) \{ \.family-side \{ transition: none; \} \}/);
+  assert.match(js, /!still\.matches && Math\.abs\(to - from\) > 1 && side\.animate/, "no animation with reduced motion");
+  assert.match(js, /side\.style\.transform = `translateY\(\$\{sheetResist\(/, "follows the finger by transform");
+  assert.ok(!/sheetMs|animate/.test(css), "nothing animates height");
 });

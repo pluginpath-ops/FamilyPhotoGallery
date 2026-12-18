@@ -13,7 +13,7 @@ import { indexCircles, circlesFor, circleTitle } from "./lib/circles.js";
 import { editPerson } from "./people-page.js";
 import { groupDialog } from "./collections.js";
 import { Gesture, MIN_K, MAX_K } from "./lib/gesture.js";
-import { nearestHit, sheetSwipe } from "./lib/hit.js";
+import { nearestHit, sheetSnap, sheetResist, sheetMs } from "./lib/hit.js";
 import { resolveRule, ruleQuery, isEmptyRule, branchLabel, BRANCHES } from "./lib/group.js";
 import { suggestions as findSuggestions, reasons } from "./lib/suggest.js";
 
@@ -79,52 +79,92 @@ export async function renderFamilyPage(view) {
   // The panel about the selected person. On phones (COMPACT) it is a sheet over the drawing that starts collapsed to
   // their face and name ("peek") and opens on a tap; on a desktop it sits beside the drawing, always open.
   const sideBody = h("div.side-body");
-  const toggleSheet = () => openSheet(!side.classList.contains("open"));
-  const sheetBtn = h("button.icon-btn.sheet-toggle", { type: "button", "aria-expanded": "false", "aria-label": "Show details", title: "Show details", onclick: toggleSheet }, icon("up"));
-  // The little line at the top is a real control too: Enter and Space (a button's own), a tap, or a swipe on it or on the bar.
-  const grab = h("button.sheet-grab", { type: "button", "aria-expanded": "false", "aria-label": "Show details", onclick: toggleSheet });
-  const side = h("aside.family-side", grab, sheetBtn, sideBody);
-  const openSheet = (on) => {
+  // On a phone held upright the panel is a bottom sheet: always as tall as its content (up to 65%), moved with `transform` only,
+  // so that the collapsed "peek" is the part of it showing above the stage's bottom edge. 0 is open; closedY() is collapsed.
+  // One path moves it (goTo): a tap on the bar or handle, Enter or Space on the handle, and the end of a drag all call it.
+  const sheetMode = matchMedia("(max-width: 860px) and (min-height: 501px)");
+  const still = matchMedia("(prefers-reduced-motion: reduce)");
+  const isOpen = () => side.classList.contains("open");
+  const peekBottom = () => { // from the sheet's top to the bottom of its head (the person, or what is selected)
+    const top = side.getBoundingClientRect().top;
+    const hs = [...side.querySelectorAll(".person-head, .select-head, .pk-actions")];
+    return hs.length ? Math.max(...hs.map((x) => x.getBoundingClientRect().bottom)) - top + 12 : 72;
+  };
+  const closedY = () => Math.max(0, side.offsetHeight - peekBottom());
+  const restY = () => (isOpen() ? 0 : closedY());
+  const nowY = () => { try { return new DOMMatrix(getComputedStyle(side).transform).m42; } catch { return restY(); } };
+  let anim = null;
+  const park = () => { // at rest, where the open/closed state says (also after the content or the screen changes size)
+    if (anim) return;
+    side.style.transform = sheetMode.matches ? `translateY(${restY()}px)` : "";
+    for (const el of sideBody.children) el.inert = false;
+    if (sheetMode.matches && !isOpen()) [...sideBody.children].slice(1).forEach((el) => { el.inert = true; }); // nothing to tab to in the part that is off screen
+  };
+  const goTo = (on, v = 0) => {
+    const from = nowY();
     side.classList.toggle("open", on);
     for (const b of [sheetBtn, grab]) { b.setAttribute("aria-expanded", String(on)); b.setAttribute("aria-label", on ? "Hide details" : "Show details"); }
     sheetBtn.title = on ? "Hide details" : "Show details";
     if (!on) sideBody.scrollTop = 0;
+    anim?.cancel(); anim = null;
+    if (!sheetMode.matches) { side.style.transform = ""; return; }
+    const to = on ? 0 : closedY();
+    side.style.transform = `translateY(${to}px)`; // the end state is set at once; the animation only draws the way there
+    if (!still.matches && Math.abs(to - from) > 1 && side.animate) {
+      const a = anim = side.animate([{ transform: `translateY(${from}px)` }, { transform: `translateY(${to}px)` }], { duration: sheetMs(to - from, v), easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
+      a.onfinish = a.oncancel = () => { if (anim === a) { anim = null; park(); } };
+    }
+    park();
   };
+  const toggleSheet = () => goTo(!isOpen());
+  const sheetBtn = h("button.icon-btn.sheet-toggle", { type: "button", "aria-expanded": "false", "aria-label": "Show details", title: "Show details", onclick: toggleSheet }, icon("up"));
+  // The little line at the top is a real control too: Enter and Space (a button's own), a tap, or a drag on it or on the bar.
+  const grab = h("button.sheet-grab", { type: "button", "aria-expanded": "false", "aria-label": "Show details", onclick: toggleSheet });
+  const side = h("aside.family-side", grab, sheetBtn, sideBody);
+  const openSheet = (on) => goTo(on);
+  new ResizeObserver(() => park()).observe(side);
+  new MutationObserver(() => park()).observe(sideBody, { childList: true }); // a new person or panel: re-measure, keep the off-screen part out of the tab order
+  sheetMode.addEventListener("change", () => { anim?.cancel(); anim = null; park(); });
   // Tapping the peek (not a link or button in it) opens the sheet.
   side.addEventListener("click", (e) => {
-    if (!compact.matches || side.classList.contains("open") || e.target.closest("a, button, input, select, label")) return;
-    openSheet(true);
+    if (!sheetMode.matches || isOpen() || e.target.closest("a, button, input, select, label")) return;
+    goTo(true);
   });
-  // Swiping: up on the bar opens the sheet, down on its handle or top part closes it (inside the open list, a swipe scrolls it).
-  // The sheet follows the finger a little, then opens or closes past a threshold (lib/hit.js sheetSwipe); a swipe that
-  // starts on the button or link is still a tap if it barely moves, and its click is swallowed if it did move.
-  const still = matchMedia("(prefers-reduced-motion: reduce)");
+  // Dragging: the sheet follows the finger 1:1 with no transition (resisting past either end), and on release goes to the end
+  // that sheetSnap picks from where it is and how fast it was going, starting from where the finger left it. A new touch during
+  // the snap takes hold of it where it is. Up from the bar opens, down from the handle or head closes; inside the open list a
+  // swipe scrolls it. A drag that starts on a button or link and moves isn't a tap on it (its click is swallowed).
   let sw = null, swallow = 0;
   side.addEventListener("pointerdown", (e) => {
-    if (!compact.matches || e.pointerType === "mouse" || (e.button ?? 0) !== 0) return;
-    const open = side.classList.contains("open");
-    if (open && !e.target.closest(".sheet-grab, .person-head, .sheet-toggle")) return; // the open list is for scrolling
-    sw = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, open, type: e.pointerType, on: false };
+    if (!sheetMode.matches || e.pointerType === "mouse" || (e.button ?? 0) !== 0) return;
+    const grabbing = !!anim;
+    if (!grabbing && isOpen() && !e.target.closest(".sheet-grab, .person-head, .sheet-toggle")) return; // the open list is for scrolling
+    const y0 = nowY();
+    if (anim) { anim.cancel(); anim = null; side.style.transform = `translateY(${y0}px)`; }
+    sw = { id: e.pointerId, x: e.clientX, y: e.clientY, y0, on: false, grabbing, pts: [[e.timeStamp, e.clientY]], type: e.pointerType };
   });
   side.addEventListener("pointermove", (e) => {
     if (!sw || e.pointerId !== sw.id) return;
     const dx = e.clientX - sw.x, dy = e.clientY - sw.y;
     if (!sw.on) {
-      if (Math.hypot(dx, dy) <= 8) return;
-      if (Math.abs(dy) < Math.abs(dx) * 1.2) { sw = null; return; }
+      if (!sw.grabbing && Math.hypot(dx, dy) <= 8) return;
+      if (!sw.grabbing && Math.abs(dy) < Math.abs(dx) * 1.2) { sw = null; return; }
       sw.on = true;
       side.setPointerCapture?.(e.pointerId);
     }
-    if (!still.matches) { side.style.transition = "none"; side.style.transform = `translateY(${(sw.open ? Math.max(0, dy) : Math.min(0, dy)) * 0.5}px)`; }
+    sw.pts.push([e.timeStamp, e.clientY]);
+    if (sw.pts.length > 6) sw.pts.shift();
+    side.style.transform = `translateY(${sheetResist(sw.y0 + dy, 0, closedY())}px)`;
   });
   const endSwipe = (e, cancelled) => {
     if (!sw || e.pointerId !== sw.id) return;
     const s = sw; sw = null;
-    side.style.transition = ""; side.style.transform = "";
-    if (!s.on) return;
+    if (!s.on) { if (s.grabbing) { goTo(isOpen()); } return; } // a touch that only caught the moving sheet: let it finish where it was going
     swallow = e.timeStamp + 400;
-    const act = cancelled ? null : sheetSwipe({ dx: e.clientX - s.x, dy: e.clientY - s.y, dt: e.timeStamp - s.t, open: s.open, type: s.type });
-    if (act === "open") openSheet(true); else if (act === "close") openSheet(false);
+    const [t0, y0] = s.pts.find(([t]) => e.timeStamp - t <= 100) || s.pts[0];
+    const v = e.timeStamp > t0 ? (e.clientY - y0) / (e.timeStamp - t0) : 0;
+    const y = nowY();
+    goTo(cancelled ? isOpen() : sheetSnap({ y, closedY: closedY(), v }) === "open", cancelled ? 0 : v);
   };
   side.addEventListener("pointerup", (e) => endSwipe(e, false));
   side.addEventListener("pointercancel", (e) => endSwipe(e, true));
@@ -205,7 +245,7 @@ export async function renderFamilyPage(view) {
     }
     for (const im of todo) { im.setAttribute("href", im.dataset.src); delete im.dataset.src; }
   }
-  const peekHeight = () => (compact.matches && !side.classList.contains("open") ? side.offsetHeight : 0);
+  const peekHeight = () => (sheetMode.matches && !isOpen() ? side.offsetHeight - closedY() : 0); // the part of the sheet showing over the drawing
   function fit(b = box) {
     if (!b) return;
     const r = svg.getBoundingClientRect();
