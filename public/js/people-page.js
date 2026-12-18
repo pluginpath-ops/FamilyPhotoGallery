@@ -9,6 +9,7 @@ import { nameLikeness, possibleDuplicates } from "./lib/names.js";
 import { canFix, canManage, canSeeTree, TRUSTED_ONLY } from "./lib/manage-tabs.js";
 import { reviewGroup, scanAll, onScanProgress, regroupNow, canRegroup, choosePicture, recheckAll } from "./faces.js";
 import { groupsSection, groupDialog } from "./collections.js";
+import { syncFromBoard } from "./provisional.js";
 
 export async function renderPeoplePage(root) {
   const grid = h("div.people-grid", h("p.muted", "Loading…"));
@@ -141,6 +142,7 @@ export async function leaderboardDialog() {
     activeRange = range;
     let data;
     try { data = await api(`/api/leaderboard?range=${range}`); } catch (e) { toast(e.message, { error: true }); return; }
+    syncFromBoard(data, state.me.name);
     const rules = data.rules || {};
     const threshold = data.streak_threshold || 100;
     const mine = (data.scores || []).find((r) => r.name.trim().toLowerCase() === me);

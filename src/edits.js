@@ -143,6 +143,14 @@ function materialize(db, p, states, prov) {
     else delete prov[field];
   }
   cols.provisional_json = JSON.stringify(prov);
+  if (p.vouches_json !== undefined) {
+    const vouches = parseJson(p.vouches_json, {});
+    let cleared = false;
+    for (const field of Object.keys(states)) {
+      if (vouches[field]) { delete vouches[field]; cleared = true; }
+    }
+    if (cleared) cols.vouches_json = JSON.stringify(vouches);
+  }
   const merged = { ...p, ...cols };
   const keys = Object.keys(cols);
   const stmts = [

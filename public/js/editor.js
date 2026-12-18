@@ -13,6 +13,8 @@ import { addToAlbumDialog } from "./collections.js";
 import { requestRows } from "./requests.js";
 import { canFix } from "./lib/manage-tabs.js";
 import { askable, noteAnswersSeen } from "./questions.js";
+import { POINTS } from "./lib/scoring.js";
+import { awardPoints } from "./provisional.js";
 
 const FIELD_LABELS = { file: "picture (a better copy)", caption: "caption", date_text: "date", place: "place", city: "city", state: "state", country: "country", geo: "coordinates", people: "people", tags: "tags", rotation: "rotation", deleted: "deletion" };
 
@@ -53,11 +55,52 @@ onSaved((id, r, changes) => {
   if (!r) return;
   for (const t of changes.tags?.add || []) noteFacet("tags", t);
   if (changes.place?.value) noteFacet("places", changes.place.value);
+  // Optimistic local provisional points popup (+# pts) immediately on save.
+  let pts = 0;
+  for (const k of ["caption", "date_text", "place", "city", "state", "country", "geo"]) {
+    if (changes[k] && changes[k].value) pts += POINTS.detail;
+  }
+  if (changes.tags?.add?.length) pts += POINTS.detail;
+  if (changes.people?.add?.length) pts += changes.people.add.length * POINTS.name;
+  if (pts > 0) awardPoints(pts, "saved");
 });
 
-// The label row is a div with a <label> in it (not the whole field in a <label>), so the Ask button in the row doesn't
+/** Inline "Looks right" / "✓ Verified" pill beside a populated photo detail field. */
+function vouchPill(photo, field) {
+  if (state.me.viewer || !field) return null;
+  const populated = field === "people" ? (photo.people?.length || 0) > 0
+    : field === "tags" ? (photo.tags?.length || 0) > 0
+    : field === "geo" ? photo.lat !== null && photo.lat !== undefined
+    : Boolean(photo[field] && String(photo[field]).trim());
+  if (!populated) return null;
+  const vouched = !!photo.vouches?.[field];
+  const btn = h(`button.vouch-pill${vouched ? ".verified" : ""}`, {
+    type: "button",
+    disabled: vouched,
+    title: vouched ? "Confirmed by another family member" : "Confirm this looks right (+1 pt)",
+    onclick: async (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      btn.disabled = true;
+      try {
+        const res = await api(`/api/photos/${photo.id}/vouch`, { method: "POST", body: { field } });
+        photo.vouches = res.vouches || { ...(photo.vouches || {}), [field]: true };
+        btn.classList.add("verified");
+        btn.textContent = "✓ Verified";
+        btn.title = "Confirmed by another family member";
+        if (res.awarded) awardPoints(res.awarded, "verified");
+      } catch (err) {
+        btn.disabled = false;
+        toast(err.message, { error: true });
+      }
+    },
+  }, vouched ? "✓ Verified" : "Looks right");
+  return btn;
+}
+
+// The label row is a div with a <label> in it (not the whole field in a <label>), so the Ask/Vouch button in the row doesn't
 // become what tapping the label activates. `dot`: the field's "not saved yet" dot, right after the label's text.
-function labelRow(label, dot, forId) { return h("span.lbl-row", forId ? h("label.lbl", { for: forId }, label, dot) : h("span.lbl", label, dot)); }
+function labelRow(label, dot, forId, extra = null) { return h("span.lbl-row", forId ? h("label.lbl", { for: forId }, label, dot) : h("span.lbl", label, dot), extra); }
 
 /** A text field's saved value as its input shows it. */
 export function fieldText(photo, key) {
@@ -71,7 +114,7 @@ const MAX = { caption: 5000, date_text: 120, place: 200, city: 100, state: 100, 
  * A text field. Each keystroke queues the change (saving.js saves it a few seconds after the last one); Enter saves
  * at once, Escape puts back what's saved. `value` is the saved value; a change still waiting is shown instead.
  */
-function textField({ photoId, key, label, value, placeholder, multiline, prov, hint, list, onLocal, valid = () => true }) {
+function textField({ photo, photoId, key, label, value, placeholder, multiline, prov, hint, list, onLocal, valid = () => true }) {
   const waiting = pendingFor(photoId)[key];
   const shown = waiting ? waiting.value ?? "" : value || "";
   const input = multiline
@@ -105,7 +148,7 @@ function textField({ photoId, key, label, value, placeholder, multiline, prov, h
     input.addEventListener("input", fit);
     requestAnimationFrame(fit);
   }
-  return h(`div.field${prov ? ".provisional" : ""}`, labelRow(label, dot, input.id), input, hint || null, prov);
+  return h(`div.field${prov ? ".provisional" : ""}`, labelRow(label, dot, input.id, photo ? vouchPill(photo, key) : null), input, hint || null, prov);
 }
 
 function datePreview(text) {
@@ -217,7 +260,7 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
   const id = photo.id;
   const me = state.me;
   const view = applyPending(photo, pendingFor(id), personName);
-  const tf = (field, opts) => textField({ photoId: id, key: field, prov: provNote(photo, field), onLocal: () => onLocal(false), ...opts });
+  const tf = (field, opts) => textField({ photo, photoId: id, key: field, prov: provNote(photo, field), onLocal: () => onLocal(false), ...opts });
   const dateHint = h("small.hint", datePreview(view.date_text));
 
   const dateField = tf("date_text", { label: "When", value: photo.date_text, placeholder: "Add a date, even a rough one", hint: dateHint });
@@ -237,7 +280,7 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
     return h(`button.chip-pin${pt ? ".set" : ""}`, { type: "button", "data-tip": tip, "aria-label": tip,
       onclick: (e) => { e.stopPropagation(); onHover(null); onMark({ id: v.id, name: v.label }, pt); } }, icon("pin"));
   };
-  const peopleField = h(`div.field${photo.provisional.people ? ".provisional" : ""}`, labelRow("Who", peopleDot),
+  const peopleField = h(`div.field${photo.provisional.people ? ".provisional" : ""}`, labelRow("Who", peopleDot, null, vouchPill(photo, "people")),
     chipInput({
       values: view.people.map((p) => ({ id: p.id, label: p.name })),
       placeholder: view.people.length ? "Add someone" : "Who's in this photo?",
@@ -299,7 +342,7 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
     h("datalist", { id: placeList }, state.facets.places.map((p) => h("option", { value: p.v }))),
     details);
 
-  const tagsField = h(`div.field${photo.provisional.tags ? ".provisional" : ""}`, labelRow("Tags", saveDot(id, "tags")),
+  const tagsField = h(`div.field${photo.provisional.tags ? ".provisional" : ""}`, labelRow("Tags", saveDot(id, "tags"), null, vouchPill(photo, "tags")),
     chipInput({
       values: view.tags.map((t) => ({ id: t, label: t })),
       placeholder: "Add a tag (wedding, christmas, beach…)",

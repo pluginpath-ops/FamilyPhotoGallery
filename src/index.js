@@ -105,6 +105,7 @@ const routes = [
   ["GET", /^\/api\/people\/names$/, ({ env, device }) => people.peopleNames(env, device)],
   ["GET", /^\/api\/people\/(\d+)\/faces$/, ({ env }, id) => people.personFaces(env, Number(id))],
   ["GET", /^\/api\/leaderboard$/, ({ env, url }) => gamification.leaderboard(env, url.searchParams.get("range"))],
+  ["POST", /^\/api\/photos\/(\d+)\/vouch$/, ({ request, env, device }, id) => gamification.vouchField(request, env, device, Number(id))],
   ["GET", /^\/api\/collections$/, ({ request, env, device }) => coll.collections(request, env, device), VIEW],
   ["POST", /^\/api\/star$/, ({ request, env, device }) => coll.vote(request, env, device, "star")],
   ["POST", /^\/api\/down$/, ({ request, env, device }) => coll.vote(request, env, device, "down")],

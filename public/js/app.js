@@ -1,5 +1,6 @@
 // App shell: sign-in, routing, the photo grid view, search and filters, live updates.
 import { aboutDialog } from "./about.js";
+import { getScore, syncFromBoard, onScoreChange } from "./provisional.js";
 import { noteNewest, newSince, caughtUp, hasNewChange, reshuffle } from "./news.js";
 import { api, state, photoCache, forgetPhotoList, nameHint, bootSettled, loadPeople, loadFacets, loadCollections, refreshLists, showStored, bootRequest, forgetLists, remember, matchPeople, personName, albumName, groupName } from "./api.js";
 import { whoIs, shellOf } from "./lib/listcache.js";
@@ -194,7 +195,15 @@ function renderShell() {
 
   const meBtn = state.me.viewer
     ? h("button.signin", { type: "button", onclick: () => renderLogin("", { back: true }), title: "Sign in with the family password to add names, dates and places" }, "Sign in")
-    : h("button.me", { type: "button", onclick: meMenu, title: "You" }, (state.me.name || "?")[0].toUpperCase());
+    : h("button.me", { type: "button", "data-me-btn": "", onclick: meMenu, title: "You" }, (state.me.name || "?")[0].toUpperCase());
+  if (!state.me.viewer) {
+    const syncDot = () => {
+      const s = getScore();
+      meBtn.classList.toggle("has-pts-dot", !s.muted && s.week < s.threshold);
+    };
+    syncDot();
+    onScoreChange(syncDot);
+  }
   const header = h("header.top",
     h("a.brand", { href: "#/" }, siteLogo(state.site), h("span", state.site.title)),
     h("form.search", { role: "search", onsubmit: (e) => e.preventDefault() }, icon("search"), searchInput, suggest),
@@ -207,12 +216,35 @@ function renderShell() {
 }
 
 async function meMenu() {
+  const card = h("div.me-pts-card");
+  const drawCard = () => {
+    const s = getScore();
+    if (s.muted) { card.hidden = true; return; }
+    card.hidden = false;
+    const pct = Math.min(100, Math.round((100 * s.week) / Math.max(1, s.threshold)));
+    const rem = Math.max(0, s.threshold - s.week);
+    clear(card,
+      h("div.me-pts-row",
+        h("strong", `This week: ${s.week.toLocaleString()} pts`),
+        s.streakLen >= 1 ? h("span.streak-badge", `🔥 ${s.streakLen} wk streak`) : null),
+      h("div.me-pts-bar", h("span", { style: { width: `${pct}%` } })),
+      h("div.me-pts-foot",
+        h("small.muted", rem > 0 ? `${rem} to keep streak · All time: ${s.all.toLocaleString()}` : `Streak secured!${s.streakBonus ? ` (+${s.streakBonus} bonus)` : ""} · All time: ${s.all.toLocaleString()}`),
+        h("button.link", { type: "button", onclick: () => { document.querySelector("dialog.dlg[open]")?.close("board"); } }, "Leaderboard")));
+  };
+  drawCard();
+  // Quietly refresh from server so the card reconciles pending provisional points.
+  api("/api/leaderboard?range=week", { quiet: true }).then((d) => { syncFromBoard(d, state.me.name); drawCard(); }).catch(() => {});
+  api("/api/leaderboard?range=all", { quiet: true }).then((d) => { syncFromBoard(d, state.me.name); drawCard(); }).catch(() => {});
+
   const r = await dialog(state.me.name || "You", h("div",
+    card,
     h("p.muted", `This browser: ${state.me.is_admin ? "admin" : state.me.status}${state.me.can_upload ? ", can upload" : ""}${state.me.warmup ? " (warm-up mode is on, so everyone signed in can upload, find faces and merge people)" : ""}.`)),
     [{ label: "Share a view-only link…", value: "share", row: 0, center: true, icon: "link" },
       { label: "Change name", value: "name", row: 1, center: true }, { label: "My devices…", value: "devices", row: 1, center: true },
       { label: "Alerts…", value: "alerts", row: 1, center: true },
       { label: "Sign out", value: "out", row: 2, start: true, danger: true }, { label: "Close", value: false, primary: true, row: 2 }]);
+  if (r === "board") later.people().then((m) => m.leaderboardDialog());
   if (r === "name") askName(true);
   if (r === "devices") location.hash = "#/devices";
   if (r === "alerts") location.hash = "#/alerts";

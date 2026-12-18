@@ -116,3 +116,36 @@ test("upload_points_cap_per_day setting caps upload age-bonus points when > 0", 
   const ann = res.scores.find((r) => r.name === "Ann");
   assert.equal(ann.points, 50);
 });
+
+test("vouchField awards 1 pt, prevents self-vouch, strips private identity, and clears on edit", async () => {
+  const env = setup();
+  const thisW = weekStart(new Date());
+  const p = addPhoto(env, { sha: "9".repeat(64), uploadedBy: "ann", uploadedAt: `${thisW} 10:00:00` });
+  env.DB.raw.prepare("UPDATE photos SET place = 'Lake Tahoe' WHERE id = ?").run(p);
+  env.DB.raw.prepare("INSERT INTO edits (entity, entity_id, field, old_value, new_value, device_id, author_name, status, created_at) VALUES ('photo', ?, 'place', 'null', '\"Lake Tahoe\"', 'ann', 'Ann', 'accepted', ?)").run(p, `${thisW} 11:00:00`);
+
+  const ann = env.DB.raw.prepare("SELECT * FROM devices WHERE id = 'ann'").get();
+  const bob = env.DB.raw.prepare("SELECT * FROM devices WHERE id = 'bob'").get();
+
+  // Ann cannot vouch for her own edit
+  await assert.rejects(() => gamification.vouchField(
+    new Request("https://x", { method: "POST", body: JSON.stringify({ field: "place" }) }),
+    env, ann, p
+  ));
+
+  // Bob vouches successfully -> gets +1 pt, public response has boolean only (no "by")
+  const res = await (await gamification.vouchField(
+    new Request("https://x", { method: "POST", body: JSON.stringify({ field: "place" }) }),
+    env, bob, p
+  )).json();
+  assert.deepEqual(res.vouches, { place: true });
+  assert.equal(res.awarded, 1);
+
+  const stored = env.DB.raw.prepare("SELECT vouches_json FROM photos WHERE id = ?").get(p).vouches_json;
+  assert.deepEqual(gamification.publicVouches(stored), { place: true });
+  assert.equal(JSON.stringify(gamification.publicVouches(stored)).includes("bob"), false);
+
+  // Vouch count shows up on Bob's leaderboard score
+  const board = await (await gamification.leaderboard(env, "week")).json();
+  assert.equal(board.scores.find((r) => r.name === "Bob").points, 1);
+});

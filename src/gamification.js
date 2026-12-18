@@ -1,6 +1,6 @@
 // Gamification: unified points leaderboard (week + all-time), escalating weekly streaks,
 // lagging 1-week closeout freeze, bounty album 2x multiplier, age bonus, and photo-less person bounty.
-import { rawJson, cachedJson, forgetCachedJson } from "./util.js";
+import { HttpError, body, json, rawJson, cachedJson, forgetCachedJson, parseJson } from "./util.js";
 import { VERIFIED_NAMES } from "./sync.js";
 import {
   POINTS,
@@ -22,6 +22,76 @@ const PERSON = `LEFT JOIN device_sync_members m ON m.device_id = d.id LEFT JOIN 
 const NOT_MUTED = `COALESCE(d.points_muted, 0) = 0 AND (${EFF} IS NOT NULL OR trim(COALESCE(d.name, '')) != '')`;
 
 const BOARD_CACHE_MS = 30_000; // 30s so tagging sprees show up promptly without hammering D1
+
+/** Public view of photos.vouches_json: boolean map only (never exposes who vouched). */
+export function publicVouches(vouchesJson) {
+  const raw = parseJson(vouchesJson, {});
+  const out = {};
+  for (const [k, v] of Object.entries(raw || {})) {
+    if (v) out[k] = true;
+  }
+  return out;
+}
+
+const VOUCH_FIELDS = new Set(["date_text", "place", "city", "state", "country", "geo", "caption", "people", "tags"]);
+
+/**
+ * POST /api/photos/:id/vouch { field } — vouch "Looks right ✓" for a populated photo field.
+ * Stores the voucher privately in photos.vouches_json (cleared on edit) and logs vouch_events for 1 pt/confirm (50/day cap).
+ * Returns { ok, vouches, awarded } (never exposes who vouched).
+ */
+export async function vouchField(request, env, device, photoId) {
+  if (device.viewer) throw new HttpError(403, "Sign in with the family password to vouch");
+  const { field } = await body(request);
+  if (!VOUCH_FIELDS.has(field)) throw new HttpError(400, "Invalid field");
+
+  const db = env.DB;
+  const photo = await db.prepare("SELECT * FROM photos WHERE id = ? AND deleted_at IS NULL").bind(photoId).first();
+  if (!photo) throw new HttpError(404, "No such photo");
+
+  // Ensure the field is actually populated.
+  const populated = field === "people" ? parseJson(photo.people_json, []).length > 0
+    : field === "tags" ? parseJson(photo.tags_json, []).length > 0
+    : field === "geo" ? photo.lat !== null && photo.lng !== null
+    : Boolean(photo[field] && String(photo[field]).trim());
+  if (!populated) throw new HttpError(400, "Nothing to vouch for yet");
+
+  const vouches = parseJson(photo.vouches_json, {});
+  if (vouches[field]) {
+    return json({ ok: true, vouches: publicVouches(photo.vouches_json), awarded: 0, already: true });
+  }
+
+  // Prevent vouching for your own edit (by device id or same name).
+  const lastEdit = await db.prepare(
+    `SELECT e.device_id, d.name FROM edits e LEFT JOIN devices d ON d.id = e.device_id
+     WHERE e.entity = 'photo' AND e.entity_id = ? AND e.field = ? AND e.status != 'reverted'
+     ORDER BY e.id DESC LIMIT 1`
+  ).bind(photoId, field).first();
+  if (lastEdit) {
+    const sameDevice = lastEdit.device_id === device.id;
+    const myName = (device.name || "").trim().toLowerCase();
+    const authorName = (lastEdit.name || "").trim().toLowerCase();
+    if (sameDevice || (myName && myName === authorName)) {
+      throw new HttpError(400, "You can't vouch for your own edit");
+    }
+  }
+
+  // Enforce 50/day cap for vouch points.
+  const todayCount = (await db.prepare(
+    "SELECT COUNT(*) AS n FROM vouch_events WHERE device_id = ? AND substr(created_at, 1, 10) = substr(datetime('now'), 1, 10)"
+  ).bind(device.id).first())?.n || 0;
+  const who = device.name?.trim() ? `n:${device.name.trim().toLowerCase()}` : `d:${device.id}`;
+  vouches[field] = { by: who, at: new Date().toISOString() };
+
+  await db.batch([
+    db.prepare("UPDATE photos SET vouches_json = ?, updated_at = datetime('now') WHERE id = ?").bind(JSON.stringify(vouches), photoId),
+    db.prepare("INSERT INTO vouch_events (photo_id, field, device_id) VALUES (?, ?, ?)").bind(photoId, field, device.id),
+    ...forgetGamificationCache(db),
+  ]);
+
+  const awarded = !device.points_muted && todayCount < POINTS.confirmCapPerDay ? POINTS.confirm : 0;
+  return json({ ok: true, vouches: publicVouches(JSON.stringify(vouches)), awarded });
+}
 
 /** Drop both cached leaderboard payloads when scores, albums, or muting change. */
 export const forgetGamificationCache = (db) => [

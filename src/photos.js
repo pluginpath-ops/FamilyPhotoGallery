@@ -10,6 +10,7 @@ import { toUpright, pointToUpright } from "../public/js/lib/faces.js";
 import { photoPoints, photoPointsStatement } from "./points.js";
 import { cleanFingerprint, cleanMatches, pairStatements, lookalikesStatement } from "./dupes.js";
 import { whoKey } from "./collections.js";
+import { publicVouches } from "./gamification.js";
 import { storyVisibility } from "./stories.js";
 import { trustLevel } from "./privacy.js";
 import { fileVisibility, rawViewersOn } from "./files.js";
@@ -331,6 +332,7 @@ function coreFields(p, people) {
     caption: p.caption, date_text: p.date_text, date_from: p.date_from, date_to: p.date_to, date_precision: p.date_precision, date_iso: p.date_iso,
     place: p.place, city: p.city, state: p.state, country: p.country, lat: p.lat, lng: p.lng,
     people, tags: parseJson(p.tags_json, []), provisional: parseJson(p.provisional_json, {}),
+    vouches: publicVouches(p.vouches_json),
     deleted_at: p.deleted_at, delete_flagged_by: p.delete_flagged_by, uploaded_at: p.uploaded_at, batch_id: p.batch_id, faces_scanned: p.faces_scanned, faces_scan_o: p.faces_scan_o,
     stars: p.stars || 0, downs: p.downs || 0, replaced_at: p.replaced_at,
   };
