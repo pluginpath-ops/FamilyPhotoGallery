@@ -80,28 +80,42 @@ function photoFigure(p, { quality, details, wide = false, hero = false, images }
       : null);
 }
 
-/** Render photos into a 2-column .print-grid, either in exact order or Best fit orientation-paired rows. */
+/** Render photos into block-level rows (.print-row) so Firefox, Chrome and Safari never slice a photo or caption across a page break. */
 function renderPhotoGrid(photos, { order, isKeepsake = false, quality, details, images }) {
+  let rows;
   if (order === "best_fit") {
-    const rows = bestFitRows(photos);
-    const items = [];
-    for (const row of rows) {
-      if (row.kind === "wide") {
-        items.push(photoFigure(row.photos[0], { quality, details, wide: true, images }));
-      } else if (row.kind === "single") {
-        items.push(photoFigure(row.photos[0], { quality, details, wide: isKeepsake, images }));
+    rows = bestFitRows(photos);
+  } else {
+    rows = [];
+    let pending = [];
+    const flush = () => {
+      if (!pending.length) return;
+      rows.push({ kind: pending.length === 2 ? "pair" : "single", photos: pending });
+      pending = [];
+    };
+    for (const p of photos) {
+      if (isKeepsake && photoOrientation(p) === "wide") {
+        flush();
+        rows.push({ kind: "wide", photos: [p] });
       } else {
-        for (const p of row.photos) items.push(photoFigure(p, { quality, details, images }));
+        pending.push(p);
+        if (pending.length === 2) flush();
       }
     }
-    return h("div.print-grid", items);
+    flush();
   }
-  return h("div.print-grid", photos.map((p, i) => photoFigure(p, {
-    quality,
-    details,
-    wide: isKeepsake && (photoOrientation(p) === "wide" || (photos.length === 1 && i === 0)),
-    images,
-  })));
+
+  return h("div.print-grid", rows.map((row) => {
+    if (row.kind === "wide" || (row.kind === "single" && isKeepsake)) {
+      return h("div.print-row.print-row-wide", photoFigure(row.photos[0], { quality, details, wide: true, images }));
+    }
+    if (row.kind === "single") {
+      return h("div.print-row",
+        photoFigure(row.photos[0], { quality, details, images }),
+        h("div.print-fig-spacer", { "aria-hidden": "true" }));
+    }
+    return h("div.print-row", row.photos.map((p) => photoFigure(p, { quality, details, images })));
+  }));
 }
 
 /** Render photos into Large (2 / page) plates; under Best fit, paired portraits sit side by side cleanly. */

@@ -1797,9 +1797,15 @@ body.has-selbar .album-about { display: none; }
   letter-spacing: 0.06em; text-transform: uppercase; color: var(--paper-muted);
   break-after: avoid; page-break-after: avoid;
 }
-.print-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s4) var(--s4); align-items: start; }
-.print-plates { display: grid; grid-template-columns: 1fr; gap: var(--s5); }
-.print-portrait-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s4); align-items: start; break-inside: avoid; page-break-inside: avoid; }
+.print-grid { display: block; }
+.print-row { display: flex; gap: var(--s4); align-items: flex-start; margin-bottom: var(--s4); break-inside: avoid; page-break-inside: avoid; }
+.print-row:last-child { margin-bottom: 0; }
+.print-row > .print-fig, .print-row > .print-fig-spacer { flex: 1 1 0; min-width: 0; }
+.print-plates { display: block; }
+.print-plates > .print-fig, .print-plates > .print-portrait-pair { margin-bottom: var(--s5); break-inside: avoid; page-break-inside: avoid; }
+.print-plates > :last-child { margin-bottom: 0; }
+.print-portrait-pair { display: flex; gap: var(--s4); align-items: flex-start; }
+.print-portrait-pair > .print-fig { flex: 1 1 0; min-width: 0; }
 
 .print-bio-head { display: flex; align-items: flex-start; gap: var(--s4); margin-bottom: var(--s4); }
 .print-bio-portrait { flex: none; width: 5.5rem; height: 5.5rem; border-radius: var(--r-sm); overflow: hidden; background: var(--paper-frame); border: 1px solid var(--paper-line); }
@@ -1842,7 +1848,8 @@ body.has-selbar .album-about { display: none; }
 @media (max-width: 600px) {
   .print-page { padding: var(--s3) 0.625rem var(--s5); }
   .print-sheet { padding: var(--s4); }
-  .print-grid { grid-template-columns: 1fr; }
+  .print-row, .print-portrait-pair { flex-direction: column; }
+  .print-fig-spacer { display: none; }
 }
 
 @page { margin: 0.4in; }
@@ -1852,8 +1859,9 @@ body.has-selbar .album-about { display: none; }
   .print-page { max-width: none; width: 100%; padding: 0; margin: 0; }
   .print-stage { display: block; width: 100%; }
   .print-sheet {
-    max-width: none; width: 100%; padding: 0.25in 0.3in;
+    max-width: none; width: 100%; padding: 0.3in 0.35in;
     border: 0; border-radius: 0; box-shadow: none;
+    box-decoration-break: clone; -webkit-box-decoration-break: clone;
     font-size: 0.9375rem; line-height: 1.58;
   }
   .print-fig { width: 100%; }
@@ -1861,6 +1869,7 @@ body.has-selbar .album-about { display: none; }
     width: 100%; background: var(--paper-frame); border: 1px solid var(--paper-line);
     print-color-adjust: exact; -webkit-print-color-adjust: exact;
   }
-  .print-grid, .print-portrait-pair { display: grid; width: 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s4); align-items: start; }
+  .print-row, .print-portrait-pair { display: flex; flex-direction: row; width: 100%; gap: var(--s4); align-items: flex-start; break-inside: avoid; page-break-inside: avoid; }
+  .print-fig-spacer { display: block; }
   .print-prose a { text-decoration: none; }
 }
