@@ -38,7 +38,8 @@ export function photoFilename(p, suffix = "") {
 
 export function csvCell(v) {
   if (v === null || v === undefined) return "";
-  const s = Array.isArray(v) ? v.join("; ") : String(v);
+  let s = Array.isArray(v) ? v.join("; ") : String(v);
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 

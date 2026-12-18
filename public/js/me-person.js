@@ -29,7 +29,7 @@ export function meCard() {
       : post("/api/alerts/me/request", { person_id: Number(who.value) }, "Asked. An admin will answer.")) }, r.can_choose ? "This is me" : "Ask an admin to confirm");
     who.addEventListener("change", () => { go.disabled = !who.value; });
     clear(card, h("h2", "Who you are"), why,
-      r.can_choose ? null : h("p.muted", "Without a confirmed email, an admin confirms it for you before it counts."),
+      r.can_choose ? null : h("p.muted", "An admin confirms who you are before it counts (trusted browsers with a confirmed email can choose directly)."),
       h("div.sync-row", who, go));
   };
   draw();

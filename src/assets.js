@@ -65,6 +65,23 @@ export function currentVersion(env, origin) {
 }
 export const resetVersionForTests = () => { current = null; };
 
+const cspCache = new Map();
+/** Content-Security-Policy for the app shell, allowing only this origin and the exact inline theme script by SHA-256. */
+async function shellCsp(html) {
+  const m = /<script>([\s\S]*?)<\/script>/.exec(html);
+  const inline = m ? m[1] : "";
+  if (!cspCache.has(inline)) {
+    if (cspCache.size > 10) cspCache.clear();
+    let hash = "";
+    if (inline) {
+      const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(inline)));
+      hash = ` 'sha256-${btoa(String.fromCharCode(...digest))}'`;
+    }
+    cspCache.set(inline, `default-src 'self'; script-src 'self'${hash} 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' blob: data:; worker-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`);
+  }
+  return cspCache.get(inline);
+}
+
 /**
  * The app shell, with the versioned entry script and modulepreload hints. `colors` ({ head, tag }, from src/webapp.js):
  * the site's own colours, a <style> put at the end of <head> (after app.css, so it wins) and a tag that goes into the
@@ -80,6 +97,7 @@ export async function serveShell(request, env, url, colors = {}) {
   const headers = new Headers(res.headers);
   for (const h of ["etag", "content-length", "content-encoding"]) headers.delete(h);
   const html = await res.text();
+  headers.set("content-security-policy", await shellCsp(html));
   try {
     if (!html.includes(SCRIPT_TAG)) throw new Error("no entry script");
     const { version, preload } = await currentVersion(env, url.origin);
@@ -92,7 +110,7 @@ export async function serveShell(request, env, url, colors = {}) {
     if (request.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers });
     return new Response(body, { status: 200, headers });
   } catch { // the plain shell: works as before, in the site's colours
-    return head ? new Response(withColors(html), { status: res.status, headers }) : new Response(html, { status: res.status, headers: res.headers });
+    return new Response(head ? withColors(html) : html, { status: res.status, headers });
   }
 }
 

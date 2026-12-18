@@ -4,8 +4,8 @@
 // Limits, as for access requests: one pending request per sync group (a new one replaces it), 3 asks a day per browser, at most
 // LINK_MAX_WAITING waiting at once. Nothing here holds an address or free text.
 import { HttpError, json, body } from "./util.js";
-import { requireMember, requireAdmin } from "./auth.js";
-import { ensureGroup } from "./sync.js";
+import { requireMember, requireAdmin, isTrusted } from "./auth.js";
+import { ensureGroup, membership } from "./sync.js";
 
 export const LINK_MAX_WAITING = 50;
 export const LINK_PER_DAY = 3;
@@ -84,5 +84,32 @@ export async function myPerson(env, device) {
   requireMember(device);
   const syncId = await ensureGroup(env, device.id);
   const row = await env.DB.prepare("SELECT p.id, p.name FROM alert_prefs a JOIN people p ON p.id = a.me_person_id AND p.hidden = 0 WHERE a.sync_id = ?").bind(syncId).first();
-  return json({ me: row ? { id: row.id, name: row.name } : null, request: await pendingLink(env, syncId), can_choose: await hasEmail(env, syncId) });
+  return json({ me: row ? { id: row.id, name: row.name } : null, request: await pendingLink(env, syncId), can_choose: isTrusted(device) && (await hasEmail(env, syncId)) });
+}
+
+/**
+ * Admin helper: proactively link a browser (its sync group) to a person in the family list, or clear the link when
+ * `personId` is null. Kept in alertme.js so alert_prefs stays inside the alerts code.
+ */
+export async function linkDevicePerson(env, deviceId, personId) {
+  if (personId === null || personId === "") {
+    const m = await membership(env, deviceId);
+    if (!m) return;
+    await env.DB.prepare("UPDATE alert_prefs SET me_person_id = NULL, a_me_tagged = 0, a_about_me = 0, updated_at = datetime('now') WHERE sync_id = ?").bind(m.sync_id).run();
+    return;
+  }
+  const pid = Number(personId);
+  if (!Number.isInteger(pid) || !(await env.DB.prepare("SELECT 1 AS x FROM people WHERE id = ? AND hidden = 0").bind(pid).first())) throw new HttpError(400, "That person isn't in the family list.");
+  const syncId = await ensureGroup(env, deviceId);
+  await env.DB.batch([
+    env.DB.prepare("INSERT OR IGNORE INTO alert_prefs (sync_id) VALUES (?)").bind(syncId),
+    env.DB.prepare("UPDATE alert_prefs SET me_person_id = ?, updated_at = datetime('now') WHERE sync_id = ?").bind(pid, syncId),
+    env.DB.prepare("DELETE FROM alert_me_requests WHERE sync_id = ?").bind(syncId),
+  ]);
+}
+
+/** Admin helper: Map(sync_id -> { id, name }) for sync groups linked to a person, for Admin → Devices. */
+export async function linkedPeopleBySync(env) {
+  const { results } = await env.DB.prepare("SELECT a.sync_id, p.id, p.name FROM alert_prefs a JOIN people p ON p.id = a.me_person_id AND p.hidden = 0 WHERE a.me_person_id IS NOT NULL").all();
+  return new Map(results.map((r) => [r.sync_id, { id: r.id, name: r.name }]));
 }

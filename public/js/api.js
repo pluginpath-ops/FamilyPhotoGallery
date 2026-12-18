@@ -78,7 +78,11 @@ export function forgetLists() {
   state.rev = 0; state.bootRev = null;
   forgetPhotoList();
   const s = storage();
-  if (s) clearStored(s);
+  if (s) {
+    clearStored(s);
+    try { s.removeItem("alerts-test-address"); s.removeItem("photo-edits-unsent"); } catch {}
+  }
+  try { window.sessionStorage?.removeItem("fpg-family-pick"); } catch {}
 }
 /** Put the saved copy (if there is a whole one) into the page's state, so it can be drawn before the server answers. */
 export function showStored() {
@@ -139,8 +143,9 @@ async function loadList(name, path) {
   const r = await api(path, { tagged: true, tag: have?.tag });
   if (r.notModified) { if (name === "people") await mergeNames(); return false; }
   state[name] = r.data;
-  if (name === "people") await mergeNames();
+  // Save the server's list BEFORE mergeNames attaches trusted-only birth/other names, so those are never persisted to localStorage.
   if (held.who && r.tag) { held.lists[name] = { tag: r.tag, data: structuredClone(r.data) }; remember(); }
+  if (name === "people") await mergeNames();
   return true;
 }
 export const albumName = (id) => state.collections.albums.find((a) => a.id === Number(id))?.name || "Album";

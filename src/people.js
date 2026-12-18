@@ -73,7 +73,7 @@ export async function peopleNames(env, device) {
 }
 
 /** POST /api/people/:id { name?, birth_name?, other_names?, aliases? } */
-export async function editPerson(request, env, device, id) {
+export async function editPerson(request, env, device, id, ctx = null) {
   const b = await body(request);
   if (b.name !== undefined) await applyPersonEdit(env, device, id, "name", b.name);
   if (b.aliases !== undefined) await applyPersonEdit(env, device, id, "aliases", b.aliases);
@@ -87,7 +87,7 @@ export async function editPerson(request, env, device, id) {
     if (b.other_names !== undefined) await applyPersonEdit(env, device, id, "other_names", trusted ? b.other_names : [...cleanOthers(p.other_names), ...cleanOthers(b.other_names)]);
   }
   if (b.cover !== undefined) await applyPersonEdit(env, device, id, "cover", b.cover);
-  await editPersonFamily(env, device, id, b);
+  await editPersonFamily(env, device, id, b, { ctx, request });
   return json({ ok: true });
 }
 

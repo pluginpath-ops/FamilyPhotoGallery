@@ -1,8 +1,9 @@
 // What a person chooses to hear about (alert_prefs, per sync group) and "Send me a test". Everything is off until switched on, and
 // nothing can be switched on without a confirmed address. Turning a switch on never brings a backlog: it starts from now.
 import { HttpError, json, body } from "./util.js";
-import { requireMember } from "./auth.js";
+import { requireMember, requireTrusted } from "./auth.js";
 import { membership, ensureGroup } from "./sync.js";
+import { signal } from "./urgent.js";
 import { mailConfig, sendMail, MAIL_UNAVAILABLE } from "./mail.js";
 import { myTestMessage } from "./messages.js";
 import { linkTokens, SWITCHES } from "./alertunsub.js";
@@ -101,13 +102,17 @@ export async function putPrefs(request, env, device) {
   return json({ ok: true, prefs: await readPrefs(env, syncId) });
 }
 
-/** POST /api/alerts/me { person_id } — "this is me": one person from the family list, or null to clear (which also turns off the two switches that need it). */
-export async function putMe(request, env, device) {
+/** POST /api/alerts/me { person_id } — "this is me": one person from the family list (trusted browsers with a confirmed address only), or null to clear. */
+export async function putMe(request, env, device, ctx = null) {
   requireMember(device);
   const { person_id } = await body(request);
   const syncId = await ensureGroup(env, device.id);
-  // With a confirmed address you choose for yourself; without one you ask an admin (src/alertme.js). Clearing is always allowed.
-  if (person_id !== null && !(await env.DB.prepare("SELECT 1 AS x FROM alert_email WHERE sync_id = ?").bind(syncId).first())) throw new HttpError(409, "Without a confirmed email, ask an admin to link you to a person instead.");
+  // Claiming a person is for trusted browsers with a confirmed address (untrusted browsers ask an admin instead). Clearing is always allowed.
+  if (person_id !== null) {
+    requireTrusted(device);
+    if (!(await env.DB.prepare("SELECT 1 AS x FROM alert_email WHERE sync_id = ?").bind(syncId).first())) throw new HttpError(409, "Without a confirmed email, ask an admin to link you to a person instead.");
+  }
+  const prev = await env.DB.prepare("SELECT me_person_id FROM alert_prefs WHERE sync_id = ?").bind(syncId).first();
   await env.DB.prepare("INSERT OR IGNORE INTO alert_prefs (sync_id) VALUES (?)").bind(syncId).run();
   if (person_id === null) {
     await env.DB.prepare("UPDATE alert_prefs SET me_person_id = NULL, a_me_tagged = 0, a_about_me = 0, updated_at = datetime('now') WHERE sync_id = ?").bind(syncId).run();
@@ -117,6 +122,7 @@ export async function putMe(request, env, device) {
       env.DB.prepare("UPDATE alert_prefs SET me_person_id = ?, updated_at = datetime('now') WHERE sync_id = ?").bind(person_id, syncId),
       env.DB.prepare("DELETE FROM alert_me_requests WHERE sync_id = ?").bind(syncId), // a waiting request is settled
     ]);
+    if (!device.is_admin && prev?.me_person_id !== person_id) await signal(env, ctx, request, "claimme", { deviceId: device.id });
   }
   return json({ ok: true, prefs: await readPrefs(env, syncId) });
 }
@@ -137,8 +143,15 @@ export async function putFollows(request, env, device) {
     const a = b.add;
     let kind, ref;
     if (a.kind === "person" && Number.isInteger(a.id) && (await env.DB.prepare("SELECT 1 AS x FROM people WHERE id = ? AND hidden = 0").bind(a.id).first())) { kind = "person"; ref = String(a.id); }
-    else if (a.kind === "group" && Number.isInteger(a.id) && (await env.DB.prepare("SELECT 1 AS x FROM person_groups WHERE id = ?").bind(a.id).first())) { kind = "group"; ref = String(a.id); }
+    else if (a.kind === "group" && Number.isInteger(a.id)) {
+      const g = await env.DB.prepare("SELECT rule FROM person_groups WHERE id = ?").bind(a.id).first();
+      if (g) {
+        if (g.rule) requireTrusted(device); // a saved group built from a family branch is a relation
+        kind = "group"; ref = String(a.id);
+      }
+    }
     else if (a.kind === "rule") {
+      requireTrusted(device); // a branch of the family is a relation
       const rule = cleanRule(a.rule);
       if (rule) { kind = "rule"; ref = JSON.stringify(rule); }
       if (ref && ref.length > 2000) throw new HttpError(400, "That's too big to follow. Pick a smaller group.");
