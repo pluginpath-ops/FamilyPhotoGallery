@@ -7,15 +7,19 @@ const FLAGGED_MS = 300_000; // photos has no index on the deletion flag, so the 
 /** Admin tabs in order of urgency: someone locked out, then someone whose edits are provisional, then people asking to be linked to a person (the same Access requests page), then photos hidden from nobody yet. */
 export const NUDGE_TABS = { access: "access", untrusted: "devices", links: "access", review: "devices", flagged: "tools" };
 
+/** SQL: a browser the admin said "Not now" to, whose snooze has not run out and which has made no more provisional edits since. `d` is the devices alias. */
+export const SNOOZED_SQL = `(d.snoozed_until IS NOT NULL AND d.snoozed_until > datetime('now')
+  AND (SELECT COUNT(*) FROM edits e WHERE e.device_id = d.id AND e.status = 'provisional') <= d.snoozed_prov)`;
+
 /** Counts of what needs the admin, the sum, and the tab holding the most urgent item (null when nothing waits). */
 export async function adminWaiting(env) {
   const [row, flagged] = await Promise.all([
     env.DB.prepare(`SELECT
         (SELECT COUNT(*) FROM devices WHERE status = 'requested') AS access,
-        (SELECT COUNT(*) FROM devices WHERE status = 'untrusted') AS untrusted,
+        (SELECT COUNT(*) FROM devices d WHERE d.status = 'untrusted' AND NOT ${SNOOZED_SQL}) AS untrusted,
         (SELECT COUNT(*) FROM alert_me_requests r JOIN people p ON p.id = r.person_id AND p.hidden = 0) AS links,
         (SELECT COUNT(*) FROM devices d WHERE EXISTS (SELECT 1 FROM edits e WHERE e.device_id = d.id AND e.status = 'provisional')
-           AND NOT (d.status = 'untrusted' AND (SELECT value FROM settings WHERE key = 'trust_mode') = 'manual')) AS review,
+           AND NOT (d.status = 'untrusted' AND (SELECT value FROM settings WHERE key = 'trust_mode') = 'manual') AND NOT ${SNOOZED_SQL}) AS review,
         (SELECT value FROM settings WHERE key = 'trust_mode') AS mode`).first(),
     cachedRow(env, "flagged", FLAGGED_MS, async () =>
       String((await env.DB.prepare("SELECT COUNT(*) AS n FROM photos WHERE delete_flagged_by IS NOT NULL AND deleted_at IS NULL").first()).n)).then((r) => Number(r.value) || 0),

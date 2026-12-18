@@ -116,6 +116,9 @@ const ROUTES = [
   // --- 1. devices and sync groups (admin) ---
   R("devices: list", "GET", "/api/admin/devices", undefined, adminOnly, "admin"),
   R("devices: allow uploads on another browser", "POST", "/api/admin/devices/aa01", { action: "allow_upload" }, adminOnly, "admin"),
+  R("devices: preview the idle browsers", "GET", "/api/admin/devices/idle", undefined, adminOnly, "admin"),
+  R("devices: remove the idle browsers", "POST", "/api/admin/devices/remove-idle", { hours: 24 }, adminOnly, "admin"),
+  R("devices: snooze a browser (Not now)", "POST", "/api/admin/devices/aa01", { action: "snooze" }, adminOnly, "admin"),
   R("devices: put browsers together", "POST", "/api/admin/sync/group", { device_ids: ["aa01", "maker"], name: "Sam" }, adminOnly, "admin"),
   R("devices: take one out of its group", "POST", "/api/admin/sync/separate", { device_id: "aa01" }, adminOnly, "admin"),
 
