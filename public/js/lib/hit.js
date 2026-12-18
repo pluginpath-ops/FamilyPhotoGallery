@@ -11,3 +11,8 @@ export function nearestHit(targets, x, y, reach = 22) {
   }
   return best;
 }
+
+// Tap or drag? Decided by how far the pointer has moved from where it went down, never by what is under it: a press on a
+// person that moves more than the slop is a pan like any other, and a press that stays within it is a tap on whoever is nearest.
+export const tapSlop = (pointerType) => (pointerType === "mouse" ? 4 : 8); // px: a finger wobbles more than a mouse
+export const isTap = (dx, dy, pointerType = "touch") => Math.hypot(dx, dy) <= tapSlop(pointerType);

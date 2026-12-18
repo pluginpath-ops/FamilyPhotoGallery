@@ -19,3 +19,13 @@ test("a tap beyond the tap area hits nothing, and a big circle keeps its whole f
 test("a mouse can use a smaller reach", () => {
   assert.equal(nearestHit([{ id: 1, x: 0, y: 0, r: 2 }], 20, 0, 13), null);
 });
+
+import { isTap, tapSlop } from "../public/js/lib/hit.js";
+test("tap or drag is decided by distance moved (4 px mouse, 8 px touch), not by what is under the pointer", () => {
+  assert.equal(isTap(0, 0, "mouse"), true, "a plain tap");
+  assert.equal(isTap(2, 2, "mouse"), true, "mouse jitter");
+  assert.equal(isTap(3, 3, "mouse"), false, "just past the mouse slop");
+  assert.equal(isTap(5, 5, "touch"), true, "a wobbling finger is still a tap");
+  assert.equal(isTap(6, 6, "touch"), false, "a finger past 8 px has started a drag");
+  assert.deepEqual([tapSlop("mouse"), tapSlop("touch"), tapSlop("pen")], [4, 8, 8]);
+});

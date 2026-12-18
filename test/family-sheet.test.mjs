@@ -24,3 +24,7 @@ test("the collapsed bar keeps the button at full tap height, and only hides the 
   assert.match(css, /\.family-side:not\(\.open\) \.side-head p \{?[^{]*display: none|\.family-side:not\(\.open\) \.side-head p, /);
   assert.ok(!/:not\(\.open\)[^{]*\.photos-link[^{]*\{[^}]*display: none/.test(css), "the link isn't hidden when collapsed");
 });
+
+test("the drawing's pointer handling: a touch lands on its face or card, so losing that capture must not end the drag", () => {
+  assert.match(js, /e\.type === "lostpointercapture" && e\.target !== svg\) return;/);
+});

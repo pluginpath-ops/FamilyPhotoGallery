@@ -198,14 +198,18 @@ export async function renderFamilyPage(view) {
   const at = (e) => { const r = svg.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
   svg.addEventListener("pointerdown", (e) => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
-    gesture.down(e.pointerId, ...at(e));
+    if (e.pointerType === "mouse") gesture.reset(); // a mouse is one pointer: a release that was never seen must not make the next drag a pinch
+    gesture.down(e.pointerId, ...at(e), e.pointerType);
   });
   svg.addEventListener("pointermove", (e) => {
     const was = gesture.moved;
     gesture.move(e.pointerId, ...at(e));
     if (!was && gesture.moved && gesture.pointers.size === 1) svg.setPointerCapture?.(e.pointerId); // a drag keeps following the finger off the drawing
   });
-  const up = (e) => gesture.up(e.pointerId);
+  // A touch is captured by whatever it lands on (a face, a card) from the start; taking the drag over for the drawing releases
+  // that capture, and that "lostpointercapture" (which bubbles up from the face) must not end the drag it was taken over for.
+  // Only the drawing's own capture ending, or the finger lifting, does.
+  const up = (e) => { if (e.type === "lostpointercapture" && e.target !== svg) return; gesture.up(e.pointerId); };
   for (const t of ["pointerup", "pointercancel", "lostpointercapture"]) svg.addEventListener(t, up);
   window.addEventListener("blur", () => gesture.reset());
   svg.addEventListener("wheel", (e) => {
