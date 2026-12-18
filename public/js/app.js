@@ -19,7 +19,7 @@ import { downloadZip, downloadFiles } from "./download.js";
 import { onUploaded } from "./uploadnotify.js";
 // Pages not needed for the first screen load when first opened (the browser fetches each once; see src/assets.js).
 const later = {
-  stories: () => import("./stories-page.js"), about: () => import("./bio-page.js"), albumAbout: () => import("./album-about.js"),
+  stories: () => import("./stories-page.js"), about: () => import("./bio-page.js"), albumAbout: () => import("./album-about.js"), print: () => import("./print-page.js"),
   upload: () => import("./upload.js"), people: () => import("./people-page.js"), family: () => import("./family-page.js"),
   admin: () => import("./admin-page.js"), manage: () => import("./manage-page.js"), more: () => import("./more-page.js"), alerts: () => import("./alerts-page.js"), access: () => import("./access.js"),
 };
@@ -29,6 +29,7 @@ import { savedSort, saveSort } from "./lib/sortpref.js";
 import { NONE, withTotal, waitingHref, waitingLabel, waitingTitle } from "./lib/waiting.js";
 import { shouldPing } from "./lib/visits.js";
 import { canManage, canFix, canSeeTree } from "./lib/manage-tabs.js";
+import { MAX_PRINT_PHOTOS } from "./lib/print-layout.js";
 import { matchedName } from "./lib/pnames.js";
 import { nonAdminRoute } from "./lib/admin-tabs.js";
 import { watchViewport } from "./viewport.js";
@@ -354,7 +355,8 @@ function renderChips(params) {
   if (params.get("album")) {
     const a = state.collections.albums.find((x) => x.id === Number(params.get("album")));
     chip(albumName(params.get("album")), "album", undefined, "album");
-    if (a && !state.me.viewer) chips.push(h("button.fchip.add-chip", { type: "button", onclick: async () => { const r = await editAlbumDialog(a); if (r === "deleted") setParams({ album: null }); else if (r) renderChips(route().params); } }, "Edit album"));
+    if (a && !state.me.viewer) chips.push(h("button.button.chip-act", { type: "button", onclick: async () => { const r = await editAlbumDialog(a); if (r === "deleted") setParams({ album: null }); else if (r) renderChips(route().params); } }, icon("edit"), "Edit album"));
+    if (a) chips.push(h("a.button.chip-act", { href: `#/album/${a.id}/print`, title: `Print ${a.name}` }, icon("print"), "Print album"));
   }
   if (params.get("story")) {
     const sid = Number(params.get("story"));
@@ -686,6 +688,21 @@ function renderSelBar(selected) {
     !state.me.viewer && route().params.get("album") ? h("button", { type: "button", disabled: none, title: "Move these to another album", onclick: async () => {
       if (await moveToAlbumDialog(ids(), route().params.get("album"))) { grid.setSelecting(false); poll(); }
     } }, icon("move"), h("span", "Move")) : null,
+    h("button", { type: "button", disabled: none, title: "Print or save these photos as PDF", onclick: async () => {
+      const list = ids();
+      if (list.length > MAX_PRINT_PHOTOS) { toast(`You can print up to ${MAX_PRINT_PHOTOS} photos at a time. Choose fewer.`, { error: true }); return; }
+      const rp = route().params;
+      const defaultTitle = rp.get("album") ? albumName(rp.get("album"))
+        : rp.getAll("person").length === 1 ? personName(Number(rp.getAll("person")[0]))
+        : rp.getAll("group").length === 1 ? groupName(rp.getAll("group")[0])
+        : rp.get("place") ? rp.get("place")
+        : rp.get("decade") ? `${rp.get("decade")}s`
+        : rp.get("tag") ? rp.get("tag")
+        : "";
+      const m = await later.print();
+      grid.setSelecting(false);
+      location.hash = m.buildPhotosPrintHash(list, defaultTitle);
+    } }, icon("print"), h("span", "Print")),
     h("button", { type: "button", disabled: none, onclick: async () => {
       const how = await dialog(`Download ${selected.size} photos`, h("p.muted", "Each file has its date, people, place, caption and tags written into it. metadata.json and metadata.csv are included."),
         [{ label: "Cancel", value: false }, { label: "Separate files", value: "files" }, { label: "ZIP", value: "zip", primary: true }]);
@@ -837,19 +854,23 @@ function onRoute() {
     // Map and Family view are one page that moves between them itself.
     const familyView = (p) => p === "/people/map" || p === "/people/family";
     if (path !== lastPath && !(familyView(path) && familyView(lastPath)) || path.startsWith("/admin")) {
-      if (state.me.viewer && !path.startsWith("/people") && path !== "/albums" && path !== "/stories" && !/^\/story\/\d+$/.test(path) && !emailLinkRoute(path)) { location.replace("#/"); return; }
+      if (state.me.viewer && !path.startsWith("/people") && path !== "/albums" && path !== "/stories" && !/^\/story\/\d+(\/print)?$/.test(path) && !/^\/album\/\d+\/print$/.test(path) && path !== "/print/photos" && !emailLinkRoute(path)) { location.replace("#/"); return; }
       pageToken++;
       const more = (tab) => openPage(view, later.more, (m) => m.renderMore(view, tab));
       if (path === "/people") openPage(view, later.people, (m) => m.renderPeoplePage(view));
       else if (familyView(path)) openPage(view, later.family, (m) => m.renderFamilyPage(view)); // for anyone not trusted it says why instead (family-page.js)
       else if (path === "/albums") renderAlbumsPage(view);
+      else if (/^\/people\/\d+\/about\/print$/.test(path)) openPage(view, later.print, (m) => m.renderBioPrint(view, Number(path.split("/")[2])));
       else if (/^\/people\/\d+\/about(\/edit)?$/.test(path)) {
         if (state.me.viewer && path.endsWith("/edit")) { location.replace(path.replace(/\/edit$/, "").replace(/^/, "#")); return; } // reading only
         openPage(view, later.about, (m) => (path.endsWith("/edit") ? m.renderBioEditor : m.renderAboutPage)(view, Number(path.split("/")[2])));
       }
+      else if (path === "/print/photos") openPage(view, later.print, (m) => m.renderPhotosPrint(view, params));
       else if (path === "/stories") openPage(view, later.stories, (m) => m.renderStoriesPage(view));
       else if (path === "/story/new") openPage(view, later.stories, (m) => m.renderStoryEditor(view, null, { photos: (route().params.get("photos") || "").split(",").map(Number).filter((n) => Number.isInteger(n) && n > 0) }));
       else if (/^\/story\/\d+\/edit$/.test(path)) openPage(view, later.stories, (m) => m.renderStoryEditor(view, Number(path.split("/")[2])));
+      else if (/^\/story\/\d+\/print$/.test(path)) openPage(view, later.print, (m) => m.renderStoryPrint(view, Number(path.split("/")[2])));
+      else if (/^\/album\/\d+\/print$/.test(path)) openPage(view, later.print, (m) => m.renderAlbumPrint(view, Number(path.split("/")[2])));
       else if (/^\/story\/\d+$/.test(path)) openPage(view, later.stories, (m) => m.renderStoryPage(view, Number(path.split("/")[2])));
       else if (path === "/upload") openPage(view, later.upload, (m) => m.renderUploadPage(view));
       else if (path === "/devices") more("devices");
