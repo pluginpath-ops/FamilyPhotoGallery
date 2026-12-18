@@ -101,6 +101,6 @@ export function showPointsPopup(pts, reason = "") {
   requestAnimationFrame(() => el.classList.add("show"));
   setTimeout(() => {
     el.classList.remove("show");
-    setTimeout(() => el.remove(), 260);
-  }, 1500);
+    setTimeout(() => el.remove(), 220);
+  }, 1000);
 }
