@@ -4,7 +4,7 @@ import { HttpError, json, rawJson, body, placeholders, cachedResponse, cachedRow
 import { requireTrusted, isTrusted } from "./auth.js";
 import { bumpRev } from "./edits.js";
 import { cleanRule } from "../public/js/lib/group.js";
-import { forgetGamificationCache } from "./gamification.js";
+import { forgetLeaderboard } from "./gamification.js";
 
 const ints = (a, max = 500) => [...new Set((Array.isArray(a) ? a : []).map(Number).filter(Number.isInteger))].slice(0, max);
 const cleanName = (s) => String(s || "").trim().replace(/\s+/g, " ").slice(0, 80);
@@ -110,7 +110,7 @@ export async function editAlbum(request, env, device, id) {
     bountyChanged = true;
   }
   if (!sets.length) return json({ ok: true });
-  const extras = bountyChanged ? forgetGamificationCache(env.DB) : [];
+  const extras = bountyChanged ? [forgetLeaderboard(env.DB)] : [];
   const r = await env.DB.batch([env.DB.prepare(`UPDATE albums SET ${sets.join(", ")}, updated_at = datetime('now') WHERE id = ?`).bind(...binds, id), forget(env.DB), ...extras]);
   if (r[0].meta && !r[0].meta.changes) throw new HttpError(404, "No such album");
   return json({ ok: true });

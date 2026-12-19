@@ -1,4 +1,4 @@
-import { HttpError, json, rawJson, body, parseJson, cachedJson, cachedRow, cacheTag, tagMatches, cachedResponse, forgetCachedJson } from "./util.js";
+import { HttpError, json, rawJson, body, parseJson, cachedRow, cacheTag, tagMatches, cachedResponse, forgetCachedJson } from "./util.js";
 import { saveBio } from "./bios.js";
 import { MAX_LEN } from "../public/js/lib/markdown.js";
 import { createPerson, applyPersonEdit, applyPhotoEdits, bumpRev, editStatus } from "./edits.js";
@@ -8,7 +8,6 @@ import { cleanOthers, allNames, foldName } from "../public/js/lib/pnames.js";
 import { editPersonFamily, moveLinks } from "./family.js";
 import { moveCircles } from "./circles.js";
 import { moveAlertPerson } from "./alertprefs.js";
-import { VERIFIED_NAMES } from "./sync.js";
 
 /** GET /api/people — everyone with photo counts and a cover thumbnail. */
 /**
@@ -270,43 +269,3 @@ export async function deletePerson(env, device, id) {
   return json({ remaining: 0 });
 }
 
-/**
- * GET /api/leaderboard — who has helped most: faces named, details added (dates, places, captions, tags, people typed in),
- * and photos uploaded. Every browser signed in under the same name counts as one person, and so do all the browsers in one device-sync group. Recomputed at most every 10 minutes.
- * Reverted edits don't count, and people added to a photo by naming a face count as the face, not twice. Details that came
- * with an upload (the camera's date and place, and whatever the uploader set for the whole batch) count as the upload, not
- * as details: they're the uploader's own edits made within two minutes of the photo arriving.
- */
-export async function leaderboard(env) {
-  const value = await cachedJson(env, "leaderboard", 10 * 60_000, async () => {
-    // One person per sync group (src/sync.js: a person's own devices, joined with a code, by email or by the admin). An unpaired
-    // browser whose name is held by exactly one group with a confirmed email counts as that group (VERIFIED_NAMES); every other
-    // browser counts under its typed name, as before (same letters, capitals and end spaces ignored).
-    // A group shows as its chosen name, else the name of its most recently active member.
-    const eff = "COALESCE(m.sync_id, v.sync_id)";
-    const who = `COALESCE('g:' || ${eff}, 'n:' || lower(trim(d.name)))`;
-    const shown = `CASE WHEN ${eff} IS NULL THEN MAX(d.name) ELSE COALESCE(NULLIF(trim(s.name), ''),
-      (SELECT x.name FROM devices x WHERE trim(COALESCE(x.name, '')) != '' AND x.id IN (SELECT xm.device_id FROM device_sync_members xm WHERE xm.sync_id = ${eff}) ORDER BY x.last_seen DESC LIMIT 1)) END`;
-    const top = (sql) => env.DB.prepare(`WITH ${VERIFIED_NAMES} SELECT name, n FROM (SELECT ${shown} AS name, COUNT(*) AS n ${sql} AND (${eff} IS NOT NULL OR trim(COALESCE(d.name, '')) != '') GROUP BY ${who})
-      WHERE trim(COALESCE(name, '')) != '' ORDER BY n DESC LIMIT 10`);
-    const PERSON = `LEFT JOIN device_sync_members m ON m.device_id = d.id LEFT JOIN vname v ON m.sync_id IS NULL AND v.k = lower(trim(d.name)) LEFT JOIN device_syncs s ON s.id = ${eff}`;
-    // A people edit counts as the face's when it came within seconds of naming a face on that photo, or (naming a face in
-    // a photo's details leaves its people to be saved with the other waiting details, a countdown that waits while
-    // dialogs are open, so that save can come minutes later) when it adds the person a face there was named as.
-    const [faces, meta, uploads] = await env.DB.batch([
-      top(`FROM edits e JOIN devices d ON d.id = e.device_id ${PERSON} WHERE e.entity = 'face' AND e.status != 'reverted' AND json_extract(e.new_value, '$.s') = 'named'`),
-      top(`FROM edits e JOIN devices d ON d.id = e.device_id ${PERSON} WHERE e.entity = 'photo' AND e.status != 'reverted'
-        AND e.field IN ('caption', 'date_text', 'place', 'city', 'state', 'country', 'geo', 'people', 'tags')
-        AND NOT EXISTS (SELECT 1 FROM photos p WHERE p.id = e.entity_id AND p.uploaded_by = e.device_id AND e.created_at <= datetime(p.uploaded_at, '+2 minutes'))
-        AND NOT (e.field = 'people' AND EXISTS (SELECT 1 FROM faces f JOIN edits fe ON fe.entity = 'face' AND fe.entity_id = f.id
-          WHERE f.photo_id = e.entity_id AND fe.device_id = e.device_id AND (
-            fe.created_at BETWEEN datetime(e.created_at, '-5 seconds') AND datetime(e.created_at, '+5 seconds')
-            OR (fe.created_at BETWEEN datetime(e.created_at, '-1 day') AND e.created_at
-              AND json_extract(fe.new_value, '$.p') IN (SELECT value FROM json_each(e.new_value))
-              AND json_extract(fe.new_value, '$.p') NOT IN (SELECT value FROM json_each(COALESCE(e.old_value, '[]')))))))`),
-      top(`FROM photos p JOIN devices d ON d.id = p.uploaded_by ${PERSON} WHERE p.deleted_at IS NULL`),
-    ]);
-    return JSON.stringify({ faces: faces.results, details: meta.results, uploads: uploads.results });
-  });
-  return rawJson(value);
-}

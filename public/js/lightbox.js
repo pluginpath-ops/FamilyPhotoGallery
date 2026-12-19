@@ -214,7 +214,7 @@ export class Lightbox {
     if (!this.photo) return;
     const reopen = this.phone() && this.infoOpen;
     if (reopen) this.setInfo(false); // on a phone the details cover the photo
-    this.marking = { person, photo: this.photo.id, reopen };
+    this.marking = { person, photo: this.photo.id, reopen, had: !!pt };
     this.hl = "";
     this.stage.classList.add("marking");
     clear(this.markBar,
@@ -261,7 +261,7 @@ export class Lightbox {
     const isBounty = !!this.photo?.is_bounty;
     this.stopMarking();
     toast(pt ? `Marked where ${m.person.name} is` : `Took away where ${m.person.name} is`);
-    if (pt) {
+    if (pt && !m.had) { // a new pin scores; moving one doesn't
       const mult = isBounty ? POINTS.bountyMultiplier : 1;
       awardPoints(POINTS.name * mult, mult > 1 ? "2× bounty" : "");
     }

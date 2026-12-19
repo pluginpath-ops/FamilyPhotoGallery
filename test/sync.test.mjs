@@ -7,7 +7,7 @@ import { requireDevice, sign } from "../src/auth.js";
 import { HttpError } from "../src/util.js";
 import * as sync from "../src/sync.js";
 import * as admin from "../src/admin.js";
-import * as people from "../src/people.js";
+import * as gamification from "../src/gamification.js";
 import { CRON_JOBS } from "../src/index.js";
 
 function setup() {
@@ -285,12 +285,14 @@ test("removing a device removes its membership; the last one takes the group wit
 });
 
 // ---------- the person key ----------
+// A detail filled in on a photo nobody else touched (points are once per photo, detail and person).
+let nextPhoto = 1000;
 function edit(env, device, n, field = "caption") {
-  for (let i = 0; i < n; i++) env.DB.raw.prepare("INSERT INTO edits (entity, entity_id, field, old_value, new_value, device_id, author_name, status) VALUES ('photo', ?, ?, 'a', 'b', ?, ?, 'accepted')").run(1000 + i, field, device, device);
+  for (let i = 0; i < n; i++) env.DB.raw.prepare("INSERT INTO edits (entity, entity_id, field, old_value, new_value, device_id, author_name, status) VALUES ('photo', ?, ?, 'null', '\"b\"', ?, ?, 'accepted')").run(nextPhoto++, field, device, device);
 }
-const board = async (env) => (await (await people.leaderboard(env)).json());
+const board = async (env) => (await (await gamification.leaderboard(env, "all")).json());
 
-test("leaderboard: three devices with three different names are one row under the shared name; ungrouped devices count by name as before", async () => {
+test("leaderboard: three devices with three different names are one row under the shared name; ungrouped devices are their own rows", async () => {
   const env = setup();
   env.DB.raw.prepare("UPDATE devices SET name = 'Sam Laptop' WHERE id = 'laptop'").run();
   env.DB.raw.prepare("UPDATE devices SET name = 'Sam Tablet' WHERE id = 'tablet'").run();
@@ -308,10 +310,10 @@ test("leaderboard: three devices with three different names are one row under th
   assert.deepEqual((await board(env)).details.map((r) => [r.name, r.n]).sort((a, b) => a[0].localeCompare(b[0]) || a[1] - b[1]), [["Robin", 5], ["Samantha", 4], ["Samantha", 5]]); // an unrelated browser with the same name is a separate row (until verified email, PR 3)
 });
 
-test("leaderboard: same typed name still counts as one person for ungrouped devices, and uploads sum across a group", async () => {
+test("leaderboard: a typed name never joins browsers (two ungrouped \"Sam\"s are two rows), and uploads sum across a group", async () => {
   const env = setup();
   edit(env, "laptop", 2); edit(env, "tablet", 3); // both "Sam", not grouped
-  assert.deepEqual((await board(env)).details.map((r) => [r.name, r.n]), [["Sam", 5]]);
+  assert.deepEqual((await board(env)).details.map((r) => [r.name, r.n]), [["Sam", 3], ["Sam", 2]]);
   const cols = env.DB.raw.prepare("PRAGMA table_info(photos)").all().filter((c) => c.notnull && c.dflt_value === null && !c.pk).map((c) => c.name);
   const ins = (id, by) => env.DB.raw.prepare(`INSERT INTO photos (id, uploaded_by, ${cols.join(", ")}) VALUES (?, ?, ${cols.map(() => "'k" + id + "'").join(", ")})`).run(id, by);
   ins(1, "phone"); ins(2, "laptop"); ins(3, "other");

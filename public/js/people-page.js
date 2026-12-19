@@ -114,9 +114,8 @@ export async function drawFaces(el, onNamed, { batch = null } = {}) {
       : "Similar faces are grouped. Name a group once and the person is added to all those photos.")), scanNote, recheckNote, list, more);
 }
 
-/** Who has helped most (every browser signed in under one name counts together). */
+/** Who has helped most (a "Treat as one person" group counts as one; the server marks your own rows `you`). */
 export async function leaderboardDialog() {
-  const me = (state.me.name || "").trim().toLowerCase();
   const wrap = h("div.leaders");
   let activeRange = "week";
 
@@ -125,7 +124,7 @@ export async function leaderboardDialog() {
     return h("section.leader",
       h("h3", title, " ", h("small.muted", hint)),
       rows.length ? h("ol", rows.map((r, i) => {
-        const isYou = r.name.trim().toLowerCase() === me;
+        const isYou = !!r.you;
         const streak = opts.streaks && r.streak_len >= 1
           ? h("span.streak-badge", { title: r.qualifies_this_week ? `${r.streak_len}-week streak (+${r.streak_bonus} bonus)` : `${r.streak_len}-week streak (hit ${opts.threshold} pts this week to keep it)` }, `🔥 ${r.streak_len}`)
           : null;
@@ -142,10 +141,10 @@ export async function leaderboardDialog() {
     activeRange = range;
     let data;
     try { data = await api(`/api/leaderboard?range=${range}`); } catch (e) { toast(e.message, { error: true }); return; }
-    syncFromBoard(data, state.me.name);
+    syncFromBoard(data);
     const rules = data.rules || {};
     const threshold = data.streak_threshold || 100;
-    const mine = data.me || (data.scores || []).find((r) => r.name.trim().toLowerCase() === me);
+    const mine = data.me;
     const myWeek = mine?.week_points || 0;
     const remaining = Math.max(0, threshold - myWeek);
     const toggle = h("div.leader-toggle",
@@ -159,8 +158,8 @@ export async function leaderboardDialog() {
     const legend = h("details.leader-rules",
       h("summary", "How points work"),
       h("ul.muted",
-        h("li", `Name or pin a person: ${rules.name ?? 10} pts (+${rules.firstPhoto ?? 100} bonus if they had no photos yet)`),
-        h("li", `Add a date, place, caption or tag: ${rules.detail ?? 6} pts`),
+        h("li", `Name or pin a person: ${rules.name ?? 10} pts, once per face or photo (+${rules.firstPhoto ?? 100} bonus if they had no photos yet)`),
+        h("li", `Fill in a date, place, caption or tag: ${rules.detail ?? 6} pts (${rules.correct ?? 1} for changing one), once per photo`),
         h("li", `Answer someone else's question: ${rules.answer ?? 20} pts`),
         h("li", `Write a story or album about-text: ${rules.story ?? 20} pts`),
         h("li", `Upload an old photo (once dated): +${rules.agePerDecade ?? 10} pts per decade old`),

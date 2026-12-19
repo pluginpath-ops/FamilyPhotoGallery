@@ -10,7 +10,7 @@ import { toUpright, pointToUpright } from "../public/js/lib/faces.js";
 import { photoPoints, photoPointsStatement } from "./points.js";
 import { cleanFingerprint, cleanMatches, pairStatements, lookalikesStatement } from "./dupes.js";
 import { whoKey } from "./collections.js";
-import { publicVouches, computeVouchable } from "./gamification.js";
+import { publicVouches, vouchStatements, vouchableFrom } from "./gamification.js";
 import { ageBonus } from "../public/js/lib/scoring.js";
 import { storyVisibility } from "./stories.js";
 import { trustLevel } from "./privacy.js";
@@ -356,7 +356,6 @@ function coreFields(p, people) {
     caption: p.caption, date_text: p.date_text, date_from: p.date_from, date_to: p.date_to, date_precision: p.date_precision, date_iso: p.date_iso,
     place: p.place, city: p.city, state: p.state, country: p.country, lat: p.lat, lng: p.lng,
     people, tags: parseJson(p.tags_json, []), provisional: parseJson(p.provisional_json, {}),
-    vouches: publicVouches(p.vouches_json),
     deleted_at: p.deleted_at, delete_flagged_by: p.delete_flagged_by, uploaded_at: p.uploaded_at, batch_id: p.batch_id, faces_scanned: p.faces_scanned, faces_scan_o: p.faces_scan_o,
     stars: p.stars || 0, downs: p.downs || 0, replaced_at: p.replaced_at,
   };
@@ -432,9 +431,10 @@ export async function getPhoto(env, device, id) {
   add("points", photoPointsStatement(db, id, ids));
   add("questions", device.viewer ? null : photoQuestionsStatement(db, device, id));
   add("bounty", db.prepare("SELECT 1 AS b FROM album_photos ap JOIN albums a ON a.id = ap.album_id WHERE ap.photo_id = ? AND a.is_bounty = 1 LIMIT 1").bind(id));
-  add("vouch_me", device.viewer ? null : db.prepare("SELECT sync_id FROM device_sync_members WHERE device_id = ?").bind(device.id));
-  add("vouch_edits", device.viewer ? null : db.prepare("SELECT e.field, e.device_id, d.name, m.sync_id FROM edits e LEFT JOIN devices d ON d.id = e.device_id LEFT JOIN device_sync_members m ON m.device_id = e.device_id WHERE e.entity = 'photo' AND e.entity_id = ? AND e.status != 'reverted' ORDER BY e.id DESC").bind(id));
-  add("vouch_up", device.viewer || !p.uploaded_by ? null : db.prepare("SELECT d.id, d.name, m.sync_id FROM devices d LEFT JOIN device_sync_members m ON m.device_id = d.id WHERE d.id = ?").bind(p.uploaded_by));
+  const vouch = vouchStatements(db, device, p); // trusted browsers only: "Looks right" is theirs
+  add("vouch_me", vouch?.me);
+  add("vouch_edits", vouch?.edits);
+  add("vouch_up", vouch?.uploader);
   const res = await db.batch(list);
   const rows = (name) => (name in at ? res[at[name]].results : []);
   const byId = new Map(rows("people").map((r) => [r.id, r]));
@@ -451,10 +451,6 @@ export async function getPhoto(env, device, id) {
     return head ? head.size : null;
   };
   const [displaySize, midSize] = await Promise.all([sizeOf(p.display_key), sizeOf(p.mid_key)]);
-  const vouchMeta = {
-    is_bounty: rows("bounty").length > 0,
-    vouchable: computeVouchable(device, p, { mySyncId: rows("vouch_me")[0]?.sync_id ?? null, editRows: rows("vouch_edits"), uploader: rows("vouch_up")[0] ?? null }),
-  };
   if (found.length) await db.batch(found).catch(() => {});
   const trusted = isTrusted(device);
   const historyCount = trusted ? (rows("historyCount")[0]?.n || 0) : 0;
@@ -468,8 +464,8 @@ export async function getPhoto(env, device, id) {
     sizes: { original: p.bytes, display: heads[0]?.size ?? null, mid: heads[1]?.size ?? null },
     nearby: parseJson(nearby?.j, []), taken: parseJson(taken?.j, []),
     requests, questions,
-    is_bounty: vouchMeta.is_bounty,
-    vouchable: vouchMeta.vouchable,
+    is_bounty: rows("bounty").length > 0,
+    ...(vouch ? { vouches: publicVouches(p.vouches_json), vouchable: vouchableFrom(device, p, [rows("vouch_me"), rows("vouch_edits"), rows("vouch_up")]) } : {}),
   };
   if (device.is_admin) Object.assign(out, { original_filename: p.original_filename, raw_filename: p.raw_filename, source: parseJson(p.source_json, null), scanned_at: p.scanned_at });
   // View-only visitors don't see who edited what, or unconfirmed suggestions.
@@ -507,7 +503,7 @@ export async function editPhotos(request, env, device, id, url) {
   const [people, questions] = await Promise.all([peopleFor(env, parseJson(p.people_json, [])), photoQuestions(env, device, id)]);
   return json({
     ok: true, edits: count, mine: Object.fromEntries(logged.map((e) => [e.field, e.id])), rev: Number(rev.results[0].value), others: Number.isFinite(since) && since > 0 ? !!others.results[0].x : null,
-    photo: coreFields(p, people), history: isTrusted(device) ? shapeHistory(device, history.results) : [], questions, row: parseJson(list.results[0]?.r, null),
+    photo: { ...coreFields(p, people), ...(isTrusted(device) ? { vouches: publicVouches(p.vouches_json) } : {}) }, history: isTrusted(device) ? shapeHistory(device, history.results) : [], questions, row: parseJson(list.results[0]?.r, null),
   });
 }
 
@@ -877,10 +873,7 @@ export async function registerPhoto(request, env, device) {
       forgetCachedJson(env.DB, "collections"),
     ]).catch(() => {});
   }
-  await env.DB.batch([
-    forgetCachedJson(env.DB, "facets"),
-    env.DB.prepare("DELETE FROM cached WHERE key IN ('leaderboard', 'leaderboard:week', 'leaderboard:all')"),
-  ]).catch(() => {}); // the counts include it now
+  await forgetCachedJson(env.DB, "facets").run().catch(() => {}); // the counts include it now
   let age_points = 0;
   if (changes.date_text) {
     const dated = await env.DB.prepare("SELECT date_from FROM photos WHERE id = ?").bind(row.id).first();

@@ -321,7 +321,7 @@ async function setFaces(env, device, ids, pid, status, defer = false, only = nul
   // A named face teaches its group who it is (only if the group has no name yet).
   const groupIds = [...new Set(changed.map((f) => f.cluster_id).filter(Boolean))];
   if (pid && groupIds.length) stmts.push(db.prepare(`UPDATE face_clusters SET person_id = ? WHERE person_id IS NULL AND id IN (${placeholders(groupIds.length)})`).bind(pid, ...groupIds));
-  stmts.push(bumpRev(db), bumpFaces(db), db.prepare("DELETE FROM cached WHERE key IN ('leaderboard', 'leaderboard:week', 'leaderboard:all')"));
+  stmts.push(bumpRev(db), bumpFaces(db));
   stmts.push(setPhotoRev(db, [...new Set(changed.map((f) => f.photo_id))]));
   stmts.push(forgetCachedJson(db, "people")); // a named face can be a person's picture
   const edits = [];
@@ -408,7 +408,7 @@ export async function splitFaces(request, env, device) {
       : db.prepare("DELETE FROM face_clusters WHERE id = ?").bind(id));
   }
   if (notPerson) for (const f of faces) stmts.push(db.prepare("INSERT OR IGNORE INTO face_not (face_id, person_id, device_id) SELECT ?, id, ? FROM people WHERE id = ?").bind(f.id, device.id, notPerson));
-  stmts.push(bumpRev(db), bumpFaces(db), db.prepare("DELETE FROM cached WHERE key IN ('leaderboard', 'leaderboard:week', 'leaderboard:all')"));
+  stmts.push(bumpRev(db), bumpFaces(db));
   for (let i = 0; i < stmts.length; i += 80) await db.batch(stmts.slice(i, i + 80));
   return json({ ok: true });
 }

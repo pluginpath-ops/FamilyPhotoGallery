@@ -354,7 +354,6 @@ export async function recomputeStories(env, ids) {
     set("provisional_json", JSON.stringify(prov));
     stmts.push(db.prepare(`UPDATE stories SET ${sets.join(", ")} WHERE id = ?`).bind(...binds, id));
   }
-  if (stmts.length) stmts.push(db.prepare("DELETE FROM cached WHERE key IN ('leaderboard', 'leaderboard:week', 'leaderboard:all')"));
   await runBatches(db, stmts, 50);
   await refreshStoryIndex(env, ids);
 }

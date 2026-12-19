@@ -47,7 +47,6 @@ export async function setPoint(request, env, device, photoId) {
       db.prepare("UPDATE photo_points SET x = ?, y = ? WHERE id = ?").bind(next?.x ?? null, next?.y ?? null, pointId),
       bumpRev(db),
       setPhotoRev(db, [photoId]),
-      db.prepare("DELETE FROM cached WHERE key IN ('leaderboard', 'leaderboard:week', 'leaderboard:all')"),
     ]);
   }
   // Marking someone puts them on the photo (taking the point away leaves them there).

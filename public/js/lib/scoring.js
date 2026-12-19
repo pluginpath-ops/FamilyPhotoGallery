@@ -3,7 +3,8 @@
 
 export const POINTS = Object.freeze({
   confirm: 1,            // Confirm/reject a face suggestion or "Looks right ✓"
-  detail: 6,             // Date or location (or caption/tags) added
+  detail: 6,             // Date or location (or caption/tags) added where there was none
+  correct: 1,            // Date, place, caption or tags changed where there already was one (same as a vouch)
   name: 10,              // Face named OR manual person tag/pin
   answer: 20,            // Answering another person's question
   story: 20,             // Published story (live, not deleted)
@@ -17,9 +18,20 @@ export const POINTS = Object.freeze({
   streakCap: 60,         // Max weekly streak bonus (20 -> 40 -> 60)
 });
 
-/** ISO week Monday (YYYY-MM-DD, UTC) for a Date or timestamp string. */
+/**
+ * Weeks start on Monday at 08:00 UTC: about 3 am in New York (4 am in summer), so a US family's Sunday evening still
+ * counts in its own week. A week is named by its Monday, YYYY-MM-DD.
+ */
+export const WEEK_HOUR_UTC = 8;
+/** The SQL time a week named `monday` starts at ("2026-12-21 08:00:00"), for comparing with stored UTC times. */
+export const weekStartSql = (monday) => `${monday} ${String(WEEK_HOUR_UTC).padStart(2, "0")}:00:00`;
+/** The same in SQL: the week a stored UTC time falls in (SQLite's 'weekday 0' moves to the next Sunday, or stays on one). */
+export const weekOfSql = (col) => `date(${col}, '-${WEEK_HOUR_UTC} hours', 'weekday 0', '-6 days')`;
+
+/** The week (its Monday, YYYY-MM-DD) a Date or stored UTC time falls in. */
 export function weekStart(input = new Date()) {
   const d = input instanceof Date ? new Date(input.getTime()) : parseUtc(input);
+  d.setUTCHours(d.getUTCHours() - WEEK_HOUR_UTC);
   const day = d.getUTCDay(); // 0=Sun .. 6=Sat
   const diff = day === 0 ? -6 : 1 - day;
   d.setUTCHours(0, 0, 0, 0);

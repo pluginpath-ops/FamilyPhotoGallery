@@ -52,21 +52,27 @@ function paintDot(el) {
   el.classList.toggle("error", s === "error");
 }
 onStatus((id) => document.querySelectorAll(`.save-dot[data-photo="${id}"]`).forEach(paintDot));
-// Remember whether recently-opened photos are in a bounty album so local "+# pts" popups reflect 2x accurately.
-const bountyPhotos = new Set();
+// The photos whose details were shown (their saved values and bounty flag), so a save's "+# pts" can follow the server's
+// rules: 6 for a detail that was empty, 1 for one that changed, once per photo and detail (`awarded`), nothing for clearing.
+const shownPhotos = new Map();
+const awarded = new Set();
+const hasValue = (v) => (Array.isArray(v) ? v.length > 0 : v !== null && v !== undefined && String(v).trim() !== "");
 
 // Tags and places used in a save are suggested at once (the server's counts catch up later).
 onSaved((id, r, changes) => {
   if (!r) return;
   for (const t of changes.tags?.add || []) noteFacet("tags", t);
   if (changes.place?.value) noteFacet("places", changes.place.value);
-  // Optimistic local provisional points popup (+# pts) immediately on save.
-  const mult = bountyPhotos.has(id) ? POINTS.bountyMultiplier : 1;
+  // The points this save earns, shown at once (the server's board catches up within a few minutes).
+  const shown = shownPhotos.get(id);
+  const mult = shown?.is_bounty ? POINTS.bountyMultiplier : 1;
   let pts = 0;
-  for (const k of ["caption", "date_text", "place", "city", "state", "country", "geo"]) {
-    if (changes[k] && changes[k].value) pts += POINTS.detail * mult;
+  for (const k of ["caption", "date_text", "place", "city", "state", "country", "geo", "tags"]) {
+    const adds = k === "tags" ? changes.tags?.add?.length > 0 : hasValue(changes[k]?.value);
+    if (!adds || awarded.has(`${id}:${k}`)) continue;
+    awarded.add(`${id}:${k}`);
+    pts += (hasValue(shown?.[k === "geo" ? "lat" : k]) ? POINTS.correct : POINTS.detail) * mult;
   }
-  if (changes.tags?.add?.length) pts += POINTS.detail * mult;
   if (pts > 0) awardPoints(pts, mult > 1 ? "2× bounty" : "");
 });
 
@@ -272,7 +278,7 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
   const id = photo.id;
   const me = state.me;
   const view = applyPending(photo, pendingFor(id), personName);
-  if (photo.is_bounty) bountyPhotos.add(id); else bountyPhotos.delete(id);
+  shownPhotos.set(id, photo);
   const tf = (field, opts) => textField({ photo, photoId: id, key: field, prov: provNote(photo, field), onLocal: () => onLocal(false), ...opts });
   const dateHint = h("small.hint", datePreview(view.date_text));
 

@@ -14,7 +14,7 @@ import { recomputeFiles, recomputeFileLinks, FILE_ENTITIES, settlePending } from
 import { revokeDeviceShares } from "./shares.js";
 import { undoReplace } from "./photos.js";
 import { unmergePeople } from "./people.js";
-import { forgetGamificationCache } from "./gamification.js";
+import { forgetLeaderboard } from "./gamification.js";
 import { SNOOZED_SQL } from "./nudge.js";
 import { LIMITS } from "./access.js";
 import { colorSetting, defaultAction } from "./webapp.js";
@@ -205,8 +205,17 @@ export async function deviceAction(request, env, device, id, ctx = null) {
       if (!target.is_admin) await signal(env, ctx, request, "elevate", { detail: coarseDevice(target.ua), deviceId: id });
       break;
     case "remove_admin": await set("is_admin = 0"); forgetDevice(id); break;
-    case "mute_points": await set("points_muted = 1"); forgetDevice(id); await env.DB.batch(forgetGamificationCache(env.DB)); break;
-    case "unmute_points": await set("points_muted = 0"); forgetDevice(id); await env.DB.batch(forgetGamificationCache(env.DB)); break;
+    case "mute_points": case "unmute_points": {
+      // The whole "Treat as one person" group, so its points, popups and card go (or come back) together.
+      const { results } = await env.DB.prepare("SELECT ? AS id UNION SELECT m2.device_id FROM device_sync_members m1 JOIN device_sync_members m2 ON m2.sync_id = m1.sync_id WHERE m1.device_id = ?").bind(id, id).all();
+      const ids = results.map((r) => r.id);
+      await env.DB.batch([
+        env.DB.prepare(`UPDATE devices SET points_muted = ? WHERE id IN (${placeholders(ids.length)})`).bind(b.action === "mute_points" ? 1 : 0, ...ids),
+        forgetLeaderboard(env.DB),
+      ]);
+      ids.forEach(forgetDevice);
+      break;
+    }
     case "revert": return json(await processDeviceEdits(env, id, "revert"));
     default: throw new HttpError(400, "Unknown action");
   }
@@ -454,7 +463,7 @@ export async function putSettings(request, env, device) {
     const n = b.upload_points_cap_per_day === "" || b.upload_points_cap_per_day === null ? 0 : Number(b.upload_points_cap_per_day);
     if (!Number.isInteger(n) || n < 0 || n > 1000000) throw new HttpError(400, "upload_points_cap_per_day must be 0 (unlimited) or a whole number");
     await env.DB.prepare("INSERT INTO settings (key, value) VALUES ('upload_points_cap_per_day', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(String(n)).run();
-    await env.DB.batch(forgetGamificationCache(env.DB));
+    await forgetLeaderboard(env.DB).run();
   }
   const choices = { view_mode: ["link", "public"], upload_mode: ["allowed", "everyone"], upload_exif: ["ignore", "use"], warmup: ["off", "on"], request_access: ["off", "on"], files_enabled: ["on", "off"], files_raw_viewers: ["off", "on"], bios_viewers: ["off", "on"], mid_edge: MID_EDGES, mid_quality: MID_QUALITIES };
   for (const [key, allowed] of Object.entries(choices)) {

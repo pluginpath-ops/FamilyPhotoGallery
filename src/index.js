@@ -283,20 +283,23 @@ function withSecurityHeaders(res, local) {
 }
 
 /** Daily: delete shared photos nobody took in time, and pairing codes and email links that ran out. */
-const dailyJob = (env) => Promise.all([share.cleanup(env, Date.now(), 500), sync.cleanup(env), alertEmail.cleanup(env), sweepJob.cleanup(env), gamification.freezeClosedWeeks(env).catch(() => console.error("gamification: freeze failed"))]);
+const dailyJob = (env) => Promise.all([share.cleanup(env, Date.now(), 500), sync.cleanup(env), alertEmail.cleanup(env), sweepJob.cleanup(env)]);
 /**
  * Hourly (the entry `17 * * * *`): the alerts sweep, and at 03:xx UTC the daily jobs too (so one trigger per site covers both).
  * A failed sweep never stops the daily jobs, and the other way round.
  */
+/** The leaderboard's weekly freeze: one settings read when nothing is due, so it works once a week (Monday 08:17 UTC). */
+const freezeJob = (env) => gamification.freezeWeeks(env).catch(() => console.error("gamification: freeze failed"));
 const hourlyJob = async (env, event) => {
   const hour = new Date(event?.scheduledTime ?? Date.now()).getUTCHours();
-  const jobs = [sweepJob.sweep(env).catch(() => console.error("alerts: sweep failed"))];
+  const jobs = [sweepJob.sweep(env).catch(() => console.error("alerts: sweep failed")), freezeJob(env)];
   if (hour === 3) jobs.push(dailyJob(env));
   await Promise.all(jobs);
 };
 /** cron expression (as written in the Wrangler config) -> job. An expression nobody listed runs the daily job, as before (a site still on the old daily line has no alerts sweep). */
-export const CRON_JOBS = { "17 3 * * *": dailyJob, "17 * * * *": hourlyJob };
-export const runCron = (event, env) => (CRON_JOBS[event?.cron] || dailyJob)(env, event);
+const dailyOnly = (env) => Promise.all([dailyJob(env), freezeJob(env)]); // a site still on the old daily line
+export const CRON_JOBS = { "17 3 * * *": dailyOnly, "17 * * * *": hourlyJob };
+export const runCron = (event, env) => (CRON_JOBS[event?.cron] || dailyOnly)(env, event);
 
 export default {
   async fetch(request, env, ctx) {

@@ -277,7 +277,7 @@ export async function applyPhotoEdits(env, device, ids, changes, { rateLimit = t
     const tagged = alerts && states.people?.status === "accepted"
       ? (states.people.value || []).filter((id) => !parseJson(p.people_json, []).includes(id)).map((personId) => photoEvent(env.DB, "tag", { photoId: p.id, personId, deviceId: device.id }))
       : [];
-    const group = [bumpRev(env.DB), ...stmts, ...materialize(env.DB, p, states, parseJson(p.provisional_json, {})), ...answerStatements(env.DB, device, p, saved), ...tagged, env.DB.prepare("DELETE FROM cached WHERE key IN ('leaderboard', 'leaderboard:week', 'leaderboard:all')")];
+    const group = [bumpRev(env.DB), ...stmts, ...materialize(env.DB, p, states, parseJson(p.provisional_json, {})), ...answerStatements(env.DB, device, p, saved), ...tagged];
     Object.keys(states).forEach((f, i) => where.push([at + 1 + i, p.id, f])); // the edit rows come right after bumpRev, one per field in `states`
     at += group.length;
     groups.push(group);

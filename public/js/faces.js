@@ -454,7 +454,7 @@ export async function nameFace(face, photoId = null) {
     const ok = await nameOnPhoto("/api/faces/name", { faces: [face.id], person: personBody(picked) });
     if (ok && picked.create) await loadPeople().catch(() => {});
     if (unnamed) offerFaceUndo(photoId, ok, `Named ${picked.create || picked.label}`, "face");
-    if (ok?.changed) awardPoints(ok.changed * POINTS.name);
+    if (unnamed && ok?.changed) awardPoints(ok.changed * POINTS.name); // renaming a named face doesn't score
     return !!ok;
   }
   if (r === "yes") return acceptSuggestion(face, photoId);

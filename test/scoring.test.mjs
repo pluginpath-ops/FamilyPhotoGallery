@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   POINTS,
   weekStart,
+  weekStartSql,
   addWeeks,
   ageBonus,
   streakBonusFor,
@@ -11,11 +12,13 @@ import {
   applyUploadBonusCap,
 } from "../public/js/lib/scoring.js";
 
-test("weekStart returns ISO Monday in UTC", () => {
+test("weekStart: weeks start Monday 08:00 UTC (about 3 am in New York), named by their Monday", () => {
   assert.equal(weekStart("2026-12-18 23:59:59"), "2026-12-14"); // Friday -> Monday
-  assert.equal(weekStart("2026-12-14 00:00:00"), "2026-12-14"); // Monday -> Monday
-  assert.equal(weekStart("2026-12-20 12:00:00"), "2026-12-14"); // Sunday -> Monday
-  assert.equal(weekStart("2026-12-21 00:00:00"), "2026-12-21"); // Next Monday
+  assert.equal(weekStart("2026-12-14 08:00:00"), "2026-12-14"); // Monday 08:00 starts it
+  assert.equal(weekStart("2026-12-14 07:59:59"), "2026-12-07"); // Monday before 08:00 is still last week
+  assert.equal(weekStart("2026-12-20 23:00:00"), "2026-12-14"); // Sunday evening (US) -> same week
+  assert.equal(weekStart(new Date("2026-12-21T08:00:00Z")), "2026-12-21"); // Next Monday 08:00
+  assert.equal(weekStartSql("2026-12-21"), "2026-12-21 08:00:00");
   assert.equal(addWeeks("2026-12-14", -2), "2026-11-30");
   assert.equal(addWeeks("2026-12-14", 1), "2026-12-21");
 });

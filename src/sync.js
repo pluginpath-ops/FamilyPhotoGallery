@@ -51,17 +51,8 @@ async function hashCode(env, code) {
   return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** Drop the cached leaderboard (legacy + week/all ranges): who counts as whom just changed. */
-export const forgetBoard = (env) => env.DB.prepare("DELETE FROM cached WHERE key IN ('leaderboard', 'leaderboard:week', 'leaderboard:all')");
-
-/**
- * Groups with a confirmed email ("verified"), by their name (same letters, capitals and end spaces ignored). A name held by
- * exactly one verified group is that person's: an unpaired browser with the same name counts as them. Where two verified
- * groups (different emails) hold the same name they stay separate, and so does the unpaired browser. Used as a WITH clause;
- * the leaderboard reads it, the email tables themselves stay in the alerts code.
- */
-export const VERIFIED_NAMES = `vname AS (SELECT lower(trim(s.name)) AS k, MIN(s.id) AS sync_id FROM device_syncs s JOIN alert_email ae ON ae.sync_id = s.id
-  WHERE trim(COALESCE(s.name, '')) != '' GROUP BY lower(trim(s.name)) HAVING COUNT(*) = 1)`;
+/** Drop the cached leaderboard: who counts as whom just changed. */
+export const forgetBoard = (env) => forgetCachedJson(env.DB, "leaderboard");
 
 /** Is this name held by a verified group other than the device's own? (Only said, never blocked: names are visible in the site already.) */
 export async function nameTaken(env, device, name) {

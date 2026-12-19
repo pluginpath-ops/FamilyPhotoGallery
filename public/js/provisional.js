@@ -4,6 +4,7 @@
 import { POINTS, weekStart } from "./lib/scoring.js";
 
 const KEY_PREFIX = "gallery-provisional-pts:";
+const SYNC_EVERY_MS = 5 * 60_000; // the server caches the board this long, so asking sooner gets the same answer
 let currentUserKey = "anon";
 let state = load(currentUserKey);
 const listeners = new Set();
@@ -19,6 +20,7 @@ function fresh(userKey) {
     streakBonus: 0,
     muted: false,
     synced: false,
+    syncedAt: 0,
   };
 }
 
@@ -46,9 +48,9 @@ export function onScoreChange(fn) {
   return () => listeners.delete(fn);
 }
 
-/** Bind local provisional state to the signed-in user and apply their server muted flag. */
-export function setUser({ name = "", muted = false } = {}) {
-  const key = (name || "").trim().toLowerCase() || "anon";
+/** Bind local provisional state to this browser (by its id, never its name) and apply its muted flag. */
+export function setUser({ id = "", muted = false } = {}) {
+  const key = id || "anon";
   if (key !== currentUserKey) {
     currentUserKey = key;
     state = load(key);
@@ -73,21 +75,18 @@ export function getScore() {
   };
 }
 
+/** Is the local score older than the server's cache? (Then the menu under the initial may ask for the board.) */
+export const needsSync = () => Date.now() - (state.syncedAt || 0) > SYNC_EVERY_MS;
+
 /**
  * Reconcile local provisional score with an authoritative /api/leaderboard response.
- * Uses `data.me` (works even if ranked #26+) and only drops pending deltas older than `data.computed_at`,
- * so a 30s cached response never drops your score backwards right after an edit.
+ * Uses `data.me` (the caller, matched on the server by browser or group, even if ranked #26+) and only drops pending
+ * deltas older than `data.computed_at`, so a cached response never drops your score backwards right after an edit.
  */
-export function syncFromBoard(data, myName) {
+export function syncFromBoard(data) {
   if (!data) return;
-  const meKey = (myName || "").trim().toLowerCase();
-  if (meKey && meKey !== currentUserKey) {
-    currentUserKey = meKey;
-    state = load(meKey);
-  }
-  const mine = data.me || (meKey && Array.isArray(data.scores)
-    ? data.scores.find((r) => (r.name || "").trim().toLowerCase() === meKey)
-    : null);
+  const mine = data.me;
+  if (mine?.muted) state.muted = true;
 
   state.weekStart = data.week_start || weekStart();
   if (mine) {
@@ -106,6 +105,7 @@ export function syncFromBoard(data, myName) {
   const cutoff = Number(data.computed_at) || Date.now();
   state.pendingEvents = (state.pendingEvents || []).filter((ev) => ev.at > cutoff);
   state.synced = true;
+  state.syncedAt = Date.now();
   save();
 }
 
