@@ -188,7 +188,7 @@ export async function pickPhotosDialog(already = [], title = "Link photos to thi
 
 export async function renderStoryEditor(root, id, { photos: startWith = [] } = {}) {
   const isNew = id === null;
-  let cur = { title: "", body: "", when: "", draft: true }, ver = null, meta = { author: state.me.name || null, published: null, updated: null, edited_by: null };
+  let cur = { title: "", body: "", when: "", draft: true }, ver = null, meta = { author: state.me.name || null, published: null, updated: null, edited_by: null, mine: true };
   let links = { photos: [], people: [], albums: [], stories: [] };
   let can = true;
   if (!isNew) {

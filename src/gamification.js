@@ -491,10 +491,19 @@ export async function leaderboard(env, range = "all", device = null) {
 
     await freezeClosedWeeks(env, now);
 
-    const [liveCurrent, liveGrace, frozenRows] = await Promise.all([
+    const [liveCurrent, liveGrace, frozenRows, allStoriesRows] = await Promise.all([
       computeWindowPoints(env, `${currentW} 00:00:00`, `${nextW} 00:00:00`, refYear),
       computeWindowPoints(env, `${graceW} 00:00:00`, `${currentW} 00:00:00`, refYear),
       env.DB.prepare("SELECT week_start, who, name, points, streak_len, streak_bonus, faces, details, uploads FROM leaderboard_weeks ORDER BY week_start ASC").all(),
+      mode === "all"
+        ? env.DB.prepare(`WITH ${VERIFIED_NAMES}
+            SELECT ${SHOWN} AS name, COUNT(*) AS n
+            FROM stories st JOIN devices d ON d.id = st.created_by ${PERSON}
+            WHERE st.draft = 0 AND st.deleted_at IS NULL AND st.hidden = 0 AND st.published_at IS NOT NULL
+              AND ${NOT_MUTED}
+            GROUP BY ${WHO}
+            ORDER BY n DESC LIMIT 10`).all()
+        : Promise.resolve({ results: [] }),
     ]);
 
     const latestFrozenW = addWeeks(currentW, -2);
@@ -574,6 +583,14 @@ export async function leaderboard(env, range = "all", device = null) {
     const publicScores = allScores.slice(0, 25).map(({ who: _w, ...rest }) => rest);
     const byName = Object.fromEntries(allScores.map(({ who: _w, ...rest }) => [rest.name.trim().toLowerCase(), rest]));
 
+    const storiesBoard = mode === "week"
+      ? [...liveCurrent.values()]
+          .map((r) => ({ name: r.name, n: (r.stories || 0) + (r.albums || 0) }))
+          .filter((r) => r.n > 0)
+          .sort((a, b) => b.n - a.n)
+          .slice(0, 10)
+      : allStoriesRows.results.filter((r) => r.name && r.n > 0).map((r) => ({ name: r.name, n: Number(r.n) }));
+
     return JSON.stringify({
       range: mode,
       computed_at: computedAt,
@@ -585,6 +602,7 @@ export async function leaderboard(env, range = "all", device = null) {
       faces: sumField("faces"),
       details: sumField("details"),
       uploads: sumField("uploads"),
+      stories: storiesBoard,
       rules: POINTS,
     });
   });

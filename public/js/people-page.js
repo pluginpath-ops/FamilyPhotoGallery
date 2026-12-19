@@ -176,6 +176,7 @@ export async function leaderboardDialog() {
       board("Faces", "named or pinned", data.faces || []),
       board("Details", "dates, places, captions and tags", data.details || []),
       board("Uploads", "photos uploaded", data.uploads || []),
+      board("Stories", "published stories & album notes", data.stories || []),
       legend,
     ].filter(Boolean));
   };
