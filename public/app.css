@@ -828,6 +828,7 @@ a[data-nav="upload"][data-badge]::after { content: attr(data-badge); position: a
 .leader .rank { text-align: center; color: var(--fg-2); }
 .leader .who { display: flex; align-items: center; gap: 0.25rem; min-width: 0; }
 .leader .who-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.name-tip { position: absolute; z-index: 10; padding: 0.25rem 0.625rem; border-radius: 8px; background: var(--fg); color: var(--bg); font-size: 0.8125rem; pointer-events: none; max-width: calc(100% - 1rem); }
 .leader .bar { display: block; min-width: 0; }
 .leader-toggle { display: inline-flex; gap: 0.25rem; background: var(--bg-2); padding: 0.1875rem; border-radius: 999px; justify-self: start; }
 .leader-toggle button { border: 0; background: transparent; padding: 0.25rem 0.75rem; border-radius: 999px; font-size: 0.8125rem; cursor: pointer; }
