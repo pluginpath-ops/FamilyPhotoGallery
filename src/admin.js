@@ -63,7 +63,9 @@ export async function removeIdleDevices(request, env, device) {
 export async function listDevices(env, device) {
   requireAdmin(device);
   const { results } = await env.DB.prepare(`
-    SELECT d.id, d.name, d.status, d.can_upload, d.is_admin, COALESCE(d.points_muted, 0) AS points_muted, d.ua, d.created_at, d.last_seen, m.sync_id, s.forced AS sync_forced,
+    SELECT d.id, d.name, d.status, d.can_upload, d.is_admin, COALESCE(d.points_muted, 0) AS points_muted,
+      COALESCE(pc.exclude_uploads, 0) AS exclude_uploads, pc.reset_at AS points_reset_at, COALESCE(pc.base_points, 0) AS points_base,
+      d.ua, d.created_at, d.last_seen, m.sync_id, s.forced AS sync_forced,
       (SELECT COUNT(*) FROM edits e WHERE e.device_id = d.id) AS edits,
       (SELECT COUNT(*) FROM edits e WHERE e.device_id = d.id AND e.status = 'provisional') AS provisional,
       (SELECT COUNT(*) FROM edits e WHERE e.device_id = d.id AND e.status = 'reverted') AS reverted,
@@ -72,6 +74,7 @@ export async function listDevices(env, device) {
       (SELECT value FROM settings WHERE key = 'trust_mode') AS trust_mode,
       CASE WHEN ${IDLE_SQL} THEN 1 ELSE 0 END AS idle
     FROM devices d LEFT JOIN device_sync_members m ON m.device_id = d.id LEFT JOIN device_syncs s ON s.id = m.sync_id
+      LEFT JOIN points_controls pc ON pc.who = COALESCE('g:' || m.sync_id, 'd:' || d.id)
     WHERE d.status NOT IN ('requested', 'denied') AND (d.hidden_at IS NULL OR d.last_seen > d.hidden_at) ORDER BY d.last_seen DESC`).bind(IDLE_HOURS, device.id).all();
   // What each browser can do now, as the server decides it (see loadDevice): "Stop uploads" wins; otherwise a browser may upload when allowed,
   // when the site lets everyone signed in, or when warm-up is on and it is trusted.
@@ -459,12 +462,26 @@ export async function putSettings(request, env, device) {
     await env.DB.prepare("INSERT INTO settings (key, value) VALUES ('files_max_gb', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(String(n)).run();
     forgetSetting("files_max_gb");
   }
-  if (b.upload_points_cap_per_day !== undefined) {
-    const n = b.upload_points_cap_per_day === "" || b.upload_points_cap_per_day === null ? 0 : Number(b.upload_points_cap_per_day);
-    if (!Number.isInteger(n) || n < 0 || n > 1000000) throw new HttpError(400, "upload_points_cap_per_day must be 0 (unlimited) or a whole number");
-    await env.DB.prepare("INSERT INTO settings (key, value) VALUES ('upload_points_cap_per_day', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(String(n)).run();
-    await forgetLeaderboard(env.DB).run();
+  const pointInts = {
+    upload_points_cap_per_day: [0, 1000000, 0],
+    points_age_per_decade: [0, 100, 10],
+    points_streak_threshold: [10, 10000, 100],
+  };
+  let boardDirty = false;
+  for (const [key, [min, max, def]] of Object.entries(pointInts)) {
+    if (b[key] === undefined) continue;
+    const n = b[key] === "" || b[key] === null ? def : Number(b[key]);
+    if (!Number.isInteger(n) || n < min || n > max) throw new HttpError(400, `${key} must be a whole number from ${min} to ${max}`);
+    await env.DB.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(key, String(n)).run();
+    boardDirty = true;
   }
+  if (b.points_bounty_mult !== undefined) {
+    const v = b.points_bounty_mult === "" || b.points_bounty_mult === null ? "2" : String(b.points_bounty_mult);
+    if (!["1.5", "2", "3"].includes(v)) throw new HttpError(400, "points_bounty_mult must be 1.5, 2 or 3");
+    await env.DB.prepare("INSERT INTO settings (key, value) VALUES ('points_bounty_mult', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(v).run();
+    boardDirty = true;
+  }
+  if (boardDirty) await forgetLeaderboard(env.DB).run();
   const choices = { view_mode: ["link", "public"], upload_mode: ["allowed", "everyone"], upload_exif: ["ignore", "use"], warmup: ["off", "on"], request_access: ["off", "on"], files_enabled: ["on", "off"], files_raw_viewers: ["off", "on"], bios_viewers: ["off", "on"], mid_edge: MID_EDGES, mid_quality: MID_QUALITIES };
   for (const [key, allowed] of Object.entries(choices)) {
     if (b[key] === undefined) continue;

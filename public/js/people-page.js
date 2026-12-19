@@ -130,7 +130,7 @@ export async function leaderboardDialog() {
           : null;
         return h(`li${isYou ? ".you" : ""}`,
           h("span.rank", ["🥇", "🥈", "🥉"][i] || `${i + 1}`),
-          h("span.who", { title: r.name }, r.name, streak ? " " : "", streak),
+          h("span.who", { title: r.name }, h("span.who-name", r.name), streak),
           h("span.bar", h("span", { style: { width: `${Math.max(2, (100 * (r[valKey] || 0)) / top)}%` } })),
           h("b", (r[valKey] || 0).toLocaleString()));
       }))

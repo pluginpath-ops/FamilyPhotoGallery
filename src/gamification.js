@@ -22,7 +22,7 @@
 // COST: the board is one cached answer (BOARD_KEY) for BOARD_CACHE_MS. Saves don't clear it (the browser shows its
 // own new points at once, provisional.js); only mute, bounty, the upload cap, sync groups and the freeze do.
 import { HttpError, json, body, cachedJson, forgetCachedJson, parseJson } from "./util.js";
-import { isTrusted } from "./auth.js";
+import { isTrusted, requireAdmin } from "./auth.js";
 import {
   POINTS,
   weekStart,
@@ -50,9 +50,12 @@ export const forgetLeaderboard = (db) => forgetCachedJson(db, BOARD_KEY);
 const whoOf = (dev, m) => `COALESCE('g:' || ${m}.sync_id, 'd:' || ${dev})`;
 const WHO_E = whoOf("e.device_id", "m");
 const MEMBER = (dev, m = "m") => `LEFT JOIN device_sync_members ${m} ON ${m}.device_id = ${dev}`;
-/** 2 when the photo is in a bounty album, else 1. */
-const mult = (photoId) => `(CASE WHEN EXISTS (SELECT 1 FROM album_photos ap JOIN albums a ON a.id = ap.album_id
-  WHERE ap.photo_id = ${photoId} AND a.is_bounty = 1) THEN ${POINTS.bountyMultiplier} ELSE 1 END)`;
+/** Bounty multiplier (default 2) when the photo is in a bounty album, else 1. */
+const mult = (photoId, bMult = POINTS.bountyMultiplier) => `(CASE WHEN EXISTS (SELECT 1 FROM album_photos ap JOIN albums a ON a.id = ap.album_id
+  WHERE ap.photo_id = ${photoId} AND a.is_bounty = 1) THEN ${bMult} ELSE 1 END)`;
+/** Per-person reset_at filter: ignore activity before reset_at for a person whose score was reset. */
+const PC_JOIN = (whoExpr) => `LEFT JOIN points_controls pc ON pc.who = ${whoExpr}`;
+const AFTER_RESET = (tsCol) => `(pc.reset_at IS NULL OR ${tsCol} >= pc.reset_at)`;
 /** A stored JSON value that holds something: a non-blank string, a non-empty list, a number or an object (an old row
  * that isn't JSON counts when it isn't blank, so one odd row can never break the board). */
 const filled = (v) => `(CASE WHEN ${v} IS NULL THEN 0 WHEN NOT json_valid(${v}) THEN trim(${v}) != '' ELSE (CASE json_type(${v})
@@ -80,58 +83,60 @@ const first = (does) => `NOT EXISTS (SELECT 1 FROM edits e2 ${MEMBER("e2.device_
  * The statements that score a time window [from, to), every row tagged with its week (`wk`). One D1 batch; see
  * scoreRows for how the rows add up. `from`/`to` are SQL times ("2026-12-14 08:00:00").
  */
-function scoreStatements(db, from, to) {
+function scoreStatements(db, from, to, bMult = POINTS.bountyMultiplier) {
   const wk = (col) => weekOfSql(col);
   return [
     // details
     db.prepare(`SELECT ${WHO_E} AS who, ${wk("e.created_at")} AS wk, COUNT(*) AS n,
-        SUM((CASE WHEN ${filled("e.old_value")} THEN ${POINTS.correct} ELSE ${POINTS.detail} END) * ${mult("e.entity_id")}) AS pts
-      FROM edits e ${MEMBER("e.device_id")}
+        SUM(CAST(ROUND((CASE WHEN ${filled("e.old_value")} THEN ${POINTS.correct} ELSE ${POINTS.detail} END) * ${mult("e.entity_id", bMult)}) AS INTEGER)) AS pts
+      FROM edits e ${MEMBER("e.device_id")} ${PC_JOIN(WHO_E)}
       WHERE e.entity = 'photo' AND e.field IN (${DETAIL_FIELDS.map((f) => `'${f}'`).join(", ")}) AND e.status != 'reverted'
-        AND ${within("e.created_at")} AND ${detailAdds("e")}
+        AND ${within("e.created_at")} AND ${AFTER_RESET("e.created_at")} AND ${detailAdds("e")}
         AND NOT EXISTS (SELECT 1 FROM photos p WHERE p.id = e.entity_id AND p.uploaded_by = e.device_id AND e.created_at <= datetime(p.uploaded_at, '+2 minutes'))
         AND ${first(detailAdds)}
       GROUP BY 1, 2`).bind(from, to),
     // faces: named by hand (pts, n) and confirmed or dismissed (by day, for the cap)
     db.prepare(`SELECT ${WHO_E} AS who, ${wk("e.created_at")} AS wk, substr(e.created_at, 1, 10) AS day,
-        SUM(CASE WHEN ${CONFIRMS} THEN 0 ELSE ${POINTS.name} * ${mult("(SELECT f.photo_id FROM faces f WHERE f.id = e.entity_id)")} END) AS pts,
+        SUM(CASE WHEN ${CONFIRMS} THEN 0 ELSE CAST(ROUND(${POINTS.name} * ${mult("(SELECT f.photo_id FROM faces f WHERE f.id = e.entity_id)", bMult)}) AS INTEGER) END) AS pts,
         SUM(CASE WHEN ${CONFIRMS} THEN 0 ELSE 1 END) AS named,
         SUM(CASE WHEN ${CONFIRMS} THEN 1 ELSE 0 END) AS confirms,
         SUM(CASE WHEN ${CONFIRMS} AND json_extract(e.new_value, '$.s') = 'named' THEN 1 ELSE 0 END) AS confirmed_names
-      FROM edits e ${MEMBER("e.device_id")}
-      WHERE e.entity = 'face' AND e.status != 'reverted' AND ${within("e.created_at")} AND ${faceSettles("e")} AND ${first(faceSettles)}
+      FROM edits e ${MEMBER("e.device_id")} ${PC_JOIN(WHO_E)}
+      WHERE e.entity = 'face' AND e.status != 'reverted' AND ${within("e.created_at")} AND ${AFTER_RESET("e.created_at")} AND ${faceSettles("e")} AND ${first(faceSettles)}
       GROUP BY 1, 2, 3`).bind(from, to),
     // pins (photo_points rows are one per photo and person pinned)
     db.prepare(`SELECT ${WHO_E} AS who, ${wk("e.created_at")} AS wk, COUNT(*) AS n,
-        SUM(${POINTS.name} * ${mult("(SELECT pp.photo_id FROM photo_points pp WHERE pp.id = e.entity_id)")}) AS pts
-      FROM edits e ${MEMBER("e.device_id")}
-      WHERE e.entity = 'point' AND e.status != 'reverted' AND ${within("e.created_at")} AND ${filled("e.new_value")}
+        SUM(CAST(ROUND(${POINTS.name} * ${mult("(SELECT pp.photo_id FROM photo_points pp WHERE pp.id = e.entity_id)", bMult)}) AS INTEGER)) AS pts
+      FROM edits e ${MEMBER("e.device_id")} ${PC_JOIN(WHO_E)}
+      WHERE e.entity = 'point' AND e.status != 'reverted' AND ${within("e.created_at")} AND ${AFTER_RESET("e.created_at")} AND ${filled("e.new_value")}
         AND ${first((a) => filled(`${a}.new_value`))}
       GROUP BY 1, 2`).bind(from, to),
     // answers to someone else's question (answers before answered_device existed: the latest browser with that name)
-    db.prepare(`SELECT who, wk, COUNT(*) AS n, SUM(pts) AS pts FROM (
-        SELECT ${whoOf("x.dev", "m")} AS who, ${wk("x.answered_at")} AS wk, ${POINTS.answer} * ${mult("x.photo_id")} AS pts,
+    db.prepare(`SELECT ans.who AS who, ans.wk AS wk, COUNT(*) AS n, SUM(ans.pts) AS pts FROM (
+        SELECT ${whoOf("x.dev", "m")} AS who, ${wk("x.answered_at")} AS wk, CAST(ROUND(${POINTS.answer} * ${mult("x.photo_id", bMult)}) AS INTEGER) AS pts,
+          x.answered_at,
           CASE WHEN x.device_id IS NULL THEN NULL ELSE ${whoOf("x.device_id", "ma")} END AS asker
         FROM (SELECT q.photo_id, q.device_id, q.answered_at, COALESCE(q.answered_device, (SELECT d2.id FROM devices d2
             WHERE trim(COALESCE(d2.name, '')) != '' AND lower(trim(d2.name)) = lower(trim(q.answered_by)) ORDER BY d2.last_seen DESC LIMIT 1)) AS dev
           FROM photo_questions q WHERE q.state = 'answered' AND ${within("q.answered_at")}) x
         ${MEMBER("x.dev")} ${MEMBER("x.device_id", "ma")}
-        WHERE x.dev IS NOT NULL)
-      WHERE asker IS NULL OR asker != who
+        WHERE x.dev IS NOT NULL) ans ${PC_JOIN("ans.who")}
+      WHERE (ans.asker IS NULL OR ans.asker != ans.who) AND ${AFTER_RESET("ans.answered_at")}
       GROUP BY 1, 2`).bind(from, to),
     // published stories and album notes, to their author, in the week first published
     db.prepare(`SELECT ${whoOf("st.created_by", "m")} AS who, ${wk("st.published_at")} AS wk, COUNT(*) AS n
-      FROM stories st ${MEMBER("st.created_by")}
-      WHERE st.draft = 0 AND st.deleted_at IS NULL AND st.hidden = 0 AND ${within("st.published_at")}
+      FROM stories st ${MEMBER("st.created_by")} ${PC_JOIN(whoOf("st.created_by", "m"))}
+      WHERE st.draft = 0 AND st.deleted_at IS NULL AND st.hidden = 0 AND ${within("st.published_at")} AND ${AFTER_RESET("st.published_at")}
       GROUP BY 1, 2`).bind(from, to),
     // "Looks right" (by day, for the cap)
     db.prepare(`SELECT ${whoOf("ve.device_id", "m")} AS who, ${wk("ve.created_at")} AS wk, substr(ve.created_at, 1, 10) AS day, COUNT(*) AS n
-      FROM vouch_events ve ${MEMBER("ve.device_id")} WHERE ${within("ve.created_at")}
+      FROM vouch_events ve ${MEMBER("ve.device_id")} ${PC_JOIN(whoOf("ve.device_id", "m"))}
+      WHERE ${within("ve.created_at")} AND ${AFTER_RESET("ve.created_at")}
       GROUP BY 1, 2, 3`).bind(from, to),
     // uploads, with their date for the age bonus (one row each: the daily cap needs the order)
     db.prepare(`SELECT ${whoOf("p.uploaded_by", "m")} AS who, ${wk("p.uploaded_at")} AS wk, substr(p.uploaded_at, 1, 10) AS day, p.date_from
-      FROM photos p ${MEMBER("p.uploaded_by")}
-      WHERE p.deleted_at IS NULL AND p.uploaded_by IS NOT NULL AND ${within("p.uploaded_at")}
+      FROM photos p ${MEMBER("p.uploaded_by")} ${PC_JOIN(whoOf("p.uploaded_by", "m"))}
+      WHERE p.deleted_at IS NULL AND p.uploaded_by IS NOT NULL AND ${within("p.uploaded_at")} AND ${AFTER_RESET("p.uploaded_at")}
       ORDER BY p.uploaded_at`).bind(from, to),
     // the first photo of a (visible) person who had none: the earliest edit adding them, if it is in the window and
     // they aren't in first_tags (the frozen weeks' firsts)
@@ -141,8 +146,9 @@ function scoreStatements(db, from, to) {
         WHERE e.entity = 'photo' AND e.field = 'people' AND e.status != 'reverted' AND ${within("e.created_at")}
           AND NOT EXISTS (SELECT 1 FROM json_each(${list("e.old_value")}) o WHERE o.value = j.value))
       SELECT ${whoOf("a.device_id", "m")} AS who, ${wk("a.created_at")} AS wk, a.pid, a.id AS edit_id
-      FROM added a ${MEMBER("a.device_id")} JOIN people pe ON pe.id = a.pid AND pe.hidden = 0
+      FROM added a ${MEMBER("a.device_id")} ${PC_JOIN(whoOf("a.device_id", "m"))} JOIN people pe ON pe.id = a.pid AND pe.hidden = 0
       WHERE a.id = (SELECT MIN(b.id) FROM added b WHERE b.pid = a.pid)
+        AND ${AFTER_RESET("a.created_at")}
         AND NOT EXISTS (SELECT 1 FROM first_tags ft WHERE ft.person_id = a.pid)`).bind(from, to),
   ];
 }
@@ -154,7 +160,9 @@ const blank = () => ({ points: 0, faces: 0, details: 0, uploads: 0, stories: 0 }
  * Add up the rows of scoreStatements: Map<week, Map<who, { points, faces, details, uploads, stories }>>, plus the
  * first-photo rows (for first_tags). `cap`: the daily upload age-bonus cap (0 = none).
  */
-function scoreRows(results, cap, refYear) {
+function scoreRows(results, knobs, refYear, controls = new Map()) {
+  const cap = typeof knobs === "number" ? knobs : (knobs?.cap ?? 0);
+  const agePerDecade = typeof knobs === "number" ? POINTS.agePerDecade : (knobs?.agePerDecade ?? POINTS.agePerDecade);
   const [details, faces, pins, answers, stories, vouches, uploads, firsts] = results.map((r) => r.results);
   const weeks = new Map();
   const rec = (wk, who) => {
@@ -185,11 +193,12 @@ function scoreRows(results, cap, refYear) {
   }
   for (const r of vouches) confirm(r, r.n);
   for (const c of perDay.values()) rec(c.wk, c.who).points += Math.min(POINTS.confirmCapPerDay, c.n) * POINTS.confirm;
-  // Uploads, and the age bonus under the optional daily cap.
+  // Uploads, and the age bonus under the optional daily cap (skipped when admin excluded uploads for this person).
   const items = [];
   for (const r of uploads) {
     rec(r.wk, r.who).uploads += 1;
-    const bonus = ageBonus(r.date_from, refYear);
+    if (controls.get(r.who)?.exclude_uploads) continue;
+    const bonus = ageBonus(r.date_from, refYear, agePerDecade);
     if (bonus > 0) items.push({ day: r.day, who: `${r.wk}|${r.who}`, bonus });
   }
   for (const [key, bonus] of applyUploadBonusCap(items, cap)) {
@@ -199,8 +208,24 @@ function scoreRows(results, cap, refYear) {
   return { weeks, firsts };
 }
 
-const capStatement = (db) => db.prepare("SELECT value FROM settings WHERE key = 'upload_points_cap_per_day'");
-const capOf = (row) => { const v = Number(row?.value); return Number.isFinite(v) && v > 0 ? Math.floor(v) : 0; };
+const KNOB_KEYS = ["upload_points_cap_per_day", "points_age_per_decade", "points_streak_threshold", "points_bounty_mult"];
+const knobsStatement = (db) => db.prepare(`SELECT key, value FROM settings WHERE key IN (${KNOB_KEYS.map(() => "?").join(", ")})`).bind(...KNOB_KEYS);
+const controlsStatement = (db) => db.prepare("SELECT who, reset_at, base_points, exclude_uploads FROM points_controls");
+export function knobsOf(rows = []) {
+  const m = Object.fromEntries(rows.map((r) => [r.key, r.value]));
+  const int = (k, def, min, max) => {
+    const v = Number(m[k]);
+    return m[k] !== undefined && m[k] !== "" && Number.isFinite(v) && v >= min && v <= max ? Math.floor(v) : def;
+  };
+  const bMult = ["1.5", "2", "3"].includes(String(m.points_bounty_mult)) ? Number(m.points_bounty_mult) : POINTS.bountyMultiplier;
+  return {
+    cap: int("upload_points_cap_per_day", 0, 0, 1000000),
+    agePerDecade: int("points_age_per_decade", POINTS.agePerDecade, 0, 100),
+    streakThreshold: int("points_streak_threshold", POINTS.streakThreshold, 10, 10000),
+    bountyMult: bMult,
+  };
+}
+const controlsMap = (rows = []) => new Map(rows.map((r) => [r.who, { reset_at: r.reset_at || null, base_points: Number(r.base_points) || 0, exclude_uploads: !!r.exclude_uploads }]));
 
 // ---------- the weekly freeze (cron) ----------
 
@@ -229,14 +254,16 @@ export async function freezeWeeks(env, now = new Date()) {
   if (from > to) return 0;
 
   const fromSql = weekStartSql(from), toSql = weekStartSql(addWeeks(to, 1));
+  const knobs = knobsOf((await knobsStatement(db).all()).results);
   // Firsts found in these weeks are found again below: take them out of first_tags before scoring.
   await db.prepare("DELETE FROM first_tags WHERE edit_id IN (SELECT id FROM edits WHERE created_at >= ? AND created_at < ?)").bind(fromSql, toSql).run();
   const res = await db.batch([
-    ...scoreStatements(db, fromSql, toSql),
-    capStatement(db),
+    ...scoreStatements(db, fromSql, toSql, knobs.bountyMult),
+    controlsStatement(db),
     db.prepare("SELECT who, streak_len FROM leaderboard_weeks WHERE week_start = ?").bind(addWeeks(from, -1)),
   ]);
-  const { weeks, firsts } = scoreRows(res.slice(0, SCORE_STATEMENTS), capOf(res[SCORE_STATEMENTS].results[0]), now.getUTCFullYear());
+  const controls = controlsMap(res[SCORE_STATEMENTS].results);
+  const { weeks, firsts } = scoreRows(res.slice(0, SCORE_STATEMENTS), knobs, now.getUTCFullYear(), controls);
   let streaks = new Map(res[SCORE_STATEMENTS + 1].results.map((r) => [r.who, Number(r.streak_len) || 0]));
 
   const rows = [];
@@ -244,7 +271,7 @@ export async function freezeWeeks(env, now = new Date()) {
   for (let w = from; w <= to; w = addWeeks(w, 1), count++) {
     const next = new Map();
     for (const [who, x] of weeks.get(w) || []) {
-      const { streakLen, streakBonus } = computeWeekStreak(x.points, streaks.get(who) || 0);
+      const { streakLen, streakBonus } = computeWeekStreak(x.points, streaks.get(who) || 0, knobs.streakThreshold);
       if (streakLen) next.set(who, streakLen);
       if (x.points > 0 || x.faces || x.details || x.uploads || x.stories) rows.push({ w, who, ...x, streakLen, streakBonus });
     }
@@ -284,40 +311,61 @@ const COUNTS = ["faces", "details", "uploads", "stories"];
 async function computeBoard(env, now = new Date()) {
   const db = env.DB;
   const thisW = weekStart(now), lastW = addWeeks(thisW, -1), frozenW = addWeeks(thisW, -2);
+  const knobs = knobsOf((await knobsStatement(db).all()).results);
   const res = await db.batch([
-    ...scoreStatements(db, weekStartSql(lastW), weekStartSql(addWeeks(thisW, 1))),
-    capStatement(db),
-    db.prepare(`SELECT who, SUM(points + streak_bonus) AS total, SUM(faces) AS faces, SUM(details) AS details, SUM(uploads) AS uploads,
-      SUM(stories) AS stories, MAX(CASE WHEN week_start = ? THEN streak_len ELSE 0 END) AS streak FROM leaderboard_weeks GROUP BY who`).bind(frozenW),
+    ...scoreStatements(db, weekStartSql(lastW), weekStartSql(addWeeks(thisW, 1)), knobs.bountyMult),
+    controlsStatement(db),
+    db.prepare("SELECT who, week_start, points, streak_bonus, streak_len, faces, details, uploads, stories FROM leaderboard_weeks"),
     namesStatement(db),
     mutedStatement(db),
   ]);
   const at = SCORE_STATEMENTS;
-  const { weeks } = scoreRows(res.slice(0, at), capOf(res[at].results[0]), now.getUTCFullYear());
-  const frozen = new Map(res[at + 1].results.map((r) => [r.who, r]));
+  const controls = controlsMap(res[at].results);
+  const { weeks } = scoreRows(res.slice(0, at), knobs, now.getUTCFullYear(), controls);
+  // Aggregate frozen weeks in JS, skipping weeks before a person's reset_at (zero rewrites on reset or clear).
+  const frozen = new Map();
+  for (const r of res[at + 1].results) {
+    const pc = controls.get(r.who);
+    if (pc?.reset_at && r.week_start < weekStart(pc.reset_at)) continue;
+    const f = frozen.get(r.who) || { total: 0, faces: 0, details: 0, uploads: 0, stories: 0, streak: 0 };
+    f.total += (Number(r.points) || 0) + (Number(r.streak_bonus) || 0);
+    f.faces += Number(r.faces) || 0;
+    f.details += Number(r.details) || 0;
+    f.uploads += Number(r.uploads) || 0;
+    f.stories += Number(r.stories) || 0;
+    if (r.week_start === frozenW) f.streak = Math.max(f.streak, Number(r.streak_len) || 0);
+    frozen.set(r.who, f);
+  }
   const names = new Map(res[at + 2].results.filter((r) => r.name).map((r) => [r.who, r.name]));
   const muted = new Set(res[at + 3].results.map((r) => r.who));
   const cur = weeks.get(thisW) || new Map(), last = weeks.get(lastW) || new Map();
 
+  const allWho = new Set([...frozen.keys(), ...cur.keys(), ...last.keys(), ...[...controls.entries()].filter(([, pc]) => pc.reset_at && pc.base_points > 0).map(([w]) => w)]);
   const rows = [];
-  for (const who of new Set([...frozen.keys(), ...cur.keys(), ...last.keys()])) {
+  for (const who of allWho) {
     const name = names.get(who);
     if (!name || muted.has(who)) continue;
+    const pc = controls.get(who);
     const f = frozen.get(who), c = cur.get(who) || blank(), l = last.get(who) || blank();
-    const lInfo = computeWeekStreak(l.points, Number(f?.streak) || 0);
-    const cInfo = computeWeekStreak(c.points, lInfo.streakLen);
-    const all = (Number(f?.total) || 0) + l.points + lInfo.streakBonus + c.points + cInfo.streakBonus;
+    const resetW = pc?.reset_at ? weekStart(pc.reset_at) : null;
+    const base = pc?.reset_at ? pc.base_points : 0;
+    const weekBase = resetW === thisW ? base : 0;
+    const lPts = resetW && resetW > lastW ? 0 : l.points;
+    const lInfo = computeWeekStreak(lPts, resetW && resetW > frozenW ? 0 : (Number(f?.streak) || 0), knobs.streakThreshold);
+    const weekPts = c.points + weekBase;
+    const cInfo = computeWeekStreak(weekPts, lInfo.streakLen, knobs.streakThreshold);
+    const all = base + (Number(f?.total) || 0) + lPts + lInfo.streakBonus + c.points + cInfo.streakBonus;
     const streakLen = cInfo.qualifies ? cInfo.streakLen : lInfo.streakLen;
     rows.push({
-      who, name, week: c.points, all,
+      who, name, week: weekPts, all,
       streak_len: streakLen, streak_bonus: cInfo.streakBonus, next_streak_bonus: streakBonusFor(streakLen + 1), qualifies_this_week: cInfo.qualifies,
       counts: {
         week: Object.fromEntries(COUNTS.map((k) => [k, c[k]])),
-        all: Object.fromEntries(COUNTS.map((k) => [k, (Number(f?.[k]) || 0) + l[k] + c[k]])),
+        all: Object.fromEntries(COUNTS.map((k) => [k, (Number(f?.[k]) || 0) + (resetW && resetW > lastW ? 0 : l[k]) + c[k]])),
       },
     });
   }
-  return { computed_at: now.getTime(), week_start: thisW, grace_week_start: lastW, rows, muted: [...muted] };
+  return { computed_at: now.getTime(), week_start: thisW, grace_week_start: lastW, knobs, rows, muted: [...muted] };
 }
 
 /** One caller's view of the cached board: top 25 for the range, the breakdowns, `you` marked, and `me` (even if not in the top 25). */
@@ -333,13 +381,85 @@ export function shapeBoard(board, range, myWho) {
     .sort((a, b) => b.n - a.n || a.r.name.localeCompare(b.r.name)).slice(0, 10)
     .map(({ r, n }) => ({ name: r.name, n, ...(r.who === myWho ? { you: true } : {}) }));
   const mine = board.rows.find((r) => r.who === myWho);
+  const k = board.knobs || {};
+  const rules = {
+    ...POINTS,
+    agePerDecade: k.agePerDecade ?? POINTS.agePerDecade,
+    bountyMultiplier: k.bountyMult ?? POINTS.bountyMultiplier,
+    streakThreshold: k.streakThreshold ?? POINTS.streakThreshold,
+    uploadCapPerDay: k.cap ?? 0,
+  };
   return {
     range: mode, computed_at: board.computed_at, week_start: board.week_start, grace_week_start: board.grace_week_start,
-    streak_threshold: POINTS.streakThreshold, rules: POINTS,
+    streak_threshold: rules.streakThreshold, rules,
     scores: ranked.slice(0, 25).map(score),
-    ...Object.fromEntries(COUNTS.map((k) => [k, top(k)])),
+    ...Object.fromEntries(COUNTS.map((c) => [c, top(c)])),
     me: board.muted.includes(myWho) ? { muted: true } : mine ? score(mine) : null,
   };
+}
+
+/**
+ * POST /api/admin/devices/:id/points { points_muted?, exclude_uploads?, reset?: { base_points }, clear_reset?: true }
+ * Admin per-person points knobs (applies to the whole sync group if paired).
+ */
+export async function updateDevicePoints(request, env, device, id) {
+  requireAdmin(device);
+  const db = env.DB;
+  const target = await db.prepare("SELECT id FROM devices WHERE id = ?").bind(id).first();
+  if (!target) throw new HttpError(404, "No such device");
+  const b = await body(request);
+  const mem = await db.prepare("SELECT sync_id FROM device_sync_members WHERE device_id = ?").bind(id).first();
+  const who = mem?.sync_id ? `g:${mem.sync_id}` : `d:${id}`;
+  const stmts = [];
+
+  if (b.points_muted !== undefined) {
+    const val = b.points_muted ? 1 : 0;
+    if (mem?.sync_id) {
+      stmts.push(db.prepare("UPDATE devices SET points_muted = ? WHERE id IN (SELECT device_id FROM device_sync_members WHERE sync_id = ?)").bind(val, mem.sync_id));
+    } else {
+      stmts.push(db.prepare("UPDATE devices SET points_muted = ? WHERE id = ?").bind(val, id));
+    }
+  }
+
+  const existing = await db.prepare("SELECT reset_at, base_points, exclude_uploads FROM points_controls WHERE who = ?").bind(who).first();
+  let reset_at = existing?.reset_at ?? null;
+  let base_points = Number(existing?.base_points) || 0;
+  let exclude_uploads = existing?.exclude_uploads ? 1 : 0;
+  let touched = false;
+
+  if (b.exclude_uploads !== undefined) {
+    exclude_uploads = b.exclude_uploads ? 1 : 0;
+    touched = true;
+  }
+  if (b.clear_reset) {
+    reset_at = null;
+    base_points = 0;
+    touched = true;
+  } else if (b.reset !== undefined && b.reset !== null) {
+    const bp = b.reset.base_points === "" || b.reset.base_points === undefined || b.reset.base_points === null ? 0 : Number(b.reset.base_points);
+    if (!Number.isInteger(bp) || bp < 0 || bp > 1000000) throw new HttpError(400, "Starting points must be a whole number from 0 to 1,000,000");
+    reset_at = new Date().toISOString().replace("T", " ").slice(0, 19);
+    base_points = bp;
+    touched = true;
+  }
+
+  if (touched) {
+    if (!reset_at && !exclude_uploads) {
+      stmts.push(db.prepare("DELETE FROM points_controls WHERE who = ?").bind(who));
+    } else {
+      stmts.push(db.prepare(
+        `INSERT INTO points_controls (who, reset_at, base_points, exclude_uploads, updated_at)
+         VALUES (?, ?, ?, ?, datetime('now'))
+         ON CONFLICT(who) DO UPDATE SET reset_at = excluded.reset_at, base_points = excluded.base_points, exclude_uploads = excluded.exclude_uploads, updated_at = datetime('now')`
+      ).bind(who, reset_at, base_points, exclude_uploads));
+    }
+  }
+
+  if (stmts.length) {
+    stmts.push(forgetLeaderboard(db));
+    await db.batch(stmts);
+  }
+  return json({ ok: true, who, reset_at, base_points, exclude_uploads: !!exclude_uploads });
 }
 
 /** The caller's person key: their sync group, else their browser. */

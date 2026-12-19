@@ -60,14 +60,14 @@ export function parseUtc(s) {
  * Formula: floor((currentYear - photoYear) / 10) * POINTS.agePerDecade.
  * Returns 0 if undated, future, or < 10 years old.
  */
-export function ageBonus(dateFrom, refYear = new Date().getUTCFullYear()) {
-  if (!dateFrom) return 0;
+export function ageBonus(dateFrom, refYear = new Date().getUTCFullYear(), perDecade = POINTS.agePerDecade) {
+  if (!dateFrom || !(perDecade > 0)) return 0;
   const m = /^(\d{4})/.exec(String(dateFrom));
   if (!m) return 0;
   const photoYear = Number(m[1]);
   if (!Number.isFinite(photoYear) || photoYear <= 1000 || photoYear > refYear) return 0;
   const decades = Math.floor((refYear - photoYear) / 10);
-  return Math.max(0, decades) * POINTS.agePerDecade;
+  return Math.max(0, decades) * perDecade;
 }
 
 /**
@@ -83,8 +83,8 @@ export function streakBonusFor(streakLen) {
  * Given a week's raw points and the previous week's streak length,
  * return { qualifies, streakLen, streakBonus }.
  */
-export function computeWeekStreak(points, prevStreakLen = 0) {
-  if (points < POINTS.streakThreshold) return { qualifies: false, streakLen: 0, streakBonus: 0 };
+export function computeWeekStreak(points, prevStreakLen = 0, threshold = POINTS.streakThreshold) {
+  if (points < threshold) return { qualifies: false, streakLen: 0, streakBonus: 0 };
   const streakLen = Math.max(0, prevStreakLen) + 1;
   return { qualifies: true, streakLen, streakBonus: streakBonusFor(streakLen) };
 }
