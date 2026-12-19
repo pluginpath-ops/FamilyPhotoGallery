@@ -5,6 +5,7 @@ import { login, logout, elevate, requireDevice } from "./auth.js";
 import * as shares from "./shares.js";
 import * as photos from "./photos.js";
 import * as people from "./people.js";
+import * as gamification from "./gamification.js";
 import * as admin from "./admin.js";
 import * as requests from "./requests.js";
 import * as questions from "./questions.js";
@@ -105,7 +106,8 @@ const routes = [
   ["GET", /^\/api\/people$/, ({ request, env, url, device }) => people.listPeople(request, env, url, device), VIEW],
   ["GET", /^\/api\/people\/names$/, ({ env, device }) => people.peopleNames(env, device)],
   ["GET", /^\/api\/people\/(\d+)\/faces$/, ({ env }, id) => people.personFaces(env, Number(id))],
-  ["GET", /^\/api\/leaderboard$/, ({ env }) => people.leaderboard(env)],
+  ["GET", /^\/api\/leaderboard$/, ({ env, url, device }) => gamification.leaderboard(env, url.searchParams.get("range"), device)],
+  ["POST", /^\/api\/photos\/(\d+)\/vouch$/, ({ request, env, device }, id) => gamification.vouchField(request, env, device, Number(id))],
   ["GET", /^\/api\/collections$/, ({ request, env, device }) => coll.collections(request, env, device), VIEW],
   ["POST", /^\/api\/star$/, ({ request, env, device }) => coll.vote(request, env, device, "star")],
   ["POST", /^\/api\/down$/, ({ request, env, device }) => coll.vote(request, env, device, "down")],
@@ -286,15 +288,18 @@ const dailyJob = (env) => Promise.all([share.cleanup(env, Date.now(), 500), sync
  * Hourly (the entry `17 * * * *`): the alerts sweep, and at 03:xx UTC the daily jobs too (so one trigger per site covers both).
  * A failed sweep never stops the daily jobs, and the other way round.
  */
+/** The leaderboard's weekly freeze: one settings read when nothing is due, so it works once a week (Monday 08:17 UTC). */
+const freezeJob = (env) => gamification.freezeWeeks(env).catch(() => console.error("gamification: freeze failed"));
 const hourlyJob = async (env, event) => {
   const hour = new Date(event?.scheduledTime ?? Date.now()).getUTCHours();
-  const jobs = [sweepJob.sweep(env).catch(() => console.error("alerts: sweep failed"))];
+  const jobs = [sweepJob.sweep(env).catch(() => console.error("alerts: sweep failed")), freezeJob(env)];
   if (hour === 3) jobs.push(dailyJob(env));
   await Promise.all(jobs);
 };
 /** cron expression (as written in the Wrangler config) -> job. An expression nobody listed runs the daily job, as before (a site still on the old daily line has no alerts sweep). */
-export const CRON_JOBS = { "17 3 * * *": dailyJob, "17 * * * *": hourlyJob };
-export const runCron = (event, env) => (CRON_JOBS[event?.cron] || dailyJob)(env, event);
+const dailyOnly = (env) => Promise.all([dailyJob(env), freezeJob(env)]); // a site still on the old daily line
+export const CRON_JOBS = { "17 3 * * *": dailyOnly, "17 * * * *": hourlyJob };
+export const runCron = (event, env) => (CRON_JOBS[event?.cron] || dailyOnly)(env, event);
 
 export default {
   async fetch(request, env, ctx) {

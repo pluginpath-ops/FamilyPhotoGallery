@@ -2,6 +2,14 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 63, date: "2026-12-19", title: "Points, weekly streaks, bounty albums and Looks right",
+    items: [
+      "The Leaderboard now shows unified points with a This week / All time toggle, weekly streak badges (hit 100 pts a week for an escalating +20 / +40 / +60 bonus), and a new Stories category.",
+      "Tap your initial in the top-right corner to see your weekly progress bar, streak, all-time points and a direct Leaderboard link, plus instant +pts popups when you edit, pin, name faces, publish stories or upload old photos.",
+      "Confirm details added by someone else with the Looks right button (+1 pt, up to 50/day), and admins can mark any album as a 2× Bounty album or quietly mute points for a browser.",
+    ],
+  },
+  {
     id: 62, date: "2026-12-18", title: "Maiden names, married names and nicknames",
     items: [
       "Edit person has a new box, Full name at birth, and a folded-away More names list: married name, nickname, another spelling, or a name that was legally changed. Add as many as you like, in your own words.",

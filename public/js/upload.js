@@ -13,6 +13,7 @@ import { prepare, findMatches, words } from "./lib/phash.js";
 import { fingerprintList, remember, forget, conflictView } from "./dupes.js";
 import { renderDerivatives, renderDerivativesFrom, renderFromDisplay, decodeNative, sha256Hex } from "./imaging.js";
 import { findFacesIn, freshLeft, onScanProgress } from "./faces.js";
+import { awardPoints, showPointsPopup } from "./provisional.js";
 import { drawFaces } from "./people-page.js";
 import { detailsDialog, describeDetails, applyDetails } from "./editor.js";
 import { pickAlbumDialog } from "./collections.js";
@@ -165,6 +166,10 @@ export async function uploadFile(file, batch, onStatus = () => {}, edits = () =>
       dupes: look.dupes, // photos it looks like, uploaded anyway: [{ id, dist }]
     },
   });
+  if (!r.existed) {
+    if (r.age_points > 0) awardPoints(r.age_points);
+    else showPointsPopup(0, "date old photos for bonus");
+  }
   return { id: r.id, existed: !!r.existed, album: r.existed ? null : e.album ?? null, replace: look.replace, display: d.display.bytes, orientation: s.orientation, removed: s.removed, camera: r.camera || [], batch: r.batch || [], editError: r.edit_error, version: r.edit_error ? -1 : e.version };
 }
 

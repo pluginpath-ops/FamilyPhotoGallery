@@ -7,7 +7,7 @@ import { testDb } from "./d1.mjs";
 import { sign, forgetSetting } from "../src/auth.js";
 import worker, { CRON_JOBS } from "../src/index.js";
 import * as sync from "../src/sync.js";
-import * as people from "../src/people.js";
+import * as gamification from "../src/gamification.js";
 import { maskAddress, cleanup } from "../src/alertemail.js";
 import { siteLink } from "../src/mail.js";
 
@@ -446,58 +446,23 @@ test("removing a device or the last member removes the address with its group (c
   assert.equal(rows(e2, "SELECT COUNT(*) AS n FROM alert_email")[0].n, 0);
 });
 
-// ---------- verified names on the leaderboard ----------
+// ---------- the leaderboard goes by browser and group, never by a typed name ----------
+let nextPhoto = 1000;
 function edit(env, device, n) {
-  for (let i = 0; i < n; i++) env.DB.raw.prepare("INSERT INTO edits (entity, entity_id, field, old_value, new_value, device_id, author_name, status) VALUES ('photo', ?, 'caption', 'a', 'b', ?, ?, 'accepted')").run(1000 + i, device, device);
+  for (let i = 0; i < n; i++) env.DB.raw.prepare("INSERT INTO edits (entity, entity_id, field, old_value, new_value, device_id, author_name, status) VALUES ('photo', ?, 'caption', 'null', '\"b\"', ?, ?, 'accepted')").run(nextPhoto++, device, device);
 }
-const board = async (env) => (await (await people.leaderboard(env)).json()).details.map((r) => [r.name, r.n]).sort((a, b) => a[0].localeCompare(b[0]) || a[1] - b[1]);
+const board = async (env) => (await (await gamification.leaderboard(env, "all")).json()).details.map((r) => [r.name, r.n]).sort((a, b) => a[0].localeCompare(b[0]) || a[1] - b[1]);
 async function verify(env, id, address, ip) {
   await ask(env, id, address, ip);
   await confirm(env, tokenOf(last(env)));
 }
 
-test("verified names: an unpaired browser with a verified person's name counts as them; without verification nothing changes", async () => {
-  const env = setup();
-  env.DB.raw.prepare("INSERT INTO devices (id, name, status, can_upload) VALUES ('tab', 'ann', 'trusted', 1), ('tab2', ' ANN ', 'trusted', 1), ('rob', 'Robin', 'trusted', 1)").run();
-  edit(env, "ann1", 2); edit(env, "ann2", 1); edit(env, "tab", 3); edit(env, "rob", 4);
-  // before: "Ann", "ann" and " ANN " are one person by name (as always); "Ann Phone" and Robin are their own
-  const before = await board(env);
-  assert.equal(before.reduce((s, r) => s + r[1], 0), 10);
-  await verify(env, "ann1", ADDR);
-  // ann1 is now a verified group "Ann" (its device name); the unpaired "ann" and " ANN " browsers are counted as it
-  edit(env, "tab2", 5);
-  env.DB.raw.prepare("DELETE FROM cached").run();
-  const after = await board(env);
-  assert.deepEqual(after.filter((r) => r[0] !== "Ann Phone" && r[0] !== "Robin"), [["Ann", 10]]);
-  assert.ok(after.some((r) => r[0] === "Ann Phone" && r[1] === 1)); // an unpaired different name stays its own row
-  assert.ok(after.some((r) => r[0] === "Robin" && r[1] === 4));
-});
-
-test("verified names: two verified people with the same name stay separate, and so does an unpaired browser with that name", async () => {
-  const env = setup();
-  env.DB.raw.prepare("INSERT INTO devices (id, name, status, can_upload) VALUES ('tab', 'Sam', 'trusted', 1), ('s1', 'Sam', 'trusted', 1), ('s2', 'Sam', 'trusted', 1)").run();
-  edit(env, "s1", 2); edit(env, "s2", 3); edit(env, "tab", 4);
-  await verify(env, "s1", ADDR, "198.51.100.70");
-  age(env, 7200);
-  await verify(env, "s2", ADDR2, "198.51.100.71");
-  env.DB.raw.prepare("DELETE FROM cached").run();
-  const b = await board(env);
-  assert.deepEqual(b, [["Sam", 2], ["Sam", 3], ["Sam", 4]]);
-  // when one of them leaves the name, the other one is the only verified Sam and the tablet joins them
-  await call(env, { d: "s2" }, "/api/me", { name: "Sammy" });
-  env.DB.raw.prepare("DELETE FROM cached").run();
-  assert.deepEqual(await board(env), [["Sam", 6], ["Sammy", 3]]);
-});
-
-test("verified names: deleting the address stops it at once", async () => {
+test("leaderboard: an unpaired browser with a verified person's name is still its own row (only a group joins browsers)", async () => {
   const env = setup();
   env.DB.raw.prepare("INSERT INTO devices (id, name, status, can_upload) VALUES ('tab', 'Ann', 'trusted', 1)").run();
   edit(env, "ann1", 2); edit(env, "tab", 3);
   await verify(env, "ann1", ADDR);
   env.DB.raw.prepare("DELETE FROM cached").run();
-  assert.deepEqual(await board(env), [["Ann", 5]]);
-  await call(env, { d: "ann1" }, "/api/alerts/email/delete");
-  // the group no longer owns the name, so the unpaired tablet is its own row again (a group of one is a person of its own, as before this PR)
   assert.deepEqual(await board(env), [["Ann", 2], ["Ann", 3]]);
 });
 

@@ -33,7 +33,7 @@ async function waitingFields(env) {
 /** GET /api/me: who this browser is. `trustMode` and `answered` are looked up by the caller (see bootAnswer). */
 export async function meInfo(env, device, trustMode, answered) {
   if (device.viewer) return { viewer: true, via: device.via, shared_by: device.shared_by, status: "viewer", can_upload: false, is_admin: false, view_mode: await viewMode(env) };
-  return { id: device.id, name: device.name, status: device.status, can_upload: !!device.can_upload, is_admin: !!device.is_admin, warmup: !!device.warmup, trust_mode: trustMode, view_mode: await viewMode(env), upload_exif: await uploadExif(env), mid: await midSpec(env), answered, ...(device.is_admin ? await waitingFields(env) : {}) };
+  return { id: device.id, name: device.name, status: device.status, can_upload: !!device.can_upload, is_admin: !!device.is_admin, points_muted: !!device.points_muted, warmup: !!device.warmup, trust_mode: trustMode, view_mode: await viewMode(env), upload_exif: await uploadExif(env), mid: await midSpec(env), answered, ...(device.is_admin ? await waitingFields(env) : {}) };
 }
 
 /** The body of the answer: { site, me, tags: { name: tag }, <name>: the list, or null if the browser has this version }. */

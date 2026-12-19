@@ -4,6 +4,7 @@ import { HttpError, json, rawJson, body, placeholders, cachedResponse, cachedRow
 import { requireTrusted, isTrusted } from "./auth.js";
 import { bumpRev } from "./edits.js";
 import { cleanRule } from "../public/js/lib/group.js";
+import { forgetLeaderboard } from "./gamification.js";
 
 const ints = (a, max = 500) => [...new Set((Array.isArray(a) ? a : []).map(Number).filter(Number.isInteger))].slice(0, max);
 const cleanName = (s) => String(s || "").trim().replace(/\s+/g, " ").slice(0, 80);
@@ -63,8 +64,8 @@ export function collectionsLimited(value) {
 export const COLLECTIONS_MS = 6 * 60 * 60_000; // a safety net only: album, group, person and photo edits clear it
 export async function computeCollections(env) {
   const [albums, groups] = await env.DB.batch([
-    env.DB.prepare(`SELECT json_group_array(json_object('id', id, 'name', name, 'n', n, 'cover', cover)) AS j FROM (
-      SELECT a.id, a.name,
+    env.DB.prepare(`SELECT json_group_array(json_object('id', id, 'name', name, 'n', n, 'cover', cover, 'is_bounty', is_bounty)) AS j FROM (
+      SELECT a.id, a.name, COALESCE(a.is_bounty, 0) AS is_bounty,
         (SELECT COUNT(*) FROM album_photos ap JOIN photos p ON p.id = ap.photo_id AND p.deleted_at IS NULL WHERE ap.album_id = a.id) AS n,
         COALESCE((SELECT substr(p.thumb_key, 3, 20) FROM photos p WHERE p.id = a.cover_photo_id AND p.deleted_at IS NULL),
           (SELECT substr(p.thumb_key, 3, 20) FROM album_photos ap JOIN photos p ON p.id = ap.photo_id AND p.deleted_at IS NULL
@@ -102,9 +103,16 @@ export async function editAlbum(request, env, device, id) {
     sets.push("name = ?"); binds.push(name);
   }
   if (b.cover !== undefined) { sets.push("cover_photo_id = ?"); binds.push(Number.isInteger(b.cover) ? b.cover : null); }
+  let bountyChanged = false;
+  if (b.is_bounty !== undefined) {
+    if (!device.is_admin) throw new HttpError(403, "Only the admin can mark a bounty album");
+    sets.push("is_bounty = ?"); binds.push(b.is_bounty ? 1 : 0);
+    bountyChanged = true;
+  }
   if (!sets.length) return json({ ok: true });
-  const r = await env.DB.batch([env.DB.prepare(`UPDATE albums SET ${sets.join(", ")}, updated_at = datetime('now') WHERE id = ?`).bind(...binds, id), forget(env.DB)]);
-  if (!r[0].meta.changes) throw new HttpError(404, "No such album");
+  const extras = bountyChanged ? [forgetLeaderboard(env.DB)] : [];
+  const r = await env.DB.batch([env.DB.prepare(`UPDATE albums SET ${sets.join(", ")}, updated_at = datetime('now') WHERE id = ?`).bind(...binds, id), forget(env.DB), ...extras]);
+  if (r[0].meta && !r[0].meta.changes) throw new HttpError(404, "No such album");
   return json({ ok: true });
 }
 

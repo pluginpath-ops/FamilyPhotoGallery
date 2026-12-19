@@ -54,15 +54,6 @@ async function hashCode(env, code) {
 /** Drop the cached leaderboard: who counts as whom just changed. */
 export const forgetBoard = (env) => forgetCachedJson(env.DB, "leaderboard");
 
-/**
- * Groups with a confirmed email ("verified"), by their name (same letters, capitals and end spaces ignored). A name held by
- * exactly one verified group is that person's: an unpaired browser with the same name counts as them. Where two verified
- * groups (different emails) hold the same name they stay separate, and so does the unpaired browser. Used as a WITH clause;
- * the leaderboard reads it, the email tables themselves stay in the alerts code.
- */
-export const VERIFIED_NAMES = `vname AS (SELECT lower(trim(s.name)) AS k, MIN(s.id) AS sync_id FROM device_syncs s JOIN alert_email ae ON ae.sync_id = s.id
-  WHERE trim(COALESCE(s.name, '')) != '' GROUP BY lower(trim(s.name)) HAVING COUNT(*) = 1)`;
-
 /** Is this name held by a verified group other than the device's own? (Only said, never blocked: names are visible in the site already.) */
 export async function nameTaken(env, device, name) {
   const k = cleanName(name).toLowerCase();

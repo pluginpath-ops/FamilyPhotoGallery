@@ -10,6 +10,8 @@ import { toUpright, pointToUpright } from "../public/js/lib/faces.js";
 import { photoPoints, photoPointsStatement } from "./points.js";
 import { cleanFingerprint, cleanMatches, pairStatements, lookalikesStatement } from "./dupes.js";
 import { whoKey } from "./collections.js";
+import { publicVouches, vouchStatements, vouchableFrom } from "./gamification.js";
+import { ageBonus } from "../public/js/lib/scoring.js";
 import { storyVisibility } from "./stories.js";
 import { trustLevel } from "./privacy.js";
 import { fileVisibility, rawViewersOn } from "./files.js";
@@ -428,6 +430,11 @@ export async function getPhoto(env, device, id) {
       WHERE p.id IN (${datedAroundSql(NEARBY, NEARBY)}) ${DATE_ORDER}) x`).bind(id, id) : null);
   add("points", photoPointsStatement(db, id, ids));
   add("questions", device.viewer ? null : photoQuestionsStatement(db, device, id));
+  add("bounty", db.prepare("SELECT 1 AS b FROM album_photos ap JOIN albums a ON a.id = ap.album_id WHERE ap.photo_id = ? AND a.is_bounty = 1 LIMIT 1").bind(id));
+  const vouch = vouchStatements(db, device, p); // trusted browsers only: "Looks right" is theirs
+  add("vouch_me", vouch?.me);
+  add("vouch_edits", vouch?.edits);
+  add("vouch_up", vouch?.uploader);
   const res = await db.batch(list);
   const rows = (name) => (name in at ? res[at[name]].results : []);
   const byId = new Map(rows("people").map((r) => [r.id, r]));
@@ -457,6 +464,8 @@ export async function getPhoto(env, device, id) {
     sizes: { original: p.bytes, display: heads[0]?.size ?? null, mid: heads[1]?.size ?? null },
     nearby: parseJson(nearby?.j, []), taken: parseJson(taken?.j, []),
     requests, questions,
+    is_bounty: rows("bounty").length > 0,
+    ...(vouch ? { vouches: publicVouches(p.vouches_json), vouchable: vouchableFrom(device, p, [rows("vouch_me"), rows("vouch_edits"), rows("vouch_up")]) } : {}),
   };
   if (device.is_admin) Object.assign(out, { original_filename: p.original_filename, raw_filename: p.raw_filename, source: parseJson(p.source_json, null), scanned_at: p.scanned_at });
   // View-only visitors don't see who edited what, or unconfirmed suggestions.
@@ -494,7 +503,7 @@ export async function editPhotos(request, env, device, id, url) {
   const [people, questions] = await Promise.all([peopleFor(env, parseJson(p.people_json, [])), photoQuestions(env, device, id)]);
   return json({
     ok: true, edits: count, mine: Object.fromEntries(logged.map((e) => [e.field, e.id])), rev: Number(rev.results[0].value), others: Number.isFinite(since) && since > 0 ? !!others.results[0].x : null,
-    photo: coreFields(p, people), history: isTrusted(device) ? shapeHistory(device, history.results) : [], questions, row: parseJson(list.results[0]?.r, null),
+    photo: { ...coreFields(p, people), ...(isTrusted(device) ? { vouches: publicVouches(p.vouches_json) } : {}) }, history: isTrusted(device) ? shapeHistory(device, history.results) : [], questions, row: parseJson(list.results[0]?.r, null),
   });
 }
 
@@ -865,7 +874,12 @@ export async function registerPhoto(request, env, device) {
     ]).catch(() => {});
   }
   await forgetCachedJson(env.DB, "facets").run().catch(() => {}); // the counts include it now
-  return json({ id: row.id, camera: Object.keys(camera).filter((k) => !(k in batchEdits)), batch: Object.keys(batchEdits), edit_error: editError }, { status: 201 });
+  let age_points = 0;
+  if (changes.date_text) {
+    const dated = await env.DB.prepare("SELECT date_from FROM photos WHERE id = ?").bind(row.id).first();
+    age_points = ageBonus(dated?.date_from);
+  }
+  return json({ id: row.id, camera: Object.keys(camera).filter((k) => !(k in batchEdits)), batch: Object.keys(batchEdits), edit_error: editError, age_points }, { status: 201 });
 }
 
 /** Details set for a whole upload batch (the bulk-edit fields only; values are checked again by applyPhotoEdits). */

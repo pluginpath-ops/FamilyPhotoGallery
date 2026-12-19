@@ -67,16 +67,25 @@ export async function moveToAlbumDialog(ids, fromId) {
   } catch (e) { toast(e.message, { error: true }); return false; }
 }
 
-/** Rename or delete an album. Resolves "renamed", "deleted" or null. */
+/** Rename, toggle bounty (admin), or delete an album. Resolves "renamed", "updated", "deleted" or null. */
 export async function editAlbumDialog(album) {
   const name = h("input", { type: "text", value: album.name, maxlength: 80 });
-  const r = await dialog("Album", h("label.field", h("span.lbl", "Name"), name),
+  const bounty = state.me.is_admin ? h("input", { type: "checkbox", checked: !!album.is_bounty }) : null;
+  const body = h("div",
+    h("label.field", h("span.lbl", "Name"), name),
+    bounty ? h("label.tree-check", bounty, " Bounty album ", h("small.muted", "(2× points for edits, names and answers)")) : null);
+  const r = await dialog("Album", body,
     [{ label: "Delete album", value: "delete", danger: true }, { label: "Cancel", value: false }, { label: "Save", value: "save", primary: true }], { onOpen: () => name.select() });
   try {
-    if (r === "save" && name.value.trim() && name.value.trim() !== album.name) {
-      await api(`/api/albums/${album.id}`, { method: "POST", body: { name: name.value } });
-      await loadCollections();
-      return "renamed";
+    if (r === "save") {
+      const patch = {};
+      if (name.value.trim() && name.value.trim() !== album.name) patch.name = name.value;
+      if (bounty && !!bounty.checked !== !!album.is_bounty) patch.is_bounty = bounty.checked;
+      if (Object.keys(patch).length) {
+        await api(`/api/albums/${album.id}`, { method: "POST", body: patch });
+        await loadCollections();
+        return "updated";
+      }
     }
     if (r === "delete" && (await confirmDialog(`Delete the album “${album.name}”?`, "Its photos stay in the archive; only the album goes.", "Delete album", true))) {
       await api(`/api/albums/${album.id}/delete`, { method: "POST" });
@@ -98,7 +107,8 @@ export async function renderAlbumsPage(root) {
     clear(grid, albums.length ? albums.map((a) => h("div.album-card",
       h("a", { href: `#/?album=${a.id}` },
         h("div.album-cover", a.cover ? h("img", { src: thumbUrl(a.cover), alt: "", loading: "lazy" }) : icon("album")),
-        h("strong", a.name), h("small", `${a.n} photo${a.n === 1 ? "" : "s"}`)),
+        h("strong", a.name, a.is_bounty ? h("span.bounty-badge", { title: "Bounty album: 2× points" }, "2×") : null),
+        h("small", `${a.n} photo${a.n === 1 ? "" : "s"}`)),
       state.me.viewer ? null : h("button.link", { type: "button", onclick: async () => { if (await editAlbumDialog(a)) draw(); } }, "Edit")))
       : h("p.muted", "No albums yet."));
   };
