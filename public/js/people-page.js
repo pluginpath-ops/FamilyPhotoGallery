@@ -128,9 +128,25 @@ export async function leaderboardDialog() {
         const streak = opts.streaks && r.streak_len >= 1
           ? h("span.streak-badge", { title: r.qualifies_this_week ? `${r.streak_len}-week streak (+${r.streak_bonus} bonus)` : `${r.streak_len}-week streak (hit ${opts.threshold} pts this week to keep it)` }, `🔥 ${r.streak_len}`)
           : null;
+        const whoName = h("span.who-name", {
+          title: r.name,
+          onclick: (e) => {
+            const el = e.currentTarget;
+            if (el.scrollWidth <= el.clientWidth) return;
+            const host = el.closest("dialog") || document.body;
+            host.querySelectorAll(".name-tip").forEach((n) => n.remove());
+            const tip = h("div.name-tip", { role: "status" }, r.name);
+            host.appendChild(tip);
+            const er = el.getBoundingClientRect();
+            const hr = host.getBoundingClientRect();
+            tip.style.left = `${Math.max(8, Math.min(er.left - hr.left, hr.width - tip.offsetWidth - 8))}px`;
+            tip.style.top = `${Math.max(8, er.top - hr.top - tip.offsetHeight - 6)}px`;
+            setTimeout(() => tip.remove(), 2500);
+          },
+        }, r.name);
         return h(`li${isYou ? ".you" : ""}`,
           h("span.rank", ["🥇", "🥈", "🥉"][i] || `${i + 1}`),
-          h("span.who", { title: r.name }, r.name, streak ? " " : "", streak),
+          h("span.who", { title: r.name }, whoName, streak),
           h("span.bar", h("span", { style: { width: `${Math.max(2, (100 * (r[valKey] || 0)) / top)}%` } })),
           h("b", (r[valKey] || 0).toLocaleString()));
       }))
@@ -181,7 +197,7 @@ export async function leaderboardDialog() {
   };
 
   await render("week");
-  await dialog("Leaderboard", wrap, [{ label: "Close", value: true, primary: true }]);
+  await dialog("Leaderboard", wrap, [{ label: "Close", value: true, primary: true }], { backdropClose: true });
 }
 
 /**

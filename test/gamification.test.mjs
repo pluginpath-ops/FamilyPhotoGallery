@@ -274,3 +274,38 @@ test("Looks right: trusted browsers only, someone else's settled detail, once; w
   assert.deepEqual(gamification.publicVouches(env.DB.raw.prepare("SELECT vouches_json FROM photos WHERE id = ?").get(p).vouches_json), {});
   assert.deepEqual(pointsOf(await fresh(env), "Bob"), [1]);
 });
+
+test("admin knobs: site settings (agePerDecade, bountyMult, streakThreshold) and per-person exclude_uploads + reset/clear", async () => {
+  const env = setup();
+  const thisW = weekStart(new Date());
+  const oldTs = `${thisW} 08:05:00`;
+  const p = addPhoto(env, { by: "ann", uploadedAt: oldTs, dateFrom: "1964-06-01" });
+  const albumId = Number(env.DB.raw.prepare("INSERT INTO albums (name, created_by, is_bounty) VALUES ('Bounty', 'adm', 1)").run().lastInsertRowid);
+  env.DB.raw.prepare("INSERT INTO album_photos (album_id, photo_id, added_by) VALUES (?, ?, 'adm')").run(albumId, p);
+  env.DB.raw.prepare("INSERT INTO edits (entity, entity_id, field, old_value, new_value, device_id, author_name, status, created_at) VALUES ('photo', ?, 'place', 'null', '\"Home\"', 'ann', 'Ann', 'accepted', ?)").run(p, `${thisW} 08:15:00`);
+
+  // Default knobs: agePerDecade=10 (60 pts for 1964 in 2026) + detail 6 * 2x bounty = 12 => 72 pts
+  const refYear = new Date().getUTCFullYear();
+  const decades = Math.floor((refYear - 1964) / 10);
+  assert.deepEqual(pointsOf(await fresh(env), "Ann"), [decades * 10 + 12]);
+
+  // Change site knobs: agePerDecade=5, bountyMult=3, streakThreshold=50
+  await admin.putSettings(req({ points_age_per_decade: 5, points_bounty_mult: "3", points_streak_threshold: 50 }), env, dev(env, "adm"));
+  const b1 = await fresh(env);
+  assert.equal(b1.streak_threshold, 50);
+  assert.equal(b1.rules.agePerDecade, 5);
+  assert.equal(b1.rules.bountyMultiplier, 3);
+  assert.deepEqual(pointsOf(b1, "Ann"), [decades * 5 + 18]);
+
+  // Exclude upload age bonuses for Ann -> only the 18-pt detail remains
+  await gamification.updateDevicePoints(req({ exclude_uploads: true }), env, dev(env, "adm"), "ann");
+  assert.deepEqual(pointsOf(await fresh(env), "Ann"), [18]);
+
+  // Reset Ann's score from now to 250 -> ignores earlier edits and starts at 250
+  await gamification.updateDevicePoints(req({ reset: { base_points: 250 } }), env, dev(env, "adm"), "ann");
+  assert.deepEqual(pointsOf(await fresh(env), "Ann"), [250]);
+
+  // Clear reset -> restores Ann's 18 pts (exclude_uploads still on)
+  await gamification.updateDevicePoints(req({ clear_reset: true }), env, dev(env, "adm"), "ann");
+  assert.deepEqual(pointsOf(await fresh(env), "Ann"), [18]);
+});

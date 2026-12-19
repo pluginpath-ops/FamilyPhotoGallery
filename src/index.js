@@ -205,6 +205,7 @@ const routes = [
   ["POST", /^\/api\/admin\/devices\/remove-idle$/, ({ request, env, device }) => admin.removeIdleDevices(request, env, device)],
   ["GET", /^\/api\/admin\/devices$/, ({ env, device }) => admin.listDevices(env, device)],
   ["POST", /^\/api\/admin\/devices\/([0-9a-f]+)$/, ({ request, env, ctx, device }, id) => admin.deviceAction(request, env, device, id, ctx)],
+  ["POST", /^\/api\/admin\/devices\/([0-9a-f]+)\/points$/, ({ request, env, device }, id) => gamification.updateDevicePoints(request, env, device, id)],
   ["GET", /^\/api\/admin\/access$/, ({ env, device }) => access.listAccess(env, device)],
   ["GET", /^\/api\/admin\/access\/count$/, ({ env, device }) => access.accessCount(env, device)],
   ["POST", /^\/api\/admin\/access\/([0-9a-f]+)$/, ({ request, env, device }, id) => access.decideAccess(request, env, device, id)],

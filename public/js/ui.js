@@ -132,11 +132,16 @@ export function moreRow(name, label, onclick = null) {
 let toastTimer;
 export function toast(msg, { error = false, ms = 3500 } = {}) {
   let el = $("#toast");
-  if (!el) { el = h("div#toast", { role: "status", "aria-live": "polite" }); document.body.append(el); }
+  if (!el) { el = h("div#toast", { role: "status", "aria-live": "polite", popover: "manual" }); document.body.append(el); }
   el.textContent = msg;
   el.className = error ? "show error" : "show";
+  // Popover top-layer puts the toast above any open modal <dialog>.
+  try { el.hidePopover?.(); el.showPopover?.(); } catch {}
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (el.className = ""), ms);
+  toastTimer = setTimeout(() => {
+    el.className = "";
+    setTimeout(() => { if (!el.classList.contains("show")) try { el.hidePopover?.(); } catch {} }, 220);
+  }, ms);
 }
 
 /** A small "More ↓" bubble over the bottom of a scrolling box while there's more below; tapping it scrolls down. */
@@ -176,7 +181,7 @@ function actions(buttons) {
   }));
 }
 
-export function dialog(title, content, buttons = [{ label: "OK", value: true, primary: true }], { onOpen, beforeClose } = {}) {
+export function dialog(title, content, buttons = [{ label: "OK", value: true, primary: true }], { onOpen, beforeClose, backdropClose = false } = {}) {
   return new Promise((resolve) => {
     const dlg = h("dialog.dlg");
     const body = h("div.dlg-body", content);
@@ -198,6 +203,16 @@ export function dialog(title, content, buttons = [{ label: "OK", value: true, pr
       dlg.returnValue = "";
       if (beforeClose) { e.preventDefault(); attempt(""); }
     });
+    if (backdropClose) {
+      let downOnBackdrop = false;
+      dlg.addEventListener("pointerdown", (e) => { downOnBackdrop = e.target === dlg; });
+      dlg.addEventListener("click", (e) => {
+        if (!downOnBackdrop || e.target !== dlg) return;
+        downOnBackdrop = false;
+        if (beforeClose) attempt("");
+        else dlg.close("");
+      });
+    }
     let busy = false;
     const attempt = async (v) => {
       if (busy) return;

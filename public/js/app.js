@@ -245,7 +245,7 @@ async function meMenu() {
     [{ label: "Share a view-only link…", value: "share", row: 0, center: true, icon: "link" },
       { label: "Change name", value: "name", row: 1, center: true }, { label: "My devices…", value: "devices", row: 1, center: true },
       { label: "Alerts…", value: "alerts", row: 1, center: true },
-      { label: "Sign out", value: "out", row: 2, start: true, danger: true }, { label: "Close", value: false, primary: true, row: 2 }]);
+      { label: "Sign out", value: "out", row: 2, start: true, danger: true }, { label: "Close", value: false, primary: true, row: 2 }], { backdropClose: true });
   if (openBoard) { later.people().then((m) => m.leaderboardDialog()); return; }
   if (r === "name") askName(true);
   if (r === "devices") location.hash = "#/devices";

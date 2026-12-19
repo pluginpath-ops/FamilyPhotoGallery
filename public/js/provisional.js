@@ -128,11 +128,13 @@ export function showPointsPopup(pts, reason = "") {
   el.className = "pts-popup";
   el.setAttribute("role", "status");
   el.setAttribute("aria-live", "polite");
+  el.setAttribute("popover", "manual");
   el.textContent = `+${pts} pt${pts === 1 ? "" : "s"}${reason ? ` · ${reason}` : ""}`;
   document.body.appendChild(el);
+  try { el.showPopover?.(); } catch {}
   requestAnimationFrame(() => el.classList.add("show"));
   setTimeout(() => {
     el.classList.remove("show");
-    setTimeout(() => el.remove(), 220);
+    setTimeout(() => { try { el.hidePopover?.(); } catch {} el.remove(); }, 220);
   }, 2000);
 }

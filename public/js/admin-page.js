@@ -85,6 +85,33 @@ async function devicesPage(body) {
       fetchWaiting(); // the badge follows (deciding ends a "Not now")
     } catch (e) { toast(e.message, { error: true }); }
   };
+  const pointsDialog = async (d) => {
+    const mutedIn = h("input", { type: "checkbox", checked: !!d.points_muted });
+    const exclIn = h("input", { type: "checkbox", checked: !!d.exclude_uploads });
+    const baseIn = h("input", { type: "number", min: 0, max: 1000000, step: 1, inputmode: "numeric", value: String(d.points_base || 0), "aria-label": "Starting points after reset" });
+    let resetAction = null;
+    const resetNote = h("p.muted", d.points_reset_at ? `Currently reset since ${d.points_reset_at} (starting at ${d.points_base || 0} pts).` : "Ignores earlier activity for points only. Photos, edits and history are never touched.");
+    const resetBtn = h("button", { type: "button", onclick: () => { resetAction = "reset"; resetNote.textContent = `Will reset from now, starting at ${baseIn.value || 0} pts (press Save to apply).`; } }, "Reset score from now");
+    const clearBtn = d.points_reset_at
+      ? h("button.link", { type: "button", onclick: () => { resetAction = "clear"; resetNote.textContent = "Will clear the reset and restore full history (press Save to apply)."; } }, "Clear reset")
+      : null;
+    const content = h("div.points-dlg",
+      h("label.tree-check", mutedIn, " Mute points ", h("small.muted", "(hide from leaderboard, dot and popups)")),
+      h("label.tree-check", exclIn, " Exclude upload age bonuses ", h("small.muted", "(still earns points for faces, details, stories and vouches)")),
+      h("label.field", h("span.lbl", "Start fresh from now at (pts)"), baseIn),
+      h("div.points-dlg-row", resetBtn, clearBtn),
+      resetNote);
+    const r = await dialog(`Points for ${who(d)}`, content, [{ label: "Cancel", value: false }, { label: "Save", value: true, primary: true }]);
+    if (!r) return;
+    const payload = { points_muted: mutedIn.checked, exclude_uploads: exclIn.checked };
+    if (resetAction === "reset") payload.reset = { base_points: baseIn.value.trim() === "" ? 0 : Number(baseIn.value) };
+    else if (resetAction === "clear") payload.clear_reset = true;
+    try {
+      await api(`/api/admin/devices/${d.id}/points`, { method: "POST", body: payload });
+      toast("Points settings saved");
+      devices_();
+    } catch (e) { toast(e.message, { error: true }); }
+  };
   const trustDevice = async (d) => {
     const sel = personSelect(d.me_person_id, d.name);
     const label = d.provisional ? "Trust & accept" : "Trust";
@@ -167,7 +194,7 @@ async function devicesPage(body) {
     d.id !== me && d.status !== "blocked" ? ["Block", () => act(d, "block", `Block ${who(d)}? It won't be able to see or edit anything, and any view-only links it made stop working.`), true] : null,
     d.status === "blocked" ? ["Unblock", () => act(d, "unblock")] : null,
     !d.is_admin ? [d.can_upload ? "Stop uploads" : "Allow uploads", () => act(d, d.can_upload ? "deny_upload" : "allow_upload")] : null,
-    [d.points_muted ? "Unmute points" : "Mute points", () => act(d, d.points_muted ? "unmute_points" : "mute_points")],
+    ["Points…", () => pointsDialog(d)],
     d.sync_id ? ["Separate", () => separate(d)] : null,
     d.waiting && !d.snoozed_until ? ["Not now", async () => { await act(d, "snooze"); fetchWaiting(); }] : null,
     d.snoozed_until ? ["Stop snoozing", async () => { await act(d, "unsnooze"); fetchWaiting(); }] : null,
@@ -496,6 +523,18 @@ async function settings(body, row) {
   // File attachments: on or off, and an optional ceiling on all the files together (empty = no limit).
   const gbIn = h("input", { type: "number", min: 0, step: "any", inputmode: "decimal", value: s.files_max_gb && s.files_max_gb !== "0" ? s.files_max_gb : "", placeholder: "No limit", "aria-label": "File storage limit in GB" });
   gbIn.addEventListener("change", async () => { if (await saveSetting("files_max_gb", gbIn.value.trim())) s.files_max_gb = gbIn.value.trim() || "0"; });
+  // Points & leaderboard knobs
+  const numKnob = (key, def, min, max, label, placeholder) => {
+    const cur = s[key] !== undefined && s[key] !== "" ? String(s[key]) : "";
+    const inp = h("input", { type: "number", min, max, step: 1, inputmode: "numeric", value: cur === "0" && placeholder ? "" : cur, placeholder: placeholder || String(def), "aria-label": label });
+    inp.addEventListener("change", async () => { if (await saveSetting(key, inp.value.trim())) s[key] = inp.value.trim() || String(def); });
+    return inp;
+  };
+  const capIn = numKnob("upload_points_cap_per_day", 0, 0, 1000000, "Daily upload age-bonus cap (pts/day)", "No limit");
+  const ageIn = numKnob("points_age_per_decade", 10, 0, 100, "Upload age bonus (pts per decade)", "10");
+  const streakIn = numKnob("points_streak_threshold", 100, 10, 10000, "Weekly streak threshold (pts/week)", "100");
+  const bountyMultSel = h("select", { "aria-label": "Bounty album multiplier", onchange: async () => { if (await saveSetting("points_bounty_mult", bountyMultSel.value)) s.points_bounty_mult = bountyMultSel.value; } },
+    [["1.5", "1.5×"], ["2", "2× (default)"], ["3", "3×"]].map(([v, t]) => h("option", { value: v, selected: String(s.points_bounty_mult || "2") === v }, t)));
   const accessMore = h("p");
   const explainAccess = () => (accessMore.textContent = s.request_access === "on"
     ? `On: someone without the password can ask to be let in. They give a name and a short note, nothing else, and wait for you under People → Access requests. At most ${limits.waiting.value} requests wait at once, and one address can ask ${limits.per_hour.value} time${limits.per_hour.value === 1 ? "" : "s"} an hour.`
@@ -527,6 +566,11 @@ async function settings(body, row) {
         control: onOff("files_raw_viewers") }),
       settingRow({ name: "File storage limit (GB)", hint: "Stop new files once they add up to this much. Empty means no limit.",
         control: gbIn })),
+    h("div", { "data-row": "points" }, rowsCard("Points & leaderboard",
+      settingRow({ name: "Daily upload age-bonus cap (pts/day)", hint: "Cap how many upload age-bonus points one person can earn in a day. Empty means no limit.", control: capIn }),
+      settingRow({ name: "Upload age bonus (pts per decade old)", hint: "Default 10. Set to 0 to turn off upload age bonuses.", control: ageIn }),
+      settingRow({ name: "Weekly streak threshold (pts/week)", hint: "Points needed in a week to keep a streak going. Default 100.", control: streakIn }),
+      settingRow({ name: "Bounty album multiplier", hint: "Multiplier for edits, face naming, pins and answers inside bounty albums.", control: bountyMultSel }))),
     h("div", { "data-row": "access" }, rowsCard("Access requests",
       settingRow({ name: "“Request access” on the sign-in page", hint: "Lets people ask for access. Requests wait under People → Access requests.",
         more: accessMore, control: onOff("request_access", "Saved (takes up to a minute everywhere)", explainAccess) }),
