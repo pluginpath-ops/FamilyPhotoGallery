@@ -366,18 +366,18 @@ function renderChips(params) {
   if (persons.length) chips.push(h("button.fchip.add-chip", { type: "button", onclick: () => addPersonDialog(persons) }, "+ Add person"));
   // One person: rename them (or fix their aliases) right here. Merged or deleted: drop the filter.
   const one = persons.length === 1 && !state.me.viewer && state.people?.find((p) => p.id === Number(persons[0]));
-  if (one) chips.push(h("button.tool", { type: "button", onclick: async () => {
+  if (one) chips.push(h("button.button.chip-act", { type: "button", onclick: async () => {
     if (!(await (await later.people()).editPerson(one))) return;
     if (state.people.some((p) => p.id === one.id)) renderChips(route().params); else setParams({ person: null, pmode: null });
   } }, icon("edit"), "Edit person"));
   const aboutFace = (p) => (p?.cover ? h("img.chip-face", { src: imgUrl(p.cover), alt: "" }) : icon("person"));
-  if (one) chips.push(h("a.tool", { href: `#/people/${one.id}/about`, title: `What's written about ${one.name}` }, aboutFace(one), "About"));
+  if (one) chips.push(h("a.button.chip-act", { href: `#/people/${one.id}/about`, title: `What's written about ${one.name}` }, aboutFace(one), "About"));
   // A view-only visitor is told only if there is something for them to read: ask once per person, and show the link if there is.
   if (persons.length === 1 && state.me.viewer) {
     const pid = Number(persons[0]);
     const vp = state.people?.find((p) => p.id === pid);
     if (!bioShown.has(pid)) api(`/api/people/${pid}/about`).then(() => true, () => false).then((ok) => { bioShown.set(pid, ok); if (ok && route().params.getAll("person").length === 1) renderChips(route().params); });
-    else if (bioShown.get(pid)) chips.push(h("a.tool", { href: `#/people/${pid}/about` }, aboutFace(vp), "About"));
+    else if (bioShown.get(pid)) chips.push(h("a.button.chip-act", { href: `#/people/${pid}/about` }, aboutFace(vp), "About"));
   }
   for (const g of params.getAll("group")) chip(groupName(g), "group", g, "people");
   if (aboutBox) {
