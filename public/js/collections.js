@@ -75,7 +75,7 @@ export async function editAlbumDialog(album) {
     h("label.field", h("span.lbl", "Name"), name),
     bounty ? h("label.tree-check", bounty, " Bounty album ", h("small.muted", "(2× points for edits, names and answers)")) : null);
   const r = await dialog("Album", body,
-    [{ label: "Delete album", value: "delete", danger: true }, { label: "Cancel", value: false }, { label: "Save", value: "save", primary: true }], { onOpen: () => name.select() });
+    [{ label: "Delete album", value: "delete", danger: true }, { label: "Cancel", value: false }, { label: "Save", value: "save", primary: true }], { onOpen: () => name.select(), backdropClose: true });
   try {
     if (r === "save") {
       const patch = {};

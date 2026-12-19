@@ -128,9 +128,10 @@ export async function leaderboardDialog() {
         const streak = opts.streaks && r.streak_len >= 1
           ? h("span.streak-badge", { title: r.qualifies_this_week ? `${r.streak_len}-week streak (+${r.streak_bonus} bonus)` : `${r.streak_len}-week streak (hit ${opts.threshold} pts this week to keep it)` }, `🔥 ${r.streak_len}`)
           : null;
+        const whoName = h("span.who-name", { title: r.name, onclick: (e) => { if (e.currentTarget.scrollWidth > e.currentTarget.clientWidth) toast(r.name, { ms: 2500 }); } }, r.name);
         return h(`li${isYou ? ".you" : ""}`,
           h("span.rank", ["🥇", "🥈", "🥉"][i] || `${i + 1}`),
-          h("span.who", { title: r.name }, h("span.who-name", r.name), streak),
+          h("span.who", { title: r.name }, whoName, streak),
           h("span.bar", h("span", { style: { width: `${Math.max(2, (100 * (r[valKey] || 0)) / top)}%` } })),
           h("b", (r[valKey] || 0).toLocaleString()));
       }))
@@ -181,7 +182,7 @@ export async function leaderboardDialog() {
   };
 
   await render("week");
-  await dialog("Leaderboard", wrap, [{ label: "Close", value: true, primary: true }]);
+  await dialog("Leaderboard", wrap, [{ label: "Close", value: true, primary: true }], { backdropClose: true });
 }
 
 /**

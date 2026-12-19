@@ -176,7 +176,7 @@ function actions(buttons) {
   }));
 }
 
-export function dialog(title, content, buttons = [{ label: "OK", value: true, primary: true }], { onOpen, beforeClose } = {}) {
+export function dialog(title, content, buttons = [{ label: "OK", value: true, primary: true }], { onOpen, beforeClose, backdropClose = false } = {}) {
   return new Promise((resolve) => {
     const dlg = h("dialog.dlg");
     const body = h("div.dlg-body", content);
@@ -198,6 +198,16 @@ export function dialog(title, content, buttons = [{ label: "OK", value: true, pr
       dlg.returnValue = "";
       if (beforeClose) { e.preventDefault(); attempt(""); }
     });
+    if (backdropClose) {
+      let downOnBackdrop = false;
+      dlg.addEventListener("pointerdown", (e) => { downOnBackdrop = e.target === dlg; });
+      dlg.addEventListener("click", (e) => {
+        if (!downOnBackdrop || e.target !== dlg) return;
+        downOnBackdrop = false;
+        if (beforeClose) attempt("");
+        else dlg.close("");
+      });
+    }
     let busy = false;
     const attempt = async (v) => {
       if (busy) return;
