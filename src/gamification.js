@@ -66,10 +66,33 @@ function isFieldPopulated(photo, field) {
 }
 
 /**
- * Per-photo gamification metadata for GET /api/photos/:id:
- * - is_bounty: whether this photo is in any bounty album (for accurate 2x local popups)
- * - vouchable: boolean map of populated fields NOT yet vouched and NOT authored by this caller
- * Never exposes who edited or vouched.
+ * Pure helper: compute boolean map of vouchable fields from pre-fetched rows (zero extra D1 round-trips in getPhoto).
+ */
+export function computeVouchable(device, photo, { mySyncId = null, editRows = [], uploader = null } = {}) {
+  if (!device || device.viewer) return {};
+  const me = { id: device.id, syncId: mySyncId, name: (device.name || "").trim().toLowerCase() };
+  const vouches = parseJson(photo.vouches_json, {});
+  const lastByField = new Map();
+  for (const r of editRows) {
+    if (!lastByField.has(r.field)) lastByField.set(r.field, r);
+  }
+  const vouchable = {};
+  for (const field of VOUCH_FIELDS) {
+    if (vouches[field] || !isFieldPopulated(photo, field)) continue;
+    const last = lastByField.get(field);
+    if (last) {
+      if (!samePerson(me, last.device_id, last.sync_id, last.name)) vouchable[field] = true;
+    } else if (uploader?.id) {
+      if (!samePerson(me, uploader.id, uploader.sync_id, uploader.name)) vouchable[field] = true;
+    } else {
+      vouchable[field] = true;
+    }
+  }
+  return vouchable;
+}
+
+/**
+ * Per-photo gamification metadata (standalone helper used in tests).
  */
 export async function photoVouchMeta(env, device, photo) {
   const db = env.DB;
@@ -77,12 +100,8 @@ export async function photoVouchMeta(env, device, photo) {
     "SELECT 1 AS b FROM album_photos ap JOIN albums a ON a.id = ap.album_id WHERE ap.photo_id = ? AND a.is_bounty = 1 LIMIT 1"
   ).bind(photo.id).first();
   const is_bounty = !!bountyRow;
-
   if (!device || device.viewer) return { is_bounty, vouchable: {} };
-
   const me = await deviceIdentity(db, device);
-  const vouches = parseJson(photo.vouches_json, {});
-  // Latest non-reverted edit per field on this photo, plus uploader info for EXIF-populated fields.
   const [editRows, uploaderRow] = await db.batch([
     db.prepare(
       `SELECT e.field, e.device_id, d.name, m.sync_id
@@ -96,27 +115,7 @@ export async function photoVouchMeta(env, device, photo) {
       ? db.prepare("SELECT d.id, d.name, m.sync_id FROM devices d LEFT JOIN device_sync_members m ON m.device_id = d.id WHERE d.id = ?").bind(photo.uploaded_by)
       : db.prepare("SELECT NULL AS id, NULL AS name, NULL AS sync_id"),
   ]);
-
-  const lastByField = new Map();
-  for (const r of editRows.results) {
-    if (!lastByField.has(r.field)) lastByField.set(r.field, r);
-  }
-  const uploader = uploaderRow.results[0];
-
-  const vouchable = {};
-  for (const field of VOUCH_FIELDS) {
-    if (vouches[field] || !isFieldPopulated(photo, field)) continue;
-    const last = lastByField.get(field);
-    if (last) {
-      if (!samePerson(me, last.device_id, last.sync_id, last.name)) vouchable[field] = true;
-    } else if (uploader?.id) {
-      // Field populated via upload EXIF with no separate edit row: uploader cannot vouch for their own upload.
-      if (!samePerson(me, uploader.id, uploader.sync_id, uploader.name)) vouchable[field] = true;
-    } else {
-      vouchable[field] = true;
-    }
-  }
-  return { is_bounty, vouchable };
+  return { is_bounty, vouchable: computeVouchable(device, photo, { mySyncId: me.syncId, editRows: editRows.results, uploader: uploaderRow.results[0] }) };
 }
 
 /**

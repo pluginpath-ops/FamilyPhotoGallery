@@ -10,7 +10,7 @@ import { toUpright, pointToUpright } from "../public/js/lib/faces.js";
 import { photoPoints, photoPointsStatement } from "./points.js";
 import { cleanFingerprint, cleanMatches, pairStatements, lookalikesStatement } from "./dupes.js";
 import { whoKey } from "./collections.js";
-import { publicVouches, photoVouchMeta } from "./gamification.js";
+import { publicVouches, computeVouchable } from "./gamification.js";
 import { ageBonus } from "../public/js/lib/scoring.js";
 import { storyVisibility } from "./stories.js";
 import { trustLevel } from "./privacy.js";
@@ -407,6 +407,10 @@ export async function getPhoto(env, device, id) {
       WHERE p.id IN (${datedAroundSql(NEARBY, NEARBY)}) ${DATE_ORDER}) x`).bind(id, id) : null);
   add("points", photoPointsStatement(db, id, ids));
   add("questions", device.viewer ? null : photoQuestionsStatement(db, device, id));
+  add("bounty", db.prepare("SELECT 1 AS b FROM album_photos ap JOIN albums a ON a.id = ap.album_id WHERE ap.photo_id = ? AND a.is_bounty = 1 LIMIT 1").bind(id));
+  add("vouch_me", device.viewer ? null : db.prepare("SELECT sync_id FROM device_sync_members WHERE device_id = ?").bind(device.id));
+  add("vouch_edits", device.viewer ? null : db.prepare("SELECT e.field, e.device_id, d.name, m.sync_id FROM edits e LEFT JOIN devices d ON d.id = e.device_id LEFT JOIN device_sync_members m ON m.device_id = e.device_id WHERE e.entity = 'photo' AND e.entity_id = ? AND e.status != 'reverted' ORDER BY e.id DESC").bind(id));
+  add("vouch_up", device.viewer || !p.uploaded_by ? null : db.prepare("SELECT d.id, d.name, m.sync_id FROM devices d LEFT JOIN device_sync_members m ON m.device_id = d.id WHERE d.id = ?").bind(p.uploaded_by));
   const res = await db.batch(list);
   const rows = (name) => (name in at ? res[at[name]].results : []);
   const byId = new Map(rows("people").map((r) => [r.id, r]));
@@ -422,7 +426,11 @@ export async function getPhoto(env, device, id) {
     if (head) found.push(db.prepare("INSERT OR IGNORE INTO file_sizes (key, bytes) VALUES (?, ?)").bind(key, head.size));
     return head ? head.size : null;
   };
-  const [displaySize, midSize, vouchMeta] = await Promise.all([sizeOf(p.display_key), sizeOf(p.mid_key), photoVouchMeta(env, device, p)]);
+  const [displaySize, midSize] = await Promise.all([sizeOf(p.display_key), sizeOf(p.mid_key)]);
+  const vouchMeta = {
+    is_bounty: rows("bounty").length > 0,
+    vouchable: computeVouchable(device, p, { mySyncId: rows("vouch_me")[0]?.sync_id ?? null, editRows: rows("vouch_edits"), uploader: rows("vouch_up")[0] ?? null }),
+  };
   if (found.length) await db.batch(found).catch(() => {});
   const history = { results: rows("history") }, faces = { results: rows("faces") }, dupes = rows("dupes"), albums = { results: rows("albums") }, storyRows = rows("stories"), rawRows = rows("raw");
   const mine = rows("mine")[0], nearby = rows("nearby")[0], taken = rows("taken")[0], points = rows("points");
