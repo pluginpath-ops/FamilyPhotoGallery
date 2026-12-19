@@ -62,7 +62,7 @@ const held = { who: null, lists: {} }; // what's kept for the signed-in browser:
 /** Save the lists (and who and what this site is) for the next visit. */
 export function remember() {
   const s = storage();
-  if (s && held.who) writeStored(s, { who: held.who, site: state.site, me: state.me, lists: held.lists });
+  if (s && held.who) writeStored(s, { who: held.who, site: state.site, me: state.me, lists: held.lists, listFormat: state.listFormat });
 }
 // The photo list itself (lib/photocache.js): in IndexedDB, and the last one used here in memory.
 const photoDb = (() => { try { return window.indexedDB ? photoStore(window.indexedDB) : null; } catch { return null; } })();
@@ -78,7 +78,11 @@ export function forgetLists() {
   state.rev = 0; state.bootRev = null;
   forgetPhotoList();
   const s = storage();
-  if (s) clearStored(s);
+  if (s) {
+    clearStored(s);
+    try { s.removeItem("alerts-test-address"); s.removeItem("photo-edits-unsent"); } catch {}
+  }
+  try { window.sessionStorage?.removeItem("fpg-family-pick"); } catch {}
 }
 /** Put the saved copy (if there is a whole one) into the page's state, so it can be drawn before the server answers. */
 export function showStored() {
@@ -88,6 +92,7 @@ export function showStored() {
   held.who = s.who; held.lists = s.lists;
   if (s.site) state.site = s.site;
   state.me = s.me;
+  if (s.listFormat) state.listFormat = s.listFormat;
   for (const n of LIST_NAMES) state[n] = structuredClone(s.lists[n].data);
   return true;
 }
@@ -98,8 +103,9 @@ export function showStored() {
 let settleBoot;
 /** Resolves when the first boot request has finished, answered or not (the photo list waits for what it says). */
 export const bootSettled = new Promise((r) => { settleBoot = r; });
+export let bootDone = false;
 export async function bootRequest() {
-  try { return await bootRequest1(); } finally { settleBoot(); }
+  try { return await bootRequest1(); } finally { bootDone = true; settleBoot(); }
 }
 async function bootRequest1() {
   const q = held.who ? bootQuery(held.lists) : "";
@@ -139,8 +145,9 @@ async function loadList(name, path) {
   const r = await api(path, { tagged: true, tag: have?.tag });
   if (r.notModified) { if (name === "people") await mergeNames(); return false; }
   state[name] = r.data;
-  if (name === "people") await mergeNames();
+  // Save the server's list BEFORE mergeNames attaches trusted-only birth/other names, so those are never persisted to localStorage.
   if (held.who && r.tag) { held.lists[name] = { tag: r.tag, data: structuredClone(r.data) }; remember(); }
+  if (name === "people") await mergeNames();
   return true;
 }
 export const albumName = (id) => state.collections.albums.find((a) => a.id === Number(id))?.name || "Album";

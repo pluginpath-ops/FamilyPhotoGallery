@@ -9,11 +9,12 @@
 // a living person's life isn't ours to publish. (people.bio_viewers, a per-person mark from an earlier version, is no longer used.)
 import { HttpError, json, body, placeholders, parseJson } from "./util.js";
 import { editStatus, checkRate } from "./edits.js";
-import { siteSetting } from "./auth.js";
+import { siteSetting, requireTrusted, isTrusted } from "./auth.js";
 import { safeBorn, safeNames, trustLevel, ownDates } from "./privacy.js";
 import { requireWriter, storyVisibility, planLinks, insertFreshLinks, cleanLinkList, editStmt, recomputeTextLinks } from "./stories.js";
 import { MAX_LEN, firstParagraph } from "../public/js/lib/markdown.js";
 import { refreshBioIndex } from "./edits.js";
+import { signal } from "./urgent.js";
 
 const requireMember = (device) => { if (device.viewer) throw new HttpError(403, "View only"); };
 const canWrite = (device) => !device.viewer && (!!device.is_admin || !!device.can_upload || device.status === "trusted");
@@ -40,15 +41,16 @@ async function loadPerson(env, id) {
 async function linksOf(env, device, id) {
   const db = env.DB;
   const vis = storyVisibility(device);
+  const okLink = device.viewer ? " AND NOT EXISTS (SELECT 1 FROM edits e WHERE e.entity = 'text_link' AND e.entity_id = l.id AND e.status = 'provisional')" : "";
   const [photos, people, albums, stories] = await db.batch([
     db.prepare(`SELECT p.id, substr(p.thumb_key, 3, 20) AS thumb, p.thumb_w AS w, p.thumb_h AS h, p.caption, l.inline FROM text_links l JOIN photos p ON p.id = l.target_id AND p.deleted_at IS NULL
-      WHERE l.src_kind = 'person' AND l.src_id = ? AND l.target_kind = 'photo' AND l.live = 1 ORDER BY l.id`).bind(id),
+      WHERE l.src_kind = 'person' AND l.src_id = ? AND l.target_kind = 'photo' AND l.live = 1${okLink} ORDER BY l.id`).bind(id),
     db.prepare(`SELECT pe.id, pe.name, MIN(l.inline) AS inline FROM text_links l JOIN people p0 ON p0.id = l.target_id JOIN people pe ON pe.id = COALESCE(p0.merged_into, p0.id) AND pe.hidden = 0
-      WHERE l.src_kind = 'person' AND l.src_id = ? AND l.target_kind = 'person' AND l.live = 1 GROUP BY pe.id ORDER BY MIN(l.id)`).bind(id),
+      WHERE l.src_kind = 'person' AND l.src_id = ? AND l.target_kind = 'person' AND l.live = 1${okLink} GROUP BY pe.id ORDER BY MIN(l.id)`).bind(id),
     db.prepare(`SELECT a.id, a.name, l.inline FROM text_links l JOIN albums a ON a.id = l.target_id
-      WHERE l.src_kind = 'person' AND l.src_id = ? AND l.target_kind = 'album' AND l.live = 1 ORDER BY l.id`).bind(id),
+      WHERE l.src_kind = 'person' AND l.src_id = ? AND l.target_kind = 'album' AND l.live = 1${okLink} ORDER BY l.id`).bind(id),
     db.prepare(`SELECT s.id, s.title, l.inline FROM text_links l JOIN stories s ON s.id = l.target_id AND ${vis.sql}
-      WHERE l.src_kind = 'person' AND l.src_id = ? AND l.target_kind = 'story' AND l.live = 1 ORDER BY l.id`).bind(...vis.binds, id),
+      WHERE l.src_kind = 'person' AND l.src_id = ? AND l.target_kind = 'story' AND l.live = 1${okLink} ORDER BY l.id`).bind(...vis.binds, id),
   ]);
   return { photos: photos.results, people: people.results, albums: albums.results, stories: stories.results };
 }
@@ -71,29 +73,39 @@ export async function getAbout(env, device, id) {
     });
   }
   if (p.merged_into) return json({ merged_into: p.merged_into });
+  const trusted = isTrusted(device);
   const { results: edits } = await env.DB.prepare(`SELECT e.created_at, e.author_name, e.status FROM edits e WHERE e.entity = 'person' AND e.entity_id = ? AND e.field = 'bio' ORDER BY e.id DESC LIMIT 5`).bind(id).all();
   const last = edits.find((e) => e.status !== "reverted");
   const gone = !!(p.died_text || p.died_from);
   return json({
     person: { id: p.id, name: p.name, aliases: p.aliases || "", ...(safeNames(p, trustLevel(device)) || {}), life: lifeText({ ...p, born_text: safeBorn(p, trustLevel(device), (await ownDates(env, device)).has(p.id)) }) }, // trusted browsers see the dates of someone living too; a view-only visitor never does (above), an untrusted one sees the year (privacy.js)
-    bio: { body: p.bio || "", ver: p.bio_ver, updated: last?.created_at ?? null, updated_by: last?.author_name ?? null, provisional: last?.status === "provisional" ? last.author_name || "someone" : null },
+    bio: { body: p.bio || "", ver: p.bio_ver, updated: trusted ? last?.created_at ?? null : null, updated_by: trusted ? last?.author_name ?? null : null, provisional: last?.status === "provisional" ? last.author_name || "someone" : null },
     links: await linksOf(env, device, id), can_write: canWrite(device),
     // For the page's own controls: the admin's master switch, whether the person has died (a living person also has to agree), and whether this browser is them.
-    sharing: { living: !gone, optin: !!p.bio_optin, is_me: await isMe(env, device, id), on: await biosViewersOn(env) },
+    sharing: { living: !gone, optin: !!p.bio_optin, is_me: trusted && (await isMe(env, device, id)), on: await biosViewersOn(env) },
   });
 }
 
 /** Whether this browser's group chose "this is me" for this person (More → You), the only way to agree to a living person's biography being shown. */
 const isMe = async (env, device, id) => !!(await env.DB.prepare("SELECT 1 AS x FROM alert_prefs a JOIN device_sync_members m ON m.sync_id = a.sync_id WHERE m.device_id = ? AND a.me_person_id = ?").bind(device.id, id).first());
 
-/** POST /api/people/:id/bio-optin { on } — the person themself (signed in as "this is me") agrees, or stops agreeing, to their biography being shown on view-only links. */
-export async function setBioOptin(request, env, device, id) {
+/** POST /api/people/:id/bio-optin { on } — the person themself (on a trusted browser signed in as "this is me") agrees, or stops agreeing, to their biography being shown on view-only links. */
+export async function setBioOptin(request, env, device, id, ctx = null) {
   requireMember(device);
+  requireTrusted(device);
   const b = await body(request);
-  await loadPerson(env, id);
+  const p = await loadPerson(env, id);
   if (!(await isMe(env, device, id))) throw new HttpError(403, "Only this person can choose that. Under More → You, “This is me” links a browser to a person.");
-  await env.DB.prepare("UPDATE people SET bio_optin = ? WHERE id = ?").bind(b.on ? 1 : 0, id).run();
-  return json({ ok: true, optin: !!b.on });
+  const next = !!b.on, prev = !!p.bio_optin;
+  if (next !== prev) {
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO edits (entity, entity_id, field, old_value, new_value, device_id, author_name, status) VALUES ('person', ?, 'bio_optin', ?, ?, ?, ?, 'accepted')")
+        .bind(id, JSON.stringify(prev), JSON.stringify(next), device.id, device.name),
+      env.DB.prepare("UPDATE people SET bio_optin = ? WHERE id = ?").bind(next ? 1 : 0, id),
+    ]);
+    if (!device.is_admin) await signal(env, ctx, request, "visibility", { deviceId: device.id });
+  }
+  return json({ ok: true, optin: next });
 }
 
 /**
@@ -116,7 +128,7 @@ export async function saveBio(env, device, id, b) {
   const self = { kind: "person", id };
   if ([...add, ...remove].some((l) => l.kind === self.kind && l.id === self.id)) throw new HttpError(400, "A biography can't link to its own person");
   const changed = text !== undefined && text !== (p.bio || "");
-  const { linkChanges, linkRow } = await planLinks(db, "person", id, { add, remove, body: text, self });
+  const { linkChanges, linkRow } = await planLinks(db, "person", id, { add, remove, body: text, self, device });
   if (changed && b.ver !== undefined && Number(b.ver) !== p.bio_ver) throw new HttpError(409, "This biography was changed by someone else since you opened it, so nothing was saved.");
   if (!changed && !linkChanges.length) return { id, edits: [], changed: 0, moved: false, ver: p.bio_ver };
   await checkRate(env, device, (changed ? 1 : 0) + linkChanges.length);

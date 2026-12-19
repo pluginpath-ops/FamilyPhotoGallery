@@ -1,5 +1,5 @@
 // "Since your last visit": the dots on Photos (new uploads) and ⓘ (a new changelog entry). Kept in this browser only.
-import { LATEST_CHANGE, CHANGELOG_START } from "./changelog.js";
+import { LATEST_CHANGE, CHANGELOG_START } from "./lib/changelog-meta.js";
 
 const VISIT_GAP = 30 * 60_000; // a tab quiet for this long starts a new visit
 const read = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };

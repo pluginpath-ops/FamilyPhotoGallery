@@ -73,6 +73,6 @@ export function aboutDialog() {
       "Deleted photos go to a trash bin, and only the admin can delete them for good.",
       `To have a photo, a name or a face taken off, ask ${admin}.`),
     h("p.muted.about-foot", "The site's code is public, so anyone can check what it does: ",
-      h("a", { href: SOURCE_CODE_URL, target: "_blank", rel: "noopener" }, "FamilyPhotoGallery on GitHub"), ".")),
+      h("a", { href: SOURCE_CODE_URL, target: "_blank", rel: "noopener noreferrer" }, "FamilyPhotoGallery on GitHub"), ".")),
   [{ label: "Close", value: true, primary: true }]);
 }

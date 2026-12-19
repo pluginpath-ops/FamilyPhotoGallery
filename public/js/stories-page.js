@@ -115,7 +115,10 @@ export async function renderStoryPage(root, id) {
     s.flagged ? h("span.status-chip.attention", `Deletion waiting for the admin (asked by ${s.flagged})`) : null];
   clear(root, h("div.page.story-page",
     h("div.page-head", h("a.back", { href: "#/stories" }, "‹ Stories"),
-      r.can_write ? h("div.head-acts", h("button.del-btn", { type: "button", onclick: remove }, "Delete story"), h("a.button", { href: `#/story/${id}/edit` }, icon("edit"), "Edit")) : null),
+      h("div.head-acts",
+        h("a.button", { href: `#/story/${id}/print` }, icon("print"), "Print"),
+        r.can_write ? h("button.del-btn", { type: "button", onclick: remove }, "Delete story") : null,
+        r.can_write ? h("a.button", { href: `#/story/${id}/edit` }, icon("edit"), "Edit") : null)),
     h("h1", s.title),
     h("p.muted.story-meta", s.when ? `${s.when} · ` : "", byline(s)),
     h("div.story-pills", pills),

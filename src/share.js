@@ -82,6 +82,10 @@ async function sharer(request, env) {
   if (m) return { device: await deviceForCode(env, m[1]), viaCode: true };
   const site = request.headers.get("sec-fetch-site");
   if (site && site !== "none" && site !== "same-origin") throw new HttpError(403, "Sharing from another website isn't allowed.");
+  if (!site) {
+    const origin = request.headers.get("origin");
+    if (origin && origin !== new URL(request.url).origin) throw new HttpError(403, "Sharing from another website isn't allowed.");
+  }
   if (!(await readSession(request, env))?.d) throw new HttpError(401, "Sign in on this site first, then share again.");
   const device = await requireDevice(request, env);
   return { device, viaCode: false };

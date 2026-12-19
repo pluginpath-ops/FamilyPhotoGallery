@@ -5,7 +5,7 @@
 // 'person', value { p: personId|null, s: status }) and also adds the person to the photo through a normal
 // photo edit, so revert and trust work exactly as for typed edits.
 import { HttpError, json, rawJson, body, placeholders, forgetCachedJson } from "./util.js";
-import { requireUploader, requireTrustedUploader } from "./auth.js";
+import { requireUploader, requireTrustedUploader, requireTrusted } from "./auth.js";
 import { applyPhotoEdits, createPerson, bumpRev, editStatus, checkRate } from "./edits.js";
 import { hexToF32, bytesToF32, addToCentroid, removeFromCentroid, matchFaces } from "../public/js/lib/faces.js";
 
@@ -381,6 +381,7 @@ export async function rejectFaces(request, env, device) {
  * With `not`, also remember that these faces aren't that person, so they're never suggested as them again.
  */
 export async function splitFaces(request, env, device) {
+  requireTrusted(device);
   const b = await body(request);
   const ids = ints(b.faces, 500);
   const notPerson = Number.isInteger(b.not) ? b.not : null;
@@ -422,7 +423,9 @@ const b64 = (u8) => { let s = ""; for (let i = 0; i < u8.length; i += 0x2000) s 
  * after the last. The first page (no cursor) also carries n, the "not this person" pairs and the current groups, so the
  * numbers a client works from are read once, before any face is.
  */
-export async function learnData(env, url) {
+export async function learnData(env, device, url) {
+  if (device instanceof URL) url = device; // direct 2-arg calls in unit tests
+  else requireTrusted(device);
   const after = Number(url.searchParams.get("after")) || 0;
   const cursor = Number(url.searchParams.get("cursor")) || 0;
   const limit = Math.min(Math.max(Number(url.searchParams.get("limit")) || LEARN_PAGE, 1), LEARN_PAGE);

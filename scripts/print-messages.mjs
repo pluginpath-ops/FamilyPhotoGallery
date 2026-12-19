@@ -27,6 +27,7 @@ for (const field of ["date", "people", "place", "caption", "tags"]) console.log(
 show("Digest: the fourth in a row", digestMessage({ site, name: "Sam", reasons: [{ key: "photos", n: 5 }], last: true, links }));
 show("Quick: one new browser (manual trust mode)", quickMessage({ site, name: "Sam", cls: "security", events: [ev("newdev", "Android phone")], links }));
 show("Quick: admin rights, several new browsers, wrong passwords", quickMessage({ site, name: "Sam", cls: "security", events: [ev("elevate", "iPhone", "12:00"), ev("newdev", "Mac", "12:01"), ev("newdev", "Mac", "12:02"), ev("badlogin", null, "12:03")], links }));
+show("Quick: birth date, biography visibility, and person link", quickMessage({ site, name: "Sam", cls: "security", events: [ev("birthdate", null, "12:00"), ev("visibility", null, "12:01"), ev("claimme", null, "12:02")], links }));
 show("Quick: access request", quickMessage({ site, name: "Sam", cls: "access", events: [ev("access", null)], waiting: 1, links }));
 show("Quick: access requests grouped", quickMessage({ site, name: "Sam", cls: "access", events: [ev("access", null), ev("access", null, "12:04")], waiting: 3, links }));
 show("Quick: the breaker's one summary", breakerMessage({ site, name: "Sam", links }));

@@ -10,6 +10,7 @@
 // Who: anyone who can upload, and trusted browsers, may write (an untrusted uploader's edits are provisional, as everywhere);
 // members who can't upload and aren't trusted may only read; view-only visitors see nothing yet (the share-link PR).
 import { HttpError, json, body, placeholders, parseJson, runBatches } from "./util.js";
+import { isTrusted } from "./auth.js";
 import { editStatus, checkRate, bumpRev, refreshBioIndex } from "./edits.js";
 import { parseDate } from "../public/js/lib/dates.js";
 import { MAX_LEN, internalLinks, plainText, firstParagraph } from "../public/js/lib/markdown.js";
@@ -90,15 +91,16 @@ async function loadStory(env, device, id) {
 async function linksOf(env, device, id) {
   const db = env.DB;
   const vis = storyVisibility(device);
+  const okLink = device.viewer ? " AND NOT EXISTS (SELECT 1 FROM edits e WHERE e.entity = 'text_link' AND e.entity_id = l.id AND e.status = 'provisional')" : "";
   const [photos, people, albums, stories] = await db.batch([
     db.prepare(`SELECT p.id, substr(p.thumb_key, 3, 20) AS thumb, p.thumb_w AS w, p.thumb_h AS h, p.caption, l.inline FROM text_links l JOIN photos p ON p.id = l.target_id AND p.deleted_at IS NULL
-      WHERE l.src_kind = 'story' AND l.src_id = ? AND l.target_kind = 'photo' AND l.live = 1 ORDER BY l.id`).bind(id),
+      WHERE l.src_kind = 'story' AND l.src_id = ? AND l.target_kind = 'photo' AND l.live = 1${okLink} ORDER BY l.id`).bind(id),
     db.prepare(`SELECT pe.id, pe.name, l.inline FROM text_links l JOIN people p0 ON p0.id = l.target_id JOIN people pe ON pe.id = COALESCE(p0.merged_into, p0.id) AND pe.hidden = 0
-      WHERE l.src_kind = 'story' AND l.src_id = ? AND l.target_kind = 'person' AND l.live = 1 GROUP BY pe.id ORDER BY MIN(l.id)`).bind(id),
+      WHERE l.src_kind = 'story' AND l.src_id = ? AND l.target_kind = 'person' AND l.live = 1${okLink} GROUP BY pe.id ORDER BY MIN(l.id)`).bind(id),
     db.prepare(`SELECT a.id, a.name, l.inline FROM text_links l JOIN albums a ON a.id = l.target_id
-      WHERE l.src_kind = 'story' AND l.src_id = ? AND l.target_kind = 'album' AND l.live = 1 ORDER BY l.id`).bind(id),
+      WHERE l.src_kind = 'story' AND l.src_id = ? AND l.target_kind = 'album' AND l.live = 1${okLink} ORDER BY l.id`).bind(id),
     db.prepare(`SELECT s.id, s.title, l.inline FROM text_links l JOIN stories s ON s.id = l.target_id AND ${vis.sql}
-      WHERE l.src_kind = 'story' AND l.src_id = ? AND l.target_kind = 'story' AND l.live = 1 ORDER BY l.id`).bind(...vis.binds, id),
+      WHERE l.src_kind = 'story' AND l.src_id = ? AND l.target_kind = 'story' AND l.live = 1${okLink} ORDER BY l.id`).bind(...vis.binds, id),
   ]);
   return { photos: photos.results, people: people.results, albums: albums.results, stories: stories.results };
 }
@@ -111,9 +113,10 @@ export async function getStory(env, device, id) {
     return json({ story: { id: s.id, title: s.title, body: s.body, when: s.date_text, draft: false, author: null, created: null, published: s.published_at, updated: null, edited_by: null, mine: false, provisional: {}, flagged: null },
       links: await linksOf(env, device, id), history: [], can_write: false });
   }
-  const { results: history } = await env.DB.prepare(`SELECT e.created_at, e.author_name, e.field, e.status FROM edits e WHERE e.entity = 'story' AND e.entity_id = ? AND e.field != 'created' ORDER BY e.id DESC LIMIT 5`).bind(id).all();
+  const trusted = isTrusted(device);
+  const history = trusted ? (await env.DB.prepare(`SELECT e.created_at, e.author_name, e.field, e.status FROM edits e WHERE e.entity = 'story' AND e.entity_id = ? AND e.field != 'created' ORDER BY e.id DESC LIMIT 5`).bind(id).all()).results : [];
   return json({
-    story: { id: s.id, ver: s.ver, title: s.title, body: s.body, when: s.date_text, draft: !!s.draft, author: s.author || null, created: s.created_at, published: s.published_at, updated: s.updated_at, edited_by: history.find((e) => e.status !== "reverted" && e.field !== "draft")?.author_name ?? null, mine: s.created_by === device.id,
+    story: { id: s.id, ver: s.ver, title: s.title, body: s.body, when: s.date_text, draft: !!s.draft, author: s.author || null, created: s.created_at, published: s.published_at, updated: s.updated_at, edited_by: trusted ? history.find((e) => e.status !== "reverted" && e.field !== "draft")?.author_name ?? null : null, mine: s.created_by === device.id,
       provisional: parseJson(s.provisional_json, {}), flagged: s.delete_flagged_by || null, ...(device.is_admin ? { viewers: !!s.viewers } : {}) },
     links: await linksOf(env, device, id), history, can_write: canWrite(device),
   });
@@ -147,13 +150,19 @@ export function cleanLinkList(list) {
   return out;
 }
 
-/** Which of these targets exist (and may be linked): photos not in the Trash, people not hidden, albums, stories not hidden or deleted. */
-export async function existing(db, links) {
+/** Which of these targets exist (and may be linked): photos not in the Trash, people not hidden, albums, stories this browser may read. */
+export async function existing(db, links, device = null) {
   const ok = new Set();
   for (const kind of LINK_KINDS) {
     const ids = [...new Set(links.filter((l) => l.kind === kind).map((l) => l.id))];
     for (let i = 0; i < ids.length; i += 90) {
       const part = ids.slice(i, i + 90);
+      if (kind === "story" && device) {
+        const vis = storyVisibility(device);
+        const { results } = await db.prepare(`SELECT s.id FROM stories s WHERE ${vis.sql} AND s.id IN (${placeholders(part.length)})`).bind(...vis.binds, ...part).all();
+        for (const r of results) ok.add(`${kind}:${r.id}`);
+        continue;
+      }
       const sql = { photo: "SELECT id FROM photos WHERE deleted_at IS NULL AND id", person: "SELECT id FROM people WHERE hidden = 0 AND id", album: "SELECT id FROM albums WHERE id", story: "SELECT id FROM stories WHERE hidden = 0 AND deleted_at IS NULL AND id" }[kind];
       const { results } = await db.prepare(`${sql} IN (${placeholders(part.length)})`).bind(...part).all();
       for (const r of results) ok.add(`${kind}:${r.id}`);
@@ -167,7 +176,7 @@ export async function existing(db, links) {
  * (`add`, `remove`), the ones the text mentions ([Ann](person:12)) and the mentions that are gone. `self` can't be linked to itself.
  * Returns { linkChanges: [{ kind, id, old, next }], linkRow: Map of the existing rows by "kind:id" }.
  */
-export async function planLinks(db, srcKind, srcId, { add, remove, body, self = null }) {
+export async function planLinks(db, srcKind, srcId, { add, remove, body, self = null, device = null }) {
   const rows = srcId ? (await db.prepare("SELECT * FROM text_links WHERE src_kind = ? AND src_id = ?").bind(srcKind, srcId).all()).results : [];
   const linkRow = new Map(rows.map((r) => [`${r.target_kind}:${r.target_id}`, r]));
   const isSelf = (l) => self && l.kind === self.kind && l.id === self.id;
@@ -180,7 +189,7 @@ export async function planLinks(db, srcKind, srcId, { add, remove, body, self = 
     for (const l of mentioned) { const k = `${l.kind}:${l.id}`; if (!wanted.has(k) && !linkRow.get(k)?.live) wanted.set(k, { ...l, value: { i: 1 } }); }
     for (const r of rows) { const k = `${r.target_kind}:${r.target_id}`; if (r.live && r.inline && !keys.has(k) && !wanted.has(k)) wanted.set(k, { kind: r.target_kind, id: r.target_id, value: null }); }
   }
-  const alive = await existing(db, [...wanted.values()].filter((l) => l.value));
+  const alive = await existing(db, [...wanted.values()].filter((l) => l.value), device);
   const linkChanges = [];
   for (const [k, l] of wanted) {
     const r = linkRow.get(k);
@@ -215,7 +224,14 @@ export async function saveStory(env, device, id, b) {
   if (b.title !== undefined) { next.title = cleanTitle(b.title); if (!next.title) throw new HttpError(400, "A story needs a headline"); if (next.title.length > MAX_TITLE) throw new HttpError(400, `The headline can be up to ${MAX_TITLE} characters`); }
   if (b.body !== undefined) { next.body = String(b.body ?? "").replace(/\r\n?/g, "\n"); if (next.body.length > MAX_LEN) throw new HttpError(400, `A story can be up to ${MAX_LEN.toLocaleString("en-US")} characters`); }
   if (b.when !== undefined) next.when = cleanWhen(b.when);
-  if (b.draft !== undefined) next.draft = !!b.draft;
+  if (b.draft !== undefined) {
+    next.draft = !!b.draft;
+    // Turning a published story back into a private draft hides it from everyone but its author: only its author (on a trusted browser) or the admin may do that.
+    if (row && !row.draft && next.draft) {
+      const isAuthor = row.created_by === device.id || !!(await db.prepare(`SELECT 1 AS x FROM stories s WHERE s.id = ? AND ${MINE}`).bind(row.id, device.id, device.id).first());
+      if (!device.is_admin && !(isAuthor && isTrusted(device))) throw new HttpError(403, "Only the author (on a trusted browser) or the admin can turn a published story back into a draft.");
+    }
+  }
   if (b.delete !== undefined) next.deleted = !!b.delete;
   if (b.viewers !== undefined) {
     // What view-only links show is the admin's call alone (and only on a story that exists, published or not: a draft stays private regardless).
@@ -245,7 +261,7 @@ export async function saveStory(env, device, id, b) {
     }
   }
 
-  const { linkChanges, linkRow } = await planLinks(db, "story", row?.id ?? null, { add, remove, body: next.body, self: row ? { kind: "story", id: row.id } : null });
+  const { linkChanges, linkRow } = await planLinks(db, "story", row?.id ?? null, { add, remove, body: next.body, self: row ? { kind: "story", id: row.id } : null, device });
   if (row && b.ver !== undefined && changes.length && Number(b.ver) !== row.ver) {
     throw new HttpError(409, "This story was changed by someone else since you opened it, so nothing was saved.");
   }
@@ -321,7 +337,11 @@ export async function recomputeStories(env, ids) {
         case "title": if (typeof v === "string" && v) set("title", v); break;
         case "body": set("body", typeof v === "string" ? v : ""); break;
         case "when": { const d = v?.t ? parseDate(v.t) : null; set("date_text", v?.t ?? null); set("date_from", d?.from ?? null); set("date_to", d?.to ?? null); break; }
-        case "draft": set("draft", v === false ? 0 : 1); if (v === false) sets.push("published_at = COALESCE(published_at, datetime('now'))"); break;
+        case "draft":
+          if (v === true && s.last?.status === "provisional") break; // provisional edits never un-publish a story into a private draft
+          set("draft", v === false ? 0 : 1);
+          if (v === false) sets.push("published_at = COALESCE(published_at, datetime('now'))");
+          break;
         case "viewers": set("viewers", v ? 1 : 0); break;
         case "created": set("hidden", v ? 0 : 1); break;
         case "deleted":

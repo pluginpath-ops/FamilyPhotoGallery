@@ -15,7 +15,7 @@ const env = {
     const path = new URL(req.url).pathname;
     try {
       const body = read(path === "/" ? "/index.html" : path);
-      return new Response(body, { headers: { "content-type": path.endsWith(".js") ? "text/javascript" : "text/html" } });
+      return new Response(body, { headers: { "content-type": path.endsWith(".js") ? "text/javascript" : path.endsWith(".css") ? "text/css" : "text/html" } });
     } catch { return new Response("nope", { status: 404 }); }
   } },
 };
@@ -48,15 +48,22 @@ test("the version changes with any module's content, and preload lists the entry
   assert.deepEqual(a.preload, ["/js/app.js", "/js/x.js"]);
 });
 
-test("the shell points at the versioned entry and preloads the static chain", async () => {
+test("the shell points at the versioned entry and stylesheet, and preloads only the static chain", async () => {
   resetVersionForTests();
   const html = await (await shell()).text();
   assert.match(html, /<script type="module" src="\/api\/v\/[0-9a-f]{12}\/js\/app\.js"><\/script>/);
+  assert.match(html, /<link rel="stylesheet" href="\/api\/v\/[0-9a-f]{12}\/app\.css">/);
   assert.match(html, /<link rel="modulepreload" href="\/api\/v\/[0-9a-f]{12}\/js\/ui\.js">/);
+  assert.match(html, /<link rel="modulepreload" href="\/api\/v\/[0-9a-f]{12}\/js\/lightbox\.js">/);
   assert.ok(!html.includes('src="/js/app.js"'));
+  assert.ok(!html.includes('href="/app.css"'));
+  // Heavy action-only / prose modules stay out of the startup preload chain.
+  for (const lazy of ["/js/changelog.js", "/js/about.js", "/js/faces.js", "/js/download.js", "/js/imaging.js", "/js/lib/jpeg.js", "/js/lib/phash.js"]) {
+    assert.ok(!html.includes(lazy), `${lazy} should be lazy-loaded, not preloaded`);
+  }
 });
 
-test("a versioned module is immutable for the current version and uncached for any other", async () => {
+test("a versioned module or stylesheet is immutable for the current version and uncached for any other", async () => {
   resetVersionForTests();
   const html = await (await shell()).text();
   const v = /\/api\/v\/([0-9a-f]{12})\//.exec(html)[1];
@@ -65,6 +72,11 @@ test("a versioned module is immutable for the current version and uncached for a
   assert.equal(ok.status, 200);
   assert.match(ok.headers.get("cache-control"), /immutable/);
   assert.equal(await ok.text(), read("/js/lib/dates.js"));
+  const cssUrl = new URL(`https://x.test/api/v/${v}/app.css`);
+  const cssRes = await serveVersioned(new Request(cssUrl), env, cssUrl);
+  assert.equal(cssRes.status, 200);
+  assert.match(cssRes.headers.get("cache-control"), /immutable/);
+  assert.equal(await cssRes.text(), read("/app.css"));
   const o = new URL("https://x.test/api/v/000000000000/js/ui.js");
   assert.equal((await serveVersioned(new Request(o), env, o)).headers.get("cache-control"), "no-store");
 });

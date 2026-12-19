@@ -200,8 +200,8 @@ export async function editPerson(p) {
   try { life = await api(`/api/people/${p.id}/life`); } catch {}
   if (tree) try { await loadFamily(); } catch {}
   const mine = [p.id, life.born ?? null, life.died ?? null, life.sex ?? null, life.in_tree ?? 1];
-  const born = h("input", { type: "text", value: mine[1] || "", placeholder: "e.g. 1890, about 1890, before 1900" });
-  const died = h("input", { type: "text", value: mine[2] || "", placeholder: "Leave empty if living or unknown" });
+  const born = h("input", { type: "text", value: mine[1] || "", placeholder: "e.g. 1890, about 1890, before 1900", disabled: !tree });
+  const died = h("input", { type: "text", value: mine[2] || "", placeholder: "Leave empty if living or unknown", disabled: !tree });
   const sex = h("select", h("option", { value: "" }, "—"), h("option", { value: "F", selected: mine[3] === "F" }, "Female (mother, daughter…)"), h("option", { value: "M", selected: mine[3] === "M" }, "Male (father, son…)"));
   const inTree = h("input", { type: "checkbox", checked: mine[4] !== 0 });
   const buttons = [{ label: "Cancel", value: false }];
@@ -219,6 +219,7 @@ export async function editPerson(p) {
     h("label.field", h("span.lbl", "Full name at birth"), names.birth, h("small.muted", "Optional. One box, however you like: “Susan B. Palmer”.")),
     names.more,
     h("div.family-grid", h("label.field", h("span.lbl", "Born"), born), h("label.field", h("span.lbl", "Died"), died)),
+    !tree ? h("small.muted", "Birth and death dates can only be changed from trusted browsers.") : null,
     h("label.field", h("span.lbl", "Sex"), sex),
     h("label.tree-check", inTree, " Part of the family tree ", h("small.muted", "(untick for pets, animals or places tagged like people)")),
     tree ? familyList(p.id, () => dlg?.close("family")) : null, mergeNote), [...buttons, { label: "Picture", value: "picture", hidden: true }, { label: "Family", value: "family", hidden: true }],
@@ -232,7 +233,9 @@ export async function editPerson(p) {
   const old = p.name.trim().replace(/\s+/g, " ");
   if (renamed() && !others.some((o) => foldName(o.n) === foldName(old))) others.push({ n: old, k: "aka" });
   try {
-    await api(`/api/people/${p.id}`, { method: "POST", body: { name: name.value, birth_name: names.birth.value, other_names: others, born: born.value, died: died.value, sex: sex.value || null, in_tree: inTree.checked } });
+    const payload = { name: name.value, birth_name: names.birth.value, other_names: others, sex: sex.value || null, in_tree: inTree.checked };
+    if (tree) { payload.born = born.value; payload.died = died.value; }
+    await api(`/api/people/${p.id}`, { method: "POST", body: payload });
     await loadPeople();
     toast("Saved");
     return true;

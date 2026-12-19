@@ -20,15 +20,15 @@ function site() {
 
 test("accepting one waiting edit: it counts, the browser stays untrusted, and only the admin can", async () => {
   const { env, db, joe, edits } = site();
-  await editPersonFamily(env, untrusted, joe, { died: "1990", sex: "M" });
-  const [died, sex] = edits();
-  assert.deepEqual([died.status, sex.status], ["provisional", "provisional"]);
-  await assert.rejects(acceptEdit(env, untrusted, died.id), (e) => e.status === 403);
-  await acceptEdit(env, admin, died.id);
+  await editPersonFamily(env, untrusted, joe, { in_tree: false, sex: "M" });
+  const [inTree, sex] = edits();
+  assert.deepEqual([inTree.status, sex.status], ["provisional", "provisional"]);
+  await assert.rejects(acceptEdit(env, untrusted, inTree.id), (e) => e.status === 403);
+  await acceptEdit(env, admin, inTree.id);
   assert.deepEqual(edits().map((e) => e.status), ["accepted", "provisional"], "only that one");
   assert.equal(db.raw.prepare("SELECT status FROM devices WHERE id = 'uu1'").get().status, "untrusted");
-  assert.equal(db.raw.prepare("SELECT died_text FROM people WHERE id = ?").get(joe).died_text, "1990");
-  await acceptEdit(env, admin, died.id); // again: nothing changes
+  assert.equal(db.raw.prepare("SELECT in_tree FROM people WHERE id = ?").get(joe).in_tree, 0);
+  await acceptEdit(env, admin, inTree.id); // again: nothing changes
   await revertEdit(env, admin, sex.id);
   await acceptEdit(env, admin, sex.id); // a reverted edit stays reverted
   assert.deepEqual(edits().map((e) => e.status), ["accepted", "reverted"]);
@@ -37,7 +37,7 @@ test("accepting one waiting edit: it counts, the browser stays untrusted, and on
 
 test("'Accept N edits' on a browser accepts all of its edits and leaves it untrusted", async () => {
   const { env, db, joe, edits } = site();
-  await editPersonFamily(env, untrusted, joe, { died: "1990", sex: "M" });
+  await editPersonFamily(env, untrusted, joe, { in_tree: false, sex: "M" });
   let r;
   do { r = await (await deviceAction(req({ action: "accept" }), env, admin, "uu1")).json(); } while (r.remaining);
   assert.deepEqual(edits().map((e) => e.status), ["accepted", "accepted"]);
@@ -69,9 +69,9 @@ test("the Edit log for one person includes every browser put together with their
   db.raw.prepare("INSERT INTO devices (id, name, status, can_upload) VALUES ('uu2', 'Uma (laptop)', 'untrusted', 0), ('zz', 'Zed', 'untrusted', 0)").run();
   db.raw.prepare("INSERT INTO device_syncs (id) VALUES ('g1')").run();
   for (const d of ["uu1", "uu2"]) db.raw.prepare("INSERT INTO device_sync_members (device_id, sync_id, via) VALUES (?, 'g1', 'first')").run(d);
-  await editPersonFamily(env, untrusted, joe, { died: "1990" });
+  await editPersonFamily(env, untrusted, joe, { in_tree: false });
   await editPersonFamily(env, { ...untrusted, id: "uu2", name: "Uma (laptop)" }, joe, { sex: "M" });
-  await editPersonFamily(env, { ...untrusted, id: "zz", name: "Zed" }, joe, { born: "1950" });
+  await editPersonFamily(env, { ...untrusted, id: "zz", name: "Zed" }, joe, { sex: "F" });
   const who = async (q) => (await (await listEdits(env, admin, new URL(`https://x/api/admin/edits${q}`))).json()).map((e) => e.device_id).sort();
   assert.deepEqual(await who("?person=uu1"), ["uu1", "uu2"], "the phone and the laptop together, not Zed");
   assert.deepEqual(await who("?device=uu1"), ["uu1"], "one browser still works");

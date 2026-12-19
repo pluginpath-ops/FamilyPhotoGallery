@@ -10,8 +10,8 @@ const ints = (a, max = 500) => [...new Set((Array.isArray(a) ? a : []).map(Numbe
 const cleanName = (s) => String(s || "").trim().replace(/\s+/g, " ").slice(0, 80);
 const noViewers = (device) => { if (device.viewer) throw new HttpError(403, "Sign in with the family password first"); };
 
-/** Whose stars these are: the browser's name, so every browser signed in under one name shares them. */
-export const whoKey = (device) => (device.name?.trim() ? `n:${device.name.trim().toLowerCase()}` : `d:${device.id}`);
+/** Whose stars/votes/questions/requests these are: this browser's sync group, or the browser itself when unpaired (never the mutable display name). */
+export const whoKey = (device) => (device?.sync_id ? `g:${device.sync_id}` : `d:${device?.id}`);
 
 // ---------- stars and thumbs down ----------
 const VOTES = { star: { table: "stars", other: "downs" }, down: { table: "downs", other: "stars" } };
@@ -116,9 +116,10 @@ export async function editAlbum(request, env, device, id) {
   return json({ ok: true });
 }
 
-/** POST /api/albums/:id/delete — remove the album (its photos stay in the archive). */
+/** POST /api/albums/:id/delete — remove the album (its photos stay in the archive). Trusted browsers and admins only (unlogged). */
 export async function deleteAlbum(env, device, id) {
   noViewers(device);
+  requireTrusted(device);
   await env.DB.batch([env.DB.prepare("DELETE FROM album_photos WHERE album_id = ?").bind(id), env.DB.prepare("DELETE FROM albums WHERE id = ?").bind(id), bumpRev(env.DB), forget(env.DB)]);
   return json({ ok: true });
 }
@@ -174,9 +175,10 @@ async function saveGroup(env, device, id, b) {
 export async function createGroup(request, env, device) { noViewers(device); return saveGroup(env, device, null, await body(request)); }
 /** POST /api/groups/:id { name, members } */
 export async function editGroup(request, env, device, id) { noViewers(device); return saveGroup(env, device, id, await body(request)); }
-/** POST /api/groups/:id/delete */
+/** POST /api/groups/:id/delete — trusted browsers and admins only (unlogged, and ruled groups are trusted-only). */
 export async function deleteGroup(env, device, id) {
   noViewers(device);
+  requireTrusted(device);
   await env.DB.batch([env.DB.prepare("DELETE FROM person_group_members WHERE group_id = ?").bind(id), env.DB.prepare("DELETE FROM person_groups WHERE id = ?").bind(id), bumpRev(env.DB), forget(env.DB)]);
   return json({ ok: true });
 }

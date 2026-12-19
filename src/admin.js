@@ -1,7 +1,9 @@
 // Admin: devices, the edit log, trust and revert, trash, settings, search index.
 import { HttpError, json, body, placeholders, parseJson } from "./util.js";
 import { photoEvent } from "./alertevents.js";
-import { requireAdmin, UPLOADS_STOPPED, forgetSetting, siteSetting, viewMode, uploadMode, uploadExif, warmup, requestAccess, midSpec, MID_EDGES, MID_QUALITIES } from "./auth.js";
+import { requireAdmin, requireTrusted, UPLOADS_STOPPED, forgetSetting, forgetDevice, forgetLinks, siteSetting, viewMode, uploadMode, uploadExif, warmup, requestAccess, midSpec, MID_EDGES, MID_QUALITIES } from "./auth.js";
+import { signal, coarseDevice } from "./urgent.js";
+import { linkDevicePerson, linkedPeopleBySync } from "./alertme.js";
 import { recomputePhotos, recomputePeople, applyPhotoEdits, ftsStatements, bumpRev, FIELDS } from "./edits.js";
 import { recomputeFaces, bumpFaces } from "./faces.js";
 import { recomputePoints } from "./points.js";
@@ -73,14 +75,15 @@ export async function listDevices(env, device) {
     WHERE d.status NOT IN ('requested', 'denied') AND (d.hidden_at IS NULL OR d.last_seen > d.hidden_at) ORDER BY d.last_seen DESC`).bind(IDLE_HOURS, device.id).all();
   // What each browser can do now, as the server decides it (see loadDevice): "Stop uploads" wins; otherwise a browser may upload when allowed,
   // when the site lets everyone signed in, or when warm-up is on and it is trusted.
-  const [mode, warm] = await Promise.all([uploadMode(env), warmup(env)]);
+  const [mode, warm, linked] = await Promise.all([uploadMode(env), warmup(env), linkedPeopleBySync(env)]);
   const devices = results.map((d) => {
     const stopped = d.can_upload === UPLOADS_STOPPED;
     const can = !stopped && !!(d.can_upload || d.is_admin || mode === "everyone" || (warm === "on" && d.status === "trusted"));
     // Counted in the badge (nudge.js): untrusted in manual mode, or edits waiting for review. Only those can be snoozed.
     const waiting = (d.status === "untrusted" && d.trust_mode === "manual") || d.provisional > 0;
     const { trust_mode, ...rest } = d;
-    return { ...rest, can_upload: can ? 1 : 0, uploads_stopped: stopped ? 1 : 0, waiting: waiting ? 1 : 0 };
+    const me = d.sync_id ? linked.get(d.sync_id) : null;
+    return { ...rest, can_upload: can ? 1 : 0, uploads_stopped: stopped ? 1 : 0, waiting: waiting ? 1 : 0, me_person_id: me?.id ?? null, me_person_name: me?.name ?? null };
   });
   return json({ devices, me: device.id });
 }
@@ -159,26 +162,32 @@ async function processDeviceEdits(env, deviceId, action) {
   return { remaining: left.n, ...(stuck.length ? { stuck: [...new Set(stuck)] } : {}) };
 }
 
-/** POST /api/admin/devices/:id { action } */
-export async function deviceAction(request, env, device, id) {
+/** POST /api/admin/devices/:id { action, person_id? } */
+export async function deviceAction(request, env, device, id, ctx = null) {
   requireAdmin(device);
-  const { action } = await body(request);
+  const b = await body(request);
+  const { action } = b;
   const target = await env.DB.prepare("SELECT * FROM devices WHERE id = ?").bind(id).first();
   if (!target) throw new HttpError(404, "No such device");
   if (id === device.id && ["block", "untrust", "remove_admin"].includes(action)) throw new HttpError(400, "You can't do that to your own browser");
   // Deciding about a browser ends its "Not now".
   if (["trust", "accept", "untrust", "revert", "block", "unsnooze"].includes(action)) await env.DB.prepare("UPDATE devices SET snoozed_until = NULL, snoozed_prov = 0 WHERE id = ?").bind(id).run();
-  const set = (sql, ...b) => env.DB.prepare(`UPDATE devices SET ${sql} WHERE id = ?`).bind(...b, id).run();
+  const set = (sql, ...args) => env.DB.prepare(`UPDATE devices SET ${sql} WHERE id = ?`).bind(...args, id).run();
   switch (action) {
     case "trust":
       await set("status = 'trusted'");
+      forgetDevice(id);
+      if (b.person_id !== undefined && b.person_id !== null && b.person_id !== "") await linkDevicePerson(env, id, b.person_id);
       return json(await processDeviceEdits(env, id, "accept"));
     case "accept": return json(await processDeviceEdits(env, id, "accept"));
-    case "untrust": await set("status = 'untrusted'"); break;
-    case "block": await set("status = 'blocked'"); await revokeDeviceShares(env, id).run(); break;
-    case "unblock": await set("status = 'untrusted'"); break;
+    case "untrust": await set("status = 'untrusted'"); forgetDevice(id); break;
+    case "block": await set("status = 'blocked'"); await revokeDeviceShares(env, id).run(); forgetDevice(id); forgetLinks(); break;
+    case "unblock": await set("status = 'untrusted'"); forgetDevice(id); break;
     case "allow_upload": await set("can_upload = 1"); break;
     case "deny_upload": await set("can_upload = ?", UPLOADS_STOPPED); break;
+    case "link_person":
+      await linkDevicePerson(env, id, b.person_id ?? null);
+      break;
     case "snooze":
       await env.DB.prepare(`UPDATE devices SET snoozed_until = datetime('now', '+${SNOOZE_DAYS} days'), snoozed_prov = (SELECT COUNT(*) FROM edits e WHERE e.device_id = devices.id AND e.status = 'provisional') WHERE id = ?`).bind(id).run();
       break;
@@ -187,12 +196,17 @@ export async function deviceAction(request, env, device, id) {
       // Only a browser that is idle (IDLE_SQL, at the default age), never the asker's own.
       const r = await env.DB.prepare(`UPDATE devices SET hidden_at = datetime('now') WHERE id IN (SELECT d.id FROM devices d WHERE d.id = ? AND ${IDLE_SQL})`).bind(id, IDLE_HOURS, device.id).run();
       if (!(r.meta?.changes)) throw new HttpError(400, "That browser isn't idle: it has a name, edits, uploads, links, or was seen recently");
+      forgetDevice(id);
       break;
     }
-    case "make_admin": await set("is_admin = 1, can_upload = 1, status = 'trusted'"); break;
-    case "remove_admin": await set("is_admin = 0"); break;
-    case "mute_points": await set("points_muted = 1"); await env.DB.batch(forgetGamificationCache(env.DB)); break;
-    case "unmute_points": await set("points_muted = 0"); await env.DB.batch(forgetGamificationCache(env.DB)); break;
+    case "make_admin":
+      await set("is_admin = 1, can_upload = 1, status = 'trusted'");
+      forgetDevice(id);
+      if (!target.is_admin) await signal(env, ctx, request, "elevate", { detail: coarseDevice(target.ua), deviceId: id });
+      break;
+    case "remove_admin": await set("is_admin = 0"); forgetDevice(id); break;
+    case "mute_points": await set("points_muted = 1"); forgetDevice(id); await env.DB.batch(forgetGamificationCache(env.DB)); break;
+    case "unmute_points": await set("points_muted = 0"); forgetDevice(id); await env.DB.batch(forgetGamificationCache(env.DB)); break;
     case "revert": return json(await processDeviceEdits(env, id, "revert"));
     default: throw new HttpError(400, "Unknown action");
   }
@@ -212,6 +226,11 @@ export async function listEdits(env, device, url) {
   }
   if (sp.get("before")) { where.push("e.id < ?"); binds.push(Number(sp.get("before"))); }
   if (sp.get("status")) { where.push("e.status = ?"); binds.push(sp.get("status")); }
+  // Private drafts stay private to their author (and their sync group), even in the admin's Edit log.
+  const myDraft = `(SELECT ? UNION SELECT device_id FROM device_sync_members WHERE sync_id = (SELECT sync_id FROM device_sync_members WHERE device_id = ?))`;
+  where.push(`NOT (e.entity = 'story' AND st.draft = 1 AND st.created_by NOT IN ${myDraft})`);
+  where.push(`NOT (e.entity = 'text_link' AND tl.src_kind = 'story' AND tst.draft = 1 AND tst.created_by NOT IN ${myDraft})`);
+  binds.push(device.id, device.id, device.id, device.id);
   const { results } = await env.DB.prepare(`
     SELECT e.*, d.name AS device_name, rl.kind AS rel_kind, rla.name AS rel_a, rlb.name AS rel_b, COALESCE(p.thumb_key, fc.crop_key, ptp.thumb_key, flp.thumb_key, tlp.thumb_key) AS thumb_key, COALESCE(pe.name, ptpe.name) AS person_name,
       cc.name AS circle_name, cc.label AS circle_label, ccm.name AS circle_member, cct.name AS circle_person, COALESCE(st.title, tst.title) AS story_title, COALESCE(fi.name, fli.name) AS file_name,
@@ -370,6 +389,7 @@ export async function undoOwnEdits(request, env, device) {
  */
 export async function listOwnEdits(env, device) {
   if (device.viewer || !device.id) throw new HttpError(403, "View only");
+  requireTrusted(device);
   const fields = Object.keys(FIELDS);
   const { results } = await env.DB.prepare(`
     SELECT e.id, e.entity, e.entity_id, e.field, e.old_value, e.new_value, e.status, e.created_at,
