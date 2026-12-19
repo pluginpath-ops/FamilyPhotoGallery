@@ -121,6 +121,7 @@ export function awardPoints(pts, reason = "") {
 
 /** Floating "+10 pts" pill anchored at bottom-center above the status toast (consistent 2s duration). */
 export function showPointsPopup(pts, reason = "") {
+  if (state.muted) return;
   // Replace any currently visible popup so rapid edits stack cleanly instead of overlapping.
   document.querySelectorAll(".pts-popup").forEach((n) => n.remove());
   const el = document.createElement("div");

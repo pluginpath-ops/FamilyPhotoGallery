@@ -11,6 +11,7 @@ import { photoPoints, photoPointsStatement } from "./points.js";
 import { cleanFingerprint, cleanMatches, pairStatements, lookalikesStatement } from "./dupes.js";
 import { whoKey } from "./collections.js";
 import { publicVouches, photoVouchMeta } from "./gamification.js";
+import { ageBonus } from "../public/js/lib/scoring.js";
 import { storyVisibility } from "./stories.js";
 import { trustLevel } from "./privacy.js";
 import { fileVisibility, rawViewersOn } from "./files.js";
@@ -838,8 +839,16 @@ export async function registerPhoto(request, env, device) {
       forgetCachedJson(env.DB, "collections"),
     ]).catch(() => {});
   }
-  await forgetCachedJson(env.DB, "facets").run().catch(() => {}); // the counts include it now
-  return json({ id: row.id, camera: Object.keys(camera).filter((k) => !(k in batchEdits)), batch: Object.keys(batchEdits), edit_error: editError }, { status: 201 });
+  await env.DB.batch([
+    forgetCachedJson(env.DB, "facets"),
+    env.DB.prepare("DELETE FROM cached WHERE key IN ('leaderboard', 'leaderboard:week', 'leaderboard:all')"),
+  ]).catch(() => {}); // the counts include it now
+  let age_points = 0;
+  if (changes.date_text) {
+    const dated = await env.DB.prepare("SELECT date_from FROM photos WHERE id = ?").bind(row.id).first();
+    age_points = ageBonus(dated?.date_from);
+  }
+  return json({ id: row.id, camera: Object.keys(camera).filter((k) => !(k in batchEdits)), batch: Object.keys(batchEdits), edit_error: editError, age_points }, { status: 201 });
 }
 
 /** Details set for a whole upload batch (the bulk-edit fields only; values are checked again by applyPhotoEdits). */
