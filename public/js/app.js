@@ -743,7 +743,8 @@ async function rotateSelected(list) {
   if (rotating) return toast("Still rotating the last ones…");
   const n = list.length;
   const delta = await dialog(`Rotate ${n} photo${n === 1 ? "" : "s"}`, h("p.muted", "Only the copies shown on the site are turned; each original keeps its pixels and gets the new orientation, written into downloads."),
-    [{ label: "Cancel", value: false }, { label: "↺ Left", value: -1 }, { label: "180°", value: 2 }, { label: "↻ Right", value: 1, primary: true }]);
+    [{ label: "↺ Left", value: -1, row: 0, center: true }, { label: "180°", value: 2, row: 0, center: true }, { label: "↻ Right", value: 1, row: 0, center: true },
+      { label: "Cancel", value: false, row: 1, center: true }], { backdropClose: true });
   if (!delta) return;
   rotating = true;
   toast(`Rotating 0 of ${n}…`, { ms: 600000 });

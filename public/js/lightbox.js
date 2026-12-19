@@ -46,6 +46,7 @@ export class Lightbox {
     this.o = opts;
     this.cache = new Map();
     this.id = null;
+    this.sessionIds = null;
     // Info panel: on wide screens open by default and remembered per browser; on phones it starts closed, and the
     // bar under the photo (what's known, or "+ When?" "+ Who?" "+ Where?") opens it.
     this.infoOpen = this.phone() ? false : (() => { try { return localStorage.getItem("lb-info") !== "0"; } catch { return true; } })();
@@ -91,6 +92,10 @@ export class Lightbox {
     this.stepCount = h("span.lb-step-count");
     this.stepNext = iconButton("right", "Next photo (Alt+→)", () => this.step(1), ".lb-step-btn");
     this.stepper = h("div.lb-stepper", this.stepPrev, this.stepCount, this.stepNext);
+    this.capPrev = iconButton("left", "Previous photo", () => this.step(-1), ".lb-step-btn");
+    this.capCount = h("span.lb-step-count");
+    this.capNext = iconButton("right", "Next photo", () => this.step(1), ".lb-step-btn");
+    this.capStepper = h("div.lb-cap-stepper", this.capPrev, this.capCount, this.capNext);
     const closeBtn = h("button.lb-close", { type: "button", title: "Back to photos (Esc)", "aria-label": "Back to photos", onclick: () => this.o.onClose() },
       icon("left"), h("span.lb-close-lbl", "Back to photos"));
     const top = this.top = h("div.lb-top",
@@ -338,7 +343,12 @@ export class Lightbox {
     this.shareBtn.hidden = !!state.me?.viewer;
     this.drawEditBtn();
     const wasHidden = this.el.hidden;
-    if (wasHidden) { this.prevFocus = document.activeElement; this.toggleBare(false); }
+    if (wasHidden) {
+      this.prevFocus = document.activeElement;
+      const live = this.o.getIds();
+      this.sessionIds = live.includes(id) ? [...live] : null;
+      this.toggleBare(false);
+    }
     this.el.hidden = false;
     document.documentElement.classList.add("lb-lock");
     if (this.id === id && !wasHidden) return;
@@ -392,7 +402,13 @@ export class Lightbox {
       onLocal: (rebuild) => (rebuild ? this.render(id) : this.drawFacts()),
       onHover: (ids) => this.highlightFaces(ids),
       onMark: (person, pt) => this.startMarking(person, pt),
-      onDeleted: () => { this.cache.delete(id); this.o.onChanged(id); const ids = this.o.getIds(); ids.length > 1 ? this.step(1) || this.step(-1) : this.o.onClose(); },
+      onDeleted: () => {
+        this.cache.delete(id);
+        if (this.sessionIds) this.sessionIds = this.sessionIds.filter((x) => x !== id);
+        this.o.onChanged(id);
+        const ids = this.activeIds();
+        ids.length > 0 ? this.step(1) || this.step(-1) || this.o.onNavigate(ids[0]) : this.o.onClose();
+      },
     });
     // Someone typing in a text field (a save just came back, say): the panel is rebuilt around that very field, so
     // it keeps its text, caret and the phone's keyboard. Otherwise it's simply replaced.
@@ -412,7 +428,7 @@ export class Lightbox {
       requestAnimationFrame(() => showAsked(this.info, parseAsked([...asked].join(","))[0]));
     }
     // Preload neighbours.
-    const ids = this.o.getIds();
+    const ids = this.activeIds();
     const i = ids.indexOf(id);
     // Only their pictures, from one light call (the details of a neighbour load when you get there).
     const near = [ids[i + 1], ids[i - 1]].filter((n) => n !== undefined);
@@ -439,12 +455,14 @@ export class Lightbox {
     // On phones the Edit button sits right after the prompts (the one in the top bar is hidden there). If the
     // prompts don't fit on one line they scroll sideways, so the bar never grows taller.
     clear(this.caption,
-      h("div.lb-facts",
-        fact("date_text", when, "When?"),
-        fact("people", p.people.map((x) => x.name).join(", "), "Who?"),
-        fact("place", p.place || [p.city, p.state, p.country].filter(Boolean).join(", "), "Place?")),
-      h(`button.lb-edit.lb-edit-cap${this.infoOpen ? ".on" : ""}`, { type: "button", title: this.infoBtn.title, onclick: () => this.toggleInfo() },
-        icon(state.me?.viewer ? "info" : "edit"), h("span", state.me?.viewer ? "Info" : "Edit")));
+      this.capStepper,
+      h("div.lb-caption-row",
+        h("div.lb-facts",
+          fact("date_text", when, "When?"),
+          fact("people", p.people.map((x) => x.name).join(", "), "Who?"),
+          fact("place", p.place || [p.city, p.state, p.country].filter(Boolean).join(", "), "Place?")),
+        h(`button.lb-edit.lb-edit-cap${this.infoOpen ? ".on" : ""}`, { type: "button", title: this.infoBtn.title, onclick: () => this.toggleInfo() },
+          icon(state.me?.viewer ? "info" : "edit"), h("span", state.me?.viewer ? "Info" : "Edit"))));
   }
 
   /** Reload the shown photo if it changed elsewhere (unless someone is typing in the panel). */
@@ -454,27 +472,40 @@ export class Lightbox {
     else if (changedIds.includes(this.id)) this.cache.delete(this.id);
   }
 
+  /** Pinned photo list for the current viewer session so editing a photo never yanks it out of navigation. */
+  activeIds() {
+    if (this.sessionIds?.length) return this.sessionIds;
+    const live = this.o.getIds();
+    if (this.id !== null && live.includes(this.id)) { this.sessionIds = [...live]; return this.sessionIds; }
+    return live;
+  }
+
   /** Show or hide the arrows and position counter for where this photo is in the list (also once the list has loaded). */
   updateNav() {
-    const ids = this.o.getIds();
+    const ids = this.activeIds();
     const i = ids.indexOf(this.id);
     const hasList = i >= 0 && ids.length > 1;
     const atStart = i <= 0;
     const atEnd = i < 0 || i >= ids.length - 1;
     this.stepper.hidden = !hasList;
+    this.capStepper.hidden = !hasList;
     this.sheetPrev.disabled = atStart;
     this.sheetNext.disabled = atEnd;
     this.stepPrev.disabled = atStart;
     this.stepNext.disabled = atEnd;
+    this.capPrev.disabled = atStart;
+    this.capNext.disabled = atEnd;
     const label = hasList ? `${i + 1} of ${ids.length}` : "Details";
+    const short = hasList ? `${i + 1} / ${ids.length}` : "Details";
     this.stepCount.textContent = label;
-    this.sheetCount.textContent = hasList ? `${i + 1} / ${ids.length}` : "Details";
+    this.sheetCount.textContent = short;
+    this.capCount.textContent = short;
     this.sheetPrev.hidden = !hasList;
     this.sheetNext.hidden = !hasList;
   }
 
   step(d) {
-    const ids = this.o.getIds();
+    const ids = this.activeIds();
     const i = ids.indexOf(this.id);
     const n = ids[i + d];
     if (n === undefined) return false;
@@ -487,6 +518,7 @@ export class Lightbox {
     this.stopMarking();
     this.el.hidden = true;
     this.id = null;
+    this.sessionIds = null;
     document.documentElement.classList.remove("lb-lock");
     const prev = this.prevFocus;
     this.prevFocus = null;
