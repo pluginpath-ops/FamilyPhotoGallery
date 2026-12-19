@@ -19,7 +19,7 @@ test("neither is repeated lower in the panel", () => {
   assert.equal(js.split("`Just ${").length, 1, "no second 'just them' photos link");
 });
 test("the collapsed bar keeps the button at full tap height, and only hides the dates", () => {
-  const phone = css.slice(css.indexOf(".family-side .sheet-toggle { top: 0"));
+  const phone = css.slice(css.indexOf(".family-side .person-head { flex-wrap: nowrap;"));
   assert.match(phone, /\.show-family \{[^}]*min-height: var\(--control-h\)/);
   assert.match(css, /\.family-side:not\(\.open\) \.side-head p \{?[^{]*display: none|\.family-side:not\(\.open\) \.side-head p, /);
   assert.ok(!/:not\(\.open\)[^{]*\.photos-link[^{]*\{[^}]*display: none/.test(css), "the link isn't hidden when collapsed");

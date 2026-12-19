@@ -184,8 +184,11 @@ export async function renderFamilyPage(view) {
   // Only for those who can edit the family; the amber count says how many are waiting.
   const suggCount = h("span.sugg-count");
   const suggBtn = h("button.sugg-toggle", { type: "button", "aria-pressed": "false", hidden: true, title: "People not in a tree yet who may be family", onclick: () => setSuggesting(!suggesting) }, icon("help"), h("span.btn-t", "Suggestions"), suggCount);
-  const bar = h("div.family-bar", title, views, h("div.family-tools", findBtn, h("div.family-find", find, findList), suggBtn, selectBtn,
-    h("div.family-zoom", h("button.fit-btn", { type: "button", title: "Fit the whole drawing on screen", "aria-label": "Fit", onclick: () => fit() }, icon("fit"), h("span.btn-t", "Fit")), h("button", { type: "button", title: "Zoom out", "aria-label": "Zoom out", onclick: () => zoomBy(1 / 1.3) }, "−"), h("button", { type: "button", title: "Zoom in", "aria-label": "Zoom in", onclick: () => zoomBy(1.3) }, "+"))));
+  const zoomBar = h("div.family-zoom",
+    h("button.fit-btn", { type: "button", title: "Fit the whole drawing on screen", "aria-label": "Fit", onclick: () => fit(box, { readable: false }) }, icon("fit"), h("span.btn-t", "Fit")),
+    h("button", { type: "button", title: "Zoom out", "aria-label": "Zoom out", onclick: () => zoomBy(1 / 1.3) }, "−"),
+    h("button", { type: "button", title: "Zoom in", "aria-label": "Zoom in", onclick: () => zoomBy(1.3) }, "+"));
+  const bar = h("div.family-bar", title, views, h("div.family-tools", findBtn, h("div.family-find", find, findList), suggBtn, selectBtn));
   function finding(on) {
     bar.classList.toggle("finding", on);
     findBtn.setAttribute("aria-expanded", String(on));
@@ -195,7 +198,7 @@ export async function renderFamilyPage(view) {
     if (on) find.focus();
     else { find.value = ""; clear(findList); }
   }
-  const page = h("div.page.family-page", bar, h("div.family-stage", svg, side));
+  const page = h("div.page.family-page", bar, h("div.family-stage", svg, zoomBar, side));
   // Phones, and short screens (a phone on its side): the compact layout. Keep in step with the COMPACT media query in app.css.
   const compact = window.matchMedia("(max-width: 860px), (pointer: coarse) and (max-height: 500px)");
   clear(view, page);
@@ -247,12 +250,13 @@ export async function renderFamilyPage(view) {
     for (const im of todo) { im.setAttribute("href", im.dataset.src); delete im.dataset.src; }
   }
   const peekHeight = () => (sheetMode.matches && !isOpen() ? side.offsetHeight - closedY() : 0); // the part of the sheet showing over the drawing
-  function fit(b = box) {
+  function fit(b = box, { readable = true } = {}) {
     if (!b) return;
     const r = svg.getBoundingClientRect();
     if (!r.width || !r.height) return;
     const h = r.height - peekHeight(); // on a phone the collapsed pane covers the bottom of the drawing: fit above it
-    k = Math.min(1.4, Math.max(0.15, Math.min((r.width - 40) / Math.max(b.w, 1), (h - 40) / Math.max(b.h, 1))));
+    const rawK = Math.min((r.width - 40) / Math.max(b.w, 1), (h - 40) / Math.max(b.h, 1));
+    k = Math.min(1.4, Math.max(readable ? 0.55 : 0.15, rawK));
     tx = r.width / 2 - (b.x + b.w / 2) * k;
     ty = h / 2 - (b.y + b.h / 2) * k;
     apply();

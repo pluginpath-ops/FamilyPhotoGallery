@@ -26,7 +26,7 @@ export function askable(el, photo, key, onChange) {
   const row = el.querySelector(".lbl-row");
   const tip = mine ? `You asked about ${Q_LABELS[key].toLowerCase()}: change or take back` : open.length ? `Asked about. Add your own question` : `Ask the family for help with ${WHAT[key]}`;
   // Quiet until someone asks: then the field takes the attention tint and this says who ("Mary asked").
-  const btn = h(`button.ask-btn${open.length ? ".on" : ""}`, { type: "button", "data-tip": tip, "aria-label": tip,
+  const btn = h(`button.ask-btn${open.length ? ".on" : ""}`, { type: "button", tabindex: -1, "data-tip": tip, "aria-label": tip,
     onclick: async (e) => { e.preventDefault(); e.stopPropagation(); if (await askDialog(photo, [key])) onChange(); } }, icon("help"), open.length ? askers(open) : "Ask");
   row.querySelector(".lbl").after(btn);
   el.dataset.q = key;

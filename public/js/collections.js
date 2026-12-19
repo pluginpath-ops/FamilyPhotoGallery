@@ -90,9 +90,23 @@ export async function editAlbumDialog(album) {
 /** Albums page: every album with its cover and count. */
 export async function renderAlbumsPage(root) {
   const grid = h("div.album-grid", h("p.muted", "Loading…"));
-  clear(root, h("div.page.wide", h("div.page-head", h("h1", "Library")),
+  const createAlbum = async () => {
+    const input = h("input", { type: "text", placeholder: "e.g. Summer 1984", maxlength: 80 });
+    const ok = await dialog("New album", h("label.field", h("span.lbl", "Album name"), input),
+      [{ label: "Cancel", value: false }, { label: "Create", value: true, primary: true }],
+      { onOpen: () => input.focus() });
+    if (!ok || !input.value.trim()) return;
+    try {
+      await api("/api/albums", { method: "POST", body: { name: input.value.trim() } });
+      await loadCollections();
+      draw();
+      toast("Album created");
+    } catch (e) { toast(e.message, { error: true }); }
+  };
+  const newBtn = state.me.viewer ? null : h("button.primary", { type: "button", onclick: createAlbum }, "+ New album");
+  clear(root, h("div.page.wide", h("div.page-head", h("h1", "Library"), newBtn),
     libraryTabs("albums"),
-    state.me.viewer ? null : h("p.muted", "To add photos to an album, tap Select on the photos page (or open a photo), then Album."), grid));
+    state.me.viewer ? null : h("p.muted", "Add photos to an album using Select on the photos page, or open a photo and tap + Add to album."), grid));
   const draw = () => {
     const albums = state.collections.albums;
     clear(grid, albums.length ? albums.map((a) => h("div.album-card",

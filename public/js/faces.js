@@ -436,8 +436,8 @@ export async function nameFace(face, photoId = null) {
   const buttons = [{ label: "Cancel", value: false }];
   if (face.status === "named") buttons.push({ label: "Remove name", value: "clear" }, { label: `Use as ${face.name}'s picture`, value: "cover" });
   if (face.status === "named" && face.person_id && !state.me.viewer) buttons.push({ label: `Edit ${face.name}…`, value: "edit" });
-  buttons.push({ label: "Dismiss", value: "reject" });
-  if (suggest) buttons.push({ label: `Not ${face.suggest_name}`, value: "not" });
+  buttons.push({ label: "Remove Face", value: "reject" });
+  if (suggest) buttons.push({ label: "Someone else", value: "not" });
   if (suggest) buttons.push({ label: `Yes, ${face.suggest_name}`, value: "yes", primary: true });
   const r = await dialog(face.name ? `This is ${face.name}` : suggest ? `Is this ${face.suggest_name}?` : "Who is this?",
     h("div.face-dialog",
@@ -490,7 +490,7 @@ export async function reviewGroup([clusterId, personId]) {
     const n = shown.length - off.size;
     count.textContent = `${n} of ${shown.length} selected`;
     if (yesBtn) { yesBtn.textContent = person ? `Yes, ${person.name}${off.size ? ` (${n})` : ""}` : yesBtn.textContent; yesBtn.disabled = !n; }
-    if (notBtn) { notBtn.textContent = `Not ${person.name}${off.size ? ` (${n})` : ""}`; notBtn.disabled = !n; }
+    if (notBtn) { notBtn.textContent = `Someone else${off.size ? ` (${n})` : ""}`; notBtn.disabled = !n; }
   };
   // Each face, with "Photo" under it to see the whole picture (handy for blurry faces and children).
   const grid = h("div.face-grid", shown.map((f) => h("div.face-cell",
@@ -503,10 +503,13 @@ export async function reviewGroup([clusterId, personId]) {
   let picked = null, dlg = null;
   const picker = chipInput({ values: [], placeholder: person ? `Someone other than ${person.name}?` : "Type a name", suggest: personSuggest,
     onAdd: (it) => { picked = it; dlg?.close("name"); }, onRemove: () => {} });
-  const buttons = [{ label: "Cancel", value: false }, { label: "Dismiss", value: "reject" }];
-  // "Not X": the selected faces leave this group and are never suggested as X again (they stay unnamed).
-  if (person) buttons.push({ label: `Not ${person.name}`, value: "not" }, { label: `Yes, ${person.name}`, value: "yes", primary: true });
-  const r = await dialog(person ? `Are these ${person.name}?` : `Who is this? (${data.faces.length} face${data.faces.length === 1 ? "" : "s"})`,
+  const buttons = [{ label: "Cancel", value: false }, { label: "Remove Face", value: "reject" }];
+  // "Someone else": the selected faces leave this group and are never suggested as this person again (they stay unnamed).
+  if (person) buttons.push({ label: "Someone else", value: "not" }, { label: `Yes, ${person.name}`, value: "yes", primary: true });
+  const heading = person
+    ? (data.faces.length === 1 ? `Is this ${person.name}?` : `Are these ${person.name}?`)
+    : `Who is this? (${data.faces.length} face${data.faces.length === 1 ? "" : "s"})`;
+  const r = await dialog(heading,
     h("div.group-dialog",
       h("p.muted.dlg-hint", "Tap a face to leave it out, or tap it again to put it back. Only the selected faces are named."),
       h("div.pick-bar", count, all, none),

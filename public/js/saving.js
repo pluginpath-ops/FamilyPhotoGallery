@@ -175,6 +175,7 @@ async function send(x, changes, { keepalive, leftover }) {
     notify(id);
     return null;
   }
+  if (sending?.cancelled) return null;
   x.inflight = null;
   const now = Date.now();
   for (const k of Object.keys(changes)) x.savedAt[k] = now;
@@ -262,18 +263,23 @@ export async function undo(id) {
   const x = queues.get(id);
   const s = pillState(id);
   if (!x || !s || !["counting", "error", "offer", "saved"].includes(s.state)) return null;
+  clearTimeout(x.timer);
+  clearTimeout(x.retry);
   x.undoing = true;
   notify(id);
   let server = false;
   try {
     if (s.state === "counting" || s.state === "error") {
-      // Drop what's waiting; faces named here whose tag was waiting are unnamed again, so the two stay in step.
+      // Stop any pending timer/autosave immediately so it cannot race with Undo.
       const faces = x.linked.filter((l) => waitingToAdd(x, l.person));
-      await takeBack(faces.flatMap((l) => l.edits));
-      server = faces.length > 0;
       x.linked = x.linked.filter((l) => !faces.includes(l));
       x.pending = {};
-      restart(x);
+      x.deadline = 0;
+      x.error = null;
+      writeJournal(x);
+      if (x.inflight) x.inflight.cancelled = true;
+      await takeBack(faces.flatMap((l) => l.edits));
+      server = faces.length > 0;
     } else if (s.state === "offer") {
       if (x.inflight) await x.inflight.promise; // its tag may be on its way: take it back once it has landed
       const o = x.offer;

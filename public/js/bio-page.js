@@ -13,7 +13,7 @@ import { canSeeTree } from "./lib/manage-tabs.js";
 
 const SAVE_DELAY = 10000; // ms after the last change, as for stories and photo details
 const aboutHref = (id) => `#/people/${id}/about`;
-const notFound = (root, e) => clear(root, h("div.page", h("h1", "Not found"), h("p.muted", e.message), h("a", { href: "#/people" }, "‹ People")));
+const notFound = (root, e) => clear(root, h("div.page", h("h1", "Not found"), h("p.error", e.message), h("a.back", { href: "#/people" }, icon("left"), "People")));
 const edited = (b) => (b.updated ? `last edited ${when(b.updated)}${b.updated_by ? ` by ${b.updated_by}` : ""}` : "");
 
 // ---------- the page ----------
@@ -42,15 +42,15 @@ export async function renderAboutPage(root, id) {
   const has = !!bio.body.trim();
   const write = r.can_write ? h("a.button.primary", { href: `${aboutHref(id)}/edit` }, icon("edit"), has ? "Edit About" : `Write about ${p.name}`) : null;
   // The dates, nicknames, sex, family and picture: the same dialog as Edit on the People page.
-  const biodata = row && !state.me.viewer ? h("button", { type: "button", onclick: async () => { await editPerson(row); renderAboutPage(root, id); } }, icon("edit"), "Edit biodata") : null;
+  const biodata = row && !state.me.viewer ? h("button", { type: "button", onclick: async () => { await editPerson(row); renderAboutPage(root, id); } }, icon("edit"), "Dates and Names") : null;
   // What people with a view-only link may read: the admin marks it; for someone living, they also have to agree themself.
   const sh = r.sharing;
   const sharing = sh && has ? h("div.bio-sharing",
     state.me.is_admin ? h("p.muted", { role: "status" }, bioStatus(p.name, sh)) : null,
-    sh.is_me && sh.living ? viewersToggle({ checked: sh.optin, label: "Make my bio public", save: (on) => api(`/api/people/${id}/bio-optin`, { method: "POST", body: { on } }),
+    sh.is_me && sh.living ? viewersToggle({ checked: sh.optin, label: "Show my About page on view-only links", save: (on) => api(`/api/people/${id}/bio-optin`, { method: "POST", body: { on } }),
       hint: "Only if enabled by the site administrator. Dates of living members are not published." }) : null) : null;
   clear(root, h("div.page.story-page",
-    h("div.page-head", h("a.back", { href: "#/people" }, "‹ People"), write, biodata),
+    h("div.page-head", h("a.back", { href: "#/people" }, icon("left"), "People"), write, biodata),
     h("div.about-head",
       h("span.avatar.about-avatar", row?.cover ? h("img", { src: imgUrl(row.cover), alt: "" }) : h("span", p.name[0])),
       h("div.about-id",

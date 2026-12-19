@@ -79,6 +79,7 @@ export function icon(name) {
     star: "M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z",
     down: "M3 4h4v10H3zM7 13.5l4 7c1.4 0 2.4-1.1 2-2.6L12 15h6.1a2 2 0 0 0 2-2.4l-1.3-7A2 2 0 0 0 16.8 4H7",
     album: "M4 6h16v13H4zM7 3h10M9 10h6",
+    book: "M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 0 4 22V5.5zM4 19.5A2.5 2.5 0 0 1 6.5 17H20",
     file: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6",
     link: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
     share: "M12 15V4m0 0L8 8m4-4l4 4M7 10H5v10h14V10h-2",
@@ -86,9 +87,7 @@ export function icon(name) {
     shuffle: "M4 7h3c4 0 6 10 10 10h3m0 0l-3-3m3 3l-3 3M4 17h3c1.5 0 2.7-1.4 3.7-3.2M20 7h-3c-1.5 0-2.7 1.4-3.7 3.2M20 7l-3-3m3 3l-3 3",
     move: "M4 6h16v13H4zM12 9v7m0 0l-3-3m3 3l3-3",
     pin: "M12 21s-6-5.5-6-11a6 6 0 1 1 12 0c0 5.5-6 11-6 11zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z",
-    wrench: "M14.5 6.5a4 4 0 0 0 5 5L12 19a2.1 2.1 0 0 1-3-3l7.5-7.5zM14.5 6.5L17 4",
     sparkle: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.7 1.8 1.8.7-1.8.7L19 21l-.7-1.8-1.8-.7 1.8-.7z",
-    clock: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2",
     calendar: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4",
     fit: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5",
     up: "M5 15l7-7 7 7",
@@ -148,11 +147,13 @@ function moreBubble(box) {
   const check = () => {
     queued = false;
     const room = parseFloat(getComputedStyle(box).paddingBottom) || 0;
-    btn.hidden = box.scrollHeight - box.scrollTop - box.clientHeight < Math.max(8, room);
-    btn.parentElement?.classList.toggle("scrolls", box.scrollHeight - room > box.clientHeight + 1);
+    const remaining = box.scrollHeight - box.scrollTop - box.clientHeight;
+    btn.hidden = remaining <= Math.max(16, room + 4);
+    btn.parentElement?.classList.toggle("scrolls", box.scrollHeight - room > box.clientHeight + 2);
   };
   const soon = () => { if (!queued) { queued = true; requestAnimationFrame(check); } };
   box.addEventListener("scroll", soon, { passive: true });
+  window.addEventListener("resize", soon, { passive: true });
   new ResizeObserver(soon).observe(box);
   new MutationObserver(soon).observe(box, { childList: true, subtree: true });
   soon();
@@ -223,13 +224,13 @@ export const confirmDialog = (title, text, label = "OK", danger = false) =>
  * opts: { values: [{ id, label }], suggest: (query) => [{ id, label, hint, create }], onAdd(item), onRemove(item), placeholder }
  */
 /** `extra(value)`, if given, adds something (a button) to a chip, before its ×. */
-export function chipInput({ values, suggest, onAdd, onRemove, placeholder, provisional, extra = () => null }) {
+export function chipInput({ values, suggest, onAdd, onRemove, placeholder, provisional, id, extra = () => null, onEnterEmpty }) {
   const list = h("ul.suggest", { role: "listbox", hidden: true });
-  const input = h("input", { type: "text", placeholder, autocomplete: "off", autocapitalize: "words", enterkeyhint: "done" });
+  const input = h("input", { type: "text", id, placeholder, autocomplete: "off", autocapitalize: "words", enterkeyhint: "next" });
   const chips = h("div.chips" + (provisional ? ".provisional" : ""));
   let items = [], active = 0;
   const render = () => clear(chips, values.map((v) =>
-    h("span.chip", v.label, extra(v), h("button", { type: "button", "aria-label": `Remove ${v.label}`, onclick: () => onRemove(v) }, icon("close")))), input);
+    h("span.chip", v.label, extra(v), h("button", { type: "button", tabindex: -1, "aria-label": `Remove ${v.label}`, onclick: () => onRemove(v) }, icon("close")))), input);
   const close = () => { list.hidden = true; items = []; };
   const pick = (it) => { if (!it) return; input.value = ""; close(); onAdd(it); };
   const show = () => {
@@ -241,14 +242,24 @@ export function chipInput({ values, suggest, onAdd, onRemove, placeholder, provi
     list.hidden = !items.length;
   };
   input.addEventListener("input", show);
-  input.addEventListener("blur", () => setTimeout(close, 150));
+  input.addEventListener("blur", () => {
+    const q = input.value.trim();
+    if (q) {
+      const candidate = items[active] || suggest(q)[0];
+      if (candidate) { pick(candidate); return; }
+    }
+    setTimeout(close, 150);
+  });
   input.addEventListener("keydown", (e) => {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       active = (active + (e.key === "ArrowDown" ? 1 : -1) + items.length) % Math.max(items.length, 1);
       [...list.children].forEach((li, i) => li.classList.toggle("active", i === active));
-    } else if (e.key === "Enter") { e.preventDefault(); pick(items[active]); }
-    else if (e.key === "Backspace" && !input.value && values.length) onRemove(values[values.length - 1]);
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      if (input.value.trim()) pick(items[active] || suggest(input.value.trim())[0]);
+      else onEnterEmpty?.(input);
+    } else if (e.key === "Backspace" && !input.value && values.length) onRemove(values[values.length - 1]);
     else if (e.key === "Escape") { close(); e.stopPropagation(); }
   });
   render();

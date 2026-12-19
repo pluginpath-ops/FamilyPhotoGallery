@@ -149,11 +149,13 @@ function iosSteps() {
 }
 
 async function makeCode(box) {
-  const r = await dialog("Make a Share code", h("div", h("p", "Name it after the phone, so you know which one to turn off later."), h("input#share-code-label", { placeholder: "Mum's iPhone", maxLength: 60 })),
-    [{ label: "Cancel", value: false }, { label: "Make code", value: true, primary: true }]);
+  const labelInput = h("input#share-code-label", { placeholder: "Mum's iPhone", maxLength: 60 });
+  const r = await dialog("Make a Share code", h("div", h("p", "Name it after the phone, so you know which one to turn off later."), labelInput),
+    [{ label: "Cancel", value: false }, { label: "Make code", value: true, primary: true }],
+    { onOpen: () => labelInput.focus() });
   if (!r) return;
   try {
-    const { code } = await api("/api/share/codes", { method: "POST", body: { label: document.querySelector("#share-code-label")?.value || "" } });
+    const { code } = await api("/api/share/codes", { method: "POST", body: { label: labelInput.value.trim() } });
     const input = h("input.share-code", { value: code, readOnly: true, onclick: (e) => e.target.select() });
     clear(box, input, h("button", { type: "button", onclick: async () => {
       try { await navigator.clipboard.writeText(code); toast("Copied"); } catch { input.select(); toast("Select it and copy"); }

@@ -1,5 +1,5 @@
 // App shell: sign-in, routing, the photo grid view, search and filters, live updates.
-import { aboutDialog } from "./about.js";
+import { aboutDialog, renderAboutSitePage } from "./about.js";
 import { noteNewest, newSince, caughtUp, hasNewChange, reshuffle } from "./news.js";
 import { api, state, photoCache, forgetPhotoList, nameHint, bootSettled, loadPeople, loadFacets, loadCollections, refreshLists, showStored, bootRequest, forgetLists, remember, matchPeople, personName, albumName, groupName } from "./api.js";
 import { whoIs, shellOf } from "./lib/listcache.js";
@@ -111,13 +111,14 @@ function navLinks(cls) {
     h("a", { href: "#/", "data-nav": "photos" }, icon("photos"), h("span", "Photos")),
     h("a", { href: "#/people", "data-nav": "people" }, icon("people"), h("span", "People")),
     h("a", { href: "#/albums", "data-nav": "albums" }, icon("album"), h("span", "Library")));
+  const isBottom = cls === "bottom";
   return h(`nav.${cls}`,
     h("a", { href: "#/", "data-nav": "photos" }, icon("photos"), h("span", "Photos")),
     h("a", { href: "#/people", "data-nav": "people" }, icon("people"), h("span", "People")),
     h("a", { href: "#/albums", "data-nav": "albums" }, icon("album"), h("span", "Library")),
     h("a", { href: "#/?needs=1", "data-nav": "needs" }, icon("help"), h("span", "Needs info")),
-    me.can_upload || me.is_admin ? h("a", { href: "#/upload", "data-nav": "upload" }, icon("upload"), h("span", "Upload")) : null,
-    h("a", { href: waitingHref(me.admin_waiting), "data-nav": "admin" }, icon("shield"), h("span", "More"), waitingBadge(me.admin_waiting)));
+    !isBottom && (me.can_upload || me.is_admin) ? h("a", { href: "#/upload", "data-nav": "upload" }, icon("upload"), h("span", "Upload")) : null,
+    h("a", { href: waitingHref(me.admin_waiting), "data-nav": "admin" }, icon("menu"), h("span", "More"), waitingBadge(me.admin_waiting)));
 }
 
 /**
@@ -141,7 +142,8 @@ function setWaiting(w) {
 window.addEventListener("admin-waiting", (e) => setWaiting(withTotal({ ...(state.me?.admin_waiting || NONE), ...e.detail })));
 
 function renderShell() {
-  searchInput = h("input", { type: "search", placeholder: "Search people, places, years, tags…", "aria-label": "Search", enterkeyhint: "search" });
+  const narrow = matchMedia("(max-width: 600px)").matches;
+  searchInput = h("input", { type: "search", placeholder: narrow ? "Search photos…" : "Search people, places, years, tags…", "aria-label": "Search", enterkeyhint: "search" });
   const suggest = h("ul.suggest", { hidden: true });
   let t, storyTimer = 0, storySeq = 0;
   const showSuggest = () => {
@@ -179,7 +181,7 @@ function renderShell() {
   });
   searchInput.addEventListener("keydown", (e) => {
     if (e.key === "Enter") {
-      clearTimeout(t); suggest.hidden = true; searchInput.blur();
+      clearTimeout(t); clearTimeout(storyTimer); storySeq++; suggest.hidden = true; searchInput.blur();
       const text = searchInput.value.trim();
       // Months, seasons and holidays (any year), or a month of a year: filter by date. Plain years and decades stay
       // a word search, which also finds them in captions and tags.
@@ -192,14 +194,18 @@ function renderShell() {
   });
   searchInput.addEventListener("blur", () => setTimeout(() => (suggest.hidden = true), 150));
 
+  const mobileUpload = !state.me.viewer && (state.me.can_upload || state.me.is_admin)
+    ? h("a.icon-btn.mobile-upload-btn", { href: "#/upload", title: "Upload photos", "aria-label": "Upload photos" }, icon("upload"))
+    : null;
   const meBtn = state.me.viewer
-    ? h("button.signin", { type: "button", onclick: () => renderLogin("", { back: true }), title: "Sign in with the family password to add names, dates and places" }, "Sign in")
-    : h("button.me", { type: "button", onclick: meMenu, title: "You" }, (state.me.name || "?")[0].toUpperCase());
+    ? [h("button.icon-btn.about-btn", { type: "button", onclick: aboutDialog, title: "About this site", "aria-label": "About this site" }, icon("about")),
+       h("button.signin", { type: "button", onclick: () => renderLogin("", { back: true }), title: "Sign in with the family password to add names, dates and places" }, "Sign in")]
+    : h("button.icon-btn.more-menu-btn", { type: "button", onclick: meMenu, title: "More", "aria-label": "More" }, icon("menu"));
   const header = h("header.top",
-    h("a.brand", { href: "#/" }, siteLogo(state.site), h("span", state.site.title)),
+    h("a.brand", { href: "#/", "aria-label": state.site.title || "Home" }, siteLogo(state.site), h("span", state.site.title)),
     h("form.search", { role: "search", onsubmit: (e) => e.preventDefault() }, icon("search"), searchInput, suggest),
     navLinks("side"),
-    h("button.icon-btn.about-btn", { type: "button", onclick: aboutDialog, title: "How this site works, and your privacy", "aria-label": "How this site works, and your privacy" }, icon("about")),
+    mobileUpload,
     meBtn);
   view = h("main#view");
   selBar = h("div.selbar", { hidden: true });
@@ -207,17 +213,46 @@ function renderShell() {
 }
 
 async function meMenu() {
-  const r = await dialog(state.me.name || "You", h("div",
-    h("p.muted", `This browser: ${state.me.is_admin ? "admin" : state.me.status}${state.me.can_upload ? ", can upload" : ""}${state.me.warmup ? " (warm-up mode is on, so everyone signed in can upload, find faces and merge people)" : ""}.`)),
-    [{ label: "Share a view-only link…", value: "share", row: 0, center: true, icon: "link" },
-      { label: "Change name", value: "name", row: 1, center: true }, { label: "My devices…", value: "devices", row: 1, center: true },
-      { label: "Alerts…", value: "alerts", row: 1, center: true },
-      { label: "Sign out", value: "out", row: 2, start: true, danger: true }, { label: "Close", value: false, primary: true, row: 2 }]);
+  const me = state.me;
+  const ptsEl = h("span.muted.more-pts");
+  api("/api/leaderboard", { quiet: true }).then((r) => {
+    const mine = (r?.board || []).find((x) => x.me || (me.name && x.name === me.name));
+    if (mine) ptsEl.textContent = `${mine.points.toLocaleString()} pts`;
+  }).catch(() => {});
+  const closeAnd = (dlg, fn) => () => { dlg.close(""); fn(); };
+  let dlgRef = null;
+  const content = h("div.more-menu",
+    h("div.more-menu-head",
+      h("div.more-menu-id",
+        h("span.me", (me.name || "?")[0].toUpperCase()),
+        h("div", h("strong", me.name || "You"), ptsEl)),
+      h("div.more-menu-quick",
+        h("button", { type: "button", onclick: () => { dlgRef?.close("name"); } }, "Change name"),
+        h("button.danger", { type: "button", onclick: () => { dlgRef?.close("out"); } }, "Sign out")),
+      h("button.more-menu-lb", { type: "button", onclick: () => { dlgRef?.close("leaderboard"); } }, icon("star"), "Leaderboard")),
+    h("div.more-menu-sec",
+      h("h3.lbl", "You"),
+      h("button.more-row", { type: "button", onclick: () => { dlgRef?.close("you"); } }, icon("face"), h("span.more-label", "Profile & Theme"), icon("right")),
+      h("button.more-row", { type: "button", onclick: () => { dlgRef?.close("alerts"); } }, icon("mail"), h("span.more-label", "Alerts"), icon("right")),
+      h("button.more-row", { type: "button", onclick: () => { dlgRef?.close("devices"); } }, icon("people"), h("span.more-label", "My devices"), icon("right")),
+      h("button.more-row", { type: "button", onclick: () => { dlgRef?.close("share"); } }, icon("link"), h("span.more-label", "Share links"), icon("right"))),
+    h("div.more-menu-sec",
+      h("h3.lbl", "Admin"),
+      canManage(me) ? h("button.more-row", { type: "button", onclick: () => { dlgRef?.close("manage"); } }, icon("wrench"), h("span.more-label", "Manage library"), icon("right")) : null,
+      h("button.more-row", { type: "button", onclick: () => { dlgRef?.close("admin"); } }, icon("shield"), h("span.more-label", me.is_admin ? "Admin tools" : "Admin sign-in"), icon("right"))),
+    h("div.more-menu-sec",
+      h("button.more-row", { type: "button", onclick: () => { dlgRef?.close("about"); } }, icon("about"), h("span.more-label", "About"), icon("right"))));
+  const r = await dialog("More", content, [{ label: "Close", value: false, primary: true }], { onOpen: (d) => { dlgRef = d; } });
   if (r === "name") askName(true);
-  if (r === "devices") location.hash = "#/devices";
-  if (r === "alerts") location.hash = "#/alerts";
-  if (r === "share") shareDialog();
   if (r === "out") signOut();
+  if (r === "leaderboard") later.people().then((m) => m.leaderboardDialog());
+  if (r === "you") location.hash = "#/more/you";
+  if (r === "alerts") location.hash = "#/alerts";
+  if (r === "devices") location.hash = "#/devices";
+  if (r === "share") shareDialog();
+  if (r === "manage") location.hash = "#/manage";
+  if (r === "admin") location.hash = me.is_admin ? waitingHref(me.admin_waiting) : "#/more/admin";
+  if (r === "about") aboutDialog();
 }
 
 async function signOut() {
@@ -243,7 +278,7 @@ function listQuery(params) {
 const isUnfiltered = (params) => LIST_PARAMS.every((k) => k === "sort" || !params.get(k));
 // The order: shuffled unless chosen; lists about uploads (new since your visit, a batch, around a photo) in upload order.
 const SORTS = [["random", "Shuffle"], ["date", "Date: Oldest to Newest"], ["date_desc", "Date: Newest to Oldest"], ["upload", "Upload: Oldest to Newest"],
-  ["added", "Upload: Newest to Oldest"], ["place", "Location: A → Z"], ["place_desc", "Location: Z → A"], ["people", "People: Most to Least"]];
+  ["added", "Upload: Newest to Oldest"], ["place", "Place: A → Z"], ["place_desc", "Place: Z → A"], ["people", "People: Most to Least"]];
 const defaultSort = (params) => (params.get("newer") || params.get("batch") || params.get("near") ? "upload" : params.get("dnear") ? "date" : "random");
 const SORT_VALUES = SORTS.map(([v]) => v);
 const storage = () => { try { return window.localStorage; } catch { return null; } };
@@ -274,16 +309,30 @@ function renderPhotosView(params) {
     h("button.tool", { type: "button", onclick: () => grid.setSelecting(!grid.selecting), title: "Select photos" }, icon("select"), "Select"));
   const needs = (params.get("needs") || params.get("asked") === "open") && !state.me.viewer ? h("div.callout.needs-callout",
     h("div", h("strong", "Can you help?"), params.get("needs")
-      ? " Someone has asked about the first ones (marked with a question mark). The rest are missing a date or the people in them. Even a guess like “early 60s” helps. Tap a photo to fill it in."
-      : " Someone has asked about these. Tap a photo to see the question and fill it in. Even a guess helps."),
-    h("button", { type: "button", onclick: () => later.people().then((m) => m.leaderboardDialog()) }, "🏆 Leaderboard")) : null;
+      ? " These photos are missing a date, place, or people. Even a rough guess like “early 60s” helps — tap a photo to fill it in."
+      : " Family members have asked about these photos. Tap one to answer — even a guess helps."),
+    h("button", { type: "button", onclick: () => later.people().then((m) => m.leaderboardDialog()) }, icon("star"), "Leaderboard")) : null;
+  const contextBar = (() => {
+    const album = params.get("album");
+    if (album) return h("div.context-bar", h("a.back", { href: "#/albums" }, icon("left"), "Albums"), h("span.muted", "·"), h("strong", albumName(album)));
+    const persons = params.getAll("person");
+    if (persons.length === 1) return h("div.context-bar", h("a.back", { href: "#/people" }, icon("left"), "People"), h("span.muted", "·"), h("strong", personName(Number(persons[0]))));
+    const story = params.get("story");
+    if (story) return h("div.context-bar", h("a.back", { href: `#/story/${story}` }, icon("left"), "Back to story"), storyTitles.get(Number(story)) ? [h("span.muted", "·"), h("strong", storyTitles.get(Number(story)))] : null);
+    if (params.get("batch")) return h("div.context-bar", h("a.back", { href: "#/upload" }, icon("left"), "Upload"), h("span.muted", "·"), h("strong", "Upload batch"));
+    return null;
+  })();
   const container = h("div.grid-wrap");
   // The selection bar takes the place of the count/sort/select row while selecting, so it's right where you tapped Select.
-  clear(view, h("div.photos-head", chipsBar, tools, selBar, jumpBar), matchesBox, aboutBox, needs, container);
+  clear(view, h("div.photos-head", contextBar, chipsBar, tools, selBar, jumpBar), matchesBox, aboutBox, needs, container);
   grid?.destroy();
+  const filteredEmpty = !isUnfiltered(params)
+    ? [h("span", "No photos match your search or filters. "), h("button.link", { type: "button", onclick: () => { location.hash = "#/"; } }, "Clear filters")]
+    : undefined;
   grid = new Grid(container, { onOpen: (id) => setParams({ photo: id }, { histState: { lb: true } }), onSelect: renderSelBar, askedFirst: isAskedView(params),
     empty: params.get("asked") === "open" ? "No questions right now. Use “Ask for help” in any photo's details to ask one."
-      : params.get("asked") === "answered" ? "Nothing new: you've seen every answer to your questions." : undefined });
+      : params.get("asked") === "answered" ? "Nothing new: you've seen every answer to your questions."
+      : filteredEmpty });
   renderSelBar(grid.selected);
   renderChips(params);
 }
@@ -358,7 +407,7 @@ function renderChips(params) {
   }
   if (params.get("story")) {
     const sid = Number(params.get("story"));
-    chip(`Story: ${storyTitles.get(sid) || "…"}`, "story", undefined, "edit");
+    chip(`Story: ${storyTitles.get(sid) || "…"}`, "story", undefined, "book");
     if (!storyTitles.has(sid)) api(`/api/stories/${sid}`).then((r) => storyTitles.set(sid, r.story.title), () => storyTitles.set(sid, "Story")).then(() => { if (route().params.get("story") === String(sid)) renderChips(route().params); });
     else chips.push(h("a.fchip.add-chip", { href: `#/story/${sid}` }, "Read the story"));
   }
@@ -366,9 +415,9 @@ function renderChips(params) {
   if (params.get("starred") === "me") chip("My stars", "starred", undefined, "star");
   if (params.get("starred") === "any") chip("Starred by anyone", "starred", undefined, "star");
   if (params.get("uploaded") === "me") chip("Uploaded by me", "uploaded", undefined, "upload");
-  if (params.get("down") === "any") chip("Voted down", "down", undefined, "down");
-  if (params.get("down") === "me") chip("My thumbs down", "down", undefined, "down");
-  if (params.get("down") === "hide") chip("Hiding thumbs down", "down");
+  if (params.get("down") === "any") chip("Not needed", "down", undefined, "down");
+  if (params.get("down") === "me") chip("My not needed", "down", undefined, "down");
+  if (params.get("down") === "hide") chip("Hiding not needed", "down");
   if (params.get("requests") === "open") chip("Better copy or original asked for", "requests", undefined, "wrench");
   if (params.get("asked") === "open") chip("Questions", "asked", undefined, "help");
   if (params.get("asked") === "answered") chip("Your questions, answered", "asked", undefined, "check");
@@ -392,7 +441,7 @@ function renderChips(params) {
     if (state.facets.questions) chips.push(h("a.fchip.suggest-chip", { href: "#/?asked=open" }, icon("help"), `${state.facets.questions} question${state.facets.questions === 1 ? "" : "s"}`));
     if (needsN) chips.push(h("a.fchip.suggest-chip", { href: "#/?needs=1" }, `${needsN} need info`));
     chips.push(h("a.fchip.suggest-chip", { href: "#/?added=edit" }, "New since your last edits"));
-    if (state.facets.downs && (state.me.is_admin || state.me.can_upload)) chips.push(h("a.fchip.suggest-chip", { href: "#/?down=any" }, icon("down"), `${state.facets.downs} voted down`));
+    if (state.facets.downs && (state.me.is_admin || state.me.can_upload)) chips.push(h("a.fchip.suggest-chip", { href: "#/?down=any" }, icon("down"), `${state.facets.downs} not needed`));
     if (state.facets.requests && (state.me.is_admin || state.me.can_upload)) chips.push(h("a.fchip.suggest-chip", { href: "#/manage/requests" }, icon("wrench"), `${state.facets.requests} request${state.facets.requests === 1 ? "" : "s"}`));
   }
   // Your questions that someone answered: first, until you've looked at each (so you can ask again if it isn't right).
@@ -425,7 +474,7 @@ function renderMatches(params) {
     ...stories.slice(0, 6).map((s) => ["Story", s.title, `#/story/${s.id}`]),
     ...state.collections.albums.filter((a) => a.name.toLowerCase().includes(low)).slice(0, 6).map((a) => ["Album", a.name, `#/?album=${a.id}`]),
     ...matchPeople(low).slice(0, 6).map((p) => ["Person", p.name, `#/?person=${p.id}`, matchedName(p, low)]),
-    ...(q.length >= 2 ? foundBios.list.filter((b) => foundBios.q === q && !matchPeople(low).slice(0, 6).some((p) => p.id === b.id)).slice(0, 4).map((b) => ["Biography", b.name, `#/people/${b.id}/about`]) : [])];
+    ...(q.length >= 2 ? foundBios.list.filter((b) => foundBios.q === q && !matchPeople(low).slice(0, 6).some((p) => p.id === b.id)).slice(0, 4).map((b) => ["About", b.name, `#/people/${b.id}/about`]) : [])];
   clear(matchesBox, found.length ? [h("h2.matches-title", "Stories, Albums, and People"),
     h("div.matches-row", found.map(([kind, label, href, hint]) => h("a.chip.match", { href }, h("small", kind), label, hint ? h("span.name-hint", ` · ${hint}`) : null)))] : []);
   matchesBox.hidden = !found.length;
@@ -450,44 +499,68 @@ async function addPersonDialog(persons) {
   if (picked) setParams({ person: [...persons, picked.id] });
 }
 
-/** Filters: everyone in the photo (together), with or without people, place, and when it was uploaded. */
+/** Filters: basics (people, place, when, album) plus collapsed more filters. */
 async function filtersDialog() {
   const { params } = route();
   let people = params.getAll("person").map(Number).map((id) => ({ id, label: personName(id) }));
   const pickerWrap = h("div");
-  const redraw = () => { clear(pickerWrap, chipInput({ values: people, placeholder: people.length ? "And…" : "Add a person",
-    suggest: (q) => matchPeople(q).filter((p) => !people.some((x) => x.id === p.id)).map((p) => ({ id: p.id, label: p.name, hint: nameHint(p, q) })),
-    onAdd: (it) => { people = [...people, { id: it.id, label: it.label }]; redraw(); pickerWrap.querySelector("input")?.focus(); },
-    onRemove: (it) => { people = people.filter((x) => x.id !== it.id); redraw(); } })); };
+  const modeSel = h("select", [["", "All of them together"], ["any", "Any of them"]].map(([v, label]) => h("option", { value: v, selected: v === (params.get("pmode") || "") }, label)));
+  const modeField = h("label.field", h("span.lbl", "Match"), modeSel);
+  const syncMode = () => { modeField.hidden = people.length + BRANCHES.reduce((n, k) => n + params.getAll(PARAM[k]).length, 0) < 2; };
+  const redraw = () => {
+    clear(pickerWrap, chipInput({ values: people, placeholder: people.length ? "And…" : "Add a person",
+      suggest: (q) => matchPeople(q).filter((p) => !people.some((x) => x.id === p.id)).map((p) => ({ id: p.id, label: p.name, hint: nameHint(p, q) })),
+      onAdd: (it) => { people = [...people, { id: it.id, label: it.label }]; redraw(); pickerWrap.querySelector("input")?.focus(); },
+      onRemove: (it) => { people = people.filter((x) => x.id !== it.id); redraw(); } }));
+    syncMode();
+  };
   redraw();
   const sel = (options, value) => h("select", options.map(([v, label]) => h("option", { value: v, selected: v === (value || "") }, label)));
-  const withSel = sel([["", "Anyone or no one"], ["people", "With people named"], ["nobody", "No people named"]], params.get("with"));
+  const withSel = sel([["", "Anyone or no one"], ["people", "Anyone named"], ["nobody", "No one named yet"]], params.get("with"));
   const placeSel = sel([["", "Anywhere"], ...state.facets.places.map((p) => [p.v, `${p.v} (${p.n})`])], params.get("place"));
   const addedSel = sel([["", "Any time"], ...ADDED], params.get("added"));
-  const modeSel = sel([["", "All of them together"], ["any", "Any of them"]], params.get("pmode"));
   const groupSel = sel([["", "No group"], ...state.collections.groups.map((g) => [String(g.id), g.name])], params.get("group"));
   const albumSel = sel([["", "Any album or none"], ...state.collections.albums.map((a) => [String(a.id), `${a.name} (${a.n})`])], params.get("album"));
   const starSel = sel([["", "Starred or not"], ["me", "My stars"], ["any", "Starred by anyone"]], params.get("starred"));
-  const downSel = sel([["", "Show them"], ["hide", "Hide them"], ["any", "Only those (anyone's)"], ["me", "Only my thumbs down"]], params.get("down"));
-  const upSel = sel([["", "Anyone"], ["me", "Me (on any of my browsers)"]], params.get("uploaded"));
+  const downSel = sel([["", "Show them"], ["hide", "Hide them"], ["any", "Only not needed (anyone's)"], ["me", "Only my not needed"]], params.get("down"));
+  const upSel = sel([["", "Anyone"], ["me", "Me (on any of my devices)"]], params.get("uploaded"));
+  const editNote = h("small.muted", { hidden: addedSel.value !== "edit" }, "Counts from your last edit made more than a day ago, on any device signed in with your name.");
+  addedSel.addEventListener("change", () => { editNote.hidden = addedSel.value !== "edit"; });
   const whenHint = h("small.muted.when-hint");
-  const showWhen = () => { const w = parseWhen(whenIn.value); whenHint.textContent = !whenIn.value.trim() ? "" : w ? `→ ${w.label}` : "Not a date I understand"; };
-  const whenIn = h("input", { type: "text", value: params.get("when") || "", placeholder: "June, summer, August 1993, Christmas in the 80s…", autocomplete: "off", oninput: showWhen });
+  const showWhen = () => {
+    const raw = whenIn.value.trim();
+    const w = parseWhen(raw);
+    whenHint.textContent = !raw ? "" : w ? `→ ${w.label}` : "Not a date I understand — try a year, month, or season";
+    whenHint.classList.toggle("error", !!raw && !w);
+  };
+  const whenIn = h("input", { type: "text", value: params.get("when") || "", placeholder: "e.g. June, summer, 1993, 80s…", autocomplete: "off", oninput: showWhen });
   showWhen();
+  const hasMore = !!(params.get("with") || params.get("group") || params.get("starred") || params.get("down") || params.get("added") || params.get("uploaded"));
+  const moreSection = h("details.filters-more", { open: hasMore },
+    h("summary", "More filters"),
+    h("div.filters-more-body",
+      h("label.field", h("span.lbl", "Tagging status"), withSel),
+      state.collections.groups.length ? h("label.field", h("span.lbl", "People group"), groupSel) : null,
+      state.me.viewer ? null : h("label.field", h("span.lbl", "Stars"), starSel),
+      state.me.viewer ? null : h("label.field", h("span.lbl", "Not needed"), downSel),
+      h("label.field", h("span.lbl", "Uploaded"), addedSel, editNote),
+      state.me.viewer || !(state.me.is_admin || state.me.can_upload) ? null : h("label.field", h("span.lbl", "Uploaded by"), upSel)));
   const r = await dialog("Filters", h("div.filters-form",
-    h("label.field", h("span.lbl", "These people"), pickerWrap),
-    h("label.field", h("span.lbl", "Photos with"), modeSel),
-    state.collections.groups.length ? h("label.field", h("span.lbl", "People group (anyone in it)"), groupSel) : null,
-    h("label.field", h("span.lbl", "People"), withSel),
+    h("label.field", h("span.lbl", "People"), pickerWrap),
+    modeField,
     h("label.field", h("span.lbl", "Place"), placeSel),
-    h("label.field", h("span.lbl", "When taken"), whenIn, whenHint),
+    h("label.field", h("span.lbl", "When"), whenIn, whenHint),
     state.collections.albums.length ? h("label.field", h("span.lbl", "Album"), albumSel) : null,
-    state.me.viewer ? null : h("label.field", h("span.lbl", "Stars"), starSel),
-    state.me.viewer ? null : h("label.field", h("span.lbl", "Thumbs down"), downSel),
-    h("label.field", h("span.lbl", "Uploaded"), addedSel),
-    state.me.viewer || !(state.me.is_admin || state.me.can_upload) ? null : h("label.field", h("span.lbl", "Uploaded by"), upSel),
-    h("p.muted", "“Since my last edits” counts from your last edit made more than a day ago, on any browser signed in with your name.")),
-  [{ label: "Clear all", value: "clear" }, { label: "Cancel", value: false }, { label: "Show photos", value: true, primary: true }]);
+    moreSection),
+  [{ label: "Clear all", value: "clear" }, { label: "Cancel", value: false }, { label: "Show photos", value: true, primary: true }],
+  { beforeClose: (v) => {
+    if (v === true && whenIn.value.trim() && !parseWhen(whenIn.value)) {
+      showWhen();
+      whenIn.focus();
+      return false;
+    }
+    return true;
+  } });
   if (r === "clear") return setParams({ person: null, pmode: null, descendants_of: null, ancestors_of: null, siblings_of: null, tree_of: null, partners: null, group: null, album: null, story: null, has: null, starred: null, down: null, uploaded: null, requests: null, asked: null, with: null, place: null, when: null, dnear: null, added: null, tag: null, decade: null, needs: null, q: null });
   if (r !== true) return;
   setParams({ person: people.map((p) => p.id), pmode: people.length + BRANCHES.reduce((n, k) => n + params.getAll(PARAM[k]).length, 0) > 1 ? modeSel.value || null : null, group: groupSel.value || null, album: albumSel.value || null,
@@ -655,54 +728,93 @@ function renderSelBar(selected) {
   document.body.classList.add("has-selbar");
   const ids = () => [...selected];
   const none = !selected.size;
+  const doEdit = async () => { if (await bulkEdit(ids())) poll(); };
+  const doStar = async () => {
+    const r = await setStars(ids(), true);
+    if (r) { toast(`Starred ${selected.size} photo${selected.size === 1 ? "" : "s"}`); poll(); }
+  };
+  const doNotNeeded = async () => {
+    const r = await setVote("down", ids(), true);
+    if (r) { toast(`Marked ${selected.size} photo${selected.size === 1 ? "" : "s"} as not needed`); poll(); }
+  };
+  const doAlbum = async () => { if (await addToAlbumDialog(ids())) { grid.setSelecting(false); poll(); } };
+  const doStory = async () => {
+    const r = await (await later.stories()).addToStoryDialog(ids());
+    if (r && !r.made) { grid.setSelecting(false); poll(); }
+  };
+  const doRotate = () => rotateSelected(ids());
+  const doFaces = () => facesSelected(ids());
+  const doRemoveAlbum = async () => {
+    const n = selected.size;
+    try {
+      await api(`/api/albums/${route().params.get("album")}/photos`, { method: "POST", body: { remove: ids() } });
+      toast(`Took ${n} photo${n === 1 ? "" : "s"} out of ${albumName(route().params.get("album"))}`);
+      grid.setSelecting(false); loadCollections().catch(() => {}); poll();
+    } catch (e) { toast(e.message, { error: true }); }
+  };
+  const doMoveAlbum = async () => {
+    if (await moveToAlbumDialog(ids(), route().params.get("album"))) { grid.setSelecting(false); poll(); }
+  };
+  const doDownload = async () => {
+    const how = await dialog(`Download ${selected.size} photos`, h("p.muted", "Each file has its date, people, place, caption and tags written into it. metadata.json and metadata.csv are included."),
+      [{ label: "Cancel", value: false }, { label: "Separate files", value: "files" }, { label: "ZIP", value: "zip", primary: true }]);
+    if (how === "zip") downloadZip(ids());
+    if (how === "files") downloadFiles(ids());
+  };
+  const doDelete = async () => {
+    const n = selected.size;
+    if (!(await confirmDialog(`Delete ${n} photo${n === 1 ? "" : "s"}?`, state.me.status === "trusted" ? `They go to the trash, where ${state.site.admin} can restore them.` : `They'll be flagged for deletion. ${cap(state.site.admin)} decides.`, "Delete", true))) return;
+    const list = ids();
+    try {
+      for (let i = 0; i < list.length; i += 100) await api("/api/edit", { method: "POST", body: { ids: list.slice(i, i + 100), changes: { deleted: { value: true } } } });
+      toast("Deleted");
+      grid.setSelecting(false);
+      poll();
+    } catch (e) { toast(e.message, { error: true }); }
+  };
+  const canStory = !state.me.viewer && (state.me.can_upload || state.me.is_admin || state.me.status === "trusted");
+  const canRotate = state.me.can_upload || state.me.is_admin;
+  const inAlbum = !state.me.viewer && !!route().params.get("album");
+  const doMoreSheet = async () => {
+    let dlgRef = null;
+    const row = (ic, label, val, danger = false) => h(`button.more-row${danger ? ".danger" : ""}`, { type: "button", onclick: () => dlgRef?.close(val) }, icon(ic), h("span.more-label", label), icon("right"));
+    const body = h("div.more-menu-sec",
+      canStory ? row("book", "Add to story", "story") : null,
+      !state.me.viewer ? row("down", "Mark as not needed", "down") : null,
+      canRotate ? row("rotr", "Rotate", "rotate") : null,
+      canFix(state.me) ? row("face", "Faces", "faces") : null,
+      inAlbum ? row("close", "Remove from album", "remove-album") : null,
+      inAlbum ? row("move", "Move to another album", "move-album") : null,
+      !state.me.viewer ? row("trash", "Delete", "delete", true) : null);
+    const v = await dialog(`${selected.size} selected`, body, [{ label: "Cancel", value: false }], { onOpen: (d) => { dlgRef = d; } });
+    if (v === "story") doStory();
+    if (v === "down") doNotNeeded();
+    if (v === "rotate") doRotate();
+    if (v === "faces") doFaces();
+    if (v === "remove-album") doRemoveAlbum();
+    if (v === "move-album") doMoveAlbum();
+    if (v === "delete") doDelete();
+  };
+  const allSelected = listRows.length > 0 && selected.size >= listRows.length;
   clear(selBar,
-    iconButton("close", "Done selecting", () => grid.setSelecting(false)),
-    h("strong", `${selected.size} selected`),
-    h("span.spacer"),
-    state.me.viewer ? null : h("button", { type: "button", disabled: none, onclick: async () => { if (await bulkEdit(ids())) poll(); } }, icon("edit"), h("span", "Edit")),
-    state.me.viewer ? null : h("button", { type: "button", disabled: none, title: "Star these for yourself", onclick: async () => {
-      const r = await setStars(ids(), true);
-      if (r) { toast(`Starred ${selected.size} photo${selected.size === 1 ? "" : "s"}`); poll(); }
-    } }, icon("star"), h("span", "Star")),
-    state.me.viewer ? null : h("button", { type: "button", disabled: none, title: "Thumbs down: nobody needs these", onclick: async () => {
-      const r = await setVote("down", ids(), true);
-      if (r) { toast(`Gave ${selected.size} photo${selected.size === 1 ? "" : "s"} a thumbs down`); poll(); }
-    } }, icon("down"), h("span", "Nobody needs")),
-    state.me.viewer ? null : h("button", { type: "button", disabled: none, onclick: async () => { if (await addToAlbumDialog(ids())) { grid.setSelecting(false); poll(); } } }, icon("album"), h("span", "Album")),
-    !state.me.viewer && (state.me.can_upload || state.me.is_admin || state.me.status === "trusted") ? h("button", { type: "button", disabled: none, title: "Add these to a story, or start one", onclick: async () => {
-      const r = await (await later.stories()).addToStoryDialog(ids());
-      if (r && !r.made) { grid.setSelecting(false); poll(); }
-    } }, icon("edit"), h("span", "Story")) : null,
-    state.me.can_upload || state.me.is_admin ? h("button", { type: "button", disabled: none, title: "Rotate these", onclick: () => rotateSelected(ids()) }, icon("rotr"), h("span", "Rotate")) : null,
-    canFix(state.me) ? h("button", { type: "button", disabled: none, title: "Look for faces again, or bring back dismissed faces", onclick: () => facesSelected(ids()) }, icon("people"), h("span", "Faces")) : null,
-    !state.me.viewer && route().params.get("album") ? h("button", { type: "button", disabled: none, onclick: async () => {
-      const n = selected.size;
-      try {
-        await api(`/api/albums/${route().params.get("album")}/photos`, { method: "POST", body: { remove: ids() } });
-        toast(`Took ${n} photo${n === 1 ? "" : "s"} out of ${albumName(route().params.get("album"))}`);
-        grid.setSelecting(false); loadCollections().catch(() => {}); poll();
-      } catch (e) { toast(e.message, { error: true }); }
-    }, title: "Take these out of the album" }, icon("close"), h("span", "Remove from album")) : null,
-    !state.me.viewer && route().params.get("album") ? h("button", { type: "button", disabled: none, title: "Move these to another album", onclick: async () => {
-      if (await moveToAlbumDialog(ids(), route().params.get("album"))) { grid.setSelecting(false); poll(); }
-    } }, icon("move"), h("span", "Move")) : null,
-    h("button", { type: "button", disabled: none, onclick: async () => {
-      const how = await dialog(`Download ${selected.size} photos`, h("p.muted", "Each file has its date, people, place, caption and tags written into it. metadata.json and metadata.csv are included."),
-        [{ label: "Cancel", value: false }, { label: "Separate files", value: "files" }, { label: "ZIP", value: "zip", primary: true }]);
-      if (how === "zip") downloadZip(ids());
-      if (how === "files") downloadFiles(ids());
-    } }, icon("download"), h("span", "Download")),
-    state.me.viewer ? null : h("button.danger", { type: "button", disabled: none, onclick: async () => {
-      const n = selected.size;
-      if (!(await confirmDialog(`Delete ${n} photo${n === 1 ? "" : "s"}?`, state.me.status === "trusted" ? `They go to the trash, where ${state.site.admin} can restore them.` : `They'll be flagged for deletion. ${cap(state.site.admin)} decides.`, "Delete", true))) return;
-      const list = ids();
-      try {
-        for (let i = 0; i < list.length; i += 100) await api("/api/edit", { method: "POST", body: { ids: list.slice(i, i + 100), changes: { deleted: { value: true } } } });
-        toast("Deleted");
-        grid.setSelecting(false);
-        poll();
-      } catch (e) { toast(e.message, { error: true }); }
-    } }, icon("trash"), h("span", "Delete")));
+    h("div.sel-top",
+      iconButton("close", "Done selecting", () => grid.setSelecting(false)),
+      h("strong", `${selected.size} selected`),
+      h("span.spacer"),
+      listRows.length ? h("button.sel-all", { type: "button", onclick: () => (allSelected ? grid.clearSelection?.() || (grid.selected.clear(), grid.setSelecting(true)) : grid.selectAll(listRows)) }, allSelected ? "Clear all" : "Select all") : null),
+    h("div.sel-acts",
+      state.me.viewer ? null : h("button", { type: "button", disabled: none, onclick: doEdit }, icon("edit"), h("span", "Edit")),
+      state.me.viewer ? null : h("button", { type: "button", disabled: none, onclick: doAlbum }, icon("album"), h("span", "Album")),
+      state.me.viewer ? null : h("button", { type: "button", disabled: none, title: "Star these for yourself", onclick: doStar }, icon("star"), h("span", "Star")),
+      h("button", { type: "button", disabled: none, onclick: doDownload }, icon("download"), h("span", "Download")),
+      state.me.viewer ? null : h("button.sel-more-btn", { type: "button", disabled: none, onclick: doMoreSheet }, icon("dots"), h("span", "More")),
+      state.me.viewer ? null : h("button.sel-extra", { type: "button", disabled: none, title: "Mark as not needed", onclick: doNotNeeded }, icon("down"), h("span", "Not needed")),
+      canStory ? h("button.sel-extra", { type: "button", disabled: none, title: "Add these to a story, or start one", onclick: doStory }, icon("book"), h("span", "Story")) : null,
+      canRotate ? h("button.sel-extra", { type: "button", disabled: none, title: "Rotate these", onclick: doRotate }, icon("rotr"), h("span", "Rotate")) : null,
+      canFix(state.me) ? h("button.sel-extra", { type: "button", disabled: none, title: "Look for faces again, or bring back dismissed faces", onclick: doFaces }, icon("face"), h("span", "Faces")) : null,
+      inAlbum ? h("button.sel-extra", { type: "button", disabled: none, onclick: doRemoveAlbum, title: "Take these out of the album" }, icon("close"), h("span", "Remove from album")) : null,
+      inAlbum ? h("button.sel-extra", { type: "button", disabled: none, title: "Move these to another album", onclick: doMoveAlbum }, icon("move"), h("span", "Move")) : null,
+      state.me.viewer ? null : h("button.danger.sel-extra", { type: "button", disabled: none, onclick: doDelete }, icon("trash"), h("span", "Delete"))));
 }
 
 // A real visit is told to the server, which alone cancels email alerts about what you already saw: a visible tab that is opened,
@@ -796,9 +908,15 @@ function openPage(view, load, show) {
 }
 /** The part of an admin or manage address after #/admin/ ("", "settings", "trash"): lib/admin-tabs.js and lib/manage-tabs.js say where it goes. */
 const adminPath = (path) => path.split("/").slice(2).filter(Boolean).join("/");
+let lastNonGalleryHash = null;
+let returnToHash = null;
 function onRoute() {
   if (!state.me) return;
   const { path, params } = route();
+  document.body.classList.toggle("local-search", path === "/people" || path === "/stories");
+  if (path === "/" && params.get("photo") && lastPath && lastPath !== "/") returnToHash = lastNonGalleryHash;
+  else if (path !== "/" || !params.get("photo")) returnToHash = null;
+  if (path !== "/") lastNonGalleryHash = location.hash;
   noteNewest(state.facets.latest_id); // keeps this visit going
   visitPing(); // going to Alerts or the gallery is a real visit (only when this tab is showing)
   // A branch of the family ("descendants of…") is a relation: for anyone not trusted the address loses it (the server refuses it too).
@@ -837,10 +955,11 @@ function onRoute() {
     // Map and Family view are one page that moves between them itself.
     const familyView = (p) => p === "/people/map" || p === "/people/family";
     if (path !== lastPath && !(familyView(path) && familyView(lastPath)) || path.startsWith("/admin")) {
-      if (state.me.viewer && !path.startsWith("/people") && path !== "/albums" && path !== "/stories" && !/^\/story\/\d+$/.test(path) && !emailLinkRoute(path)) { location.replace("#/"); return; }
+      if (state.me.viewer && path !== "/about" && !path.startsWith("/people") && path !== "/albums" && path !== "/stories" && !/^\/story\/\d+$/.test(path) && !emailLinkRoute(path)) { location.replace("#/"); return; }
       pageToken++;
       const more = (tab) => openPage(view, later.more, (m) => m.renderMore(view, tab));
-      if (path === "/people") openPage(view, later.people, (m) => m.renderPeoplePage(view));
+      if (path === "/about") renderAboutSitePage(view);
+      else if (path === "/people") openPage(view, later.people, (m) => m.renderPeoplePage(view));
       else if (familyView(path)) openPage(view, later.family, (m) => m.renderFamilyPage(view)); // for anyone not trusted it says why instead (family-page.js)
       else if (path === "/albums") renderAlbumsPage(view);
       else if (/^\/people\/\d+\/about(\/edit)?$/.test(path)) {
@@ -895,7 +1014,8 @@ function startApp() {
     getHash: (id) => grid?.byId?.get(id)?.[R.hash],
     onNavigate: (id) => setParams({ photo: id }, { replace: true }),
     onClose: () => {
-      // Go back if we pushed the photo onto history; otherwise just drop the parameter.
+      // Return to the Story/Bio/Manage page if we jumped straight to a photo from there; else back/drop param.
+      if (returnToHash) { const dest = returnToHash; returnToHash = null; location.hash = dest; return; }
       if (history.state?.lb) history.back(); else setParams({ photo: null }, { replace: true });
     },
     onChanged: () => poll(),
