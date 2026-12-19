@@ -119,26 +119,19 @@ export function awardPoints(pts, reason = "") {
   showPointsPopup(n, reason);
 }
 
-/** Small floating "+10 pts" pill anchored near the top-right user button (lasts ~1s). */
+/** Floating "+10 pts" pill anchored at bottom-center above the status toast (consistent 2s duration). */
 export function showPointsPopup(pts, reason = "") {
-  const btn = document.querySelector("button.me, [data-me-btn], header button:last-of-type");
+  // Replace any currently visible popup so rapid edits stack cleanly instead of overlapping.
+  document.querySelectorAll(".pts-popup").forEach((n) => n.remove());
   const el = document.createElement("div");
   el.className = "pts-popup";
   el.setAttribute("role", "status");
   el.setAttribute("aria-live", "polite");
   el.textContent = `+${pts} pt${pts === 1 ? "" : "s"}${reason ? ` · ${reason}` : ""}`;
   document.body.appendChild(el);
-  if (btn) {
-    const r = btn.getBoundingClientRect();
-    el.style.top = `${Math.max(8, r.bottom + 6)}px`;
-    el.style.right = `${Math.max(12, window.innerWidth - r.right)}px`;
-  } else {
-    el.style.top = "52px";
-    el.style.right = "12px";
-  }
   requestAnimationFrame(() => el.classList.add("show"));
   setTimeout(() => {
     el.classList.remove("show");
     setTimeout(() => el.remove(), 220);
-  }, 1000);
+  }, 2000);
 }

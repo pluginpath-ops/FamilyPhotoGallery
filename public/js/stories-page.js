@@ -98,9 +98,9 @@ export async function renderStoryPage(root, id) {
   filesSection({ kind: "story", id }, { canWrite: r.can_write }).then((el) => filesBox.replaceWith(el), () => {});
   const publish = async () => {
     try {
-      const firstPub = !s.published && s.mine;
+      const willPub = s.draft && s.mine;
       await api(`/api/stories/${id}`, { method: "POST", body: { draft: false } });
-      if (firstPub) awardPoints(POINTS.story);
+      if (willPub) awardPoints(POINTS.story);
       toast("Published");
       renderStoryPage(root, id);
     } catch (e) { toast(e.message, { error: true }); }
@@ -349,7 +349,7 @@ export async function renderStoryEditor(root, id, { photos: startWith = [] } = {
   const drawDraft = () => { draftBtn.textContent = cur.draft ? "Publish for the family" : "Published · Make it a draft"; };
   draftBtn.addEventListener("click", async () => {
     if (!(await ensureSaved())) return;
-    try { const firstPub = cur.draft && !meta.published && meta.mine; const r = await api(`/api/stories/${sid}`, { method: "POST", body: { draft: !cur.draft, ver } }); cur.draft = !cur.draft; lastEdits = r.edits || []; if (r.moved) ver = r.ver; if (!cur.draft && !meta.published) meta = { ...meta, published: new Date().toISOString() }; if (firstPub) awardPoints(POINTS.story); touched(); drawDraft(); toast(cur.draft ? "Back to a draft: only you see it" : "Published for the family"); }
+    try { const willPub = cur.draft && meta.mine; const r = await api(`/api/stories/${sid}`, { method: "POST", body: { draft: !cur.draft, ver } }); cur.draft = !cur.draft; lastEdits = r.edits || []; if (r.moved) ver = r.ver; if (!cur.draft && !meta.published) meta = { ...meta, published: new Date().toISOString() }; if (willPub) awardPoints(POINTS.story); touched(); drawDraft(); toast(cur.draft ? "Back to a draft: only you see it" : "Published for the family"); }
     catch (e) { if (e.status === 409) await conflict(); else toast(e.message, { error: true }); }
   });
   drawDraft();
