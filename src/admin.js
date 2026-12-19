@@ -180,6 +180,7 @@ export async function deviceAction(request, env, device, id, ctx = null) {
     case "trust":
       await set("status = 'trusted'");
       forgetDevice(id);
+      await forgetLeaderboard(env.DB).run();
       if (b.person_id !== undefined && b.person_id !== null && b.person_id !== "") await linkDevicePerson(env, id, b.person_id);
       return json(await processDeviceEdits(env, id, "accept"));
     case "accept": return json(await processDeviceEdits(env, id, "accept"));

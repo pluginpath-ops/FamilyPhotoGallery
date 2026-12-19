@@ -37,6 +37,10 @@ import {
 
 export const BOARD_KEY = "leaderboard"; // the same key src/sync.js forgets when groups change
 const BOARD_CACHE_MS = 5 * 60_000;
+const boardCacheMs = (env) => {
+  const s = Number(env?.BOARD_CACHE_SECONDS);
+  return env?.BOARD_CACHE_SECONDS !== undefined && env?.BOARD_CACHE_SECONDS !== "" && Number.isFinite(s) && s >= 0 && s <= 3600 ? s * 1000 : BOARD_CACHE_MS;
+};
 const FROZEN_KEY = "leaderboard_frozen_through"; // settings: the Monday of the newest frozen week
 const RECHECK_WEEKS = 8; // frozen weeks recomputed at each freeze, so a late rejection still takes points back
 const CATCH_UP_WEEKS = 26; // new weeks frozen per cron run (a site's history is caught up over a few hours)
@@ -469,9 +473,15 @@ async function callerWho(db, device) {
   return row?.sync_id ? `g:${row.sync_id}` : `d:${device.id}`;
 }
 
+/** Current configured upload age-bonus pts/decade (used by registerPhoto for the upload popup). */
+export async function agePerDecadeSetting(env) {
+  const row = await env.DB.prepare("SELECT value FROM settings WHERE key = 'points_age_per_decade'").first();
+  return knobsOf(row ? [{ key: "points_age_per_decade", value: row.value }] : []).agePerDecade;
+}
+
 /** GET /api/leaderboard?range=week|all */
 export async function leaderboard(env, range = "all", device = null) {
-  const value = await cachedJson(env, BOARD_KEY, BOARD_CACHE_MS, async () => JSON.stringify(await computeBoard(env)));
+  const value = await cachedJson(env, BOARD_KEY, boardCacheMs(env), async () => JSON.stringify(await computeBoard(env)));
   return json(shapeBoard(JSON.parse(value), range, await callerWho(env.DB, device)));
 }
 

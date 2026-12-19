@@ -10,7 +10,7 @@ import { toUpright, pointToUpright } from "../public/js/lib/faces.js";
 import { photoPoints, photoPointsStatement } from "./points.js";
 import { cleanFingerprint, cleanMatches, pairStatements, lookalikesStatement } from "./dupes.js";
 import { whoKey } from "./collections.js";
-import { publicVouches, vouchStatements, vouchableFrom } from "./gamification.js";
+import { publicVouches, vouchStatements, vouchableFrom, agePerDecadeSetting } from "./gamification.js";
 import { ageBonus } from "../public/js/lib/scoring.js";
 import { storyVisibility } from "./stories.js";
 import { trustLevel } from "./privacy.js";
@@ -876,8 +876,11 @@ export async function registerPhoto(request, env, device) {
   await forgetCachedJson(env.DB, "facets").run().catch(() => {}); // the counts include it now
   let age_points = 0;
   if (changes.date_text) {
-    const dated = await env.DB.prepare("SELECT date_from FROM photos WHERE id = ?").bind(row.id).first();
-    age_points = ageBonus(dated?.date_from);
+    const [dated, perDecade] = await Promise.all([
+      env.DB.prepare("SELECT date_from FROM photos WHERE id = ?").bind(row.id).first(),
+      agePerDecadeSetting(env),
+    ]);
+    age_points = ageBonus(dated?.date_from, undefined, perDecade);
   }
   return json({ id: row.id, camera: Object.keys(camera).filter((k) => !(k in batchEdits)), batch: Object.keys(batchEdits), edit_error: editError, age_points }, { status: 201 });
 }
