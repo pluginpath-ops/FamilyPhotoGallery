@@ -716,7 +716,7 @@ function renderSummary() {
   clear(summaryEl,
     queue.length ? h("p", `${done} uploaded · ${skip} skipped · ${err} failed${left ? ` · ${left} to go` : ""}${ask ? ` (${ask} waiting for you)` : ""}`) : null,
     retryable > 1 ? h("button", { type: "button", onclick: () => retry(failed()) }, `Retry the ${retryable} that failed`) : null,
-    !left && lastId ? h("a.button.primary", { href: `#/?batch=${lastId}&select=all` }, "Review this batch (all selected) →") : null,
+    !left && lastId ? h("a.button.primary", { href: `#/?batch=${lastId}` }, "Review this batch →") : null,
     !left && lastId && batchFaces?.batch === lastId ? batchFaces.el : null);
 }
 
@@ -773,14 +773,17 @@ export function renderUploadPage(root) {
   renderDetails();
   clear(root, h("div.page",
     h("div.up-head", h("h1", "Upload"), clearBtn),
-    h("p.muted", "JPEG (full size), HEIC, PNG, GIF, WebP or AVIF. ",
+    h("p.muted", "Add photos from your phone or computer. ",
       h("a", { href: "#/manage/dupes" }, "Possible duplicates")),
     stopped,
     shareNote,
     askEl,
     drop,
     h("section.card.batch-card", detailsEl, cameraCard), // both are for the current batch
-    jpegOnlyRow, leftOutEl, rawEl, summaryEl, listEl,
+    h("details.upload-formats", h("summary", "File formats"),
+      h("p.muted", "Supports JPEG (full size), HEIC, PNG, GIF, WebP, and AVIF (plus RAW files kept beside their photo)."),
+      jpegOnlyRow),
+    leftOutEl, rawEl, summaryEl, listEl,
     shareCard()));
   renderAsk();
   // Photos shared from the phone's Share Sheet (Android app, iPhone Shortcut) join this batch, at most PHONE_MAX at a time.

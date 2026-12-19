@@ -23,7 +23,7 @@ function themeCard() {
     window.dispatchEvent(new Event("themechange"));
   } });
   return h("section.card", h("h2", { id: labelId }, "Theme"),
-    h("p.muted", "System follows your device's light or dark setting. This is kept on this browser only."),
+    h("p.muted", "System follows your device's light or dark setting. Saved on this device only."),
     seg);
 }
 
@@ -43,7 +43,7 @@ export async function renderMore(root, tab = "") {
     else if (page === "elevate") clear(body, h("section.card", h("h2", "Admin"), elevateForm()));
     else if (page === "me") clear(body,
       h("section.card", h("h2", me.name || "You"),
-        h("p.muted", `This browser: ${me.is_admin ? "admin" : me.status}${me.can_upload ? ", can upload" : ""}.`),
+        h("p.muted", `This device: ${me.is_admin ? "admin" : me.status}${me.can_upload ? ", can upload" : ""}.`),
         h("button", { type: "button", onclick: () => act("name") }, "Change name")),
       meCard(),
       themeCard(),

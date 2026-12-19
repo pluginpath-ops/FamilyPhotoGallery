@@ -83,6 +83,7 @@ function vouchPill(photo, field) {
   if (!vouched && !photo.vouchable?.[field]) return null;
   const btn = h(`button.vouch-pill${vouched ? ".verified" : ""}`, {
     type: "button",
+    tabindex: -1,
     disabled: vouched,
     title: vouched ? "Confirmed by another family member" : "Confirm this looks right (+1 pt)",
     onclick: async (e) => {
@@ -118,16 +119,31 @@ export function fieldText(photo, key) {
 
 const MAX = { caption: 5000, date_text: 120, place: 200, city: 100, state: 100, country: 100, geo: 60 };
 
+/** Move focus to the next visible editable input/textarea inside the details panel (or flush and blur at the end). */
+function focusNextField(el, photoId) {
+  const pane = el.closest(".info");
+  if (!pane) { flush(photoId); el.blur(); return; }
+  const all = [...pane.querySelectorAll("input[type='text'], textarea")].filter((x) => {
+    const det = x.closest("details");
+    return (!det || det.open) && !x.disabled && x.offsetParent !== null;
+  });
+  const i = all.indexOf(el);
+  if (i >= 0 && i < all.length - 1) { all[i + 1].focus(); return; }
+  flush(photoId);
+  el.blur();
+}
+
 /**
- * A text field. Each keystroke queues the change (saving.js saves it a few seconds after the last one); Enter saves
- * at once, Escape puts back what's saved. `value` is the saved value; a change still waiting is shown instead.
+ * A text field. Each keystroke queues the change (saving.js saves it a few seconds after the last one); Enter moves
+ * to the next field (or saves on the last field), Escape puts back what's saved. `value` is the saved value; a change
+ * still waiting is shown instead.
  */
 function textField({ photo, photoId, key, label, value, placeholder, multiline, prov, hint, list, onLocal, valid = () => true }) {
   const waiting = pendingFor(photoId)[key];
   const shown = waiting ? waiting.value ?? "" : value || "";
   const input = multiline
     ? h("textarea", { rows: 2, placeholder, value: shown, maxlength: MAX[key] })
-    : h("input", { type: "text", placeholder, value: shown, list, enterkeyhint: "done", maxlength: MAX[key] });
+    : h("input", { type: "text", placeholder, value: shown, list, enterkeyhint: "next", maxlength: MAX[key] });
   input.dataset.key = key;
   input.id = `f-${photoId}-${key}`;
   const dot = saveDot(photoId, key);
@@ -142,7 +158,7 @@ function textField({ photo, photoId, key, label, value, placeholder, multiline, 
     onLocal?.();
   });
   input.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && (!multiline || e.metaKey || e.ctrlKey)) { e.preventDefault(); flush(photoId); input.blur(); }
+    if (e.key === "Enter" && (!multiline || e.metaKey || e.ctrlKey)) { e.preventDefault(); focusNextField(input, photoId); }
     if (e.key === "Escape") {
       input.value = base;
       dropField(photoId, key);
@@ -299,13 +315,16 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
     return h(`button.chip-pin${pt ? ".set" : ""}`, { type: "button", "data-tip": tip, "aria-label": tip,
       onclick: (e) => { e.stopPropagation(); onHover(null); onMark({ id: v.id, name: v.label }, pt); } }, icon("pin"));
   };
-  const peopleField = h(`div.field${photo.provisional.people ? ".provisional" : ""}`, labelRow("Who", peopleDot, null, vouchPill(photo, "people")),
+  const peopleInputId = `f-${id}-people`;
+  const peopleField = h(`div.field${photo.provisional.people ? ".provisional" : ""}`, labelRow("Who", peopleDot, peopleInputId, vouchPill(photo, "people")),
     chipInput({
+      id: peopleInputId,
       values: view.people.map((p) => ({ id: p.id, label: p.name })),
       placeholder: view.people.length ? "Add someone" : "Who's in this photo?",
       suggest: (q) => peopleSuggest(q, view.people),
       onAdd: (it) => chipChange("people", { add: [it.create ? { name: it.create } : it.id] }),
       onRemove: (it) => chipChange("people", { remove: [it.id] }),
+      onEnterEmpty: (inp) => focusNextField(inp, id),
       extra: pinFor,
     }), provNote(photo, "people"));
   peopleField.dataset.field = "people";
@@ -357,17 +376,20 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
       valid: (v, input) => { const ok = parseGeo(v) !== undefined; const el = hintOf(input); if (el) el.hidden = ok; return ok; } }),
   );
   const placeField = h("div",
-    tf("place", { label: "Where", value: photo.place, placeholder: "e.g. Lake Tahoe, Grandma's house", list: placeList }),
+    tf("place", { label: "Place", value: photo.place, placeholder: "e.g. Lake Tahoe, Grandma's house", list: placeList }),
     h("datalist", { id: placeList }, state.facets.places.map((p) => h("option", { value: p.v }))),
     details);
 
-  const tagsField = h(`div.field${photo.provisional.tags ? ".provisional" : ""}`, labelRow("Tags", saveDot(id, "tags"), null, vouchPill(photo, "tags")),
+  const tagsInputId = `f-${id}-tags`;
+  const tagsField = h(`div.field${photo.provisional.tags ? ".provisional" : ""}`, labelRow("Tags", saveDot(id, "tags"), tagsInputId, vouchPill(photo, "tags")),
     chipInput({
+      id: tagsInputId,
       values: view.tags.map((t) => ({ id: t, label: t })),
-      placeholder: "Add a tag (wedding, christmas, beach…)",
+      placeholder: "Add a tag…",
       suggest: (q) => tagSuggest(q, view.tags),
       onAdd: (it) => chipChange("tags", { add: [it.id] }),
       onRemove: (it) => chipChange("tags", { remove: [it.id] }),
+      onEnterEmpty: (inp) => focusNextField(inp, id),
     }), provNote(photo, "tags"));
 
   const caption = tf("caption", { label: "Caption", value: photo.caption, multiline: true, placeholder: "What's happening? Any story behind it?" });
@@ -386,7 +408,7 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
       (photo.albums || []).map((a) => h("span.chip", h("a", { href: `#/?album=${a.id}` }, a.name),
         h("button", { type: "button", "aria-label": `Take out of ${a.name}`, onclick: async () => {
           try { await api(`/api/albums/${a.id}/photos`, { method: "POST", body: { remove: [id] } }); onChange(); } catch (e) { toast(e.message, { error: true }); }
-        } }, "×"))),
+        } }, icon("close")))),
       h("button.chip.add-album", { type: "button", onclick: () => addToAlbum(photo, onChange) }, "+ Add to album")));
 
   // Stories this photo is in: tap one to read it, × to take the photo out, or add it to a story (or start one).
@@ -396,7 +418,7 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
       (photo.stories || []).map((x) => h("span.chip", h("a", { href: `#/story/${x.id}` }, x.draft ? `${x.title} (draft)` : x.title),
         canStory ? h("button", { type: "button", "aria-label": `Take out of ${x.title}`, onclick: async () => {
           try { await api(`/api/stories/${x.id}`, { method: "POST", body: { remove: [{ kind: "photo", id }] } }); onChange(); } catch (e) { toast(e.message, { error: true }); }
-        } }, "×") : null)),
+        } }, icon("close")) : null)),
       canStory ? h("button.chip.add-album", { type: "button", onclick: async () => { const r = await (await import("./stories-page.js")).addToStoryDialog([id]); if (r && !r.made) onChange(); } }, "+ Add to story") : null)) : null;
 
   // This photo: turn it, delete it, the copies to download or open.

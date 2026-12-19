@@ -109,10 +109,14 @@ export class Grid {
     this.raf = 0;
     this.onScroll = () => { if (!this.raf) this.raf = requestAnimationFrame(() => { this.raf = 0; this.update(); }); };
     window.addEventListener("scroll", this.onScroll, { passive: true });
-    let w = 0;
+    let w = 0, roRaf = 0;
     this.ro = new ResizeObserver(() => {
-      const nw = this.el.clientWidth;
-      if (Math.abs(nw - w) > 8) { w = nw; this.render(true); }
+      if (roRaf) return;
+      roRaf = requestAnimationFrame(() => {
+        roRaf = 0;
+        const nw = this.el.clientWidth;
+        if (Math.abs(nw - w) > 8) { w = nw; this.render(true); }
+      });
     });
     this.ro.observe(this.el);
   }

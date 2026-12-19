@@ -76,9 +76,9 @@ export function savePill({ onUndone }) {
     undoBtn.hidden = nowBtn.hidden = true;
     nowBtn.removeAttribute("title");
     if (st === "counting") {
-      if (fresh) { setIcon(ring.svg); lastFrac = 1; say(`Saving in ${s.left} seconds`); }
+      if (fresh) { setIcon(ring.svg); lastFrac = 1; say("Saving automatically"); }
       drain(s);
-      text.textContent = `Saving ${s.n} change${s.n === 1 ? "" : "s"} in ${s.left}`;
+      text.textContent = "Saving automatically";
       undoBtn.hidden = nowBtn.hidden = false;
       if (fresh) nowBtn.textContent = "Save now";
     } else if (st === "saving" || st === "undoing") {

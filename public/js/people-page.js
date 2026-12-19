@@ -3,7 +3,7 @@ import { api, state, loadPeople, loadFamily, imgUrl, untilDone, matchPeople, per
 import { editFamilyDialog } from "./family-edit.js";
 import { peopleViews } from "./family-page.js";
 import { indexLinks, parentsOf, childrenOf, siblingsOf } from "./lib/family.js";
-import { h, clear, dialog, toast, confirmDialog, chipInput } from "./ui.js";
+import { h, clear, dialog, toast, confirmDialog, chipInput, icon } from "./ui.js";
 import { nameHaystack, foldName, KINDS, cleanOthers, othersFromAliases, nameLine, matchedName } from "./lib/pnames.js";
 import { nameLikeness, possibleDuplicates } from "./lib/names.js";
 import { canFix, canManage, canSeeTree, TRUSTED_ONLY } from "./lib/manage-tabs.js";
@@ -20,7 +20,7 @@ export async function renderPeoplePage(root) {
   let picking = false;
   const pickBtn = h("button", { type: "button", onclick: () => { picking = !picking; picked.length = 0; draw(); } });
   const pickBar = h("div.people-pick-bar", { hidden: true });
-  const leadersBtn = state.me.viewer ? null : h("button", { type: "button", onclick: leaderboardDialog }, "🏆 Leaderboard");
+  const leadersBtn = state.me.viewer ? null : h("button", { type: "button", onclick: leaderboardDialog }, icon("star"), "Leaderboard");
   const groupsEl = groupsSection();
   const canMerge = canFix(state.me); // the admin or a trusted uploader (warm-up makes every trusted browser one); the server checks too
   let dupesEl = null;
@@ -216,15 +216,15 @@ export async function editPerson(p) {
   if (tree) try { await loadFamily(); } catch {}
   const mine = [p.id, life.born ?? null, life.died ?? null, life.sex ?? null, life.in_tree ?? 1];
   const born = h("input", { type: "text", value: mine[1] || "", placeholder: "e.g. 1890, about 1890, before 1900", disabled: !tree });
-  const died = h("input", { type: "text", value: mine[2] || "", placeholder: "Leave empty if living or unknown", disabled: !tree });
+  const died = h("input", { type: "text", value: mine[2] || "", placeholder: "Leave blank if living", disabled: !tree });
   const sex = h("select", h("option", { value: "" }, "—"), h("option", { value: "F", selected: mine[3] === "F" }, "Female (mother, daughter…)"), h("option", { value: "M", selected: mine[3] === "M" }, "Male (father, son…)"));
   const inTree = h("input", { type: "checkbox", checked: mine[4] !== 0 });
-  const buttons = [{ label: "Cancel", value: false }];
+  const buttons = [];
   if (state.me.is_admin || state.me.status === "trusted") buttons.push({ label: "Delete…", value: "delete", danger: true });
   if (canFix(state.me)) buttons.push({ label: "Merge into…", value: "merge" });
   // An untrusted uploader is told why there is no Merge, in the same words as Manage; other members see nothing.
   const mergeNote = !canFix(state.me) && canManage(state.me) ? h("p.muted.merge-note", `Merging people: ${TRUSTED_ONLY}`) : null;
-  buttons.push({ label: "Save", value: true, primary: true });
+  buttons.push({ label: "Cancel", value: false }, { label: "Save", value: true, primary: true });
   let dlg = null;
   const r = await dialog(`Edit ${p.name}`, h("div",
     h("div.field.cover-row", h("span.lbl", "Picture"),
@@ -269,7 +269,7 @@ function namesEditor(p) {
   const add = (o = { n: "", k: "married" }, focus = false) => {
     const input = h("input", { type: "text", value: o.n, "aria-label": "Name", placeholder: "e.g. Johnson", autocomplete: "off" });
     const kind = h("select", { "aria-label": "Kind of name" }, KINDS.map(([k, label]) => h("option", { value: k, selected: k === o.k }, label)));
-    const row = h("div.name-row", input, kind, h("button.name-x", { type: "button", "aria-label": "Remove this name", onclick: () => { row.remove(); sync(); } }, "✕"));
+    const row = h("div.name-row", input, kind, h("button.name-x", { type: "button", "aria-label": "Remove this name", onclick: () => { row.remove(); sync(); } }, icon("close")));
     rows.append(row); sync();
     if (focus) input.focus();
   };

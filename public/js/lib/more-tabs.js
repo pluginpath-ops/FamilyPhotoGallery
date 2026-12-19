@@ -6,7 +6,7 @@ import { ADMIN_GROUPS } from "./admin-tabs.js";
 import { canManage } from "./manage-tabs.js";
 
 /** The personal pages: [key, label, icon, address]. Their keys differ from the admin pages' ("devices" is Browsers & devices). */
-const YOU = [["me", "You", "face", "#/more/you"], ["alerts-me", "Alerts", "mail", "#/alerts"], ["devices-me", "My devices", "people", "#/devices"], ["share", "Share links", "link", "#/more/share"]];
+const YOU = [["me", "Profile & Theme", "face", "#/more/you"], ["alerts-me", "Alerts", "mail", "#/alerts"], ["devices-me", "My devices", "people", "#/devices"], ["share", "Share links", "link", "#/more/share"], ["about", "About", "about", "#/about"]];
 /** The old More tab names (#/more/<tab>) and the page each opens. */
 export const MORE_TABS = { you: "me", alerts: "alerts-me", devices: "devices-me", share: "share", admin: "elevate" };
 
@@ -29,12 +29,13 @@ export const pageLabel = (me, page) => moreGroups(me).flatMap(([, items]) => ite
 
 /** One line under each page's title. */
 export const LEADS = {
-  me: "Your name, who you are in the family, the theme, and signing out of this browser.",
+  me: "Your name, who you are in the family, the theme, and signing out of this device.",
   "alerts-me": "What you hear about by email, and who you follow.",
-  "devices-me": "Your own browsers: put them together so they count as one person.",
+  "devices-me": "Link your own phones and computers so they count as one person.",
   share: "Let someone look at the photos without the family password.",
-  manage: "Looking after the library. Some tools need a trusted browser or the admin.",
-  elevate: "Enter the admin password to make this browser an admin.",
+  about: "How this site works, privacy details, and what's new.",
+  manage: "Looking after the library. Some tools need a trusted device or the admin.",
+  elevate: "Enter the admin password to make this device an admin.",
   devices: "Every browser that has signed in: trust, uploads, and undoing what one did.",
   access: "People without the password who asked to be let in, and people asking to be linked to a person (“This is me”).",
   edits: "Every change, newest first. Revert one that was a mistake.",

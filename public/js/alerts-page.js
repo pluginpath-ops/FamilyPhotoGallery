@@ -34,13 +34,13 @@ async function draw(body) {
   const again = () => draw(body);
   const run = (fn, done) => serial.run(async () => { try { await fn(); if (done) toast(done); again(); } catch (e) { toast(e.message, { error: true }); } });
   clear(body,
-    h("section.card.not-newsletter", h("h2", "This isn't a newsletter."),
-      h("p", "Everything is off until you turn it on, and an email address is optional. Your address is kept encrypted and used only to send messages you chose and to check it's you when you add another device. Nobody can see it: not other family, and not the admin. You can delete it any time.")),
+    h("section.card.not-newsletter", h("h2", "Optional email alerts"),
+      h("p", "Everything starts off. Your email is encrypted, never shown to anyone, and can be deleted any time.")),
     emailCard(a, run, again),
     whatCard(a, run),
     aboutCard(a, run),
     h("section.card", h("h2", "More than one device?"),
-      h("p.muted", "Your email can also bring a new phone or computer together with your others: add the same address there and use the link. Or use a code from "), h("a", { href: "#/devices" }, "My devices"), "."));
+      h("p.muted", "Add the same email on another phone or computer to link them, or use a code from ", h("a", { href: "#/devices" }, "My devices"), ".")));
 }
 
 // What to hear about. Every switch starts off, and none can be turned on until an address is confirmed.
@@ -66,7 +66,7 @@ function whatCard(a, run) {
   const sw = (key, title, line, g) => {
     const input = h("input", { type: "checkbox", checked: !!p[key], onchange: () => { p[key] = input.checked; prefQueue.set(key, input.checked, !input.checked); show(); } });
     inputs.push({ key, g, input });
-    return h("label.switch-row", input, h("span", h("strong", title), h("small.muted", line), g === "me" && !p.me ? h("small.muted", "Choose who you are first: ", h("a", { href: "#/more/you" }, "More → You"), ".") : null));
+    return h("label.switch-row", input, h("span", h("strong", title), h("small.muted", line), g === "me" && !p.me ? h("small.muted", "Choose who you are first: ", h("a", { href: "#/more/you" }, "More → Profile & Theme"), ".") : null));
   };
   const master = sw("email_on", "Email", "The master switch. Off means nothing is emailed, and your choices below are kept.");
   const rows = SWITCHES.filter(([, , , g]) => g !== "admin" || p.is_admin).map(([key, title, line, g]) => sw(key, title, line, g));
@@ -133,7 +133,7 @@ function aboutCard(a, run) {
     chips.length ? h("ul.chips", chips) : h("p.muted", "No one yet. “Someone I follow is tagged” stays quiet until you add someone."),
     full ? h("p.follow-full", { role: "status" }, `You're following ${max} already, which is the most. Stop following someone above to add another.`) : null,
     adder("Add a person", null, [person], () => ({ kind: "person", id: Number(person.value) }), () => !!person.value),
-    adder("Add a saved group", groups.length ? null : "There are no saved groups yet. People → Select can save one.", [group], () => ({ kind: "group", id: Number(group.value) }), () => !!group.value),
+    adder("Add a saved group", groups.length ? null : "There are no saved groups yet. People → Pick several can save one.", [group], () => ({ kind: "group", id: Number(group.value) }), () => !!group.value),
     adder("Add a lineage", "Pick a person, then which of their relatives to follow. For example “Jill” and “Descendants” follows Jill and her descendants.", [base, kind],
       () => ({ kind: "rule", rule: { branches: [{ k: kind.value, of: Number(base.value) }] } }), () => !!base.value,
       [h("label.follow-field", h("span.lbl", "Person to base on"), base), h("label.follow-field", h("span.lbl", "Branches to follow"), kind)]),

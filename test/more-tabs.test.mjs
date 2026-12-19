@@ -12,7 +12,7 @@ const labels = (me) => moreGroups(me).flatMap(([, items]) => items.map(([, l]) =
 test("everyone has You, Alerts, My devices and Share links, first", () => {
   for (const me of [admin, uploader, member]) {
     assert.equal(moreGroups(me)[0][0], "You");
-    assert.deepEqual(moreGroups(me)[0][1].map(([, l]) => l), ["You", "Alerts", "My devices", "Share links"]);
+    assert.deepEqual(moreGroups(me)[0][1].map(([, l]) => l), ["Profile & Theme", "Alerts", "My devices", "Share links", "About"]);
   }
 });
 test("Manage is there for uploaders and admins, not for members or view-only visitors", () => {

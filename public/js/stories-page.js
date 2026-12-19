@@ -91,7 +91,7 @@ export async function renderStoryPage(root, id) {
   clear(root, h("div.page", h("p.muted", "Loading…")));
   let r;
   try { r = await api(`/api/stories/${id}`); } catch (e) {
-    clear(root, h("div.page", h("h1", "Story not found"), h("p.muted", e.message), h("a", { href: "#/stories" }, "‹ Stories"))); return;
+    clear(root, h("div.page", h("h1", "Story not found"), h("p.error", e.message), h("a.back", { href: "#/stories" }, icon("left"), "Stories"))); return;
   }
   const s = r.story, l = r.links;
   const filesBox = h("div"); // the story's files, drawn after the page (they come from their own list)
@@ -106,7 +106,7 @@ export async function renderStoryPage(root, id) {
     } catch (e) { toast(e.message, { error: true }); }
   };
   const remove = async () => {
-    if (!(await confirmDialog("Delete this story?", "It leaves the Library. The admin can bring it back from the Edit log."))) return;
+    if (!(await confirmDialog("Delete this story?", "It leaves the Library. The admin can bring it back from the Edit log.", "Delete", true))) return;
     try { const res = await api(`/api/stories/${id}`, { method: "POST", body: { delete: true } }); toast(state.me.status === "trusted" || state.me.is_admin ? "Deleted" : "Marked for deletion: the admin decides", { ms: 5000 }); void res; location.hash = "#/stories"; }
     catch (e) { toast(e.message, { error: true }); }
   };
@@ -114,7 +114,7 @@ export async function renderStoryPage(root, id) {
     Object.keys(s.provisional).length ? h("span.status-chip.attention", "Waiting for the admin to review") : null,
     s.flagged ? h("span.status-chip.attention", `Deletion waiting for the admin (asked by ${s.flagged})`) : null];
   clear(root, h("div.page.story-page",
-    h("div.page-head", h("a.back", { href: "#/stories" }, "‹ Stories"),
+    h("div.page-head", h("a.back", { href: "#/stories" }, icon("left"), "Stories"),
       h("div.head-acts",
         h("a.button", { href: `#/story/${id}/print` }, icon("print"), "Print"),
         r.can_write ? h("button.del-btn", { type: "button", onclick: remove }, "Delete story") : null,
@@ -359,16 +359,36 @@ export async function renderStoryEditor(root, id, { photos: startWith = [] } = {
   pane.append(
     h("div.story-write", h("div.seg.story-flip", { role: "group", "aria-label": "Write or preview" }, writeTab, viewTab), toolbar, ta, count),
     h("div.story-read", h("h2.sr-only", "Preview"), preview));
+  let discarding = false;
+  const backHref = isNew ? "#/stories" : `#/story/${id}`;
+  const onBack = async (e) => {
+    const hasUnsaved = Object.keys(dirty()).length > 0;
+    const noBody = !ta.value.trim();
+    const noTitle = !title.value.trim();
+    if (noBody && (hasUnsaved || (isNew && (title.value.trim() || whenIn.value.trim() || startWith.length)))) {
+      e.preventDefault();
+      if (!(await confirmDialog("Discard this story?", "No story text has been written yet. Discard this draft?", "Discard", true))) return;
+      discarding = true;
+      location.hash = backHref;
+      return;
+    }
+    if (hasUnsaved && noTitle) {
+      e.preventDefault();
+      if (!(await confirmDialog("Discard unsaved story?", "Add a headline to save your story, or discard what you wrote.", "Discard", true))) { title.focus(); return; }
+      discarding = true;
+      location.hash = backHref;
+    }
+  };
   clear(root, h("div.page.story-editor",
-    h("div.page-head", h("a.back", { href: isNew ? "#/stories" : `#/story/${id}` }, "‹ Back"), h("h1", isNew ? "Write a story" : "Edit story"), h("a.button.primary", { href: "#/stories", onclick: async (e) => { e.preventDefault(); await save(); if (Object.keys(dirty()).length && title.value.trim()) return; location.hash = sid ? storyHref(sid) : "#/stories"; } }, "Done")),
+    h("div.page-head", h("a.back", { href: backHref, onclick: onBack }, icon("left"), "Back"), h("h1", isNew ? "Write a story" : "Edit story"), h("a.button.primary", { href: "#/stories", onclick: async (e) => { e.preventDefault(); await save(); if (Object.keys(dirty()).length && title.value.trim()) return; location.hash = sid ? storyHref(sid) : "#/stories"; } }, "Done")),
     h("div.save-line", stat, undoBtn, nowBtn), conflictBox, metaLine,
     h("label.field", h("span.lbl", "Headline"), title),
     h("label.field", h("span.lbl", "When did it happen?"), whenIn),
     pane, linkBox, filesBox,
     h("div.field", draftBtn, h("small.muted", " New stories are drafts: only you see them until you publish."))));
   drawLinks(); drawPreview(); drawMeta(); drawFiles(); show("idle", "");
-  // Don't lose words: save when the page goes away or the address changes.
-  const leave = () => { if (root.isConnected && Object.keys(dirty()).length && title.value.trim()) save({ keepalive: true }); };
+  // Don't lose words: save when the page goes away or the address changes (unless the user chose Discard).
+  const leave = () => { if (!discarding && root.isConnected && Object.keys(dirty()).length && title.value.trim()) save({ keepalive: true }); };
   window.addEventListener("pagehide", leave);
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") leave(); });
   window.addEventListener("hashchange", function onLeave() { if (!root.isConnected || !root.contains(stat)) { window.removeEventListener("hashchange", onLeave); } else if (!/^#\/story\//.test(location.hash)) { leave(); window.removeEventListener("hashchange", onLeave); } });

@@ -30,28 +30,28 @@ async function draw(body) {
     try { await fn(); if (done) toast(done); again(); } catch (e) { toast(e.message, { error: true }); }
   };
   const g = data.group;
-  const intro = h("p.muted", "Use this if you sign in on more than one phone or computer. Together they count as one person on the leaderboard and in “added since my last edit”. They use one name, and share nothing else: each browser keeps its own permissions.");
+  const intro = h("p.muted", "Use this if you sign in on more than one phone or computer so they count as one person with one name.");
   if (!g) {
     clear(body, intro,
-      h("section.card", h("h2", "This browser"),
-        h("p", h("strong", state.me.name || "(no name yet)"), h("span.tag", "this browser")),
-        h("p.muted", "It isn't together with any other browser yet.")),
+      h("section.card", h("h2", "This device"),
+        h("p", h("strong", state.me.name || "(no name yet)"), h("span.tag", "this device")),
+        h("p.muted", "Not linked with any other device yet.")),
       addDeviceCard(body, data, run),
       codeCard(run));
     return;
   }
   clear(body, intro,
-    g.forced ? h("section.card.sync-forced", h("h2", "Put together by the admin"),
-      h("p", `${state.site.admin ? cap(state.site.admin) : "The admin"} has put this browser together with ${g.members.length - 1} other${g.members.length === 2 ? "" : "s"}. They all use the name “${g.name}” and count as one person on the leaderboard. Each keeps its own permissions.`),
+    g.forced ? h("section.card.sync-forced", h("h2", "Linked by the admin"),
+      h("p", `${state.site.admin ? cap(state.site.admin) : "The admin"} linked this device with ${g.members.length - 1} other${g.members.length === 2 ? "" : "s"} under “${g.name}”.`),
       h("p.muted", "You can leave any time with the button at the bottom.")) : null,
     nameCard(g),
-    h("section.card", h("h2", `Together (${g.members.length})`),
-      h("ul.sync-members", g.members.map((m) => h("li", h("span.who", h("strong", m.device || "A browser"), m.this ? h("span.tag", "this browser") : null), h("small.muted", m.this ? "using it now" : `last seen ${timeAgo(m.last_seen)}`))))),
+    h("section.card", h("h2", `Linked devices (${g.members.length})`),
+      h("ul.sync-members", g.members.map((m) => h("li", h("span.who", h("strong", m.device || "A device"), m.this ? h("span.tag", "this device") : null), h("small.muted", m.this ? "using it now" : `last seen ${timeAgo(m.last_seen)}`))))),
     addDeviceCard(body, data, run, g),
     h("section.card", h("h2", "Leave"),
-      h("p.muted", `This browser stays called “${g.name}” until you change it, and no longer counts with the others. Nothing is deleted.`),
+      h("p.muted", `This device keeps the name “${g.name}” until you change it, and stops counting with the others. Nothing is deleted.`),
       h("button.danger", { type: "button", onclick: async () => {
-        if (!(await confirmDialog("Leave this group?", "This browser will count as its own person again. You can rejoin with a new code from one of the others.", "Leave", true))) return;
+        if (!(await confirmDialog("Leave this group?", "This device will count as its own person again. You can rejoin with a new code from one of the others.", "Leave", true))) return;
         run(() => api("/api/sync/leave", { method: "POST" }), "You left the group");
       } }, "Leave")));
 }
@@ -61,7 +61,7 @@ const cap = (s) => s[0].toUpperCase() + s.slice(1);
 function nameCard(g) {
   const input = h("input", { type: "text", maxlength: "60", value: g.name, required: true, "aria-label": "Your name" });
   return h("section.card", h("h2", "Your name"),
-    h("p.muted", "Every browser in the group uses this one name. Changing it changes it on all of them, for what is done from now on; what was done before keeps the name it had."),
+    h("p.muted", "Every linked device uses this name for future edits."),
     h("form.sync-row", { onsubmit: async (e) => {
       e.preventDefault();
       const name = input.value.trim();
