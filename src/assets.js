@@ -10,11 +10,13 @@
 // by following the modules' import lines from app.js. If anything fails, the shell is served unchanged (plain /js/app.js).
 
 const ENTRY = "/js/app.js";
+const STYLE = "/app.css";
 const SCRIPT_TAG = '<script type="module" src="/js/app.js"></script>';
+const STYLE_TAG = '<link rel="stylesheet" href="/app.css">';
 const STATIC_IMPORT = /(?:^|[\n;])\s*(?:import|export)\s[^"'`;]*?from\s*["'](\.{1,2}\/[^"']+)["']|(?:^|[\n;])\s*import\s*["'](\.{1,2}\/[^"']+)["']/g;
 const DYNAMIC_IMPORT = /\bimport\(\s*["'](\.{1,2}\/[^"']+)["']\s*\)/g;
 export const VERSION_PREFIX = "/api/v/";
-const VERSIONED = /^\/api\/v\/([0-9a-f]{12})(\/js\/[A-Za-z0-9_\-/]+\.js)$/;
+const VERSIONED = /^\/api\/v\/([0-9a-f]{12})(\/(?:js\/[A-Za-z0-9_\-/]+\.js|app\.css))$/;
 
 const resolve = (from, spec) => new URL(spec, "https://x" + from).pathname;
 
@@ -57,6 +59,9 @@ async function crawl(env, origin) {
     });
     level = [...next];
   }
+  // Include app.css in the version hash so CSS changes also bust the immutable URL.
+  const cssRes = await env.ASSETS.fetch(new Request(origin + STYLE));
+  if (cssRes.ok) sources[STYLE] = await cssRes.text();
   return describeModules(sources);
 }
 export function currentVersion(env, origin) {
@@ -64,6 +69,23 @@ export function currentVersion(env, origin) {
   return current;
 }
 export const resetVersionForTests = () => { current = null; };
+
+const cspCache = new Map();
+/** Content-Security-Policy for the app shell, allowing only this origin and the exact inline theme script by SHA-256. */
+async function shellCsp(html) {
+  const m = /<script>([\s\S]*?)<\/script>/.exec(html);
+  const inline = m ? m[1] : "";
+  if (!cspCache.has(inline)) {
+    if (cspCache.size > 10) cspCache.clear();
+    let hash = "";
+    if (inline) {
+      const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(inline)));
+      hash = ` 'sha256-${btoa(String.fromCharCode(...digest))}'`;
+    }
+    cspCache.set(inline, `default-src 'self'; script-src 'self'${hash} 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' blob: data:; worker-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`);
+  }
+  return cspCache.get(inline);
+}
 
 /**
  * The app shell, with the versioned entry script and modulepreload hints. `colors` ({ head, tag }, from src/webapp.js):
@@ -80,28 +102,32 @@ export async function serveShell(request, env, url, colors = {}) {
   const headers = new Headers(res.headers);
   for (const h of ["etag", "content-length", "content-encoding"]) headers.delete(h);
   const html = await res.text();
+  headers.set("content-security-policy", await shellCsp(html));
   try {
     if (!html.includes(SCRIPT_TAG)) throw new Error("no entry script");
     const { version, preload } = await currentVersion(env, url.origin);
     const at = (p) => `${VERSION_PREFIX}${version}${p}`;
     const tags = preload.map((p) => `<link rel="modulepreload" href="${at(p)}">`).join("\n  ");
-    const body = withColors(html.replace(SCRIPT_TAG, `${tags}\n  <script type="module" src="${at(ENTRY)}"></script>`));
+    let body = html.replace(SCRIPT_TAG, `${tags}\n  <script type="module" src="${at(ENTRY)}"></script>`);
+    if (body.includes(STYLE_TAG)) body = body.replace(STYLE_TAG, `<link rel="stylesheet" href="${at(STYLE)}">`);
+    body = withColors(body);
     // Our own validator: it changes with the version and the colours, so a browser's copy is only reused when nothing changed.
     const etag = `"${version}${colors.tag ? `-${colors.tag}` : ""}-${body.length}"`;
     headers.set("etag", etag);
     if (request.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers });
     return new Response(body, { status: 200, headers });
   } catch { // the plain shell: works as before, in the site's colours
-    return head ? new Response(withColors(html), { status: res.status, headers }) : new Response(html, { status: res.status, headers: res.headers });
+    return new Response(head ? withColors(html) : html, { status: res.status, headers });
   }
 }
 
-/** GET /api/v/<version>/js/<file>.js: the module, cached for a year if <version> is the current one. */
+/** GET /api/v/<version>/js/<file>.js or /api/v/<version>/app.css: cached for a year if <version> is the current one. */
 export async function serveVersioned(request, env, url) {
   const m = VERSIONED.exec(url.pathname);
   if (!m || !["GET", "HEAD"].includes(request.method)) return null;
   const res = await env.ASSETS.fetch(new Request(url.origin + m[2], { method: request.method }));
-  if (!res.ok || !/javascript/.test(res.headers.get("content-type") || "")) return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
+  const expectedType = m[2].endsWith(".css") ? /css/ : /javascript/;
+  if (!res.ok || !expectedType.test(res.headers.get("content-type") || "")) return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
   let ok = false;
   try { ok = (await currentVersion(env, url.origin)).version === m[1]; } catch { /* leave it uncached */ }
   const headers = new Headers(res.headers);

@@ -36,9 +36,9 @@ export function answerStatements(db, device, p, saved) {
         AND (SELECT value FROM settings WHERE key = 'alerts_enabled') = 'on'`).bind(p.id, whoKey(device), ...answered);
   return [
     told,
-    db.prepare(`UPDATE photo_questions SET state = 'answered', answered_at = datetime('now'), answered_by = ?,
+    db.prepare(`UPDATE photo_questions SET state = 'answered', answered_at = datetime('now'), answered_by = ?, answered_device = ?,
         seen_at = CASE WHEN who = ? THEN datetime('now') ELSE NULL END
-      WHERE photo_id = ? AND state = 'open' AND field IN (${placeholders(answered.length)})`).bind(device.name, whoKey(device), p.id, ...answered),
+      WHERE photo_id = ? AND state = 'open' AND field IN (${placeholders(answered.length)})`).bind(device.name, device.id, whoKey(device), p.id, ...answered),
     ...recountAsked(db, p.id),
   ];
 }

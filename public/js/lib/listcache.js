@@ -4,11 +4,13 @@
 export const STORE_KEY = "photos.lists.v1";
 export const LIST_NAMES = ["people", "facets", "collections"];
 
-/** Who a copy belongs to: a signed-in browser (its device), or a view-only visitor. null when unknown. */
+/** Who a copy belongs to: a signed-in browser (its device and trust level), or a view-only visitor. null when unknown. */
 export function whoIs(me) {
   if (!me) return null;
   if (me.viewer) return `viewer:${me.via || ""}:${me.shared_by || ""}`;
-  return me.id ? `device:${me.id}` : null;
+  if (!me.id) return null;
+  const role = me.is_admin ? "a" : me.status === "trusted" ? "t" : "u";
+  return `device:${me.id}:${role}`;
 }
 
 /** What's stored: { who, site, me, lists: { name: { tag, data } } }, or null if nothing usable is. */
@@ -21,11 +23,18 @@ export function readStored(storage) {
       const l = v.lists?.[n];
       if (l && typeof l.tag === "string" && l.data !== undefined && l.data !== null) lists[n] = { tag: l.tag, data: l.data };
     }
-    return { who: v.who, site: v.site && typeof v.site === "object" ? v.site : null, me: v.me, lists };
+    const out = { who: v.who, site: v.site && typeof v.site === "object" ? v.site : null, me: v.me, lists };
+    if (Number.isInteger(v.listFormat) && v.listFormat > 0) out.listFormat = v.listFormat;
+    return out;
   } catch { return null; }
 }
-export function writeStored(storage, { who, site, me, lists }) {
-  try { if (who) storage.setItem(STORE_KEY, JSON.stringify({ who, site, me, lists })); } catch {}
+export function writeStored(storage, { who, site, me, lists, listFormat }) {
+  try {
+    if (!who) return;
+    const payload = { who, site, me, lists };
+    if (Number.isInteger(listFormat) && listFormat > 0) payload.listFormat = listFormat;
+    storage.setItem(STORE_KEY, JSON.stringify(payload));
+  } catch {}
 }
 export function clearStored(storage) {
   try { storage.removeItem(STORE_KEY); } catch {}

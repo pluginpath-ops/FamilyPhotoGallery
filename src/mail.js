@@ -204,6 +204,7 @@ export const ROUTES = {
   },
   adminAccess: () => "/#/admin/access",
   adminDevices: () => "/#/admin/devices",
+  adminEdits: () => "/#/admin/edits",
   adminRequests: () => "/#/admin/requests",
   // One-use links in the address-confirmation message. The token is random letters and digits made by the server, checked here.
   confirmEmail: (t) => `/#/alerts/confirm?t=${linkToken(t, /^[A-Za-z0-9_-]{43}$/)}`,

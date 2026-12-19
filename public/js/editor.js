@@ -4,15 +4,19 @@ import { h, clear, chipInput, toast, dialog, confirmDialog, icon, iconButton, mo
 import { parseDate, formatRange } from "./lib/dates.js";
 import { applyPending, parseGeo } from "./lib/pending.js";
 import { queueEdit, dropField, flush, pendingFor, fieldStatus, isSending, onSaved, onStatus, offerUndo } from "./saving.js";
-import { rotateOrientation } from "./lib/jpeg.js";
-import { renderTurned } from "./imaging.js";
-import { downloadOne } from "./download.js";
 import { rawField } from "./files.js";
-import { nameFace, acceptSuggestion, rejectFace, faceLabel, scanAll, fixCrops, redetect, setAsideDialog, needsRecheck } from "./faces.js";
+import { faceLabel, needsRecheck } from "./lib/faces.js";
 import { addToAlbumDialog } from "./collections.js";
 import { requestRows } from "./requests.js";
 import { canFix } from "./lib/manage-tabs.js";
 import { askable, noteAnswersSeen } from "./questions.js";
+import { POINTS } from "./lib/scoring.js";
+import { awardPoints } from "./provisional.js";
+
+// Heavy action-only modules (face scanning, JPEG rotation, downloads) load on first use.
+const facesMod = () => import("./faces.js");
+const downloadMod = () => import("./download.js");
+const rotateMod = () => Promise.all([import("./lib/jpeg.js"), import("./imaging.js")]);
 
 const FIELD_LABELS = { file: "picture (a better copy)", caption: "caption", date_text: "date", place: "place", city: "city", state: "state", country: "country", geo: "coordinates", people: "people", tags: "tags", rotation: "rotation", deleted: "deletion" };
 
@@ -48,16 +52,64 @@ function paintDot(el) {
   el.classList.toggle("error", s === "error");
 }
 onStatus((id) => document.querySelectorAll(`.save-dot[data-photo="${id}"]`).forEach(paintDot));
+// The photos whose details were shown (their saved values and bounty flag), so a save's "+# pts" can follow the server's
+// rules: 6 for a detail that was empty, 1 for one that changed, once per photo and detail (`awarded`), nothing for clearing.
+const shownPhotos = new Map();
+const awarded = new Set();
+const hasValue = (v) => (Array.isArray(v) ? v.length > 0 : v !== null && v !== undefined && String(v).trim() !== "");
+
 // Tags and places used in a save are suggested at once (the server's counts catch up later).
 onSaved((id, r, changes) => {
   if (!r) return;
   for (const t of changes.tags?.add || []) noteFacet("tags", t);
   if (changes.place?.value) noteFacet("places", changes.place.value);
+  // The points this save earns, shown at once (the server's board catches up within a few minutes).
+  const shown = shownPhotos.get(id);
+  const mult = shown?.is_bounty ? POINTS.bountyMultiplier : 1;
+  let pts = 0;
+  for (const k of ["caption", "date_text", "place", "city", "state", "country", "geo", "tags"]) {
+    const adds = k === "tags" ? changes.tags?.add?.length > 0 : hasValue(changes[k]?.value);
+    if (!adds || awarded.has(`${id}:${k}`)) continue;
+    awarded.add(`${id}:${k}`);
+    pts += (hasValue(shown?.[k === "geo" ? "lat" : k]) ? POINTS.correct : POINTS.detail) * mult;
+  }
+  if (pts > 0) awardPoints(pts, mult > 1 ? "2× bounty" : "");
 });
 
-// The label row is a div with a <label> in it (not the whole field in a <label>), so the Ask button in the row doesn't
+/** Inline "Looks right" / "✓ Verified" pill beside a populated photo detail field. */
+function vouchPill(photo, field) {
+  if (state.me.viewer || !field) return null;
+  const vouched = !!photo.vouches?.[field];
+  if (!vouched && !photo.vouchable?.[field]) return null;
+  const btn = h(`button.vouch-pill${vouched ? ".verified" : ""}`, {
+    type: "button",
+    tabindex: -1,
+    disabled: vouched,
+    title: vouched ? "Confirmed by another family member" : "Confirm this looks right (+1 pt)",
+    onclick: async (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      btn.disabled = true;
+      try {
+        const res = await api(`/api/photos/${photo.id}/vouch`, { method: "POST", body: { field } });
+        photo.vouches = res.vouches || { ...(photo.vouches || {}), [field]: true };
+        if (photo.vouchable) delete photo.vouchable[field];
+        btn.classList.add("verified");
+        btn.textContent = "✓ Verified";
+        btn.title = "Confirmed by another family member";
+        if (res.awarded) awardPoints(res.awarded, "verified");
+      } catch (err) {
+        btn.disabled = false;
+        toast(err.message, { error: true });
+      }
+    },
+  }, vouched ? "✓ Verified" : "Looks right");
+  return btn;
+}
+
+// The label row is a div with a <label> in it (not the whole field in a <label>), so the Ask/Vouch button in the row doesn't
 // become what tapping the label activates. `dot`: the field's "not saved yet" dot, right after the label's text.
-function labelRow(label, dot, forId) { return h("span.lbl-row", forId ? h("label.lbl", { for: forId }, label, dot) : h("span.lbl", label, dot)); }
+function labelRow(label, dot, forId, extra = null) { return h("span.lbl-row", forId ? h("label.lbl", { for: forId }, label, dot) : h("span.lbl", label, dot), extra); }
 
 /** A text field's saved value as its input shows it. */
 export function fieldText(photo, key) {
@@ -86,7 +138,7 @@ function focusNextField(el, photoId) {
  * to the next field (or saves on the last field), Escape puts back what's saved. `value` is the saved value; a change
  * still waiting is shown instead.
  */
-function textField({ photoId, key, label, value, placeholder, multiline, prov, hint, list, onLocal, valid = () => true }) {
+function textField({ photo, photoId, key, label, value, placeholder, multiline, prov, hint, list, onLocal, valid = () => true }) {
   const waiting = pendingFor(photoId)[key];
   const shown = waiting ? waiting.value ?? "" : value || "";
   const input = multiline
@@ -120,7 +172,7 @@ function textField({ photoId, key, label, value, placeholder, multiline, prov, h
     input.addEventListener("input", fit);
     requestAnimationFrame(fit);
   }
-  return h(`div.field${prov ? ".provisional" : ""}`, labelRow(label, dot, input.id), input, hint || null, prov);
+  return h(`div.field${prov ? ".provisional" : ""}`, labelRow(label, dot, input.id, photo ? vouchPill(photo, key) : null), input, hint || null, prov);
 }
 
 function datePreview(text) {
@@ -168,10 +220,20 @@ function describeEdit(e) {
  * orientation as metadata (written into downloads). If the photo has stood this way before, the copies from then are
  * reused (instant, and turning back and forth doesn't re-compress them); otherwise they're made from the display copy.
  */
+async function loadHistory(photo) {
+  if (Array.isArray(photo.history)) return photo.history;
+  const r = await api(`/api/photos/${photo.id}/history`);
+  photo.history = r.history || [];
+  photo.history_count = photo.history.length;
+  return photo.history;
+}
+
 async function rotate(photo, delta, { quiet = false } = {}) {
-  const o = rotateOrientation(photo.orientation, delta);
   try {
-    const before = (photo.history || []).filter((e) => e.field === "rotation" && e.status !== "reverted")
+    const [{ rotateOrientation }, { renderTurned }] = await rotateMod();
+    const o = rotateOrientation(photo.orientation, delta);
+    const hist = await loadHistory(photo).catch(() => []);
+    const before = hist.filter((e) => e.field === "rotation" && e.status !== "reverted")
       .flatMap((e) => [e.new_value, e.old_value]).map((v) => { try { return JSON.parse(v); } catch { return null; } })
       .find((v) => v?.o === o && v.d && v.t && v.tw && v.th);
     if (before) return await saveRotation(photo.id, before, quiet);
@@ -193,7 +255,7 @@ async function rotate(photo, delta, { quiet = false } = {}) {
 
 /** Its face crops still show it the old way round: re-cut them, then show the new ones. */
 async function afterRotate(photo, onChange) {
-  if (photo.faces?.length && (await fixCrops())) onChange();
+  if (photo.faces?.length && (await (await facesMod()).fixCrops())) onChange();
 }
 
 async function saveRotation(id, value, quiet) {
@@ -217,7 +279,7 @@ export async function rotateMany(ids, delta, onProgress = () => {}) {
     }
   };
   await Promise.all([work(), work()]);
-  if (done) fixCrops(); // their face crops, in the background
+  if (done) facesMod().then((m) => m.fixCrops()); // their face crops, in the background
   if (failed) toast(`Rotated ${done}, but couldn't rotate ${failed}. Try those again.`, { error: true });
   return done;
 }
@@ -232,7 +294,8 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
   const id = photo.id;
   const me = state.me;
   const view = applyPending(photo, pendingFor(id), personName);
-  const tf = (field, opts) => textField({ photoId: id, key: field, prov: provNote(photo, field), onLocal: () => onLocal(false), ...opts });
+  shownPhotos.set(id, photo);
+  const tf = (field, opts) => textField({ photo, photoId: id, key: field, prov: provNote(photo, field), onLocal: () => onLocal(false), ...opts });
   const dateHint = h("small.hint", datePreview(view.date_text));
 
   const dateField = tf("date_text", { label: "When", value: photo.date_text, placeholder: "Add a date, even a rough one", hint: dateHint });
@@ -253,7 +316,7 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
       onclick: (e) => { e.stopPropagation(); onHover(null); onMark({ id: v.id, name: v.label }, pt); } }, icon("pin"));
   };
   const peopleInputId = `f-${id}-people`;
-  const peopleField = h(`div.field${photo.provisional.people ? ".provisional" : ""}`, labelRow("Who", peopleDot, peopleInputId),
+  const peopleField = h(`div.field${photo.provisional.people ? ".provisional" : ""}`, labelRow("Who", peopleDot, peopleInputId, vouchPill(photo, "people")),
     chipInput({
       id: peopleInputId,
       values: view.people.map((p) => ({ id: p.id, label: p.name })),
@@ -284,20 +347,20 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
             onmouseenter: () => onHover([f.id]), onmouseleave: () => onHover(null), onfocusin: () => onHover([f.id]), onfocusout: () => onHover(null) },
           h(`button.face-chip.${f.status === "named" ? "named" : f.suggest_name ? "suggested" : "unknown"}`, {
             type: "button", "data-tip": "Edit", "aria-label": f.status === "named" ? `${f.name}: edit` : "Who is this? Edit",
-            onclick: async () => { if (await nameFace(f, id)) onChange(); },
+            onclick: async () => { if (await (await facesMod()).nameFace(f, id)) onChange(); },
           }, h("img", { src: `/img/${f.crop_key}`, alt: "", loading: "lazy" }), h("span", faceLabel(f))),
           f.status === "detected" ? faceQuickButtons(f, () => { onHover(null); onChange(); }, id) : null))),
         photo.faces.some((f) => f.status !== "named") ? h("small.hint", "Tap a face to name it") : null)
     : !photo.faces_scanned && canScan
-      ? h("p.hint", h("button.link", { type: "button", onclick: () => scanAll() }, "Find faces"), " in this and other new photos")
+      ? h("p.hint", h("button.link", { type: "button", onclick: () => facesMod().then((m) => m.scanAll()) }, "Find faces"), " in this and other new photos")
       : null;
   // Look again (after turning the photo, or when faces were missed) and bring back dismissed faces.
   const turned = needsRecheck(photo);
   const facesAgain = canFix(me) ? h("p.hint",
     turned ? h("span", "Turned since faces were found, so checking again is a good idea. ") : null,
-    h("button.link", { type: "button", title: "Adds faces that were missed and refreshes the rest. Names stay as they are.", onclick: async () => { if (await redetect([id])) onChange(); } }, turned ? "Re-check faces" : "Look for faces again"),
+    h("button.link", { type: "button", title: "Adds faces that were missed and refreshes the rest. Names stay as they are.", onclick: async () => { if (await (await facesMod()).redetect([id])) onChange(); } }, turned ? "Re-check faces" : "Look for faces again"),
     turned ? h("small.muted", " (about a minute the first time)") : null,
-    " · ", h("button.link", { type: "button", onclick: async () => { if (await setAsideDialog(id)) onChange(); } }, "See dismissed faces")) : null;
+    " · ", h("button.link", { type: "button", onclick: async () => { if (await (await facesMod()).setAsideDialog(id)) onChange(); } }, "See dismissed faces")) : null;
 
   const placeList = `places-${id}`;
   // Coordinates are only saved once they look like coordinates.
@@ -318,7 +381,7 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
     details);
 
   const tagsInputId = `f-${id}-tags`;
-  const tagsField = h(`div.field${photo.provisional.tags ? ".provisional" : ""}`, labelRow("Tags", saveDot(id, "tags"), tagsInputId),
+  const tagsField = h(`div.field${photo.provisional.tags ? ".provisional" : ""}`, labelRow("Tags", saveDot(id, "tags"), tagsInputId, vouchPill(photo, "tags")),
     chipInput({
       id: tagsInputId,
       values: view.tags.map((t) => ({ id: t, label: t })),
@@ -385,10 +448,25 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
     photo.scanned_at ? h("span", `scanned ${photo.scanned_at.replace("T", " ")}`) : null].filter(Boolean) : [];
   const fileLabel = `File: ${photo.width} × ${photo.height} · ${fmtBytes(photo.bytes)} · #${id}`;
   const fold = (name, label, body) => h("details.more-fold", h("summary.more-row", icon(name), h("span.more-label", label), icon("right")), body);
+  const histCount = Array.isArray(photo.history) ? photo.history.length : (photo.history_count || 0);
+  const renderHistoryList = (rows) => h("ul.history.more-sub", rows.map((e) => h(`li.${e.status}`, describeEdit(e), h("small", ` · ${timeAgo(e.created_at)}${e.status !== "accepted" ? ` · ${e.status}` : ""}`))));
+  let historyFold = null;
+  if (histCount) {
+    const body = h("div.more-sub-wrap", Array.isArray(photo.history) ? renderHistoryList(photo.history) : h("p.muted.more-sub", "Loading…"));
+    historyFold = fold("clock", `History (${histCount})`, body);
+    if (!Array.isArray(photo.history)) {
+      let loading = false;
+      historyFold.addEventListener("toggle", async () => {
+        if (!historyFold.open || loading || Array.isArray(photo.history)) return;
+        loading = true;
+        try { clear(body, renderHistoryList(await loadHistory(photo))); }
+        catch { clear(body, h("p.muted.more-sub", "Couldn't load history.")); loading = false; }
+      });
+    }
+  }
   const more = h("section.info-group.more-list",
     requestRows(photo, onChange),
-    photo.history.length ? fold("clock", `History (${photo.history.length})`,
-      h("ul.history.more-sub", photo.history.map((e) => h(`li.${e.status}`, describeEdit(e), h("small", ` · ${timeAgo(e.created_at)}${e.status !== "accepted" ? ` · ${e.status}` : ""}`))))) : null,
+    historyFold,
     extra.length ? fold("info", fileLabel, h("p.meta.more-sub", extra.map((x, i) => [i ? " · " : "", x]))) : moreRow("info", fileLabel));
 
   const banner = photo.deleted_at ? h("p.banner", "In the trash") : photo.delete_flagged_by ? h("p.banner", `Flagged for deletion by ${photo.delete_flagged_by}`) : null;
@@ -433,8 +511,8 @@ export function faceQuickButtons(f, done, photoId = null) {
   };
   return h("span.face-quick",
     // data-tip, not title: the browser's own tooltip waits a second or more; this one shows at once (see ui.js).
-    f.suggest_name ? h("button.face-yes", { type: "button", "data-tip": `Yes, this is ${f.suggest_name}`, "aria-label": `Yes, this is ${f.suggest_name}`, onclick: run((x) => acceptSuggestion(x, photoId)) }, icon("check")) : null,
-    h("button.face-no", { type: "button", "data-tip": "Dismiss", "aria-label": "Dismiss this face", onclick: run((x) => rejectFace(x, photoId)) }, icon("close")));
+    f.suggest_name ? h("button.face-yes", { type: "button", "data-tip": `Yes, this is ${f.suggest_name}`, "aria-label": `Yes, this is ${f.suggest_name}`, onclick: run(async (x) => (await facesMod()).acceptSuggestion(x, photoId)) }, icon("check")) : null,
+    h("button.face-no", { type: "button", "data-tip": "Not a face", "aria-label": "Not a face", onclick: run(async (x) => (await facesMod()).rejectFace(x, photoId)) }, icon("close")));
 }
 
 /**
@@ -476,14 +554,14 @@ function otherSizes(photo, { primary = false } = {}) {
     h("span", label), bytes ? h("small", fmtBytes(bytes)) : null);
   return h("div.field.dl-more", primary ? h("span.lbl", "Other sizes") : null,
     h("div.dl-group",
-      h(`button.dl-btn${primary ? ".primary" : ""}`, { type: "button", onclick: () => downloadOne(photo.id, "original") }, h("span", icon("download"), "Download"), s.original ? h("small", fmtBytes(s.original)) : null),
+      h(`button.dl-btn${primary ? ".primary" : ""}`, { type: "button", onclick: () => downloadMod().then((m) => m.downloadOne(photo.id, "original")) }, h("span", icon("download"), "Download"), s.original ? h("small", fmtBytes(s.original)) : null),
       kind ? null : view("original", "Original", s.original),
       s.display && (kind || Math.max(photo.width, photo.height) > 2048) ? view("display", "HD", s.display) : null,
       photo.raw ? h("a.button.dl-view", { href: `/api/files/${photo.raw.id}/download`, "aria-label": `Download the RAW file, ${photo.raw.name}, ${fmtBytes(photo.raw.bytes)}`, title: `Download ${photo.raw.name}, as it came off the camera` },
         h("span", `RAW (${photo.raw.ext.toUpperCase()})`), h("small", fmtBytes(photo.raw.bytes))) : null),
     photo.source_ext ? h("small.muted.dl-note",
       `The ${photo.source_ext.toUpperCase()} file is kept exactly as taken, but it can't carry the details (date, people, place); the JPEGs have them written in. `,
-      h("button.link", { type: "button", onclick: () => downloadOne(photo.id, "source") }, `Download the ${photo.source_ext.toUpperCase()}${photo.source_bytes ? ` (${fmtBytes(photo.source_bytes)})` : ""}`))
+      h("button.link", { type: "button", onclick: () => downloadMod().then((m) => m.downloadOne(photo.id, "source")) }, `Download the ${photo.source_ext.toUpperCase()}${photo.source_bytes ? ` (${fmtBytes(photo.source_bytes)})` : ""}`))
     : kind ? h("small.muted.dl-note", `${kind.toUpperCase()} can't carry the details (date, people, place), so the original is the file as uploaded. The JPEGs have them written in, and so does metadata.json in a ZIP.`) : null);
 }
 

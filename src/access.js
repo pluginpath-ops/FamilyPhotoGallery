@@ -7,8 +7,9 @@
 // Off by default (setting request_access); no email or password is collected here.
 import { HttpError, json, body, randomId } from "./util.js";
 import { adminWaiting } from "./nudge.js";
-import { readSession, sign, cookieHeader, requireAdmin, requestAccess, siteSetting } from "./auth.js";
+import { readSession, sign, cookieHeader, requireAdmin, requestAccess, siteSetting, forgetDevice } from "./auth.js";
 import { signal } from "./urgent.js";
+import { linkDevicePerson } from "./alertme.js";
 
 /** The levels an admin can approve a request at. Admin is deliberately not one of them. */
 export const LEVELS = {
@@ -101,20 +102,22 @@ export async function listAccess(env, device) {
     limits: Object.fromEntries(await Promise.all(Object.entries(LIMITS).map(async ([n, L]) => [n, { value: await limit(env, n), min: L.min, max: L.max }]))) });
 }
 
-/** POST /api/admin/access/:id { action: 'approve', level } | { action: 'deny' } | { action: 'remove' } */
+/** POST /api/admin/access/:id { action: 'approve', level, person_id? } | { action: 'deny' } | { action: 'remove' } */
 export async function decideAccess(request, env, device, id) {
   requireAdmin(device);
-  const { action, level } = await body(request);
+  const { action, level, person_id } = await body(request);
   const row = await env.DB.prepare("SELECT id, status FROM devices WHERE id = ?").bind(id).first();
   if (!row || !["requested", "denied"].includes(row.status)) throw new HttpError(404, "No such request");
   if (action === "approve") {
     const f = levelFields(level);
     await env.DB.prepare("UPDATE devices SET status = ?, can_upload = ?, is_admin = 0 WHERE id = ?").bind(f.status, f.can_upload, id).run();
+    if (level !== "view" && person_id !== undefined && person_id !== null && person_id !== "") await linkDevicePerson(env, id, person_id);
   } else if (action === "deny") {
     await env.DB.prepare("UPDATE devices SET status = 'denied' WHERE id = ?").bind(id).run();
   } else if (action === "remove") {
     if (row.status !== "denied") throw new HttpError(400, "Deny a request before removing it");
     await env.DB.prepare("DELETE FROM devices WHERE id = ?").bind(id).run();
   } else throw new HttpError(400, "Unknown action");
+  forgetDevice(id);
   return json({ ok: true });
 }

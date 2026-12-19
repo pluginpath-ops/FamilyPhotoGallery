@@ -28,8 +28,8 @@ function site(n = 60) {
       i % 4 === 0 ? 1 : 0, i % 9 === 0 ? 1 : 0, i % 11 === 0 ? 1 : 0, i % 13 === 0 ? "date" : null, i % 2 ? "Beach" : null, `19${50 + (i % 40)}-01-01`, `19${50 + (i % 40)}-01-28`);
     people.forEach((p, k) => pp.run(i, p, k)); tags.forEach((t) => pt.run(i, t));
   }
-  raw.prepare("INSERT INTO stars (photo_id, who, device_id) SELECT id, 'n:admin', 'd1' FROM photos WHERE id % 4 = 0").run();
-  raw.prepare("INSERT INTO downs (photo_id, who, device_id) SELECT id, 'n:admin', 'd1' FROM photos WHERE id % 9 = 0").run();
+  raw.prepare("INSERT INTO stars (photo_id, who, device_id) SELECT id, 'd:d1', 'd1' FROM photos WHERE id % 4 = 0").run();
+  raw.prepare("INSERT INTO downs (photo_id, who, device_id) SELECT id, 'd:d1', 'd1' FROM photos WHERE id % 9 = 0").run();
   raw.prepare("INSERT INTO albums (name) VALUES ('Trip')").run();
   raw.prepare("INSERT INTO album_photos (album_id, photo_id) SELECT 1, id FROM photos WHERE id % 6 = 0").run();
   raw.prepare("INSERT INTO person_groups (name) VALUES ('Some')").run();
@@ -46,8 +46,8 @@ const OLD = {
   "two tags": ["EXISTS (SELECT 1 FROM photo_tags pt WHERE pt.photo_id = p.id AND pt.tag = 'dog') AND EXISTS (SELECT 1 FROM photo_tags pt WHERE pt.photo_id = p.id AND pt.tag = 'party')", "tag=dog&tag=party"],
   "album": ["EXISTS (SELECT 1 FROM album_photos ap WHERE ap.photo_id = p.id AND ap.album_id = 1)", "album=1"],
   "group": ["EXISTS (SELECT 1 FROM photo_people pp JOIN person_group_members gm ON gm.person_id = pp.person_id WHERE pp.photo_id = p.id AND gm.group_id = 1)", "group=1"],
-  "starred=me": ["EXISTS (SELECT 1 FROM stars s WHERE s.photo_id = p.id AND s.who = 'n:admin')", "starred=me"],
-  "down=me": ["EXISTS (SELECT 1 FROM downs d WHERE d.photo_id = p.id AND d.who = 'n:admin')", "down=me"],
+  "starred=me": ["EXISTS (SELECT 1 FROM stars s WHERE s.photo_id = p.id AND s.who = 'd:d1')", "starred=me"],
+  "down=me": ["EXISTS (SELECT 1 FROM downs d WHERE d.photo_id = p.id AND d.who = 'd:d1')", "down=me"],
   "starred=any": ["p.stars > 0", "starred=any"],
   "down=any": ["p.downs > 0", "down=any"],
   "requests": ["p.requests > 0", "requests=open"],
@@ -85,8 +85,8 @@ test("the filter queries use an index and never scan the photos table", () => {
     tag: "p.id IN (SELECT photo_id FROM photo_tags WHERE tag = 'dog')",
     album: "p.id IN (SELECT photo_id FROM album_photos WHERE album_id = 1)",
     group: "p.id IN (SELECT pp.photo_id FROM person_group_members gm JOIN photo_people pp ON pp.person_id = gm.person_id WHERE gm.group_id = 1)",
-    starred_me: "p.id IN (SELECT photo_id FROM stars WHERE who = 'n:a')",
-    down_me: "p.id IN (SELECT photo_id FROM downs WHERE who = 'n:a')",
+    starred_me: "p.id IN (SELECT photo_id FROM stars WHERE who = 'd:a')",
+    down_me: "p.id IN (SELECT photo_id FROM downs WHERE who = 'd:a')",
     starred: "p.stars > 0", down: "p.downs > 0", requests: "p.requests > 0", asked: "p.asked IS NOT NULL", provisional: "p.provisional_json != '{}'",
   };
   for (const [name, w] of Object.entries(where)) {

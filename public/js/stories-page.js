@@ -9,6 +9,8 @@ import { MAX_LEN } from "./lib/markdown.js";
 import { wrapText, prefixText, linkText } from "./lib/mdedit.js";
 import { filesSection } from "./files.js";
 import { viewersToggle } from "./viewers-toggle.js";
+import { POINTS } from "./lib/scoring.js";
+import { awardPoints } from "./provisional.js";
 
 const SAVE_DELAY = 10000; // ms after the last change, as for photo details
 // A stored UTC time ("2026-12-16 09:30:00") as a short date in the reader's language.
@@ -95,7 +97,13 @@ export async function renderStoryPage(root, id) {
   const filesBox = h("div"); // the story's files, drawn after the page (they come from their own list)
   filesSection({ kind: "story", id }, { canWrite: r.can_write }).then((el) => filesBox.replaceWith(el), () => {});
   const publish = async () => {
-    try { await api(`/api/stories/${id}`, { method: "POST", body: { draft: false } }); toast("Published"); renderStoryPage(root, id); } catch (e) { toast(e.message, { error: true }); }
+    try {
+      const willPub = s.draft && s.mine && !s.published; // only the first publish scores
+      await api(`/api/stories/${id}`, { method: "POST", body: { draft: false } });
+      if (willPub) awardPoints(POINTS.story);
+      toast("Published");
+      renderStoryPage(root, id);
+    } catch (e) { toast(e.message, { error: true }); }
   };
   const remove = async () => {
     if (!(await confirmDialog("Delete this story?", "It leaves the Library. The admin can bring it back from the Edit log.", "Delete", true))) return;
@@ -107,7 +115,10 @@ export async function renderStoryPage(root, id) {
     s.flagged ? h("span.status-chip.attention", `Deletion waiting for the admin (asked by ${s.flagged})`) : null];
   clear(root, h("div.page.story-page",
     h("div.page-head", h("a.back", { href: "#/stories" }, icon("left"), "Stories"),
-      r.can_write ? h("div.head-acts", h("button.del-btn", { type: "button", onclick: remove }, "Delete story"), h("a.button", { href: `#/story/${id}/edit` }, icon("edit"), "Edit")) : null),
+      h("div.head-acts",
+        h("a.button", { href: `#/story/${id}/print` }, icon("print"), "Print"),
+        r.can_write ? h("button.del-btn", { type: "button", onclick: remove }, "Delete story") : null,
+        r.can_write ? h("a.button", { href: `#/story/${id}/edit` }, icon("edit"), "Edit") : null)),
     h("h1", s.title),
     h("p.muted.story-meta", s.when ? `${s.when} · ` : "", byline(s)),
     h("div.story-pills", pills),
@@ -180,7 +191,7 @@ export async function pickPhotosDialog(already = [], title = "Link photos to thi
 
 export async function renderStoryEditor(root, id, { photos: startWith = [] } = {}) {
   const isNew = id === null;
-  let cur = { title: "", body: "", when: "", draft: true }, ver = null, meta = { author: state.me.name || null, published: null, updated: null, edited_by: null };
+  let cur = { title: "", body: "", when: "", draft: true }, ver = null, meta = { author: state.me.name || null, published: null, updated: null, edited_by: null, mine: true };
   let links = { photos: [], people: [], albums: [], stories: [] };
   let can = true;
   if (!isNew) {
@@ -341,7 +352,7 @@ export async function renderStoryEditor(root, id, { photos: startWith = [] } = {
   const drawDraft = () => { draftBtn.textContent = cur.draft ? "Publish for the family" : "Published · Make it a draft"; };
   draftBtn.addEventListener("click", async () => {
     if (!(await ensureSaved())) return;
-    try { const r = await api(`/api/stories/${sid}`, { method: "POST", body: { draft: !cur.draft, ver } }); cur.draft = !cur.draft; lastEdits = r.edits || []; if (r.moved) ver = r.ver; if (!cur.draft && !meta.published) meta = { ...meta, published: new Date().toISOString() }; touched(); drawDraft(); toast(cur.draft ? "Back to a draft: only you see it" : "Published for the family"); }
+    try { const willPub = cur.draft && meta.mine && !meta.published; const r = await api(`/api/stories/${sid}`, { method: "POST", body: { draft: !cur.draft, ver } }); cur.draft = !cur.draft; lastEdits = r.edits || []; if (r.moved) ver = r.ver; if (!cur.draft && !meta.published) meta = { ...meta, published: new Date().toISOString() }; if (willPub) awardPoints(POINTS.story); touched(); drawDraft(); toast(cur.draft ? "Back to a draft: only you see it" : "Published for the family"); }
     catch (e) { if (e.status === 409) await conflict(); else toast(e.message, { error: true }); }
   });
   drawDraft();

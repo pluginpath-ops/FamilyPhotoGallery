@@ -60,6 +60,7 @@ export function icon(name) {
     left: "M15 5l-7 7 7 7",
     right: "M9 5l7 7-7 7",
     download: "M12 4v11m0 0l-4-4m4 4l4-4M5 20h14",
+    print: "M6 9V4h12v5M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v7H6z",
     trash: "M5 7h14M10 11v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3",
     rotl: "M4 9a8 8 0 1 1 1.5 7M4 4v5h5",
     rotr: "M20 9a8 8 0 1 0-1.5 7M20 4v5h-5",
@@ -72,6 +73,7 @@ export function icon(name) {
     edit: "M4 20h4L19 9l-4-4L4 16v4z",
     photos: "M4 5h16v14H4zM8 15l3-3 3 3 2-2 3 3",
     people: "M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm-6 9c0-3 3-5 6-5s6 2 6 5m1-9a3 3 0 1 0 0-6m2 15c0-2-1-4-3-5",
+    person: "M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm-7 9c0-3.5 3-6 7-6s7 2.5 7 6",
     help: "M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14m0 3h.01",
     upload: "M12 20V9m0 0l-4 4m4-4l4 4M5 4h14",
     shield: "M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z",
@@ -130,11 +132,16 @@ export function moreRow(name, label, onclick = null) {
 let toastTimer;
 export function toast(msg, { error = false, ms = 3500 } = {}) {
   let el = $("#toast");
-  if (!el) { el = h("div#toast", { role: "status", "aria-live": "polite" }); document.body.append(el); }
+  if (!el) { el = h("div#toast", { role: "status", "aria-live": "polite", popover: "manual" }); document.body.append(el); }
   el.textContent = msg;
   el.className = error ? "show error" : "show";
+  // Popover top-layer puts the toast above any open modal <dialog>.
+  try { el.hidePopover?.(); el.showPopover?.(); } catch {}
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (el.className = ""), ms);
+  toastTimer = setTimeout(() => {
+    el.className = "";
+    setTimeout(() => { if (!el.classList.contains("show")) try { el.hidePopover?.(); } catch {} }, 220);
+  }, ms);
 }
 
 /** A small "More ↓" bubble over the bottom of a scrolling box while there's more below; tapping it scrolls down. */
@@ -176,7 +183,7 @@ function actions(buttons) {
   }));
 }
 
-export function dialog(title, content, buttons = [{ label: "OK", value: true, primary: true }], { onOpen, beforeClose } = {}) {
+export function dialog(title, content, buttons = [{ label: "OK", value: true, primary: true }], { onOpen, beforeClose, backdropClose = false } = {}) {
   return new Promise((resolve) => {
     const dlg = h("dialog.dlg");
     const body = h("div.dlg-body", content);
@@ -198,6 +205,16 @@ export function dialog(title, content, buttons = [{ label: "OK", value: true, pr
       dlg.returnValue = "";
       if (beforeClose) { e.preventDefault(); attempt(""); }
     });
+    if (backdropClose) {
+      let downOnBackdrop = false;
+      dlg.addEventListener("pointerdown", (e) => { downOnBackdrop = e.target === dlg; });
+      dlg.addEventListener("click", (e) => {
+        if (!downOnBackdrop || e.target !== dlg) return;
+        downOnBackdrop = false;
+        if (beforeClose) attempt("");
+        else dlg.close("");
+      });
+    }
     let busy = false;
     const attempt = async (v) => {
       if (busy) return;

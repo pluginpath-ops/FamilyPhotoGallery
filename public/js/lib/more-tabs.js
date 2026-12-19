@@ -6,7 +6,7 @@ import { ADMIN_GROUPS } from "./admin-tabs.js";
 import { canManage } from "./manage-tabs.js";
 
 /** The personal pages: [key, label, icon, address]. Their keys differ from the admin pages' ("devices" is Browsers & devices). */
-const YOU = [["me", "Profile & Theme", "face", "#/more/you"], ["alerts-me", "Alerts", "mail", "#/alerts"], ["devices-me", "My devices", "people", "#/devices"], ["share", "Share links", "link", "#/more/share"]];
+const YOU = [["me", "Profile & Theme", "face", "#/more/you"], ["alerts-me", "Alerts", "mail", "#/alerts"], ["devices-me", "My devices", "people", "#/devices"], ["share", "Share links", "link", "#/more/share"], ["about", "About", "about", "#/about"]];
 /** The old More tab names (#/more/<tab>) and the page each opens. */
 export const MORE_TABS = { you: "me", alerts: "alerts-me", devices: "devices-me", share: "share", admin: "elevate" };
 
@@ -33,6 +33,7 @@ export const LEADS = {
   "alerts-me": "What you hear about by email, and who you follow.",
   "devices-me": "Link your own phones and computers so they count as one person.",
   share: "Let someone look at the photos without the family password.",
+  about: "How this site works, privacy details, and what's new.",
   manage: "Looking after the library. Some tools need a trusted device or the admin.",
   elevate: "Enter the admin password to make this device an admin.",
   devices: "Every browser that has signed in: trust, uploads, and undoing what one did.",

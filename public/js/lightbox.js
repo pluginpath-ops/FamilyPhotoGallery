@@ -2,6 +2,8 @@
 import { api, state, imgUrl, thumbUrl, personName } from "./api.js";
 import { h, clear, icon, iconButton, toast } from "./ui.js";
 import { renderInfo, fieldText } from "./editor.js";
+import { POINTS } from "./lib/scoring.js";
+import { awardPoints } from "./provisional.js";
 import { flush, pendingFor, onSaved } from "./saving.js";
 import { savePill } from "./savepill.js";
 import { applyPending } from "./lib/pending.js";
@@ -99,11 +101,9 @@ export class Lightbox {
       this.actions,
       // Phones: hides everything but this button and the close button, and brings it all back.
       this.bareBtn = iconButton("eye", "Hide the buttons", () => this.toggleBare(), ".lb-bare-btn"));
-    this.prevBtn = iconButton("left", "Previous", () => this.step(-1), ".lb-nav.prev");
-    this.nextBtn = iconButton("right", "Next", () => this.step(1), ".lb-nav.next");
     // While marking where someone is: what to do, with Take away / Cancel.
     this.markBar = h("div.lb-mark", { hidden: true, role: "status", "aria-live": "polite" });
-    this.el.append(h("div.lb-main", this.stage, top, this.markBar, this.prevBtn, this.nextBtn, this.caption), this.info);
+    this.el.append(h("div.lb-main", this.stage, top, this.markBar, this.caption), this.info);
     document.body.append(this.el);
     this.el.classList.toggle("info-open", this.infoOpen);
     this.placeActions();
@@ -184,11 +184,10 @@ export class Lightbox {
     this.placePill();
   }
 
-  /** The save pill: two lines in the phone sheet's header, else a band under the buttons along the top of the panel. */
+  /** The save pill: sits directly under the panel header (never hides mobile prev/next navigation). */
   placePill() {
     const el = this.pill.el;
-    if (this.phone()) { if (el.parentNode !== this.sheetHead) this.sheetHead.insertBefore(el, this.sheetHead.lastChild); }
-    else if (el.parentNode !== this.info) this.info.insertBefore(el, this.infoBody);
+    if (el.parentNode !== this.info) this.info.insertBefore(el, this.infoBody);
   }
 
   // A phone held upright (on its side it gets the desktop layout, with the side panel).
@@ -241,7 +240,7 @@ export class Lightbox {
     if (!this.photo) return;
     const reopen = this.phone() && this.infoOpen;
     if (reopen) this.setInfo(false); // on a phone the details cover the photo
-    this.marking = { person, photo: this.photo.id, reopen };
+    this.marking = { person, photo: this.photo.id, reopen, had: !!pt };
     this.hl = "";
     this.stage.classList.add("marking");
     clear(this.markBar,
@@ -285,8 +284,13 @@ export class Lightbox {
       toast(e.message, { error: true });
       return;
     }
+    const isBounty = !!this.photo?.is_bounty;
     this.stopMarking();
     toast(pt ? `Marked where ${m.person.name} is` : `Took away where ${m.person.name} is`);
+    if (pt && !m.had) { // a new pin scores; moving one doesn't
+      const mult = isBounty ? POINTS.bountyMultiplier : 1;
+      awardPoints(POINTS.name * mult, mult > 1 ? "2× bounty" : "");
+    }
     if (this.id !== m.photo) return;
     await this.render(m.photo, true);
     this.o.onChanged(m.photo);
@@ -323,7 +327,7 @@ export class Lightbox {
     if (this.cache.has(id)) try { before = await this.cache.get(id); } catch {}
     if (r?.photo && before) {
       const on = new Set(r.photo.people.map((p) => p.id));
-      this.cache.set(id, Promise.resolve({ ...before, ...r.photo, history: r.history, questions: r.questions, points: (before.points || []).filter((pt) => on.has(pt.person_id)) }));
+      this.cache.set(id, Promise.resolve({ ...before, ...r.photo, history: r.history, history_count: r.history?.length ?? before.history_count, questions: r.questions, points: (before.points || []).filter((pt) => on.has(pt.person_id)) }));
     } else this.cache.delete(id); // refused (show what the server has), or not loaded here
     if (this.isOpen && this.id === id) this.render(id);
     this.o.onSaved?.(id, r, changes, before);
@@ -457,8 +461,6 @@ export class Lightbox {
     const hasList = i >= 0 && ids.length > 1;
     const atStart = i <= 0;
     const atEnd = i < 0 || i >= ids.length - 1;
-    this.prevBtn.hidden = atStart;
-    this.nextBtn.hidden = atEnd;
     this.stepper.hidden = !hasList;
     this.sheetPrev.disabled = atStart;
     this.sheetNext.disabled = atEnd;

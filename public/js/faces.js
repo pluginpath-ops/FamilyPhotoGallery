@@ -7,6 +7,8 @@ import { fromUpright, toUpright, nearestCluster, addToCentroid, f32ToHex, hexToF
 import { cropJpeg } from "./imaging.js";
 import { canFix } from "./lib/manage-tabs.js";
 import { queueEdit, offerUndo } from "./saving.js";
+import { POINTS } from "./lib/scoring.js";
+import { awardPoints } from "./provisional.js";
 
 export const SOURCE = "face-api-1.7.15-ssd";
 const MIN_SCORE = 0.5;    // detector confidence
@@ -289,7 +291,7 @@ export async function redetect(source, { total = 0 } = {}) {
 }
 
 /** Has the photo been turned since its faces were found? (`photo` as GET /api/photos/:id gives it.) */
-export const needsRecheck = (photo) => !!(photo.faces_scanned && photo.faces_scan_o && photo.faces_scan_o !== photo.orientation);
+export { needsRecheck, faceLabel } from "./lib/faces.js";
 
 /** How many photos were turned since their faces were found. */
 export const recheckCount = async () => (await api("/api/faces/recheck?limit=1")).n;
@@ -414,6 +416,7 @@ function offerFaceUndo(photoId, r, label, iconName) {
 export async function acceptSuggestion(face, photoId = null) {
   const r = await nameOnPhoto("/api/faces/name", { faces: [face.id], person: face.suggest_id });
   offerFaceUndo(photoId, r, `Named ${face.suggest_name}`, "face");
+  if (r?.changed) awardPoints(r.changed * POINTS.confirm);
   return !!r;
 }
 
@@ -421,6 +424,7 @@ export async function acceptSuggestion(face, photoId = null) {
 export async function rejectFace(face, photoId = null) {
   const r = await nameOnPhoto("/api/faces/reject", { faces: [face.id] });
   offerFaceUndo(photoId, r, "Face dismissed", "close");
+  if (r?.changed) awardPoints(r.changed * POINTS.confirm);
   return !!r;
 }
 
@@ -433,25 +437,32 @@ export async function nameFace(face, photoId = null) {
   let picked = null, dlg = null;
   const picker = chipInput({ values: [], placeholder: "Type a name", suggest: personSuggest, onAdd: (it) => { picked = it; dlg?.close(""); }, onRemove: () => {} });
   const suggest = face.status === "detected" && face.suggest_name;
-  const buttons = [{ label: "Cancel", value: false }];
-  if (face.status === "named") buttons.push({ label: "Remove name", value: "clear" }, { label: `Use as ${face.name}'s picture`, value: "cover" });
-  if (face.status === "named" && face.person_id && !state.me.viewer) buttons.push({ label: `Edit ${face.name}…`, value: "edit" });
-  buttons.push({ label: "Remove Face", value: "reject" });
-  if (suggest) buttons.push({ label: "Someone else", value: "not" });
-  if (suggest) buttons.push({ label: `Yes, ${face.suggest_name}`, value: "yes", primary: true });
-  const r = await dialog(face.name ? `This is ${face.name}` : suggest ? `Is this ${face.suggest_name}?` : "Who is this?",
+  const buttons = [];
+  if (face.status === "named") {
+    if (face.person_id) buttons.push({ label: `See photos of ${face.name}`, value: "photos", row: 0 });
+    buttons.push({ label: `Use as ${face.name}'s picture`, value: "cover", row: 0 });
+    if (face.person_id && !state.me.viewer) buttons.push({ label: `Edit ${face.name}…`, value: "edit", row: 0 });
+    buttons.push({ label: "Remove name", value: "clear", row: 0 });
+  }
+  buttons.push({ label: "Remove Face", value: "reject", danger: true, row: 1, start: true });
+  if (suggest) buttons.push({ label: "Someone else", value: "not", row: 1 });
+  if (suggest) buttons.push({ label: `Yes, ${face.suggest_name}`, value: "yes", primary: true, row: 1 });
+  buttons.push({ label: "Cancel", value: false, row: 1 });
+  const r = await dialog(face.name ? face.name : suggest ? `Is this ${face.suggest_name}?` : "Who is this?",
     h("div.face-dialog",
       h("img.face-big", { src: imgUrl(face.crop_key), alt: "" }),
       h("label.field", h("span.lbl", face.name || suggest ? "Someone else?" : "Name"), picker)),
-    buttons, { onOpen: (d) => { dlg = d; setTimeout(() => d.querySelector(".chip-input input")?.focus(), 50); } });
+    buttons, { onOpen: (d) => { dlg = d; setTimeout(() => d.querySelector(".chip-input input")?.focus(), 50); }, backdropClose: true });
   const unnamed = face.status !== "named";
   if (picked) {
     // A new person: the people list must know them before the photo's (waiting) people can show their name.
     const ok = await nameOnPhoto("/api/faces/name", { faces: [face.id], person: personBody(picked) });
     if (ok && picked.create) await loadPeople().catch(() => {});
     if (unnamed) offerFaceUndo(photoId, ok, `Named ${picked.create || picked.label}`, "face");
+    if (unnamed && ok?.changed) awardPoints(ok.changed * POINTS.name); // renaming a named face doesn't score
     return !!ok;
   }
+  if (r === "photos") { location.hash = `#/?person=${face.person_id}`; return false; }
   if (r === "yes") return acceptSuggestion(face, photoId);
   if (r === "clear") return !!(await nameOnPhoto("/api/faces/name", { faces: [face.id], person: null }));
   if (r === "cover") {
@@ -503,7 +514,7 @@ export async function reviewGroup([clusterId, personId]) {
   let picked = null, dlg = null;
   const picker = chipInput({ values: [], placeholder: person ? `Someone other than ${person.name}?` : "Type a name", suggest: personSuggest,
     onAdd: (it) => { picked = it; dlg?.close("name"); }, onRemove: () => {} });
-  const buttons = [{ label: "Cancel", value: false }, { label: "Remove Face", value: "reject" }];
+  const buttons = [{ label: "Remove Face", value: "reject", danger: true }, { label: "Cancel", value: false }];
   // "Someone else": the selected faces leave this group and are never suggested as this person again (they stay unnamed).
   if (person) buttons.push({ label: "Someone else", value: "not" }, { label: `Yes, ${person.name}`, value: "yes", primary: true });
   const heading = person
@@ -516,7 +527,7 @@ export async function reviewGroup([clusterId, personId]) {
       grid,
       data.faces.length > shown.length ? h("p.muted", `Showing ${shown.length} of ${data.faces.length}. The rest stay in this group for next time.`) : null,
       h("label.field", h("span.lbl", person ? "Or name the selected faces" : "Name"), picker)),
-    buttons, { onOpen: (d) => { dlg = d; yesBtn = d.querySelector('.dlg-actions button[value="yes"]'); notBtn = d.querySelector('.dlg-actions button[value="not"]'); sync(); } });
+    buttons, { onOpen: (d) => { dlg = d; yesBtn = d.querySelector('.dlg-actions button[value="yes"]'); notBtn = d.querySelector('.dlg-actions button[value="not"]'); sync(); }, backdropClose: true });
   const chosen = shown.filter((f) => !off.has(f.id)).map((f) => f.id);
   const excluded = [...off];
   // Faces left out of "Are these X?" are remembered as not X, so they aren't suggested as X again.
@@ -591,4 +602,4 @@ export async function choosePicture(person) {
 }
 
 /** Label for a face chip/box: the confirmed name, "Name?" for a suggestion, or "?" */
-export const faceLabel = (f) => (f.status === "named" ? f.name : f.suggest_name ? `${f.suggest_name}?` : "?");
+

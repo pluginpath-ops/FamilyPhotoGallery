@@ -57,9 +57,10 @@ const dateDesc = (a, b) =>
   String(b[R.key]).localeCompare(String(a[R.key])) ||
   b[R.id] - a[R.id];
 
+const placeCollator = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
 const byPlace = (dir) => (a, b) => {
   const pa = placeOf(a), pb = placeOf(b);
-  return (!pa) - (!pb) || dir * pa.localeCompare(pb, undefined, { sensitivity: "base", numeric: true }) || dateAsc(a, b);
+  return (!pa) - (!pb) || dir * placeCollator.compare(pa, pb) || dateAsc(a, b);
 };
 
 /** The order for `sort`; with askedFirst, photos someone asked about come first (in that order among themselves). */
@@ -153,7 +154,8 @@ export class Grid {
   gridTop() { return this.el.getBoundingClientRect().top; }
 
   /** Heights of the section headings (they depend on the fonts and the theme, so measure real ones, not guess). */
-  measureHeads(sections) {
+  measureHeads(W) {
+    if (this._headCacheW !== W) { this._headCacheW = W; this._headCache = {}; }
     const probe = (sec, first) => {
       const el = this.head(sec, first);
       el.style.cssText = "position:absolute;visibility:hidden;left:0;right:0;top:0";
@@ -162,7 +164,7 @@ export class Grid {
       el.remove();
       return hgt;
     };
-    const cache = {};
+    const cache = this._headCache;
     return (sec, first) => {
       const k = (sec.label === null ? "n" : this.sort === "upload" || this.sort === "added" ? "u" : "d") + (first ? "1" : "0");
       return (cache[k] ??= probe({ ...sec, label: sec.label === null ? null : "Xy", rows: [] }, first));
@@ -194,7 +196,7 @@ export class Grid {
     // Phones: rows about half the screen width tall, so a row holds at most two landscape photos or three portrait ones.
     const target = W < 600 ? W * 0.52 : W < 1100 ? 170 : 210;
     const sections = this.sections();
-    const headH = this.measureHeads(sections);
+    const headH = this.measureHeads(W);
     const entries = [];
     this.entryOf.clear();
     this.secEntry.clear();
@@ -275,17 +277,22 @@ export class Grid {
       return el;
     }
     const el = h("div.row", { style: { top: `${this.tops[i]}px`, height: `${e.rowHeight}px` } });
-    e.rows.forEach((r, k) => el.append(this.tile(r, e.widths[k])));
+    // First screenful loads eagerly at high priority; off-screen buffered rows stay lazy.
+    const eager = this.tops[i] < window.innerHeight + 100;
+    e.rows.forEach((r, k) => el.append(this.tile(r, e.widths[k], eager)));
     return el;
   }
 
-  tile(r, width) {
+  tile(r, width, eager = false) {
     const id = r[R.id];
     const flags = r[R.flags];
+    const imgProps = { src: thumbUrl(r[R.hash]), decoding: "async", alt: "", draggable: false };
+    if (eager) imgProps.fetchPriority = "high";
+    else imgProps.loading = "lazy";
     const t = h(`button.tile${this.selected.has(id) ? ".selected" : ""}${flags & 2 ? ".flagged" : ""}${id === this.mark ? ".marked" : ""}`, {
       type: "button", style: { width: `${width}px` }, "data-id": id, "aria-label": `Photo ${id}`,
     },
-      h("img", { src: thumbUrl(r[R.hash]), loading: "lazy", decoding: "async", alt: "", draggable: false }),
+      h("img", imgProps),
       flags & 1 ? h("span.badge.prov", { title: "Has suggested (unconfirmed) info" }) : null,
       flags & 2 ? h("span.badge.del", { title: "Flagged for deletion" }, icon("trash")) : null,
       flags & 8 || flags & 16 || flags & 32 ? h("span.badge.votes", flags & 8 ? h("span.star", { title: "Starred" }, icon("star")) : null, flags & 16 ? h("span.down", { title: "Someone voted this down" }, icon("down")) : null,
@@ -308,15 +315,6 @@ export class Grid {
     t.addEventListener("pointerup", cancel);
     t.addEventListener("pointercancel", cancel);
     t.addEventListener("pointermove", (e) => { if (Math.abs(e.movementX) + Math.abs(e.movementY) > 6) cancel(); });
-    // Touch drags stay on this tile's listeners even after a re-render replaces it, so handle them here, not on the grid.
-    t.addEventListener("touchmove", (e) => {
-      if (!this.drag?.touch) return;
-      e.preventDefault(); // slide to select instead of scrolling
-      this.dragTo(e.touches[0].clientX, e.touches[0].clientY);
-    }, { passive: false });
-    const touchEnd = () => { if (this.drag?.touch) this.endDrag(); };
-    t.addEventListener("touchend", touchEnd);
-    t.addEventListener("touchcancel", touchEnd);
     t.addEventListener("contextmenu", (e) => { if (longPressed) e.preventDefault(); });
     t.addEventListener("click", (e) => {
       if (longPressed) { longPressed = false; return; }
@@ -360,7 +358,20 @@ export class Grid {
   beginDrag(id, x, y, touch) {
     this.endDrag();
     const index = new Map(this.rows.map((r, i) => [r[R.id], i]));
-    this.drag = { start: id, cur: id, on: !this.selected.has(id), base: new Set(this.selected), index, x, y, x0: x, y0: y, touch };
+    let onTouchMove = null, onTouchEnd = null;
+    if (touch) {
+      // Only attach a non-passive touchmove listener while a long-press drag is active, so normal scrolling stays compositor-driven.
+      onTouchMove = (e) => {
+        if (!this.drag?.touch) return;
+        e.preventDefault();
+        this.dragTo(e.touches[0].clientX, e.touches[0].clientY);
+      };
+      onTouchEnd = () => { if (this.drag?.touch) this.endDrag(); };
+      window.addEventListener("touchmove", onTouchMove, { passive: false });
+      window.addEventListener("touchend", onTouchEnd);
+      window.addEventListener("touchcancel", onTouchEnd);
+    }
+    this.drag = { start: id, cur: id, on: !this.selected.has(id), base: new Set(this.selected), index, x, y, x0: x, y0: y, touch, onTouchMove, onTouchEnd };
     this.anchor = id;
     this.paintRange(id, id, this.drag.on, this.drag.base, index);
     const step = () => {
@@ -390,6 +401,11 @@ export class Grid {
   endDrag() {
     if (!this.drag) return;
     cancelAnimationFrame(this.drag.raf);
+    if (this.drag.onTouchMove) window.removeEventListener("touchmove", this.drag.onTouchMove);
+    if (this.drag.onTouchEnd) {
+      window.removeEventListener("touchend", this.drag.onTouchEnd);
+      window.removeEventListener("touchcancel", this.drag.onTouchEnd);
+    }
     this.anchor = this.drag.cur;
     const touch = this.drag.touch;
     this.drag = null;

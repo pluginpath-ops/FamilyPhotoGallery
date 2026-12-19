@@ -78,5 +78,5 @@ export function renderAboutSitePage(root) {
       `To have a photo, a name or a face taken off, ask ${admin}.`),
     news,
     h("p.muted.about-foot", "The site's code is public: ",
-      h("a", { href: SOURCE_CODE_URL, target: "_blank", rel: "noopener" }, "FamilyPhotoGallery on GitHub"), ".")));
+      h("a", { href: SOURCE_CODE_URL, target: "_blank", rel: "noopener noreferrer" }, "FamilyPhotoGallery on GitHub"), ".")));
 }

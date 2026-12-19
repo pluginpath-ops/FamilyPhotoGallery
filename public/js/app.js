@@ -1,27 +1,26 @@
 // App shell: sign-in, routing, the photo grid view, search and filters, live updates.
-import { aboutDialog, renderAboutSitePage } from "./about.js";
+import { getScore, setUser, syncFromBoard, onScoreChange, needsSync } from "./provisional.js";
 import { noteNewest, newSince, caughtUp, hasNewChange, reshuffle } from "./news.js";
-import { api, state, photoCache, forgetPhotoList, nameHint, bootSettled, loadPeople, loadFacets, loadCollections, refreshLists, showStored, bootRequest, forgetLists, remember, matchPeople, personName, albumName, groupName } from "./api.js";
+import { api, state, imgUrl, photoCache, forgetPhotoList, nameHint, bootSettled, bootDone, loadPeople, loadFacets, loadCollections, refreshLists, showStored, bootRequest, forgetLists, remember, matchPeople, personName, albumName, groupName } from "./api.js";
 import { whoIs, shellOf } from "./lib/listcache.js";
-import { CACHE_VERSION, planFor, changesCover, applyChanges, recordToSave } from "./lib/photocache.js";
+import { CACHE_VERSION, validEntry, planFor, changesCover, applyChanges, recordToSave } from "./lib/photocache.js";
 import { setStars, setVote, addToAlbumDialog, moveToAlbumDialog, renderAlbumsPage, editAlbumDialog, groupDialog } from "./collections.js";
 import { BRANCHES, PARAM, branchLabel, ruleFromParams } from "./lib/group.js";
 import { h, clear, $, icon, siteLogo, setFavicons, iconButton, toast, dialog, confirmDialog, chipInput } from "./ui.js";
 import { Grid, R } from "./grid.js";
 import { loadGate } from "./lib/loadgate.js";
-import { parseWhen } from "./lib/dates.js";
+import { parseWhen, decadeOf } from "./lib/dates.js";
 import { Lightbox } from "./lightbox.js";
 import { bulkEdit, rotateMany } from "./editor.js";
-import { fixCrops, redetect, restoreFacesNow } from "./faces.js";
 import { flushAll, sendLeftovers } from "./saving.js";
 import { rowFacts, photoFacts, countsDelta } from "./lib/pending.js";
-import { downloadZip, downloadFiles } from "./download.js";
 import { onUploaded } from "./uploadnotify.js";
-// Pages not needed for the first screen load when first opened (the browser fetches each once; see src/assets.js).
+// Pages and action-only tools not needed for the first screen load when first opened (the browser fetches each once; see src/assets.js).
 const later = {
-  stories: () => import("./stories-page.js"), about: () => import("./bio-page.js"), albumAbout: () => import("./album-about.js"),
+  stories: () => import("./stories-page.js"), about: () => import("./bio-page.js"), aboutDialog: () => import("./about.js"), albumAbout: () => import("./album-about.js"), print: () => import("./print-page.js"),
   upload: () => import("./upload.js"), people: () => import("./people-page.js"), family: () => import("./family-page.js"),
   admin: () => import("./admin-page.js"), manage: () => import("./manage-page.js"), more: () => import("./more-page.js"), alerts: () => import("./alerts-page.js"), access: () => import("./access.js"),
+  faces: () => import("./faces.js"), download: () => import("./download.js"),
 };
 import { shareDialog } from "./share.js";
 import { clearShared } from "./lib/sharing.js";
@@ -29,6 +28,7 @@ import { savedSort, saveSort } from "./lib/sortpref.js";
 import { NONE, withTotal, waitingHref, waitingLabel, waitingTitle } from "./lib/waiting.js";
 import { shouldPing } from "./lib/visits.js";
 import { canManage, canFix, canSeeTree } from "./lib/manage-tabs.js";
+import { MAX_PRINT_PHOTOS } from "./lib/print-layout.js";
 import { matchedName } from "./lib/pnames.js";
 import { nonAdminRoute } from "./lib/admin-tabs.js";
 import { watchViewport } from "./viewport.js";
@@ -75,7 +75,7 @@ function renderLogin(message, { back = false } = {}) {
     back ? h("button.link", { type: "button", onclick: () => { dropGrid(); renderShell(); lastPath = null; onRoute(); } }, "← Back to the photos") : null,
     state.site.request_access ? h("div.or-request", h("span", "or"),
       h("button", { type: "button", onclick: async () => (await later.access()).requestAccessScreen(app, state.site, { onApproved: boot, onBack: () => renderLogin("", { back }) }) }, "Request access")) : null,
-    h("button.link.about-link", { type: "button", onclick: aboutDialog }, "How this site works, and your privacy"));
+    h("button.link.about-link", { type: "button", onclick: () => later.aboutDialog().then((m) => m.aboutDialog()) }, "How this site works, and your privacy"));
   clear(app, h("div.login", form));
   pw.focus();
 }
@@ -118,7 +118,7 @@ function navLinks(cls) {
     h("a", { href: "#/albums", "data-nav": "albums" }, icon("album"), h("span", "Library")),
     h("a", { href: "#/?needs=1", "data-nav": "needs" }, icon("help"), h("span", "Needs info")),
     !isBottom && (me.can_upload || me.is_admin) ? h("a", { href: "#/upload", "data-nav": "upload" }, icon("upload"), h("span", "Upload")) : null,
-    h("a", { href: waitingHref(me.admin_waiting), "data-nav": "admin" }, icon("menu"), h("span", "More"), waitingBadge(me.admin_waiting)));
+    h("a", { href: waitingHref(me.admin_waiting), "data-nav": "admin", "data-me-btn": "", onclick: (e) => { e.preventDefault(); meMenu(); } }, icon("menu"), h("span", "More"), waitingBadge(me.admin_waiting)));
 }
 
 /**
@@ -197,62 +197,90 @@ function renderShell() {
   const mobileUpload = !state.me.viewer && (state.me.can_upload || state.me.is_admin)
     ? h("a.icon-btn.mobile-upload-btn", { href: "#/upload", title: "Upload photos", "aria-label": "Upload photos" }, icon("upload"))
     : null;
-  const meBtn = state.me.viewer
-    ? [h("button.icon-btn.about-btn", { type: "button", onclick: aboutDialog, title: "About this site", "aria-label": "About this site" }, icon("about")),
+  const sideNav = navLinks("side");
+  const bottomNav = navLinks("bottom");
+  const viewerBtns = state.me.viewer
+    ? [h("button.icon-btn.about-btn", { type: "button", onclick: () => later.aboutDialog().then((m) => m.aboutDialog()), title: "About this site", "aria-label": "About this site" }, icon("about")),
        h("button.signin", { type: "button", onclick: () => renderLogin("", { back: true }), title: "Sign in with the family password to add names, dates and places" }, "Sign in")]
-    : h("button.icon-btn.more-menu-btn", { type: "button", onclick: meMenu, title: "More", "aria-label": "More" }, icon("menu"));
+    : null;
+  if (!state.me.viewer) {
+    setUser({ id: state.me.id, muted: !!state.me.points_muted });
+    const syncDot = () => {
+      const s = getScore();
+      const on = !s.muted && s.week < s.threshold;
+      for (const el of [sideNav, bottomNav]) el.querySelector("[data-me-btn]")?.classList.toggle("has-pts-dot", on);
+    };
+    syncDot();
+    onScoreChange(syncDot);
+  }
   const header = h("header.top",
     h("a.brand", { href: "#/", "aria-label": state.site.title || "Home" }, siteLogo(state.site), h("span", state.site.title)),
     h("form.search", { role: "search", onsubmit: (e) => e.preventDefault() }, icon("search"), searchInput, suggest),
-    navLinks("side"),
+    sideNav,
     mobileUpload,
-    meBtn);
+    viewerBtns);
   view = h("main#view");
   selBar = h("div.selbar", { hidden: true });
-  clear(app, header, view, navLinks("bottom"), selBar);
+  clear(app, header, view, bottomNav, selBar);
 }
 
 async function meMenu() {
   const me = state.me;
-  const ptsEl = h("span.muted.more-pts");
-  api("/api/leaderboard", { quiet: true }).then((r) => {
-    const mine = (r?.board || []).find((x) => x.me || (me.name && x.name === me.name));
-    if (mine) ptsEl.textContent = `${mine.points.toLocaleString()} pts`;
-  }).catch(() => {});
-  const closeAnd = (dlg, fn) => () => { dlg.close(""); fn(); };
   let dlgRef = null;
+  let action = null;
+  const pick = (v) => () => { action = v; dlgRef?.close(); };
+  const card = h("div.me-pts-card");
+  const drawCard = () => {
+    const s = getScore();
+    if (s.muted) { card.hidden = true; return; }
+    card.hidden = false;
+    const pct = Math.min(100, Math.round((100 * s.week) / Math.max(1, s.threshold)));
+    const rem = Math.max(0, s.threshold - s.week);
+    clear(card,
+      h("div.me-pts-row",
+        h("strong", `This week: ${s.week.toLocaleString()} pts`),
+        s.streakLen >= 1 ? h("span.streak-badge", `🔥 ${s.streakLen} wk streak`) : null),
+      h("div.me-pts-bar", h("span", { style: { width: `${pct}%` } })),
+      h("div.me-pts-foot",
+        h("small.muted", rem > 0 ? `${rem} to keep streak · All time: ${s.all.toLocaleString()}` : `Streak secured!${s.streakBonus ? ` (+${s.streakBonus} bonus)` : ""} · All time: ${s.all.toLocaleString()}`)));
+  };
+  drawCard();
+  if (!state.me.points_muted && needsSync()) {
+    api("/api/leaderboard?range=all", { quiet: true }).then((d) => { syncFromBoard(d); drawCard(); }).catch(() => {});
+  }
   const content = h("div.more-menu",
     h("div.more-menu-head",
       h("div.more-menu-id",
         h("span.me", (me.name || "?")[0].toUpperCase()),
-        h("div", h("strong", me.name || "You"), ptsEl)),
+        h("div", h("strong", me.name || "You"))),
+      card,
       h("div.more-menu-quick",
-        h("button", { type: "button", onclick: () => { dlgRef?.close("name"); } }, "Change name"),
-        h("button.danger", { type: "button", onclick: () => { dlgRef?.close("out"); } }, "Sign out")),
-      h("button.more-menu-lb", { type: "button", onclick: () => { dlgRef?.close("leaderboard"); } }, icon("star"), "Leaderboard")),
+        h("button", { type: "button", onclick: pick("name") }, "Change name"),
+        h("button.danger", { type: "button", onclick: pick("out") }, "Sign out")),
+      h("button.more-menu-lb", { type: "button", onclick: pick("leaderboard") }, icon("star"), "Leaderboard")),
     h("div.more-menu-sec",
       h("h3.lbl", "You"),
-      h("button.more-row", { type: "button", onclick: () => { dlgRef?.close("you"); } }, icon("face"), h("span.more-label", "Profile & Theme"), icon("right")),
-      h("button.more-row", { type: "button", onclick: () => { dlgRef?.close("alerts"); } }, icon("mail"), h("span.more-label", "Alerts"), icon("right")),
-      h("button.more-row", { type: "button", onclick: () => { dlgRef?.close("devices"); } }, icon("people"), h("span.more-label", "My devices"), icon("right")),
-      h("button.more-row", { type: "button", onclick: () => { dlgRef?.close("share"); } }, icon("link"), h("span.more-label", "Share links"), icon("right"))),
+      h("button.more-row", { type: "button", onclick: pick("you") }, icon("face"), h("span.more-label", "Profile & Theme"), icon("right")),
+      h("button.more-row", { type: "button", onclick: pick("alerts") }, icon("mail"), h("span.more-label", "Alerts"), icon("right")),
+      h("button.more-row", { type: "button", onclick: pick("devices") }, icon("people"), h("span.more-label", "My devices"), icon("right")),
+      h("button.more-row", { type: "button", onclick: pick("share") }, icon("link"), h("span.more-label", "Share links"), icon("right"))),
     h("div.more-menu-sec",
       h("h3.lbl", "Admin"),
-      canManage(me) ? h("button.more-row", { type: "button", onclick: () => { dlgRef?.close("manage"); } }, icon("wrench"), h("span.more-label", "Manage library"), icon("right")) : null,
-      h("button.more-row", { type: "button", onclick: () => { dlgRef?.close("admin"); } }, icon("shield"), h("span.more-label", me.is_admin ? "Admin tools" : "Admin sign-in"), icon("right"))),
+      canManage(me) ? h("button.more-row", { type: "button", onclick: pick("manage") }, icon("wrench"), h("span.more-label", "Manage library"), icon("right")) : null,
+      h("button.more-row", { type: "button", onclick: pick("admin") }, icon("shield"), h("span.more-label", me.is_admin ? "Admin tools" : "Admin sign-in"), waitingBadge(me.admin_waiting), icon("right"))),
     h("div.more-menu-sec",
-      h("button.more-row", { type: "button", onclick: () => { dlgRef?.close("about"); } }, icon("about"), h("span.more-label", "About"), icon("right"))));
-  const r = await dialog("More", content, [{ label: "Close", value: false, primary: true }], { onOpen: (d) => { dlgRef = d; } });
-  if (r === "name") askName(true);
-  if (r === "out") signOut();
-  if (r === "leaderboard") later.people().then((m) => m.leaderboardDialog());
-  if (r === "you") location.hash = "#/more/you";
-  if (r === "alerts") location.hash = "#/alerts";
-  if (r === "devices") location.hash = "#/devices";
-  if (r === "share") shareDialog();
-  if (r === "manage") location.hash = "#/manage";
-  if (r === "admin") location.hash = me.is_admin ? waitingHref(me.admin_waiting) : "#/more/admin";
-  if (r === "about") aboutDialog();
+      h("button.more-row", { type: "button", onclick: pick("about") }, icon("about"), h("span.more-label", "About"), icon("right"))));
+  await dialog("More", content, [{ label: "Close", value: false, primary: true }], { onOpen: (d) => { dlgRef = d; }, backdropClose: true });
+  if (action === "name") askName(true);
+  if (action === "out") signOut();
+  if (action === "leaderboard") later.people().then((m) => m.leaderboardDialog());
+  if (action === "you") location.hash = "#/more/you";
+  if (action === "alerts") location.hash = "#/alerts";
+  if (action === "devices") location.hash = "#/devices";
+  if (action === "share") shareDialog();
+  if (action === "manage") location.hash = "#/manage";
+  if (action === "admin") location.hash = me.is_admin ? waitingHref(me.admin_waiting) : "#/more/admin";
+  if (action === "about") later.aboutDialog().then((m) => m.aboutDialog());
 }
 
 async function signOut() {
@@ -381,16 +409,18 @@ function renderChips(params) {
   if (persons.length) chips.push(h("button.fchip.add-chip", { type: "button", onclick: () => addPersonDialog(persons) }, "+ Add person"));
   // One person: rename them (or fix their aliases) right here. Merged or deleted: drop the filter.
   const one = persons.length === 1 && !state.me.viewer && state.people?.find((p) => p.id === Number(persons[0]));
-  if (one) chips.push(h("button.fchip.add-chip", { type: "button", onclick: async () => {
+  if (one) chips.push(h("button.button.chip-act", { type: "button", onclick: async () => {
     if (!(await (await later.people()).editPerson(one))) return;
     if (state.people.some((p) => p.id === one.id)) renderChips(route().params); else setParams({ person: null, pmode: null });
-  } }, "Edit person"));
-  if (one) chips.push(h("a.fchip.add-chip", { href: `#/people/${one.id}/about`, title: `What's written about ${one.name}` }, "About"));
+  } }, icon("edit"), "Edit person"));
+  const aboutFace = (p) => (p?.cover ? h("img.chip-face", { src: imgUrl(p.cover), alt: "" }) : icon("person"));
+  if (one) chips.push(h("a.button.chip-act", { href: `#/people/${one.id}/about`, title: `What's written about ${one.name}` }, aboutFace(one), "About"));
   // A view-only visitor is told only if there is something for them to read: ask once per person, and show the link if there is.
   if (persons.length === 1 && state.me.viewer) {
     const pid = Number(persons[0]);
+    const vp = state.people?.find((p) => p.id === pid);
     if (!bioShown.has(pid)) api(`/api/people/${pid}/about`).then(() => true, () => false).then((ok) => { bioShown.set(pid, ok); if (ok && route().params.getAll("person").length === 1) renderChips(route().params); });
-    else if (bioShown.get(pid)) chips.push(h("a.fchip.add-chip", { href: `#/people/${pid}/about` }, "About"));
+    else if (bioShown.get(pid)) chips.push(h("a.button.chip-act", { href: `#/people/${pid}/about` }, aboutFace(vp), "About"));
   }
   for (const g of params.getAll("group")) chip(groupName(g), "group", g, "people");
   if (aboutBox) {
@@ -403,7 +433,8 @@ function renderChips(params) {
   if (params.get("album")) {
     const a = state.collections.albums.find((x) => x.id === Number(params.get("album")));
     chip(albumName(params.get("album")), "album", undefined, "album");
-    if (a && !state.me.viewer) chips.push(h("button.fchip.add-chip", { type: "button", onclick: async () => { const r = await editAlbumDialog(a); if (r === "deleted") setParams({ album: null }); else if (r) renderChips(route().params); } }, "Edit album"));
+    if (a && !state.me.viewer) chips.push(h("button.button.chip-act", { type: "button", onclick: async () => { const r = await editAlbumDialog(a); if (r === "deleted") setParams({ album: null }); else if (r) renderChips(route().params); } }, icon("edit"), "Edit album"));
+    if (a) chips.push(h("a.button.chip-act", { href: `#/album/${a.id}/print`, title: `Print ${a.name}` }, icon("print"), "Print album"));
   }
   if (params.get("story")) {
     const sid = Number(params.get("story"));
@@ -535,22 +566,22 @@ async function filtersDialog() {
   };
   const whenIn = h("input", { type: "text", value: params.get("when") || "", placeholder: "e.g. June, summer, 1993, 80s…", autocomplete: "off", oninput: showWhen });
   showWhen();
-  const hasMore = !!(params.get("with") || params.get("group") || params.get("starred") || params.get("down") || params.get("added") || params.get("uploaded"));
+  const hasMore = !!(params.get("album") || params.get("with") || params.get("group") || params.get("starred") || params.get("down") || params.get("uploaded"));
   const moreSection = h("details.filters-more", { open: hasMore },
     h("summary", "More filters"),
     h("div.filters-more-body",
+      state.collections.albums.length ? h("label.field", h("span.lbl", "Album"), albumSel) : null,
       h("label.field", h("span.lbl", "Tagging status"), withSel),
       state.collections.groups.length ? h("label.field", h("span.lbl", "People group"), groupSel) : null,
       state.me.viewer ? null : h("label.field", h("span.lbl", "Stars"), starSel),
       state.me.viewer ? null : h("label.field", h("span.lbl", "Not needed"), downSel),
-      h("label.field", h("span.lbl", "Uploaded"), addedSel, editNote),
       state.me.viewer || !(state.me.is_admin || state.me.can_upload) ? null : h("label.field", h("span.lbl", "Uploaded by"), upSel)));
   const r = await dialog("Filters", h("div.filters-form",
     h("label.field", h("span.lbl", "People"), pickerWrap),
     modeField,
     h("label.field", h("span.lbl", "Place"), placeSel),
     h("label.field", h("span.lbl", "When"), whenIn, whenHint),
-    state.collections.albums.length ? h("label.field", h("span.lbl", "Album"), albumSel) : null,
+    h("label.field", h("span.lbl", "Uploaded"), addedSel, editNote),
     moreSection),
   [{ label: "Clear all", value: "clear" }, { label: "Cancel", value: false }, { label: "Show photos", value: true, primary: true }],
   { beforeClose: (v) => {
@@ -570,11 +601,18 @@ async function filtersDialog() {
 
 function renderJump(params) {
   const sort = sortOf(params);
-  // Shuffled: the decades narrow the list instead of jumping to a section.
+  // Shuffled: only show decades that actually exist in the current filtered photo list.
   if (sort === "random") {
-    const decades = state.facets.decades || [];
-    if (params.get("decade") || decades.length < 2) return clear(jumpBar);
-    return clear(jumpBar, decades.map((d) => h("button", { type: "button", title: `Only the ${d.v}s`, onclick: () => setParams({ decade: d.v }) }, `${d.v}s`)));
+    if (params.get("decade")) return clear(jumpBar);
+    const seen = new Set();
+    for (const r of listRows) {
+      if (!r[R.from]) continue;
+      const d = decadeOf(r[R.from], r[R.to]);
+      if (Number.isInteger(d)) seen.add(d);
+    }
+    const decades = [...seen].sort((a, b) => a - b);
+    if (decades.length < 2) return clear(jumpBar);
+    return clear(jumpBar, decades.map((d) => h("button", { type: "button", title: `Only the ${d}s`, onclick: () => setParams({ decade: d }) }, `${d}s`)));
   }
   if (sort !== "date" && sort !== "date_desc") return clear(jumpBar);
   const secs = grid.sections();
@@ -628,9 +666,13 @@ function syncList() {
 async function heldList() {
   const who = whoIs(state.me);
   if (!who) return null;
-  if (state.listFormat === null) await bootSettled; // a page drawn from saved lists: wait to hear what the server expects
+  if (state.listFormat === null) await bootSettled; // older stored copy without listFormat: wait to hear what the server expects
   let entry = photoCache.mem;
   if (!entry) { entry = (await photoCache.db?.read()) || null; if (entry) photoCache.mem = entry; }
+  // Before /api/boot returns, paint a valid cached list immediately; boot() will reconcile against bootRev once it arrives.
+  if (!bootDone && entry && validEntry(entry) && entry.who === who && entry.format === state.listFormat) {
+    return { rows: entry.rows, rev: entry.rev };
+  }
   const bootRev = state.bootRev; state.bootRev = null; // good for the first look only: later the server may have moved on
   const fresh = entry && entry.who === who && Date.now() - (entry.checked || 0) < RECHECK_MS;
   const plan = fresh ? "current" : planFor(entry, { who, format: state.listFormat ?? entry?.format, bootRev });
@@ -717,8 +759,8 @@ async function facesSelected(list) {
   const how = await dialog(`Faces in ${n} photo${n === 1 ? "" : "s"}`,
     h("p.muted", "Looking again only adds faces that were missed (for example in a photo that was sideways). Names, confirmed faces and dismissed faces stay as they are."),
     [{ label: "Cancel", value: false }, { label: "Bring back dismissed faces", value: "restore" }, { label: "Look for faces again", value: "again", primary: true }]);
-  if (how === "again") { if (await redetect(list)) poll(); }
-  if (how === "restore") { if (await restoreFacesNow({ photos: list })) poll(); }
+  if (how === "again") { if (await (await later.faces()).redetect(list)) poll(); }
+  if (how === "restore") { if (await (await later.faces()).restoreFacesNow({ photos: list })) poll(); }
 }
 
 function renderSelBar(selected) {
@@ -755,11 +797,26 @@ function renderSelBar(selected) {
   const doMoveAlbum = async () => {
     if (await moveToAlbumDialog(ids(), route().params.get("album"))) { grid.setSelecting(false); poll(); }
   };
+  const doPrint = async () => {
+    const list = ids();
+    if (list.length > MAX_PRINT_PHOTOS) { toast(`You can print up to ${MAX_PRINT_PHOTOS} photos at a time. Choose fewer.`, { error: true }); return; }
+    const rp = route().params;
+    const defaultTitle = rp.get("album") ? albumName(rp.get("album"))
+      : rp.getAll("person").length === 1 ? personName(Number(rp.getAll("person")[0]))
+      : rp.getAll("group").length === 1 ? groupName(rp.getAll("group")[0])
+      : rp.get("place") ? rp.get("place")
+      : rp.get("decade") ? `${rp.get("decade")}s`
+      : rp.get("tag") ? rp.get("tag")
+      : "";
+    const m = await later.print();
+    grid.setSelecting(false);
+    location.hash = m.buildPhotosPrintHash(list, defaultTitle);
+  };
   const doDownload = async () => {
     const how = await dialog(`Download ${selected.size} photos`, h("p.muted", "Each file has its date, people, place, caption and tags written into it. metadata.json and metadata.csv are included."),
       [{ label: "Cancel", value: false }, { label: "Separate files", value: "files" }, { label: "ZIP", value: "zip", primary: true }]);
-    if (how === "zip") downloadZip(ids());
-    if (how === "files") downloadFiles(ids());
+    if (how === "zip") (await later.download()).downloadZip(ids());
+    if (how === "files") (await later.download()).downloadFiles(ids());
   };
   const doDelete = async () => {
     const n = selected.size;
@@ -785,15 +842,29 @@ function renderSelBar(selected) {
       canFix(state.me) ? row("face", "Faces", "faces") : null,
       inAlbum ? row("close", "Remove from album", "remove-album") : null,
       inAlbum ? row("move", "Move to another album", "move-album") : null,
+      row("print", "Print / PDF", "print"),
       !state.me.viewer ? row("trash", "Delete", "delete", true) : null);
-    const v = await dialog(`${selected.size} selected`, body, [{ label: "Cancel", value: false }], { onOpen: (d) => { dlgRef = d; } });
-    if (v === "story") doStory();
-    if (v === "down") doNotNeeded();
-    if (v === "rotate") doRotate();
-    if (v === "faces") doFaces();
-    if (v === "remove-album") doRemoveAlbum();
-    if (v === "move-album") doMoveAlbum();
-    if (v === "delete") doDelete();
+    let picked = null;
+    let moreDlg = null;
+    const body2 = h("div.more-menu-sec",
+      canStory ? h("button.more-row", { type: "button", onclick: () => { picked = "story"; moreDlg?.close(); } }, icon("book"), h("span.more-label", "Add to story"), icon("right")) : null,
+      !state.me.viewer ? h("button.more-row", { type: "button", onclick: () => { picked = "down"; moreDlg?.close(); } }, icon("down"), h("span.more-label", "Mark as not needed"), icon("right")) : null,
+      canRotate ? h("button.more-row", { type: "button", onclick: () => { picked = "rotate"; moreDlg?.close(); } }, icon("rotr"), h("span.more-label", "Rotate"), icon("right")) : null,
+      canFix(state.me) ? h("button.more-row", { type: "button", onclick: () => { picked = "faces"; moreDlg?.close(); } }, icon("face"), h("span.more-label", "Faces"), icon("right")) : null,
+      inAlbum ? h("button.more-row", { type: "button", onclick: () => { picked = "remove-album"; moreDlg?.close(); } }, icon("close"), h("span.more-label", "Remove from album"), icon("right")) : null,
+      inAlbum ? h("button.more-row", { type: "button", onclick: () => { picked = "move-album"; moreDlg?.close(); } }, icon("move"), h("span.more-label", "Move to another album"), icon("right")) : null,
+      h("button.more-row", { type: "button", onclick: () => { picked = "print"; moreDlg?.close(); } }, icon("print"), h("span.more-label", "Print / PDF"), icon("right")),
+      !state.me.viewer ? h("button.more-row.danger", { type: "button", onclick: () => { picked = "delete"; moreDlg?.close(); } }, icon("trash"), h("span.more-label", "Delete"), icon("right")) : null);
+    void body; void row;
+    await dialog(`${selected.size} selected`, body2, [{ label: "Cancel", value: false }], { onOpen: (d) => { moreDlg = d; }, backdropClose: true });
+    if (picked === "story") doStory();
+    if (picked === "down") doNotNeeded();
+    if (picked === "rotate") doRotate();
+    if (picked === "faces") doFaces();
+    if (picked === "remove-album") doRemoveAlbum();
+    if (picked === "move-album") doMoveAlbum();
+    if (picked === "print") doPrint();
+    if (picked === "delete") doDelete();
   };
   const allSelected = listRows.length > 0 && selected.size >= listRows.length;
   clear(selBar,
@@ -807,13 +878,14 @@ function renderSelBar(selected) {
       state.me.viewer ? null : h("button", { type: "button", disabled: none, onclick: doAlbum }, icon("album"), h("span", "Album")),
       state.me.viewer ? null : h("button", { type: "button", disabled: none, title: "Star these for yourself", onclick: doStar }, icon("star"), h("span", "Star")),
       h("button", { type: "button", disabled: none, onclick: doDownload }, icon("download"), h("span", "Download")),
-      state.me.viewer ? null : h("button.sel-more-btn", { type: "button", disabled: none, onclick: doMoreSheet }, icon("dots"), h("span", "More")),
+      h("button.sel-more-btn", { type: "button", disabled: none, onclick: doMoreSheet }, icon("dots"), h("span", "More")),
       state.me.viewer ? null : h("button.sel-extra", { type: "button", disabled: none, title: "Mark as not needed", onclick: doNotNeeded }, icon("down"), h("span", "Not needed")),
       canStory ? h("button.sel-extra", { type: "button", disabled: none, title: "Add these to a story, or start one", onclick: doStory }, icon("book"), h("span", "Story")) : null,
       canRotate ? h("button.sel-extra", { type: "button", disabled: none, title: "Rotate these", onclick: doRotate }, icon("rotr"), h("span", "Rotate")) : null,
       canFix(state.me) ? h("button.sel-extra", { type: "button", disabled: none, title: "Look for faces again, or bring back dismissed faces", onclick: doFaces }, icon("face"), h("span", "Faces")) : null,
       inAlbum ? h("button.sel-extra", { type: "button", disabled: none, onclick: doRemoveAlbum, title: "Take these out of the album" }, icon("close"), h("span", "Remove from album")) : null,
       inAlbum ? h("button.sel-extra", { type: "button", disabled: none, title: "Move these to another album", onclick: doMoveAlbum }, icon("move"), h("span", "Move")) : null,
+      h("button.sel-extra", { type: "button", disabled: none, title: "Print or save these photos as PDF", onclick: doPrint }, icon("print"), h("span", "Print")),
       state.me.viewer ? null : h("button.danger.sel-extra", { type: "button", disabled: none, onclick: doDelete }, icon("trash"), h("span", "Delete"))));
 }
 
@@ -832,16 +904,16 @@ document.addEventListener("visibilitychange", visitPing);
 // No background polling: a tab picks up changes when the page loads, and right after it changes something itself
 // (saving, rotating, deleting, uploading, naming faces...). Changes made elsewhere show on the next page load.
 let pollWaits = 0;
-async function poll() {
+async function poll({ knownRev = null, fromBoot = false } = {}) {
   clearTimeout(pollTimer);
   try {
     if (document.visibilityState === "visible" && state.me) {
       // The gallery's list is still on its way (and will be as new as the server is): changes are applied to it, not to nothing.
-      if (!state.rev && route().path === "/" && pollWaits++ < 20) { pollTimer = setTimeout(poll, 700); return; }
+      if (!state.rev && route().path === "/" && pollWaits++ < 20) { pollTimer = setTimeout(() => poll({ knownRev, fromBoot }), 700); return; }
       pollWaits = 0;
       if (!state.rev && state.bootRev) state.rev = state.bootRev; // another page: nothing to bring up to date yet
-      if (state.me.is_admin) api("/api/admin/access/count", { quiet: true }).then((r) => setWaiting(r.waiting)).catch(() => {});
-      const { rev } = await api("/api/rev");
+      if (state.me.is_admin && !fromBoot) api("/api/admin/access/count", { quiet: true }).then((r) => setWaiting(r.waiting)).catch(() => {});
+      const rev = knownRev ?? (await api("/api/rev")).rev;
       if (rev > state.rev) {
         state.bootRev = null; // the server has moved on since boot
         const since = state.rev;
@@ -955,20 +1027,24 @@ function onRoute() {
     // Map and Family view are one page that moves between them itself.
     const familyView = (p) => p === "/people/map" || p === "/people/family";
     if (path !== lastPath && !(familyView(path) && familyView(lastPath)) || path.startsWith("/admin")) {
-      if (state.me.viewer && path !== "/about" && !path.startsWith("/people") && path !== "/albums" && path !== "/stories" && !/^\/story\/\d+$/.test(path) && !emailLinkRoute(path)) { location.replace("#/"); return; }
+      if (state.me.viewer && path !== "/about" && !path.startsWith("/people") && path !== "/albums" && path !== "/stories" && !/^\/story\/\d+(\/print)?$/.test(path) && !/^\/album\/\d+\/print$/.test(path) && path !== "/print/photos" && !emailLinkRoute(path)) { location.replace("#/"); return; }
       pageToken++;
       const more = (tab) => openPage(view, later.more, (m) => m.renderMore(view, tab));
-      if (path === "/about") renderAboutSitePage(view);
+      if (path === "/about") openPage(view, later.aboutDialog, (m) => m.renderAboutSitePage(view));
       else if (path === "/people") openPage(view, later.people, (m) => m.renderPeoplePage(view));
       else if (familyView(path)) openPage(view, later.family, (m) => m.renderFamilyPage(view)); // for anyone not trusted it says why instead (family-page.js)
       else if (path === "/albums") renderAlbumsPage(view);
+      else if (/^\/people\/\d+\/about\/print$/.test(path)) openPage(view, later.print, (m) => m.renderBioPrint(view, Number(path.split("/")[2])));
       else if (/^\/people\/\d+\/about(\/edit)?$/.test(path)) {
         if (state.me.viewer && path.endsWith("/edit")) { location.replace(path.replace(/\/edit$/, "").replace(/^/, "#")); return; } // reading only
         openPage(view, later.about, (m) => (path.endsWith("/edit") ? m.renderBioEditor : m.renderAboutPage)(view, Number(path.split("/")[2])));
       }
+      else if (path === "/print/photos") openPage(view, later.print, (m) => m.renderPhotosPrint(view, params));
       else if (path === "/stories") openPage(view, later.stories, (m) => m.renderStoriesPage(view));
       else if (path === "/story/new") openPage(view, later.stories, (m) => m.renderStoryEditor(view, null, { photos: (route().params.get("photos") || "").split(",").map(Number).filter((n) => Number.isInteger(n) && n > 0) }));
       else if (/^\/story\/\d+\/edit$/.test(path)) openPage(view, later.stories, (m) => m.renderStoryEditor(view, Number(path.split("/")[2])));
+      else if (/^\/story\/\d+\/print$/.test(path)) openPage(view, later.print, (m) => m.renderStoryPrint(view, Number(path.split("/")[2])));
+      else if (/^\/album\/\d+\/print$/.test(path)) openPage(view, later.print, (m) => m.renderAlbumPrint(view, Number(path.split("/")[2])));
       else if (/^\/story\/\d+$/.test(path)) openPage(view, later.stories, (m) => m.renderStoryPage(view, Number(path.split("/")[2])));
       else if (path === "/upload") openPage(view, later.upload, (m) => m.renderUploadPage(view));
       else if (path === "/devices") more("devices");
@@ -1043,6 +1119,7 @@ async function boot() {
   registerServiceWorker();
   const stored = showStored();
   const shown = stored ? state.me : null;
+  const shownFormat = stored ? state.listFormat : null;
   if (stored) { document.title = state.site.title; startApp(); }
   try {
     await bootRequest();
@@ -1066,12 +1143,20 @@ async function boot() {
   else if (whoIs(shown) !== whoIs(state.me) || shellOf(shown) !== shellOf(state.me)) window.dispatchEvent(new CustomEvent("me-changed")); // not who the saved copy was for: draw it again
   else listsChanged();
   setWaiting(state.me.admin_waiting); // a page drawn from the saved copy shows last visit's count until now
-  poll();
+  if (shown && shownFormat && state.listFormat && shownFormat !== state.listFormat) {
+    forgetPhotoList();
+    if (route().path === "/") { listKey = null; loadList(route().params); }
+  } else if (state.bootRev && (!state.rev || state.bootRev > state.rev)) {
+    // Reconcile the cached grid against bootRev without a redundant /api/rev or /api/admin/access/count round trip.
+    poll({ knownRev: state.bootRev, fromBoot: true });
+  } else if (!state.bootRev) {
+    poll({ fromBoot: true });
+  }
   visitPing();
   if (!state.me.viewer && !state.me.name) askName();
   sendLeftovers(); // changes a previous visit didn't get to save
   // Face crops of photos rotated since their faces were found are re-cut quietly (browsers that can upload).
-  setTimeout(() => fixCrops(), 5000);
+  setTimeout(() => later.faces().then((m) => m.fixCrops()), 5000);
 }
 
 // Your own uploads aren't news to you.

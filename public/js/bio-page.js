@@ -50,7 +50,11 @@ export async function renderAboutPage(root, id) {
     sh.is_me && sh.living ? viewersToggle({ checked: sh.optin, label: "Show my About page on view-only links", save: (on) => api(`/api/people/${id}/bio-optin`, { method: "POST", body: { on } }),
       hint: "Only if enabled by the site administrator. Dates of living members are not published." }) : null) : null;
   clear(root, h("div.page.story-page",
-    h("div.page-head", h("a.back", { href: "#/people" }, icon("left"), "People"), write, biodata),
+    h("div.page-head", h("a.back", { href: "#/people" }, icon("left"), "People"),
+      h("div.head-acts",
+        h("a.button", { href: `${aboutHref(id)}/print` }, icon("print"), "Print"),
+        biodata,
+        write)),
     h("div.about-head",
       h("span.avatar.about-avatar", row?.cover ? h("img", { src: imgUrl(row.cover), alt: "" }) : h("span", p.name[0])),
       h("div.about-id",

@@ -119,6 +119,7 @@ const ROUTES = [
   R("devices: preview the idle browsers", "GET", "/api/admin/devices/idle", undefined, adminOnly, "admin"),
   R("devices: remove the idle browsers", "POST", "/api/admin/devices/remove-idle", { hours: 24 }, adminOnly, "admin"),
   R("devices: snooze a browser (Not now)", "POST", "/api/admin/devices/aa01", { action: "snooze" }, adminOnly, "admin"),
+  R("devices: adjust points controls", "POST", "/api/admin/devices/aa01/points", { exclude_uploads: true }, adminOnly, "admin"),
   R("devices: put browsers together", "POST", "/api/admin/sync/group", { device_ids: ["aa01", "maker"], name: "Sam" }, adminOnly, "admin"),
   R("devices: take one out of its group", "POST", "/api/admin/sync/separate", { device_id: "aa01" }, adminOnly, "admin"),
 
@@ -205,9 +206,15 @@ const ROUTES = [
   R("family: photo filter descendants_of", "GET", "/api/photos?descendants_of=1", undefined, trusted, "tree", { viewerWhy: "tree" }),
   R("family: photo filter tree_of (count)", "GET", "/api/photos/count?tree_of=1&partners=1", undefined, trusted, "tree", { viewerWhy: "tree" }),
   R("family: save a group from a branch of the family", "POST", "/api/groups", { name: "Branch", members: [1], rule: { branches: [{ k: "descendants", of: 1 }] } }, trusted, "tree"),
-  R("people: one person's dates (no relations)", "GET", "/api/people/1/life", undefined, everyone, "tree"),
+  R("people: one person's dates (no relations)", "GET", "/api/people/1/life", undefined, members, "member"),
   R("people: edit a person, names included (issue #112): every signed-in browser, an untrusted one only adds", "POST", "/api/people/1", { birth_name: "Ann B. Smith" }, members, "member"),
+  R("people: edit birth date (trusted only)", "POST", "/api/people/1", { born: "1960" }, trusted, "tree"),
+  R("people: edit death date (trusted only)", "POST", "/api/people/1", { died: "2001" }, trusted, "tree"),
   R("people: everyone's full names at birth and other names (issue #112)", "GET", "/api/people/names", undefined, trusted, "tree"),
+  R("faces: face descriptors for learning (trusted only)", "GET", "/api/faces/learn", undefined, trusted, "tree"),
+  R("faces: split a person's faces (trusted only)", "POST", "/api/faces/split", { faces: [] }, trusted, "tree", { ok: 400 }),
+  R("albums: delete an album (trusted only)", "POST", "/api/albums/1/delete", undefined, trusted, "tree"),
+  R("groups: delete a group (trusted only)", "POST", "/api/groups/1/delete", undefined, trusted, "tree"),
 
   // --- 15. people: merge (the admin or a trusted uploader; warm-up makes every trusted browser one) and delete (trusted) ---
   // PR 5 (issue #90): merge is requireTrustedUploader. The old /api/admin address stays as an alias for pages still on the old code.
@@ -215,8 +222,8 @@ const ROUTES = [
   R("people: merge (old address)", "POST", "/api/admin/people/merge", { from: 2, into: 1 }, trustedUploaders, "uploader", { whyBy: UNTRUSTED_UPLOADER }),
   R("people: delete a person", "POST", "/api/people/2/delete", undefined, trusted, "trusted"),
 
-  // --- 4 (own edits): Manage → My edits lists this browser's own edits; anyone signed in (it only ever shows their own) ---
-  R("my edits: list", "GET", "/api/edits/mine", undefined, members, "member"),
+  // --- 4 (own edits): Manage → My edits lists this browser's own edits; trusted browsers and the admin only ---
+  R("my edits: list", "GET", "/api/edits/mine", undefined, trusted, "tree"),
 
   // --- 16, 17, 18, 22. settings (admin): the permission system itself ---
   R("settings: read", "GET", "/api/admin/settings", undefined, adminOnly, "admin"),
@@ -246,6 +253,10 @@ const ROUTES = [
   R("control: ask for a better copy", "POST", "/api/photos/1/requests", { kind: "better" }, members, "member"),
   R("control: rotate a photo", "POST", "/api/photos/1/edit", { rotation: { value: { o: 6, t: `t/${"c".repeat(20)}.jpg`, d: DISPLAY, tw: 1, th: 1 } } }, uploaders, "rotate"),
   R("control: caption a photo", "POST", "/api/photos/1/edit", { caption: { value: "New" } }, members, "member"),
+
+  // --- gamification: the board is for anyone signed in; "Looks right" for trusted browsers (an untrusted one's edits wait for review) ---
+  R("leaderboard", "GET", "/api/leaderboard?range=week", undefined, members, "member"),
+  R("Looks right on someone else's detail", "POST", "/api/photos/1/vouch", { field: "caption" }, trusted, "tree"),
 ];
 
 const roleName = (r) => ({ untrusted: "untrusted member", trusted: "trusted member", untrustedUploader: "untrusted uploader", trustedUploader: "trusted uploader", warmup: "warm-up browser" }[r] || r);

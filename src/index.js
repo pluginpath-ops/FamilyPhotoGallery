@@ -5,6 +5,7 @@ import { login, logout, elevate, requireDevice } from "./auth.js";
 import * as shares from "./shares.js";
 import * as photos from "./photos.js";
 import * as people from "./people.js";
+import * as gamification from "./gamification.js";
 import * as admin from "./admin.js";
 import * as requests from "./requests.js";
 import * as questions from "./questions.js";
@@ -13,6 +14,7 @@ import * as points from "./points.js";
 import * as family from "./family.js";
 import * as circles from "./circles.js";
 import * as stories from "./stories.js";
+import * as print from "./print.js";
 import * as bios from "./bios.js";
 import * as albumAbout from "./album-about.js";
 import * as files from "./files.js";
@@ -51,10 +53,11 @@ const routes = [
   ["GET", /^\/api\/photos\/count$/, ({ env, device, url }) => photos.countPhotos(env, device, url), VIEW],
   ["POST", /^\/api\/photos$/, ({ request, env, device }) => photos.registerPhoto(request, env, device)],
   ["GET", /^\/api\/rev$/, ({ env }) => photos.revision(env), VIEW],
-  ["GET", /^\/api\/changes$/, ({ env, url }) => photos.changes(env, url), VIEW],
+  ["GET", /^\/api\/changes$/, ({ env, device, url }) => photos.changes(env, device, url), VIEW],
   ["GET", /^\/api\/facets$/, ({ request, env }) => photos.facets(request, env), VIEW],
   ["GET", /^\/api\/photos\/copies$/, ({ env, device, url }) => photos.photoCopies(env, device, url), VIEW],
   ["GET", /^\/api\/photos\/(\d+)$/, ({ env, device }, id) => photos.getPhoto(env, device, Number(id)), VIEW],
+  ["GET", /^\/api\/photos\/(\d+)\/history$/, ({ env, device }, id) => photos.getPhotoHistory(env, device, Number(id)), VIEW],
   ["POST", /^\/api\/photos\/(\d+)\/edit$/, ({ request, env, device, url }, id) => photos.editPhotos(request, env, device, Number(id), url)],
   ["POST", /^\/api\/edit$/, ({ request, env, device }) => photos.editPhotos(request, env, device, null)],
   // The save pill's Undo: this browser takes back its own edits from the last few minutes (see admin.undoOwnEdits).
@@ -63,7 +66,7 @@ const routes = [
   ["GET", /^\/api\/edits\/mine$/, ({ env, device }) => admin.listOwnEdits(env, device)],
   ["POST", /^\/api\/photos\/(\d+)\/take-over$/, ({ request, env, device }, id) => photos.takeOver(request, env, device, Number(id))],
   ["GET", /^\/api\/upload-batches$/, ({ request, env, device }) => photos.uploadBatches(request, env, device), VIEW],
-  ["GET", /^\/api\/photos\/(\d+)\/download$/, ({ env, ctx, url }, id) => photos.download(env, ctx, Number(id), url), VIEW],
+  ["GET", /^\/api\/photos\/(\d+)\/download$/, ({ env, ctx, device, url }, id) => photos.download(env, ctx, device, Number(id), url), VIEW],
   ["POST", /^\/api\/upload\/check$/, ({ request, env, device }) => photos.uploadCheck(request, env, device)],
   ["POST", /^\/api\/upload\/convert$/, ({ request, env, device }) => photos.convertSource(request, env, device)],
   ["POST", /^\/api\/upload\/discard$/, ({ request, env, device }) => photos.discardSource(request, env, device)],
@@ -90,7 +93,7 @@ const routes = [
   ["POST", /^\/api\/faces\/name$/, ({ request, env, device }) => faces.nameFaces(request, env, device)],
   ["POST", /^\/api\/faces\/reject$/, ({ request, env, device }) => faces.rejectFaces(request, env, device)],
   ["POST", /^\/api\/faces\/split$/, ({ request, env, device }) => faces.splitFaces(request, env, device)],
-  ["GET", /^\/api\/faces\/learn$/, ({ env, url }) => faces.learnData(env, url)],
+  ["GET", /^\/api\/faces\/learn$/, ({ env, device, url }) => faces.learnData(env, device, url)],
   ["POST", /^\/api\/photos\/(\d+)\/points$/, ({ request, env, device }, id) => points.setPoint(request, env, device, Number(id))],
   ["POST", /^\/api\/faces\/regroup$/, ({ request, env, device }) => faces.saveRegroup(request, env, device)],
 
@@ -103,7 +106,8 @@ const routes = [
   ["GET", /^\/api\/people$/, ({ request, env, url, device }) => people.listPeople(request, env, url, device), VIEW],
   ["GET", /^\/api\/people\/names$/, ({ env, device }) => people.peopleNames(env, device)],
   ["GET", /^\/api\/people\/(\d+)\/faces$/, ({ env }, id) => people.personFaces(env, Number(id))],
-  ["GET", /^\/api\/leaderboard$/, ({ env }) => people.leaderboard(env)],
+  ["GET", /^\/api\/leaderboard$/, ({ env, url, device }) => gamification.leaderboard(env, url.searchParams.get("range"), device)],
+  ["POST", /^\/api\/photos\/(\d+)\/vouch$/, ({ request, env, device }, id) => gamification.vouchField(request, env, device, Number(id))],
   ["GET", /^\/api\/collections$/, ({ request, env, device }) => coll.collections(request, env, device), VIEW],
   ["POST", /^\/api\/star$/, ({ request, env, device }) => coll.vote(request, env, device, "star")],
   ["POST", /^\/api\/down$/, ({ request, env, device }) => coll.vote(request, env, device, "down")],
@@ -127,10 +131,14 @@ const routes = [
   ["POST", /^\/api\/stories$/, ({ request, env, device }) => stories.createStory(request, env, device)],
   ["GET", /^\/api\/stories\/(\d+)$/, ({ env, device }, id) => stories.getStory(env, device, Number(id)), VIEW],
   ["POST", /^\/api\/stories\/(\d+)$/, ({ request, env, device }, id) => stories.editStory(request, env, device, Number(id))],
+  ["GET", /^\/api\/print\/story\/(\d+)$/, ({ env, device }, id) => print.getStoryPrint(env, device, Number(id)), VIEW],
+  ["GET", /^\/api\/print\/album\/(\d+)$/, ({ env, device }, id) => print.getAlbumPrint(env, device, Number(id)), VIEW],
+  ["GET", /^\/api\/print\/person\/(\d+)$/, ({ env, device }, id) => print.getBioPrint(env, device, Number(id)), VIEW],
+  ["GET", /^\/api\/print\/photos$/, ({ env, device, url }) => print.getPhotosPrint(env, device, url), VIEW],
   // A person's biography (bios.js): a field of the person, saved through the edit log.
   ["GET", /^\/api\/people\/(\d+)\/about$/, ({ env, device }, id) => bios.getAbout(env, device, Number(id)), VIEW],
   ["POST", /^\/api\/people\/(\d+)\/bio$/, ({ request, env, device }, id) => bios.editBio(request, env, device, Number(id))],
-  ["POST", /^\/api\/people\/(\d+)\/bio-optin$/, ({ request, env, device }, id) => bios.setBioOptin(request, env, device, Number(id))],
+  ["POST", /^\/api\/people\/(\d+)\/bio-optin$/, ({ request, env, ctx, device }, id) => bios.setBioOptin(request, env, device, Number(id), ctx)],
   ["GET", /^\/api\/bios\/ids$/, ({ env, device }) => bios.bioIds(env, device), VIEW],
   ["GET", /^\/api\/bios$/, ({ env, device, url }) => bios.searchBios(env, device, url), VIEW],
   // Files that aren't photos (files.js): the bytes are PUT once, then attached to stories (and people) as edits.
@@ -145,9 +153,9 @@ const routes = [
   ["POST", /^\/api\/groups\/(\d+)$/, ({ request, env, device }, id) => coll.editGroup(request, env, device, Number(id))],
   ["POST", /^\/api\/groups\/(\d+)\/delete$/, ({ env, device }, id) => coll.deleteGroup(env, device, Number(id))],
   ["POST", /^\/api\/people$/, ({ request, env, device }) => people.addPerson(request, env, device)],
-  ["POST", /^\/api\/people\/(\d+)$/, ({ request, env, device }, id) => people.editPerson(request, env, device, Number(id))],
+  ["POST", /^\/api\/people\/(\d+)$/, ({ request, env, ctx, device }, id) => people.editPerson(request, env, device, Number(id), ctx)],
   ["POST", /^\/api\/people\/(\d+)\/delete$/, ({ env, device }, id) => people.deletePerson(env, device, Number(id))],
-  ["GET", /^\/api\/people\/(\d+)\/life$/, ({ env, device }, id) => family.getLife(env, device, Number(id)), VIEW],
+  ["GET", /^\/api\/people\/(\d+)\/life$/, ({ env, device }, id) => family.getLife(env, device, Number(id))],
   ["GET", /^\/api\/family$/, ({ request, env, device }) => family.getFamily(request, env, device), VIEW],
   ["POST", /^\/api\/family\/links$/, ({ request, env, device }) => family.setLink(request, env, device)],
   ["POST", /^\/api\/family\/circle$/, ({ request, env, device }) => circles.saveCircle(request, env, device)],
@@ -188,7 +196,7 @@ const routes = [
   ["GET", /^\/api\/admin\/alerts\/links$/, ({ env, device }) => alertMe.listLinks(env, device)],
   ["POST", /^\/api\/admin\/alerts\/links\/([0-9]+)$/, ({ request, env, device }, id) => alertMe.decideLink(request, env, device, id)],
   ["GET", /^\/api\/me\/person$/, ({ env, device }) => alertMe.myPerson(env, device)],
-  ["POST", /^\/api\/alerts\/me$/, ({ request, env, device }) => alertPrefs.putMe(request, env, device)],
+  ["POST", /^\/api\/alerts\/me$/, ({ request, env, ctx, device }) => alertPrefs.putMe(request, env, device, ctx)],
   ["POST", /^\/api\/alerts\/follows$/, ({ request, env, device }) => alertPrefs.putFollows(request, env, device)],
   ["POST", /^\/api\/alerts\/test$/, ({ request, env, device }) => alertPrefs.sendMyTest(request, env, device)],
   ["POST", /^\/api\/admin\/sync\/group$/, ({ request, env, device }) => sync.adminGroup(request, env, device)],
@@ -196,7 +204,8 @@ const routes = [
   ["GET", /^\/api\/admin\/devices\/idle$/, ({ env, device, url }) => admin.idleDevices(env, device, url)],
   ["POST", /^\/api\/admin\/devices\/remove-idle$/, ({ request, env, device }) => admin.removeIdleDevices(request, env, device)],
   ["GET", /^\/api\/admin\/devices$/, ({ env, device }) => admin.listDevices(env, device)],
-  ["POST", /^\/api\/admin\/devices\/([0-9a-f]+)$/, ({ request, env, device }, id) => admin.deviceAction(request, env, device, id)],
+  ["POST", /^\/api\/admin\/devices\/([0-9a-f]+)$/, ({ request, env, ctx, device }, id) => admin.deviceAction(request, env, device, id, ctx)],
+  ["POST", /^\/api\/admin\/devices\/([0-9a-f]+)\/points$/, ({ request, env, device }, id) => gamification.updateDevicePoints(request, env, device, id)],
   ["GET", /^\/api\/admin\/access$/, ({ env, device }) => access.listAccess(env, device)],
   ["GET", /^\/api\/admin\/access\/count$/, ({ env, device }) => access.accessCount(env, device)],
   ["POST", /^\/api\/admin\/access\/([0-9a-f]+)$/, ({ request, env, device }, id) => access.decideAccess(request, env, device, id)],
@@ -263,10 +272,14 @@ async function shellColors(env) {
   return { head: siteColorsStyle(colors), tag: siteColorsTag(colors) };
 }
 
-/** Tell browsers to use https for this site from now on (only sent over https, never for local dev). */
-function hsts(res) {
+/** Apply baseline security headers (plus HSTS on https) to every response. */
+function withSecurityHeaders(res, local) {
   const out = new Response(res.body, res);
-  out.headers.set("strict-transport-security", "max-age=31536000");
+  if (!local) out.headers.set("strict-transport-security", "max-age=31536000");
+  if (!out.headers.has("x-content-type-options")) out.headers.set("x-content-type-options", "nosniff");
+  if (!out.headers.has("x-frame-options")) out.headers.set("x-frame-options", "DENY");
+  if (!out.headers.has("referrer-policy")) out.headers.set("referrer-policy", "no-referrer");
+  if (!out.headers.has("permissions-policy")) out.headers.set("permissions-policy", "camera=(), microphone=(), geolocation=(), payment=()");
   return out;
 }
 
@@ -276,15 +289,18 @@ const dailyJob = (env) => Promise.all([share.cleanup(env, Date.now(), 500), sync
  * Hourly (the entry `17 * * * *`): the alerts sweep, and at 03:xx UTC the daily jobs too (so one trigger per site covers both).
  * A failed sweep never stops the daily jobs, and the other way round.
  */
+/** The leaderboard's weekly freeze: one settings read when nothing is due, so it works once a week (Monday 08:17 UTC). */
+const freezeJob = (env) => gamification.freezeWeeks(env).catch(() => console.error("gamification: freeze failed"));
 const hourlyJob = async (env, event) => {
   const hour = new Date(event?.scheduledTime ?? Date.now()).getUTCHours();
-  const jobs = [sweepJob.sweep(env).catch(() => console.error("alerts: sweep failed"))];
+  const jobs = [sweepJob.sweep(env).catch(() => console.error("alerts: sweep failed")), freezeJob(env)];
   if (hour === 3) jobs.push(dailyJob(env));
   await Promise.all(jobs);
 };
 /** cron expression (as written in the Wrangler config) -> job. An expression nobody listed runs the daily job, as before (a site still on the old daily line has no alerts sweep). */
-export const CRON_JOBS = { "17 3 * * *": dailyJob, "17 * * * *": hourlyJob };
-export const runCron = (event, env) => (CRON_JOBS[event?.cron] || dailyJob)(env, event);
+const dailyOnly = (env) => Promise.all([dailyJob(env), freezeJob(env)]); // a site still on the old daily line
+export const CRON_JOBS = { "17 3 * * *": dailyOnly, "17 * * * *": hourlyJob };
+export const runCron = (event, env) => (CRON_JOBS[event?.cron] || dailyOnly)(env, event);
 
 export default {
   async fetch(request, env, ctx) {
@@ -296,7 +312,7 @@ export default {
       url.protocol = "https:";
       return new Response(null, { status: ["GET", "HEAD"].includes(request.method) ? 301 : 308, headers: { location: url.href } });
     }
-    const secure = local ? (r) => r : hsts;
+    const secure = (r) => withSecurityHeaders(r, local);
     try {
       if (url.pathname.startsWith("/img/")) return secure(await photos.serveImage(request, env, url.pathname));
       const mod = url.pathname.startsWith(VERSION_PREFIX) ? await assets.serveVersioned(request, env, url) : null;
@@ -307,9 +323,9 @@ export default {
       if (url.pathname === "/" || url.pathname === "/index.html") return secure(await assets.serveShell(request, env, url, await shellColors(env)));
       return secure(await env.ASSETS.fetch(request));
     } catch (e) {
-      if (e instanceof HttpError) return json({ error: e.message }, { status: e.status });
+      if (e instanceof HttpError) return secure(json({ error: e.message }, { status: e.status }));
       console.error(e);
-      return json({ error: "Something went wrong" }, { status: 500 });
+      return secure(json({ error: "Something went wrong" }, { status: 500 }));
     }
   },
   // Cron triggers (see wrangler.example.jsonc), told apart by `event.cron`. Without a trigger, the daily job's

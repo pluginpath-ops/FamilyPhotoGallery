@@ -9,6 +9,7 @@ import { nameLikeness, possibleDuplicates } from "./lib/names.js";
 import { canFix, canManage, canSeeTree, TRUSTED_ONLY } from "./lib/manage-tabs.js";
 import { reviewGroup, scanAll, onScanProgress, regroupNow, canRegroup, choosePicture, recheckAll } from "./faces.js";
 import { groupsSection, groupDialog } from "./collections.js";
+import { syncFromBoard } from "./provisional.js";
 
 export async function renderPeoplePage(root) {
   const grid = h("div.people-grid", h("p.muted", "Loading…"));
@@ -113,28 +114,90 @@ export async function drawFaces(el, onNamed, { batch = null } = {}) {
       : "Similar faces are grouped. Name a group once and the person is added to all those photos.")), scanNote, recheckNote, list, more);
 }
 
-/** Who has helped most (every browser signed in under one name counts together). */
+/** Who has helped most (a "Treat as one person" group counts as one; the server marks your own rows `you`). */
 export async function leaderboardDialog() {
-  let data;
-  try { data = await api("/api/leaderboard"); } catch (e) { toast(e.message, { error: true }); return; }
-  const me = (state.me.name || "").trim().toLowerCase();
-  // One horizontal bar per person, as long as their count against the leader's.
-  const board = (title, hint, rows) => {
-    const top = Math.max(1, ...rows.map((r) => r.n));
+  const wrap = h("div.leaders");
+  let activeRange = "week";
+
+  const board = (title, hint, rows, valKey = "n", opts = {}) => {
+    const top = Math.max(1, ...rows.map((r) => r[valKey] || 0));
     return h("section.leader",
       h("h3", title, " ", h("small.muted", hint)),
-      rows.length ? h("ol", rows.map((r, i) => h(`li${r.name.trim().toLowerCase() === me ? ".you" : ""}`,
-        h("span.rank", ["🥇", "🥈", "🥉"][i] || `${i + 1}`),
-        h("span.who", { title: r.name }, r.name),
-        h("span.bar", h("span", { style: { width: `${Math.max(2, (100 * r.n) / top)}%` } })),
-        h("b", r.n.toLocaleString()))))
+      rows.length ? h("ol", rows.map((r, i) => {
+        const isYou = !!r.you;
+        const streak = opts.streaks && r.streak_len >= 1
+          ? h("span.streak-badge", { title: r.qualifies_this_week ? `${r.streak_len}-week streak (+${r.streak_bonus} bonus)` : `${r.streak_len}-week streak (hit ${opts.threshold} pts this week to keep it)` }, `🔥 ${r.streak_len}`)
+          : null;
+        const whoName = h("span.who-name", {
+          title: r.name,
+          onclick: (e) => {
+            const el = e.currentTarget;
+            if (el.scrollWidth <= el.clientWidth) return;
+            const host = el.closest("dialog") || document.body;
+            host.querySelectorAll(".name-tip").forEach((n) => n.remove());
+            const tip = h("div.name-tip", { role: "status" }, r.name);
+            host.appendChild(tip);
+            const er = el.getBoundingClientRect();
+            const hr = host.getBoundingClientRect();
+            tip.style.left = `${Math.max(8, Math.min(er.left - hr.left, hr.width - tip.offsetWidth - 8))}px`;
+            tip.style.top = `${Math.max(8, er.top - hr.top - tip.offsetHeight - 6)}px`;
+            setTimeout(() => tip.remove(), 2500);
+          },
+        }, r.name);
+        return h(`li${isYou ? ".you" : ""}`,
+          h("span.rank", ["🥇", "🥈", "🥉"][i] || `${i + 1}`),
+          h("span.who", { title: r.name }, whoName, streak),
+          h("span.bar", h("span", { style: { width: `${Math.max(2, (100 * (r[valKey] || 0)) / top)}%` } })),
+          h("b", (r[valKey] || 0).toLocaleString()));
+      }))
         : h("p.muted", "Nobody yet."));
   };
-  await dialog("Leaderboard", h("div.leaders",
-    board("Faces", "faces named", data.faces),
-    board("Details", "dates, places, captions, tags and people added (not counting those set while uploading)", data.details),
-    board("Uploads", "photos uploaded", data.uploads)),
-  [{ label: "Close", value: true, primary: true }]);
+
+  const render = async (range) => {
+    activeRange = range;
+    let data;
+    try { data = await api(`/api/leaderboard?range=${range}`); } catch (e) { toast(e.message, { error: true }); return; }
+    syncFromBoard(data);
+    const rules = data.rules || {};
+    const threshold = data.streak_threshold || 100;
+    const mine = data.me;
+    const myWeek = mine?.week_points || 0;
+    const remaining = Math.max(0, threshold - myWeek);
+    const toggle = h("div.leader-toggle",
+      h("button", { type: "button", class: range === "week" ? "active" : "", onclick: () => { if (activeRange !== "week") render("week"); } }, "This week"),
+      h("button", { type: "button", class: range === "all" ? "active" : "", onclick: () => { if (activeRange !== "all") render("all"); } }, "All time"));
+    const progress = range === "week"
+      ? h("p.muted.leader-progress", remaining > 0
+          ? `Your week: ${myWeek.toLocaleString()} / ${threshold} pts (${remaining} more for a streak week).`
+          : `You hit ${myWeek.toLocaleString()} pts this week — streak secured!${mine?.streak_bonus ? ` (+${mine.streak_bonus} bonus)` : ""}`)
+      : null;
+    const legend = h("details.leader-rules",
+      h("summary", "How points work"),
+      h("ul.muted",
+        h("li", `Name or pin a person: ${rules.name ?? 10} pts, once per face or photo (+${rules.firstPhoto ?? 100} bonus if they had no photos yet)`),
+        h("li", `Fill in a date, place, caption or tag: ${rules.detail ?? 6} pts (${rules.correct ?? 1} for changing one), once per photo`),
+        h("li", `Answer someone else's question: ${rules.answer ?? 20} pts`),
+        h("li", `Write a story or album about-text: ${rules.story ?? 20} pts`),
+        h("li", `Upload an old photo (once dated): +${rules.agePerDecade ?? 10} pts per decade old`),
+        h("li", `Confirm / vouch (cap ${rules.confirmCapPerDay ?? 50}/day): ${rules.confirm ?? 1} pt`),
+        h("li", `Bounty albums: ${rules.bountyMultiplier ?? 2}× points on edits, names and answers`),
+        h("li", `Weekly streak (${threshold}+ pts/wk): +${rules.streakStep ?? 20} per consecutive week, capped at +${rules.streakCap ?? 60}`),
+        h("li", "Past weeks stay open for 1 week so reverts and new dates still count before freezing.")));
+
+    wrap.replaceChildren(...[
+      toggle,
+      progress,
+      board("Points", range === "week" ? `this week (since ${data.week_start})` : "all time (incl. streak bonuses)", data.scores || [], "points", { streaks: true, threshold }),
+      board("Faces", "named or pinned", data.faces || []),
+      board("Details", "dates, places, captions and tags", data.details || []),
+      board("Uploads", "photos uploaded", data.uploads || []),
+      board("Stories", "published stories & album notes", data.stories || []),
+      legend,
+    ].filter(Boolean));
+  };
+
+  await render("week");
+  await dialog("Leaderboard", wrap, [{ label: "Close", value: true, primary: true }], { backdropClose: true });
 }
 
 /**
@@ -152,8 +215,8 @@ export async function editPerson(p) {
   try { life = await api(`/api/people/${p.id}/life`); } catch {}
   if (tree) try { await loadFamily(); } catch {}
   const mine = [p.id, life.born ?? null, life.died ?? null, life.sex ?? null, life.in_tree ?? 1];
-  const born = h("input", { type: "text", value: mine[1] || "", placeholder: "e.g. 1890, about 1890, before 1900" });
-  const died = h("input", { type: "text", value: mine[2] || "", placeholder: "Leave blank if living" });
+  const born = h("input", { type: "text", value: mine[1] || "", placeholder: "e.g. 1890, about 1890, before 1900", disabled: !tree });
+  const died = h("input", { type: "text", value: mine[2] || "", placeholder: "Leave blank if living", disabled: !tree });
   const sex = h("select", h("option", { value: "" }, "—"), h("option", { value: "F", selected: mine[3] === "F" }, "Female (mother, daughter…)"), h("option", { value: "M", selected: mine[3] === "M" }, "Male (father, son…)"));
   const inTree = h("input", { type: "checkbox", checked: mine[4] !== 0 });
   const buttons = [];
@@ -171,6 +234,7 @@ export async function editPerson(p) {
     h("label.field", h("span.lbl", "Full name at birth"), names.birth, h("small.muted", "Optional. One box, however you like: “Susan B. Palmer”.")),
     names.more,
     h("div.family-grid", h("label.field", h("span.lbl", "Born"), born), h("label.field", h("span.lbl", "Died"), died)),
+    !tree ? h("small.muted", "Birth and death dates can only be changed from trusted browsers.") : null,
     h("label.field", h("span.lbl", "Sex"), sex),
     h("label.tree-check", inTree, " Part of the family tree ", h("small.muted", "(untick for pets, animals or places tagged like people)")),
     tree ? familyList(p.id, () => dlg?.close("family")) : null, mergeNote), [...buttons, { label: "Picture", value: "picture", hidden: true }, { label: "Family", value: "family", hidden: true }],
@@ -184,7 +248,9 @@ export async function editPerson(p) {
   const old = p.name.trim().replace(/\s+/g, " ");
   if (renamed() && !others.some((o) => foldName(o.n) === foldName(old))) others.push({ n: old, k: "aka" });
   try {
-    await api(`/api/people/${p.id}`, { method: "POST", body: { name: name.value, birth_name: names.birth.value, other_names: others, born: born.value, died: died.value, sex: sex.value || null, in_tree: inTree.checked } });
+    const payload = { name: name.value, birth_name: names.birth.value, other_names: others, sex: sex.value || null, in_tree: inTree.checked };
+    if (tree) { payload.born = born.value; payload.died = died.value; }
+    await api(`/api/people/${p.id}`, { method: "POST", body: payload });
     await loadPeople();
     toast("Saved");
     return true;
