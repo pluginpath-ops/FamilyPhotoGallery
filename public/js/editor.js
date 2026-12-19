@@ -490,7 +490,7 @@ export function faceQuickButtons(f, done, photoId = null) {
   return h("span.face-quick",
     // data-tip, not title: the browser's own tooltip waits a second or more; this one shows at once (see ui.js).
     f.suggest_name ? h("button.face-yes", { type: "button", "data-tip": `Yes, this is ${f.suggest_name}`, "aria-label": `Yes, this is ${f.suggest_name}`, onclick: run(async (x) => (await facesMod()).acceptSuggestion(x, photoId)) }, icon("check")) : null,
-    h("button.face-no", { type: "button", "data-tip": "Dismiss", "aria-label": "Dismiss this face", onclick: run(async (x) => (await facesMod()).rejectFace(x, photoId)) }, icon("close")));
+    h("button.face-no", { type: "button", "data-tip": "Not a face", "aria-label": "Not a face", onclick: run(async (x) => (await facesMod()).rejectFace(x, photoId)) }, icon("close")));
 }
 
 /**

@@ -437,13 +437,18 @@ export async function nameFace(face, photoId = null) {
   let picked = null, dlg = null;
   const picker = chipInput({ values: [], placeholder: "Type a name", suggest: personSuggest, onAdd: (it) => { picked = it; dlg?.close(""); }, onRemove: () => {} });
   const suggest = face.status === "detected" && face.suggest_name;
-  const buttons = [{ label: "Cancel", value: false }];
-  if (face.status === "named") buttons.push({ label: "Remove name", value: "clear" }, { label: `Use as ${face.name}'s picture`, value: "cover" });
-  if (face.status === "named" && face.person_id && !state.me.viewer) buttons.push({ label: `Edit ${face.name}…`, value: "edit" });
-  buttons.push({ label: "Dismiss", value: "reject" });
-  if (suggest) buttons.push({ label: `Not ${face.suggest_name}`, value: "not" });
-  if (suggest) buttons.push({ label: `Yes, ${face.suggest_name}`, value: "yes", primary: true });
-  const r = await dialog(face.name ? `This is ${face.name}` : suggest ? `Is this ${face.suggest_name}?` : "Who is this?",
+  const buttons = [];
+  if (face.status === "named") {
+    if (face.person_id) buttons.push({ label: `See photos of ${face.name}`, value: "photos", row: 0 });
+    buttons.push({ label: `Use as ${face.name}'s picture`, value: "cover", row: 0 });
+    if (face.person_id && !state.me.viewer) buttons.push({ label: `Edit ${face.name}…`, value: "edit", row: 0 });
+    buttons.push({ label: "Remove name", value: "clear", row: 0 });
+  }
+  buttons.push({ label: "Not a face", value: "reject", row: 1, start: true });
+  if (suggest) buttons.push({ label: `Not ${face.suggest_name}`, value: "not", row: 1 });
+  if (suggest) buttons.push({ label: `Yes, ${face.suggest_name}`, value: "yes", primary: true, row: 1 });
+  buttons.push({ label: "Cancel", value: false, row: 1 });
+  const r = await dialog(face.name ? face.name : suggest ? `Is this ${face.suggest_name}?` : "Who is this?",
     h("div.face-dialog",
       h("img.face-big", { src: imgUrl(face.crop_key), alt: "" }),
       h("label.field", h("span.lbl", face.name || suggest ? "Someone else?" : "Name"), picker)),
@@ -457,6 +462,7 @@ export async function nameFace(face, photoId = null) {
     if (unnamed && ok?.changed) awardPoints(ok.changed * POINTS.name); // renaming a named face doesn't score
     return !!ok;
   }
+  if (r === "photos") { location.hash = `#/?person=${face.person_id}`; return false; }
   if (r === "yes") return acceptSuggestion(face, photoId);
   if (r === "clear") return !!(await nameOnPhoto("/api/faces/name", { faces: [face.id], person: null }));
   if (r === "cover") {

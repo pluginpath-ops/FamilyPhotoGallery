@@ -1,7 +1,7 @@
 // App shell: sign-in, routing, the photo grid view, search and filters, live updates.
 import { getScore, setUser, syncFromBoard, onScoreChange, needsSync } from "./provisional.js";
 import { noteNewest, newSince, caughtUp, hasNewChange, reshuffle } from "./news.js";
-import { api, state, photoCache, forgetPhotoList, nameHint, bootSettled, bootDone, loadPeople, loadFacets, loadCollections, refreshLists, showStored, bootRequest, forgetLists, remember, matchPeople, personName, albumName, groupName } from "./api.js";
+import { api, state, imgUrl, photoCache, forgetPhotoList, nameHint, bootSettled, bootDone, loadPeople, loadFacets, loadCollections, refreshLists, showStored, bootRequest, forgetLists, remember, matchPeople, personName, albumName, groupName } from "./api.js";
 import { whoIs, shellOf } from "./lib/listcache.js";
 import { CACHE_VERSION, validEntry, planFor, changesCover, applyChanges, recordToSave } from "./lib/photocache.js";
 import { setStars, setVote, addToAlbumDialog, moveToAlbumDialog, renderAlbumsPage, editAlbumDialog, groupDialog } from "./collections.js";
@@ -9,7 +9,7 @@ import { BRANCHES, PARAM, branchLabel, ruleFromParams } from "./lib/group.js";
 import { h, clear, $, icon, siteLogo, setFavicons, iconButton, toast, dialog, confirmDialog, chipInput } from "./ui.js";
 import { Grid, R } from "./grid.js";
 import { loadGate } from "./lib/loadgate.js";
-import { parseWhen } from "./lib/dates.js";
+import { parseWhen, decadeOf } from "./lib/dates.js";
 import { Lightbox } from "./lightbox.js";
 import { bulkEdit, rotateMany } from "./editor.js";
 import { flushAll, sendLeftovers } from "./saving.js";
@@ -366,16 +366,18 @@ function renderChips(params) {
   if (persons.length) chips.push(h("button.fchip.add-chip", { type: "button", onclick: () => addPersonDialog(persons) }, "+ Add person"));
   // One person: rename them (or fix their aliases) right here. Merged or deleted: drop the filter.
   const one = persons.length === 1 && !state.me.viewer && state.people?.find((p) => p.id === Number(persons[0]));
-  if (one) chips.push(h("button.fchip.add-chip", { type: "button", onclick: async () => {
+  if (one) chips.push(h("button.tool", { type: "button", onclick: async () => {
     if (!(await (await later.people()).editPerson(one))) return;
     if (state.people.some((p) => p.id === one.id)) renderChips(route().params); else setParams({ person: null, pmode: null });
-  } }, "Edit person"));
-  if (one) chips.push(h("a.fchip.add-chip", { href: `#/people/${one.id}/about`, title: `What's written about ${one.name}` }, "About"));
+  } }, icon("edit"), "Edit person"));
+  const aboutFace = (p) => (p?.cover ? h("img.chip-face", { src: imgUrl(p.cover), alt: "" }) : icon("person"));
+  if (one) chips.push(h("a.tool", { href: `#/people/${one.id}/about`, title: `What's written about ${one.name}` }, aboutFace(one), "About"));
   // A view-only visitor is told only if there is something for them to read: ask once per person, and show the link if there is.
   if (persons.length === 1 && state.me.viewer) {
     const pid = Number(persons[0]);
+    const vp = state.people?.find((p) => p.id === pid);
     if (!bioShown.has(pid)) api(`/api/people/${pid}/about`).then(() => true, () => false).then((ok) => { bioShown.set(pid, ok); if (ok && route().params.getAll("person").length === 1) renderChips(route().params); });
-    else if (bioShown.get(pid)) chips.push(h("a.fchip.add-chip", { href: `#/people/${pid}/about` }, "About"));
+    else if (bioShown.get(pid)) chips.push(h("a.tool", { href: `#/people/${pid}/about` }, aboutFace(vp), "About"));
   }
   for (const g of params.getAll("group")) chip(groupName(g), "group", g, "people");
   if (aboutBox) {
@@ -532,11 +534,18 @@ async function filtersDialog() {
 
 function renderJump(params) {
   const sort = sortOf(params);
-  // Shuffled: the decades narrow the list instead of jumping to a section.
+  // Shuffled: only show decades that actually exist in the current filtered photo list.
   if (sort === "random") {
-    const decades = state.facets.decades || [];
-    if (params.get("decade") || decades.length < 2) return clear(jumpBar);
-    return clear(jumpBar, decades.map((d) => h("button", { type: "button", title: `Only the ${d.v}s`, onclick: () => setParams({ decade: d.v }) }, `${d.v}s`)));
+    if (params.get("decade")) return clear(jumpBar);
+    const seen = new Set();
+    for (const r of listRows) {
+      if (!r[R.from]) continue;
+      const d = decadeOf(r[R.from], r[R.to]);
+      if (Number.isInteger(d)) seen.add(d);
+    }
+    const decades = [...seen].sort((a, b) => a - b);
+    if (decades.length < 2) return clear(jumpBar);
+    return clear(jumpBar, decades.map((d) => h("button", { type: "button", title: `Only the ${d}s`, onclick: () => setParams({ decade: d }) }, `${d}s`)));
   }
   if (sort !== "date" && sort !== "date_desc") return clear(jumpBar);
   const secs = grid.sections();
