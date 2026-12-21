@@ -552,7 +552,7 @@ function otherSizes(photo, { primary = false } = {}) {
   const kind = photo.original_ext !== "jpg" ? photo.original_ext : null;
   const view = (size, label, bytes) => h("a.button.dl-view", { href: `/api/photos/${photo.id}/download?size=${size}&inline=1`, target: "_blank", rel: "noopener", title: `Open the ${label === "HD" ? "HD copy" : "full-size JPEG"} in a new tab` },
     h("span", label), bytes ? h("small", fmtBytes(bytes)) : null);
-  return h("div.field.dl-more", primary ? h("span.lbl", "Other sizes") : null,
+  return h("div.field.dl-more", h("span.lbl", "Other sizes"),
     h("div.dl-group",
       h(`button.dl-btn${primary ? ".primary" : ""}`, { type: "button", onclick: () => downloadMod().then((m) => m.downloadOne(photo.id, "original")) }, h("span", icon("download"), "Download"), s.original ? h("small", fmtBytes(s.original)) : null),
       kind ? null : view("original", "Full", s.original),

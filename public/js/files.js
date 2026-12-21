@@ -40,11 +40,11 @@ export const rawArchiveUrl = (photo) => `/api/photos/${photo.id}/raw-archive`;
 /**
  * The photo's RAW file, in its details: the one place a RAW is downloaded from (the download row has the photo's sizes only).
  *  - None: "No RAW file kept with this photo." and Attach RAW… for people who can upload.
- *  - Attached (a file kept beside the photo, in the site's own bucket): its name and size, Download, Replace… and Remove.
+ *  - Attached (a file kept beside the photo, in the site's own bucket): Download (with its size), Replace… and Remove.
  *    Replacing only ever swaps the attached file; the RAW archive is never touched (the site can only read it).
- *  - Only in the RAW archive (put there by the admin's script): its name and size, where it is kept, and Download. Nothing to
+ *  - Only in the RAW archive (put there by the admin's script): Download (with its size), and an ⓘ saying it is kept in a separate archive. Nothing to
  *    replace or attach, so nothing can look like it changes the archive. (The section is headed "RAW file", so the buttons don't repeat it.)
- *  - Both: the attached one is downloaded; a note says the archive holds a copy, or names the archived file when it is a different one.
+ *  - Both: the attached one is downloaded; the ⓘ says the archive holds a copy, or a line links the archived file when it is a different one.
  * `canAttach` (people who can upload) adds and replaces; `canRemove` (also trusted browsers) takes it off. `onChange` redraws the details.
  */
 export function rawField(photo, { canAttach, canRemove, onChange }) {
@@ -69,16 +69,15 @@ export function rawField(photo, { canAttach, canRemove, onChange }) {
       onChange();
     } catch (e) { status.textContent = ""; attach.disabled = false; toast(e.message, { error: true, ms: 7000 }); }
   });
-  const nameRow = (name, bytes, ...extra) => h("div.raw-row", h("span.file-name", name), h("small.muted", fmtBytes(bytes)), ...extra);
   const shown = raw || photo.raw_archive; // what Download gets
-  const download = shown ? h("a.button", { href: raw ? `/api/files/${raw.id}/download` : rawArchiveUrl(photo), download: "",
-    "aria-label": `Download the RAW file, ${shown.name}, ${fmtBytes(shown.bytes)}` }, icon("download"), "Download") : null;
-  return h("div.field.raw-field", h("span.lbl", "RAW file"),
-    raw ? nameRow(raw.name, raw.bytes, raw.pending ? h("span.status-chip.attention", "Waiting for the admin") : null) : null,
-    raw && inArchive && !archived ? h("small.muted", "A copy is also kept in the RAW archive.") : null,
-    !raw && inArchive ? nameRow(photo.raw_archive.name, photo.raw_archive.bytes) : null,
-    !raw && inArchive ? h("small.muted", "Kept in the RAW archive, the site's long-term storage for camera originals.") : null,
-    raw && archived ? h("small.muted", "The RAW archive also holds a different file, ", h("a.link", { href: rawArchiveUrl(photo), download: "" }, `${archived.name} (${fmtBytes(archived.bytes)})`), ".") : null,
+  // The size goes inside the button, like the photo's sizes; the file's name is in the tooltip and in what is downloaded.
+  const download = shown ? h("a.button.dl-btn", { href: raw ? `/api/files/${raw.id}/download` : rawArchiveUrl(photo), download: "", title: shown.name,
+    "aria-label": `Download the RAW file, ${shown.name}, ${fmtBytes(shown.bytes)}` }, h("span", icon("download"), "Download"), h("small", fmtBytes(shown.bytes))) : null;
+  // Where the RAW is kept, behind an ⓘ by the heading: hovered on a computer (data-tip), tapped on a phone (a toast).
+  const where = !raw && inArchive ? "Kept in a separate archive." : raw && inArchive && !archived ? "A copy is also kept in a separate archive." : null;
+  const info = where ? h("button.raw-info", { type: "button", "data-tip": where, "aria-label": where, onclick: () => toast(where) }, icon("info")) : null;
+  return h("div.field.raw-field", h("span.lbl-row", h("span.lbl", "RAW file"), info, raw?.pending ? h("span.status-chip.attention", "Waiting for the admin") : null),
+    raw && archived ? h("small.muted", "A separate archive also holds a different RAW, ", h("a.link", { href: rawArchiveUrl(photo), download: "" }, `${archived.name} (${fmtBytes(archived.bytes)})`), ".") : null,
     !raw && !inArchive ? h("small.muted", "No RAW file kept with this photo.") : null,
     !mayReplace && canAttach && raw ? h("small.muted", "Only a trusted browser or the admin can replace a RAW file.") : null,
     h("div.raw-actions", download, canAttach && mayReplace && !(inArchive && !raw) ? attach : null, raw && canRemove ? h("button", { type: "button", onclick: async () => {

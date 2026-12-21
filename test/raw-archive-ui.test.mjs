@@ -30,47 +30,60 @@ const ARCH = { name: "IMG_1.CR2", ext: "cr2", bytes: 23_500_000 };
 const ATT = { id: 7, name: "IMG_1.CR2", ext: "cr2", bytes: 23_500_000, pending: false };
 const draw = (photo, o = {}) => rawField({ id: 75, raw: null, raw_archive: null, ...photo }, { canAttach: true, canRemove: true, onChange() {}, ...o });
 const links = (el) => el.all((e) => e.tag === "a").map((a) => [a.textContent.trim(), a.attrs.href]);
-const buttons = (el) => el.all((e) => e.tag === "button").map((b) => b.textContent.trim());
+const buttons = (el) => el.all((e) => e.tag === "button" && !e.classList.list.includes("raw-info")).map((b) => b.textContent.trim());
+const tip = (el) => el.all((e) => e.classList.list.includes("raw-info"))[0]?.attrs["data-tip"] ?? null;
 const editor = readFileSync(new URL("../public/js/editor.js", import.meta.url), "utf8");
+const DL = "Download 23.5 MB"; // the size is inside the button, like the photo's sizes
 
 test("no RAW: says so, and Attach RAW… for uploaders only", () => {
   const el = draw({});
   assert.match(el.textContent, /No RAW file kept with this photo/);
   assert.deepEqual(buttons(el), ["Attach RAW…"]);
   assert.deepEqual(links(el), []);
+  assert.equal(tip(el), null);
   assert.equal(draw({}, { canAttach: false }), null);
 });
 
-test("only in the RAW archive: name, size, where it is kept and Download; no Replace and no Attach, for anyone", () => {
+test("only in the RAW archive: Download with its size, an ⓘ saying where it is kept, no file name, no Replace or Attach, for anyone", () => {
   for (const o of [{}, { canAttach: false, canRemove: false }]) {
     const el = draw({ raw_archive: ARCH }, o);
-    assert.match(el.textContent, /IMG_1\.CR2/);
-    assert.match(el.textContent, /23\.5 MB/);
-    assert.match(el.textContent, /Kept in the RAW archive/);
-    assert.doesNotMatch(el.textContent, /No RAW file/);
-    assert.deepEqual(links(el), [["Download", "/api/photos/75/raw-archive"]]);
+    assert.deepEqual(links(el), [[DL, "/api/photos/75/raw-archive"]]);
+    assert.equal(tip(el), "Kept in a separate archive.");
+    assert.doesNotMatch(el.textContent, /IMG_1\.CR2|No RAW file/, "the name is not shown (it is the download's name and the button's tooltip)");
     assert.deepEqual(buttons(el), [], "nothing that could look like it changes the archive");
   }
 });
 
-test("attached RAW: Download gets the attached file, with Replace… and Remove; a copy in the archive is noted", () => {
+test("attached RAW: Download (with its size) gets the attached file, with Replace… and Remove; a copy in the archive is in the ⓘ", () => {
   const el = draw({ raw: ATT, raw_archive: ARCH });
   assert.equal(archivedRaw({ raw: ATT, raw_archive: ARCH }), null, "the same file in both places is one RAW");
-  assert.deepEqual(links(el), [["Download", "/api/files/7/download"]]);
+  assert.deepEqual(links(el), [[DL, "/api/files/7/download"]]);
   assert.deepEqual(buttons(el), ["Replace…", "Remove"]);
-  assert.match(el.textContent, /copy is also kept in the RAW archive/);
+  assert.equal(tip(el), "A copy is also kept in a separate archive.");
   const plain = draw({ raw: ATT });
   assert.deepEqual(buttons(plain), ["Replace…", "Remove"]);
-  assert.doesNotMatch(plain.textContent, /archive/);
+  assert.equal(tip(plain), null);
+  assert.doesNotMatch(plain.textContent, /archive|IMG_1/);
+  assert.match(draw({ raw: { ...ATT, pending: true } }).textContent, /Waiting for the admin/);
   // a view-only visitor allowed RAWs: just the download
   assert.deepEqual(buttons(draw({ raw: ATT }, { canAttach: false, canRemove: false })), []);
 });
 
 test("attached and archived are different files: the attached one is the download, the archived one is linked by name", () => {
   const el = draw({ raw: ATT, raw_archive: { ...ARCH, name: "IMG_1.DNG", ext: "dng" } });
-  assert.deepEqual(links(el), [["IMG_1.DNG (23.5 MB)", "/api/photos/75/raw-archive"], ["Download", "/api/files/7/download"]]);
-  assert.match(el.textContent, /also holds a different file/);
+  assert.deepEqual(links(el), [["IMG_1.DNG (23.5 MB)", "/api/photos/75/raw-archive"], [DL, "/api/files/7/download"]]);
+  assert.match(el.textContent, /also holds a different RAW/);
   assert.deepEqual(buttons(el), ["Replace…", "Remove"]);
+});
+
+test("the ⓘ has a 44 px tap area on touch screens", () => {
+  const css = readFileSync(new URL("../public/app.css", import.meta.url), "utf8");
+  const touch = css.slice(css.indexOf("/* ---------- touch targets"));
+  assert.match(touch, /\.raw-info::after \{ content: ""; position: absolute; inset: calc\(\(var\(--control-h\) - 100%\) \/ -2\); \}/);
+});
+
+test("Other sizes has its heading on every screen, so the sizes don't run on from Rotate and Delete", () => {
+  assert.match(editor, /h\("div\.field\.dl-more", h\("span\.lbl", "Other sizes"\),/);
 });
 
 test("the download row has the photo's sizes only (Download / Full / HD), and the read-only view shows the RAW section", () => {
@@ -98,6 +111,6 @@ test("the RAW buttons share one line (they fit with room to spare on a 320 px ph
   assert.match(css, /^\.raw-actions > \.button, \.raw-actions > button \{ flex: 1 1 auto; min-width: 0; padding-left: 0\.25rem; padding-right: 0\.25rem; white-space: nowrap;/m);
   const el = draw({ raw: ATT });
   const row = el.all((e) => e.classList.list.includes("raw-actions"))[0];
-  assert.deepEqual(row.children.filter((c) => c.tag === "a" || c.tag === "button").map((c) => c.textContent.trim()), ["Download", "Replace…", "Remove"]);
+  assert.deepEqual(row.children.filter((c) => c.tag === "a" || c.tag === "button").map((c) => c.textContent.trim()), [DL, "Replace…", "Remove"]);
   assert.ok(!row.children.some((c) => c.attrs?.role === "status"), "the upload status line sits under the buttons, not in their line");
 });
