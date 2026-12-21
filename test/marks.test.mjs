@@ -14,6 +14,14 @@ test("LATEST_CHANGE is the newest What's new entry, or the entry never raises a 
   assert.equal(LATEST_CHANGE, Math.max(...CHANGELOG.map((c) => c.id)));
 });
 
+test("Photos: with new ones it opens just those, and says how many; otherwise the whole library", () => {
+  assert.deepEqual(navMarks({ me: member }).photos, { dot: false, href: "#/", label: "Photos" });
+  assert.deepEqual(navMarks({ me: member, fresh: 3, since: 41 }).photos, { dot: true, href: "#/?newer=41&uploaded=others", label: "Photos, 3 new" });
+  assert.equal(navMarks({ me: member, fresh: 999 }).photos.label, "Photos, 999 new");
+  assert.equal(navMarks({ me: member, fresh: 1000 }).photos.label, "Photos, 999+ new");
+  assert.equal(navMarks({ me: { viewer: true }, fresh: true, since: 4 }).photos.label, "Photos, new photos");
+});
+
 test("Needs info: with an answer waiting it opens your answered questions, otherwise the usual list", () => {
   assert.deepEqual(navMarks({ me: member }).needs, { dot: false, href: "#/?needs=1", label: "Needs info" });
   assert.deepEqual(navMarks({ me: { ...member, answered: 1 } }).needs, { dot: true, href: "#/?asked=answered", label: "Needs info, 1 answer to your questions" });

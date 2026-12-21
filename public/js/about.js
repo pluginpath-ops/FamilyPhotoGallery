@@ -81,5 +81,4 @@ export function renderAboutSitePage(root) {
       h("a", { href: SOURCE_CODE_URL, target: "_blank", rel: "noopener noreferrer" }, "FamilyPhotoGallery on GitHub"), ".")));
   if (isNew) news.querySelector("h3").focus({ preventScroll: true });
   markChangesSeen(); // it is on the screen now
-  window.dispatchEvent(new CustomEvent("news-changed"));
 }

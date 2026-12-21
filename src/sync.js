@@ -13,6 +13,7 @@
 import { HttpError, json, body, randomId } from "./util.js";
 import { requireAdmin, requireMember } from "./auth.js";
 import { forgetCachedJson } from "./util.js";
+import { joinSeenStmts, copySeenStmts, cleanSeenStmt } from "./seen.js";
 
 export const MAX_MEMBERS = 8;
 export const CODE_MINUTES = 5;
@@ -96,6 +97,7 @@ export async function ensureGroup(env, deviceId) {
     env.DB.prepare("INSERT INTO device_syncs (id, name) VALUES (?, ?)").bind(id, cleanName(mine?.name) || null),
     env.DB.prepare("INSERT INTO device_sync_members (device_id, sync_id, via) VALUES (?, ?, 'first')").bind(deviceId, id),
     ...migrateWhoStmts(env.DB, `d:${deviceId}`, `g:${id}`),
+    ...joinSeenStmts(env.DB, `d:${deviceId}`, `g:${id}`),
   ]);
   return id;
 }
@@ -107,14 +109,16 @@ async function removeMember(env, deviceId) {
   await env.DB.batch([
     env.DB.prepare("DELETE FROM device_sync_members WHERE device_id = ?").bind(deviceId),
     ...migrateWhoStmts(env.DB, `g:${m.sync_id}`, `d:${deviceId}`, deviceId),
+    ...copySeenStmts(env.DB, `g:${m.sync_id}`, `d:${deviceId}`),
   ]);
   const left = await memberCount(env, m.sync_id);
   const stmts = [forgetBoard(env)];
   if (left === 0 || (left === 1 && m.forced)) {
     if (left === 1) {
       const rem = await env.DB.prepare("SELECT device_id FROM device_sync_members WHERE sync_id = ?").bind(m.sync_id).first();
-      if (rem) stmts.push(...migrateWhoStmts(env.DB, `g:${m.sync_id}`, `d:${rem.device_id}`));
+      if (rem) stmts.push(...migrateWhoStmts(env.DB, `g:${m.sync_id}`, `d:${rem.device_id}`), ...copySeenStmts(env.DB, `g:${m.sync_id}`, `d:${rem.device_id}`));
     }
+    stmts.push(env.DB.prepare("DELETE FROM seen_marks WHERE who = ?").bind(`g:${m.sync_id}`));
     stmts.push(env.DB.prepare("DELETE FROM device_syncs WHERE id = ?").bind(m.sync_id)); // cascades its members and codes
   }
   await env.DB.batch(stmts);
@@ -141,7 +145,7 @@ export async function joinGroupByEmail(env, deviceId, syncId) {
   const joined = await env.DB.prepare(`INSERT INTO device_sync_members (device_id, sync_id, via)
     SELECT ?1, ?2, 'email' WHERE (SELECT COUNT(*) FROM device_sync_members WHERE sync_id = ?2) < ${MAX_MEMBERS} RETURNING device_id`).bind(deviceId, syncId).first();
   if (!joined) throw new HttpError(409, `That group already holds ${MAX_MEMBERS} devices.`);
-  await env.DB.batch(migrateWhoStmts(env.DB, `d:${deviceId}`, `g:${syncId}`));
+  await env.DB.batch([...migrateWhoStmts(env.DB, `d:${deviceId}`, `g:${syncId}`), ...joinSeenStmts(env.DB, `d:${deviceId}`, `g:${syncId}`)]);
   const name = await groupName(env, syncId); // brings every member (the newcomer too) to the group's one name
   if (name) await renameGroup(env, syncId, name);
 }
@@ -240,7 +244,7 @@ export async function joinWithCode(request, env, device) {
   const joined = await env.DB.prepare(`INSERT INTO device_sync_members (device_id, sync_id, via)
     SELECT ?1, ?2, 'code' WHERE (SELECT COUNT(*) FROM device_sync_members WHERE sync_id = ?2) < ${MAX_MEMBERS} RETURNING device_id`).bind(device.id, used.sync_id).first();
   if (!joined) throw new HttpError(409, `That group already holds ${MAX_MEMBERS} devices.`);
-  await env.DB.batch(migrateWhoStmts(env.DB, `d:${device.id}`, `g:${used.sync_id}`));
+  await env.DB.batch([...migrateWhoStmts(env.DB, `d:${device.id}`, `g:${used.sync_id}`), ...joinSeenStmts(env.DB, `d:${device.id}`, `g:${used.sync_id}`)]);
   // Whichever name was chosen applies to the whole group; what was done before keeps the name it was made under.
   await renameGroup(env, used.sync_id, name);
   device.name = name;
@@ -309,9 +313,9 @@ export async function adminGroup(request, env, admin) {
   if (keepMail) stmts.push(env.DB.prepare("INSERT INTO alert_prefs (sync_id, email_on) VALUES (?, 1) ON CONFLICT(sync_id) DO UPDATE SET email_on = 1").bind(target));
   if (mails.length > 1) stmts.push(env.DB.prepare("UPDATE alert_prefs SET email_on = 0 WHERE sync_id = ?").bind(target));
   for (const g of others) stmts.push(env.DB.prepare("UPDATE device_sync_members SET sync_id = ?, via = 'admin' WHERE sync_id = ?").bind(target, g));
-  for (const g of others) stmts.push(...migrateWhoStmts(env.DB, `g:${g}`, `g:${target}`));
+  for (const g of others) stmts.push(...migrateWhoStmts(env.DB, `g:${g}`, `g:${target}`), ...joinSeenStmts(env.DB, `g:${g}`, `g:${target}`));
   for (const d of found.filter((x) => !x.sync_id)) stmts.push(env.DB.prepare("INSERT INTO device_sync_members (device_id, sync_id, via) VALUES (?, ?, 'admin')").bind(d.id, target));
-  for (const d of found.filter((x) => !x.sync_id)) stmts.push(...migrateWhoStmts(env.DB, `d:${d.id}`, `g:${target}`));
+  for (const d of found.filter((x) => !x.sync_id)) stmts.push(...migrateWhoStmts(env.DB, `d:${d.id}`, `g:${target}`), ...joinSeenStmts(env.DB, `d:${d.id}`, `g:${target}`, { older: !groups.has(target) }));
   for (const g of others) stmts.push(env.DB.prepare("DELETE FROM device_syncs WHERE id = ?").bind(g));
   stmts.push(env.DB.prepare("DELETE FROM device_sync_codes WHERE sync_id = ?").bind(target)); // a code shown before the merge isn't good any more
   stmts.push(env.DB.prepare("UPDATE device_syncs SET forced = 1 WHERE id = ?").bind(target));
@@ -333,5 +337,6 @@ export async function cleanup(env) {
   await env.DB.batch([
     env.DB.prepare("DELETE FROM device_sync_codes WHERE expires_at <= datetime('now')"),
     env.DB.prepare("DELETE FROM device_syncs WHERE id NOT IN (SELECT sync_id FROM device_sync_members)"),
+    cleanSeenStmt(env.DB),
   ]);
 }

@@ -256,6 +256,10 @@ const ROUTES = [
   R("control: rotate a photo", "POST", "/api/photos/1/edit", { rotation: { value: { o: 6, t: `t/${"c".repeat(20)}.jpg`, d: DISPLAY, tw: 1, th: 1 } } }, uploaders, "rotate"),
   R("control: caption a photo", "POST", "/api/photos/1/edit", { caption: { value: "New" } }, members, "member"),
 
+  // --- what this person has seen, for the dots (src/seen.js): anyone signed in, never a view-only visitor ---
+  R("seen: read", "GET", "/api/seen", undefined, members, "member"),
+  R("seen: mark", "POST", "/api/seen", { photo_id: 1 }, members, "member"),
+
   // --- gamification: the board is for anyone signed in; "Looks right" for trusted browsers (an untrusted one's edits wait for review) ---
   R("leaderboard", "GET", "/api/leaderboard?range=week", undefined, members, "member"),
   R("Looks right on someone else's detail", "POST", "/api/photos/1/vouch", { field: "caption" }, trusted, "tree"),

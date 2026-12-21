@@ -33,7 +33,8 @@ import * as sweepJob from "./sweep.js";
 import { manifestResponse, iconResponse, siteColors, siteColorsStyle, siteColorsTag } from "./webapp.js";
 import * as assets from "./assets.js";
 import { VERSION_PREFIX } from "./assets.js";
-import { boot, siteInfo, meInfo } from "./boot.js";
+import { boot, siteInfo, whoAmI } from "./boot.js";
+import * as seen from "./seen.js";
 
 /**
  * [method, pattern, handler(ctx, ...captures), view?] — handlers get { request, env, ctx, url, device }.
@@ -41,13 +42,12 @@ import { boot, siteInfo, meInfo } from "./boot.js";
  */
 const VIEW = true;
 const routes = [
-  ["GET", /^\/api\/me$/, async ({ env, device }) => {
-    if (device.viewer) return json(await meInfo(env, device));
-    const [mode, answered] = await Promise.all([env.DB.prepare("SELECT value FROM settings WHERE key = 'trust_mode'").first(), questions.answeredCount(env, device)]);
-    return json(await meInfo(env, device, mode?.value, answered));
-  }, VIEW],
+  ["GET", /^\/api\/me$/, async ({ env, device }) => json(await whoAmI(env, device)), VIEW],
   ["GET", /^\/api\/boot$/, ({ env, device, url }) => boot(env, device, url), VIEW],
   ["POST", /^\/api\/me$/, ({ request, env, device }) => sync.renameMe(request, env, device)],
+  // What this person has already seen, for the dots (seen.js).
+  ["GET", /^\/api\/seen$/, ({ env, device }) => seen.getSeen(env, device)],
+  ["POST", /^\/api\/seen$/, ({ request, env, device }) => seen.putSeen(request, env, device)],
   ["POST", /^\/api\/elevate$/, ({ request, env, device, ctx }) => elevate(request, env, device, ctx)],
 
   ["GET", /^\/api\/photos$/, ({ request, env, device, url }) => photos.listPhotos(request, env, device, url), VIEW],

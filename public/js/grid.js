@@ -217,7 +217,7 @@ export class Grid {
     this.restack();
     this.empty?.remove();
     this.empty = null;
-    if (!this.rows.length) { this.empty = h("p.empty", this.emptyText); this.el.append(this.empty); }
+    if (!this.rows.length) { this.empty = this.emptyText instanceof Node ? this.emptyText : h("p.empty", this.emptyText); this.el.append(this.empty); }
     if (anchor !== null && this.entryOf.has(anchor)) {
       window.scrollBy(0, this.gridTop() + this.tops[this.entryOf.get(anchor)] - offset);
     }

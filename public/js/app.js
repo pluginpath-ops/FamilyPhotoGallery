@@ -1,7 +1,7 @@
 // App shell: sign-in, routing, the photo grid view, search and filters, live updates.
 import { getScore, setUser, syncFromBoard, onScoreChange, needsSync } from "./provisional.js";
-import { noteNewest, newSince, caughtUp, hasNewChange, seenPointsWeek, markPointsSeen, reshuffle } from "./news.js";
-import { navMarks, streakAtRisk } from "./lib/marks.js";
+import { noteNewest, newSince, lastLooked, caughtUp, refreshSeen, settleSeen, hasNewChange, seenPointsWeek, markPointsSeen, reshuffle } from "./news.js";
+import { navMarks, streakAtRisk, newPhotosHref, freshLabel } from "./lib/marks.js";
 import { weekStart } from "./lib/scoring.js";
 import { api, state, imgUrl, photoCache, forgetPhotoList, nameHint, bootSettled, bootDone, loadPeople, loadFacets, loadCollections, refreshLists, showStored, bootRequest, forgetLists, remember, matchPeople, personName, albumName, groupName } from "./api.js";
 import { whoIs, shellOf } from "./lib/listcache.js";
@@ -216,7 +216,7 @@ function renderShell() {
 async function meMenu() {
   const me = state.me;
   const news = marksNow().circle;
-  if (news.points) { markPointsSeen(weekStart()); updateDots(); } // the points are the first thing in the menu: seen now
+  if (news.points) markPointsSeen(weekStart()); // the points are the first thing in the menu: seen now
   let dlgRef = null;
   let action = null;
   const pick = (v) => () => { action = v; dlgRef?.close(); };
@@ -300,6 +300,27 @@ function listQuery(params) {
   q.sort();
   return q.toString();
 }
+/** The new photos and nothing else (Photos with its dot on, or the "3 new" chip): seeing this list clears the dot. */
+const isNewView = (params) => !!params.get("newer") && params.get("uploaded") !== "me" && LIST_PARAMS.every((k) => k === "newer" || k === "uploaded" || k === "sort" || !params.get(k));
+/** How many photos others added since you last looked. A view-only visitor's are counted from the whole list; until that is here, `true` for "some". */
+function freshCount() {
+  if (!state.me.viewer) return state.me.fresh || 0;
+  const since = newSince();
+  if (!(state.facets.latest_id > since)) return 0;
+  return fullShown ? listRows.filter((r) => r[R.id] > since).length : true;
+}
+/** "Tue, Dec 15", for "3 new since …". The address only has the photo to start from, so the day is kept with it for this tab. */
+function newSinceDay(newer) {
+  const KEY = "new-since";
+  try {
+    if (Number(newer) === newSince()) sessionStorage.setItem(KEY, JSON.stringify({ newer, at: lastLooked() }));
+    const kept = JSON.parse(sessionStorage.getItem(KEY));
+    if (kept?.newer !== newer || !kept.at) return "you last looked";
+    const at = new Date(kept.at);
+    return at.toDateString() === new Date().toDateString() ? "earlier today" : at.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+  } catch { return "you last looked"; }
+}
+let newHeading = null, focusNew = false; // the new view's "3 new since …"; whether to move the focus there once it's loaded
 const isUnfiltered = (params) => LIST_PARAMS.every((k) => k === "sort" || !params.get(k));
 // The order: shuffled unless chosen; lists about uploads (new since your visit, a batch, around a photo) in upload order.
 const SORTS = [["random", "Shuffle"], ["date", "Date: Oldest to Newest"], ["date_desc", "Date: Newest to Oldest"], ["upload", "Upload: Oldest to Newest"],
@@ -337,7 +358,12 @@ function renderPhotosView(params) {
       ? " These photos are missing a date, place, or people. Even a rough guess like “early 60s” helps — tap a photo to fill it in."
       : " Family members have asked about these photos. Tap one to answer — even a guess helps."),
     h("button", { type: "button", onclick: () => later.people().then((m) => m.leaderboardDialog()) }, icon("star"), "Leaderboard")) : null;
+  newHeading = null;
   const contextBar = (() => {
+    if (isNewView(params)) {
+      newHeading = h("h1.context-now", { tabindex: "-1", "data-since": newSinceDay(params.get("newer")) }, "New photos");
+      return h("div.context-bar", h("a.back", { href: "#/" }, icon("left"), "All photos"), h("span.muted", "·"), newHeading);
+    }
     const album = params.get("album");
     if (album) return h("div.context-bar", h("a.back", { href: "#/albums" }, icon("left"), "Albums"), h("span.muted", "·"), h("strong", albumName(album)));
     const persons = params.getAll("person");
@@ -356,7 +382,9 @@ function renderPhotosView(params) {
     ? [h("span", "No photos match your search or filters. "), h("button.link", { type: "button", onclick: () => { location.hash = "#/"; } }, "Clear filters")]
     : undefined;
   grid = new Grid(container, { onOpen: (id) => setParams({ photo: id }, { histState: { lb: true } }), onSelect: renderSelBar, askedFirst: isAskedView(params),
-    empty: params.get("asked") === "open" ? "No questions right now. Use “Ask for help” in any photo's details to ask one."
+    empty: isNewView(params) ? h("div.new-empty", h("h2", "You're all caught up"), h("p", "There's nothing new since you last looked."),
+        h("a.button.primary", { href: "#/" }, "See all photos"), state.me.viewer ? null : h("a", { href: "#/?added=edit" }, "New since your last edits"))
+      : params.get("asked") === "open" ? "No questions right now. Use “Ask for help” in any photo's details to ask one."
       : params.get("asked") === "answered" ? "Nothing new: you've seen every answer to your questions."
       : filteredEmpty });
   renderSelBar(grid.selected);
@@ -387,7 +415,9 @@ function renderChips(params) {
   const chip = (label, key, value, ico) => chips.push(h("span.fchip", ico ? icon(ico) : null, label, h("button", { type: "button", "aria-label": "Remove filter",
     onclick: () => setParams({ [key]: value === undefined ? null : params.getAll(key).filter((x) => x !== value) }) }, icon("close"))));
   if (params.get("q")) chip(`“${params.get("q")}”`, "q");
-  if (params.get("newer")) chip("New since you last looked", "newer", undefined, "sparkle");
+  if (params.get("newer")) chips.push(h("span.fchip", icon("sparkle"), "New since you last looked", h("button", { type: "button", "aria-label": "Remove filter",
+    onclick: () => setParams({ newer: null, uploaded: params.get("uploaded") === "others" ? null : params.get("uploaded") }) }, icon("close"))));
+  if (isNewView(params) && !state.me.viewer) chips.push(h("a.fchip.suggest-chip", { href: "#/?added=edit" }, "Since your last edits"));
   if (params.get("near")) chip(`Uploaded around the same time as #${params.get("near")}`, "near", undefined, "clock");
   if (params.get("dnear")) chip(`Taken around the same time as #${params.get("dnear")}`, "dnear", undefined, "calendar");
   if (params.get("when")) chip(parseWhen(params.get("when"))?.label || params.get("when"), "when", undefined, "calendar");
@@ -444,6 +474,7 @@ function renderChips(params) {
   if (params.get("starred") === "me") chip("My stars", "starred", undefined, "star");
   if (params.get("starred") === "any") chip("Starred by anyone", "starred", undefined, "star");
   if (params.get("uploaded") === "me") chip("Uploaded by me", "uploaded", undefined, "upload");
+  if (params.get("uploaded") === "others" && !params.get("newer")) chip("Uploaded by others", "uploaded", undefined, "upload");
   if (params.get("down") === "any") chip("Not needed", "down", undefined, "down");
   if (params.get("down") === "me") chip("My not needed", "down", undefined, "down");
   if (params.get("down") === "hide") chip("Hiding not needed", "down");
@@ -459,12 +490,8 @@ function renderChips(params) {
   if (params.get("needs")) chip("Needs info", "needs");
   if (params.get("batch")) chip("Upload batch", "batch");
   if (params.get("trash")) chip("Trash", "trash");
-  // Uploads you haven't looked at yet (counted from the list when it's the whole archive).
-  const since = newSince();
-  if (!chips.length && state.facets.latest_id > since) {
-    const n = isUnfiltered(params) && listRows.length ? listRows.filter((r) => r[R.id] > since).length : 0;
-    chips.push(h("a.fchip.suggest-chip.new-chip", { href: `#/?newer=${since}` }, icon("sparkle"), `${n ? `${n} new` : "New photos"} since you last looked`));
-  }
+  const fresh = freshCount(); // others' photos you haven't looked at yet
+  if (!chips.length && fresh) chips.push(h("a.fchip.suggest-chip.new-chip", { href: newPhotosHref(newSince()) }, icon("sparkle"), `${fresh === true ? "New photos" : `${freshLabel(fresh)} new`} since you last looked`));
   if (!chips.filter((c) => !c.classList.contains("new-chip")).length && state.facets.total && !state.me.viewer) {
     const needsN = state.facets.needs || 0;
     if (state.facets.questions) chips.push(h("a.fchip.suggest-chip", { href: "#/?asked=open" }, icon("help"), `${state.facets.questions} question${state.facets.questions === 1 ? "" : "s"}`));
@@ -567,7 +594,7 @@ async function filtersDialog() {
   });
   const starSel = sel([["", "Starred or not"], ["me", "My stars"], ["any", "Starred by anyone"]], params.get("starred"));
   const downSel = sel([["", "Show them"], ["hide", "Hide them"], ["any", "Only not needed (anyone's)"], ["me", "Only my not needed"]], params.get("down"));
-  const upSel = sel([["", "Anyone"], ["me", "Me (on any of my devices)"]], params.get("uploaded"));
+  const upSel = sel([["", "Anyone"], ["me", "Me (on any of my devices)"], ["others", "Everyone else"]], params.get("uploaded"));
   const editNote = h("small.muted", { hidden: addedSel.value !== "edit" }, "Counts from your last edit made more than a day ago, on any device signed in with your name.");
   addedSel.addEventListener("change", () => { editNote.hidden = addedSel.value !== "edit"; });
   const whenHint = h("small.muted.when-hint");
@@ -605,7 +632,7 @@ async function filtersDialog() {
     }
     return true;
   } });
-  if (r === "clear") return setParams({ person: null, pmode: null, descendants_of: null, ancestors_of: null, siblings_of: null, tree_of: null, partners: null, group: null, album: null, story: null, has: null, starred: null, down: null, uploaded: null, requests: null, asked: null, with: null, place: null, when: null, dnear: null, added: null, tag: null, decade: null, needs: null, q: null });
+  if (r === "clear") return setParams({ newer: null, person: null, pmode: null, descendants_of: null, ancestors_of: null, siblings_of: null, tree_of: null, partners: null, group: null, album: null, story: null, has: null, starred: null, down: null, uploaded: null, requests: null, asked: null, with: null, place: null, when: null, dnear: null, added: null, tag: null, decade: null, needs: null, q: null });
   if (r !== true) return;
   setParams({ person: people.map((p) => p.id), pmode: people.length + BRANCHES.reduce((n, k) => n + params.getAll(PARAM[k]).length, 0) > 1 ? modeSel.value || null : null, group: groupSel.value || null, album: albumSel.value || null,
     starred: starSel.value || null, down: downSel.value || null, uploaded: upSel.value || null, with: withSel.value || null, place: placeSel.value || null,
@@ -728,12 +755,19 @@ async function loadList(params) {
     }
     fullShown = whole;
     listRows = data.photos;
-    if (JSON.stringify(data.since) !== JSON.stringify(listSince) || (isUnfiltered(params) && state.facets.latest_id > newSince())) { listSince = data.since; renderChips(params); }
+    if (JSON.stringify(data.since) !== JSON.stringify(listSince) || (whole && freshCount())) { listSince = data.since; renderChips(params); }
     state.rev = data.rev; // what this list is current as of (a poll that ran meanwhile waited, so nothing newer is lost)
     grid.setData(listRows, sortOf(params));
     loadBatches(params);
     countEl.textContent = `${listRows.length.toLocaleString()} photo${listRows.length === 1 ? "" : "s"}`;
     renderJump(params);
+    if (newHeading) {
+      newHeading.textContent = `${freshLabel(listRows.length)} new since ${newHeading.dataset.since}`;
+      if (focusNew) newHeading.focus({ preventScroll: true });
+      // They're on the screen: seen, as far as this answer goes (an address that starts after the mark would skip some, so it doesn't count).
+      if (isNewView(params) && Number(params.get("newer")) <= newSince()) caughtUp(data.newest);
+    }
+    focusNew = false;
     const centre = params.get("near") || params.get("dnear");
     if (centre) grid.scrollToPhoto(Number(params.get("photo") || centre), Number(centre));
     if (lightbox?.isOpen) lightbox.updateNav(); // the list it steps through has just arrived
@@ -949,9 +983,11 @@ async function poll({ knownRev = null, fromBoot = false } = {}) {
     }
   } catch {}
 }
+let latestAsked = null; // the newest photo when it was last asked what is new to this person
 /** The chips' counts, people or albums came back different: redraw what shows them. */
 function listsChanged(did = true) {
   if (!did || !state.me) return;
+  if (state.facets.latest_id !== latestAsked) { latestAsked = state.facets.latest_id; refreshSeen(); } // photos arrived (or went)
   noteNewest(state.facets.latest_id);
   updateDots();
   if (route().path === "/" && chipsBar) renderChips(route().params);
@@ -1011,7 +1047,6 @@ function onRoute() {
     location.replace(`#/${params.toString() ? `?${params}` : ""}`);
     return;
   }
-  if (path === "/" && params.get("newer")) caughtUp(state.facets.latest_id); // looking at the new ones
   updateDots();
   document.querySelectorAll("[data-nav]").forEach((a) => a.classList.toggle("active",
     (a.dataset.nav === "photos" && path === "/" && !isAskedView(params)) || (a.dataset.nav === "needs" && path === "/" && isAskedView(params)) ||
@@ -1020,10 +1055,11 @@ function onRoute() {
     (a.dataset.nav !== "photos" && a.dataset.nav !== "needs" && path.startsWith(`/${a.dataset.nav}`))));
   const lq = listQuery(params);
   // Coming back to the gallery from another page: ask once whether the counts, people or albums changed (a 304 if not).
-  if (path === "/" && lastPath && lastPath !== "/") refreshLists().then(listsChanged).catch(() => {});
+  if (path === "/" && lastPath && lastPath !== "/") { refreshLists().then(listsChanged).catch(() => {}); refreshSeen(); }
   if (path === "/") {
     pageToken++;
     if (lastPath !== "/" || lq + sortOf(params) !== lastListParams || !grid) {
+      focusNew = isNewView(params) && lastPath !== null; // came by a tap, not by opening the page here
       renderPhotosView(params);
       listKey = null;
       loadList(params);
@@ -1153,6 +1189,8 @@ async function boot() {
     return clear(app, h("div.login", h("div.login-card", h("h1", "Can't connect"), h("p.error", e.message))));
   }
   document.title = state.site.title;
+  latestAsked = state.facets.latest_id;
+  settleSeen(state.facets.latest_id);
   if (!shown) startApp();
   else if (whoIs(shown) !== whoIs(state.me) || shellOf(shown) !== shellOf(state.me)) window.dispatchEvent(new CustomEvent("me-changed")); // not who the saved copy was for: draw it again
   else listsChanged();
@@ -1174,11 +1212,11 @@ async function boot() {
   setTimeout(checkStreak, 2500);
 }
 
-// Your own uploads aren't news to you.
-onUploaded(() => { clearTimeout(pollTimer); pollTimer = setTimeout(async () => { await poll(); await loadFacets().catch(() => {}); caughtUp(state.facets.latest_id); updateDots(); }, 1500); });
+// Your own uploads aren't news to you (the server leaves them out of the count); other people's stay new.
+onUploaded(() => { clearTimeout(pollTimer); pollTimer = setTimeout(async () => { await poll(); await loadFacets().catch(() => {}); listsChanged(); }, 1500); });
 
 /** What the navigation shows now (lib/marks.js decides; this only gathers what it needs). */
-const marksNow = () => navMarks({ me: state.me, fresh: state.facets.latest_id > newSince(), change: hasNewChange(),
+const marksNow = () => navMarks({ me: state.me, fresh: freshCount(), since: newSince(), change: hasNewChange(),
   points: !state.me.viewer && streakAtRisk(getScore(), weekStart(), seenPointsWeek()) });
 /** Draw the dots and the admin's number, and point each button at what its dot is about. */
 function updateDots() {
@@ -1199,7 +1237,9 @@ function updateDots() {
     if (badge) el.append(badge);
   });
 }
-window.addEventListener("news-changed", updateDots);
+window.addEventListener("news-changed", () => { updateDots(); if (state.me && route().path === "/" && chipsBar) renderChips(route().params); });
+// Tapping Photos again after the new photos failed to load: the address is the same, so nothing would happen by itself.
+document.addEventListener("click", (e) => { const a = e.target.closest?.('[data-nav="photos"]'); if (a && a.getAttribute("href") === location.hash && isNewView(route().params)) { listKey = null; loadList(route().params); } });
 onScoreChange(updateDots);
 /**
  * The points dot needs this week's points and streak, which only the board has. A browser that hasn't asked this week (the kept

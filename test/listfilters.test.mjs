@@ -77,6 +77,21 @@ test("a rule's people (a branch of the family) still pick the right photos", asy
   assert.equal((await (await countPhotos(env, admin, url)).json()).n, want.length);
 });
 
+test("uploaded=others is everything that isn't yours, photos with no known uploader included", async () => {
+  const { env, raw } = site(12);
+  for (const id of ["d2", "d3"]) raw.prepare("INSERT INTO devices (id, name, can_upload, status) VALUES (?, 'B', 1, 'trusted')").run(id);
+  raw.prepare("UPDATE photos SET uploaded_by = 'd2' WHERE id IN (3, 4)").run();
+  raw.prepare("UPDATE photos SET uploaded_by = 'd3' WHERE id = 5").run();
+  raw.prepare("UPDATE photos SET uploaded_by = NULL WHERE id = 6").run();
+  const ids = async (q, device) => { const r = await (await listPhotos(new Request(`https://x/api/photos?${q}`), env, device, new URL(`https://x/api/photos?${q}`))).json(); return { ids: r.photos.map((p) => p[0]).sort((a, b) => a - b), newest: r.newest }; };
+  assert.deepEqual((await ids("uploaded=others", { id: "d1" })).ids, [3, 4, 5, 6]);
+  assert.deepEqual(await ids("newer=4&uploaded=others", { id: "d1" }), { ids: [5, 6], newest: 12 }, "and says how far it goes");
+  raw.prepare("INSERT INTO device_syncs (id) VALUES ('g')").run();
+  for (const id of ["d1", "d2"]) raw.prepare("INSERT INTO device_sync_members (device_id, sync_id, via) VALUES (?, 'g', 'code')").run(id);
+  assert.deepEqual((await ids("uploaded=others", { id: "d1", sync_id: "g" })).ids, [5, 6], "a joined browser's uploads are yours");
+  assert.equal((await ids("newer=4&uploaded=others", { viewer: true })).ids.length, 8, "a view-only visitor has uploaded nothing");
+});
+
 test("the filter queries use an index and never scan the photos table", () => {
   const { raw } = site();
   const where = {

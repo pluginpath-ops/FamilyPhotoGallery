@@ -1,4 +1,5 @@
 import { HttpError, json, rawJson, body, parseJson, placeholders, randomId, cleanMidSpec, cachedResponse, cachedRow, computeCached, forgetCachedJson } from "./util.js";
+import { MINE, BY_OTHERS } from "./seen.js";
 import { requireUploader, requireAdmin, requireTrustedUploader, requireTrusted, isTrusted, requireDevice, canView, uploadExif, midSpec } from "./auth.js";
 import { buildFtsQuery, applyPhotoEdits, ftsStatements, bumpRev, currentValue } from "./edits.js";
 import { buildHeader, pointRegion } from "./metadata.js";
@@ -121,7 +122,7 @@ async function filters(env, device, sp) {
     }
     where.push("p.id IN (SELECT pp.photo_id FROM person_group_members gm JOIN photo_people pp ON pp.person_id = gm.person_id WHERE gm.group_id = ?)"); binds.push(Number(g));
   }
-  // newer=<id>: photos added after that one (the "new since your last visit" shortcut).
+  // newer=<id>: photos added after that one (the "new since you last looked" view, with uploaded=others).
   if (sp.get("newer")) { where.push("p.id > ?"); binds.push(Number(sp.get("newer")) || 0); }
   // near=<id>: uploaded around the same time as that photo (ids are in upload order).
   if (sp.get("near")) { const n = Number(sp.get("near")) || 0; where.push("p.id BETWEEN ? AND ?"); binds.push(n - NEAR_RANGE, n + NEAR_RANGE); }
@@ -145,9 +146,11 @@ async function filters(env, device, sp) {
   if (sp.get("down") === "me" && !device.viewer) { where.push("p.id IN (SELECT photo_id FROM downs WHERE who = ?)"); binds.push(whoKey(device)); }
   // uploaded=me: photos uploaded from this browser or any browser in the same sync group (one person, as on the leaderboard).
   if (sp.get("uploaded") === "me" && !device.viewer) {
-    where.push(`p.uploaded_by IN (SELECT ? UNION SELECT device_id FROM device_sync_members WHERE sync_id = (SELECT sync_id FROM device_sync_members WHERE device_id = ?))`);
+    where.push(`p.uploaded_by IN ${MINE}`);
     binds.push(device.id, device.id);
   }
+  // uploaded=others: everyone else's (a view-only visitor has uploaded nothing, so for them it is every photo).
+  if (sp.get("uploaded") === "others" && !device.viewer) { where.push(BY_OTHERS); binds.push(device.id, device.id); }
   // when=<text>: dated within a span ("August 1993", "the 1970s"), and/or in given months of any year ("June", "summer",
   // "Christmas"): the photo's whole date range has to fall in those months, and span no more than a season.
   const when = parseWhen(sp.get("when"));
@@ -234,11 +237,14 @@ export async function listPhotos(request, env, device, url) {
   const sp = url.searchParams;
   const rev = await getRev(env);
   const { where, binds, since } = await filters(env, device, sp);
-  const etag = `W/"r3-${rev}-${device.is_admin}-${url.search}${since ? `-${since.at}` : ""}"`;
+  // "Mine" and "others'" depend on which browsers are joined, and joining doesn't change rev.
+  const etag = `W/"r3-${rev}-${device.is_admin}-${url.search}${since ? `-${since.at}` : ""}${sp.get("uploaded") ? `-${device.sync_id || ""}` : ""}"`;
   if (request.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers: { etag } });
   const order = ORDER[sp.get("sort")] || ORDER.date;
+  // newer=: also say how far this answer goes, read before the list, so a photo that arrives in between isn't marked as seen.
+  const newest = sp.get("newer") ? (await env.DB.prepare("SELECT MAX(id) AS id FROM photos").first())?.id || 0 : null;
   const row = await env.DB.prepare(`SELECT json_group_array(json(r)) AS j FROM (SELECT ${ROW} AS r FROM photos p WHERE ${where} ${order})`).bind(...binds).first();
-  return rawJson(`{"rev":${rev},"since":${JSON.stringify(since)},"photos":${row.j}}`, { etag, "cache-control": "private, no-cache" });
+  return rawJson(`{"rev":${rev},"since":${JSON.stringify(since)},${newest === null ? "" : `"newest":${newest},`}"photos":${row.j}}`, { etag, "cache-control": "private, no-cache" });
 }
 
 /** GET /api/photos/count?<the same filters as the list> — { n, people }: how many photos match, and how many people a group rule stands for. */

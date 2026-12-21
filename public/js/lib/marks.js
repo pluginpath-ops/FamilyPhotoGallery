@@ -8,16 +8,22 @@ const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 /** Is there a weekly streak to lose, not yet safe this week, that hasn't been looked at this week? `score` is provisional.js getScore(). */
 export const streakAtRisk = (score, week, seenWeek) => !!score && !score.muted && score.streakLen >= 1 && score.week < score.threshold && !(seenWeek && seenWeek >= week);
 
+/** The address of the new photos: everything others added after photo `since`. It keeps its starting point, so reload and Back show the same ones. */
+export const newPhotosHref = (since) => `#/?newer=${since}&uploaded=others`;
+/** "3", or "999+" (the server stops counting at 1,000). */
+export const freshLabel = (n) => (n > 999 ? "999+" : String(n));
+
 /**
- * me: who this browser is (state.me). fresh: are there photos it hasn't looked at? change: an unseen What's new entry?
+ * me: who this browser is (state.me). fresh: how many photos it hasn't looked at (true: some, not counted). since: newer than
+ * which photo. change: an unseen What's new entry?
  * points: streakAtRisk(). Returns { photos, needs, about, circle }, each with { dot, href, label } (the label is the spoken one).
  */
-export function navMarks({ me, fresh = false, change = false, points = false }) {
+export function navMarks({ me, fresh = 0, since = 0, change = false, points = false }) {
   const answered = me?.viewer ? 0 : me?.answered || 0;
   const waiting = me?.is_admin ? me.admin_waiting?.total || 0 : 0;
   const news = !!(change || points);
   return {
-    photos: { dot: !!fresh, href: "#/", label: fresh ? "Photos, new photos" : "Photos" },
+    photos: { dot: !!fresh, href: fresh ? newPhotosHref(since) : "#/", label: !fresh ? "Photos" : fresh === true ? "Photos, new photos" : `Photos, ${freshLabel(fresh)} new` },
     needs: { dot: answered > 0, href: answered ? "#/?asked=answered" : "#/?needs=1", label: answered ? `Needs info, ${count(answered, "answer")} to your questions` : "Needs info" },
     about: { dot: !!change, href: change ? "#/about" : null, label: change ? "About this site, something new" : "About this site" },
     // One mark at a time: work (the admin's number) wins over news (the dot). The menu shows both.
