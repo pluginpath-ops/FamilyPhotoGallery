@@ -1,4 +1,4 @@
-// "This is me" on More → You: which person in the family this browser's owner is. It decides what "about me" alerts mean and lets that
+// "This is me" on Profile & Theme: which person in the family this browser's owner is. It decides what "about me" alerts mean and lets that
 // person agree to their biography being shown on view-only links. With a confirmed email you choose for yourself (src/alertprefs.js putMe);
 // without one you ask an admin, who answers under Admin → Access requests (src/alertme.js). Works whether or not email alerts are on.
 import { api, state, loadPeople } from "./api.js";

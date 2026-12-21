@@ -10,9 +10,18 @@ export function withTotal(w) {
 }
 /** The part of a waiting tab to open (adminHref maps tools + trash to #/admin/trash). */
 const WAITING_SECTION = { tools: "trash" };
-/** Where the More button goes: straight to the admin page with the most urgent item, else More. */
+/** One row per kind of thing waiting, for the top of the admin's menu: [icon, words, address], most urgent first. */
+export function waitingRows(w) {
+  const rows = [
+    ["access", "mail", (n) => (n === 1 ? "1 person asking to be let in" : `${n} people asking to be let in`), "access"],
+    ["untrusted", "shield", (n) => `${n} browser${n === 1 ? "" : "s"} to trust`, "devices"],
+    ["links", "face", (n) => (n === 1 ? "1 person asking who they are" : `${n} people asking who they are`), "access"],
+    ["review", "edit", (n) => (n === 1 ? "1 browser with edits to check" : `${n} browsers with edits to check`), "devices"],
+    ["flagged", "trash", (n) => `${n} photo${n === 1 ? "" : "s"} flagged for deletion`, "trash"],
+  ];
+  return rows.filter(([k]) => w?.[k]).map(([k, ic, words, page]) => [ic, words(w[k]), adminHref(page)]);
+}
+/** Where Admin tools goes: straight to the admin page with the most urgent item, else the list. */
 export const waitingHref = (w) => (w?.total && w.tab ? adminHref(w.tab, WAITING_SECTION[w.tab]) : "#/more");
-/** The number on the More button: the count while it fits, then 99+. Empty when nothing waits. */
+/** The number on the circle: the count while it fits, then 99+. Empty when nothing waits. */
 export const waitingLabel = (w) => (w?.total ? (w.total > 99 ? "99+" : String(w.total)) : "");
-/** The hover/screen-reader text for it. */
-export const waitingTitle = (w) => (w?.total ? `${w.total} thing${w.total === 1 ? "" : "s"} waiting for you` : "");

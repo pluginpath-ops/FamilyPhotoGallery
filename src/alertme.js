@@ -77,7 +77,7 @@ export async function decideLink(request, env, device, id) {
 }
 
 /**
- * GET /api/me/person — who this browser's group says it is, for More → You: { me: { id, name } | null, request: { person_id, name } | null,
+ * GET /api/me/person — who this browser's group says it is, for Profile & Theme: { me: { id, name } | null, request: { person_id, name } | null,
  * can_choose } (can_choose: a confirmed email, so the person picks for themselves; otherwise they ask an admin). Works whether or not email alerts are on.
  */
 export async function myPerson(env, device) {
@@ -86,6 +86,10 @@ export async function myPerson(env, device) {
   const row = await env.DB.prepare("SELECT p.id, p.name FROM alert_prefs a JOIN people p ON p.id = a.me_person_id AND p.hidden = 0 WHERE a.sync_id = ?").bind(syncId).first();
   return json({ me: row ? { id: row.id, name: row.name } : null, request: await pendingLink(env, syncId), can_choose: isTrusted(device) && (await hasEmail(env, syncId)) });
 }
+
+/** Who this browser's group says it is, and how many browsers are in it, for `me` in the boot answer: { person_id | null, devices }. One row, always. */
+export const linkedStatement = (db, device) => db.prepare(`SELECT p.id AS person_id, (SELECT COUNT(*) FROM device_sync_members WHERE sync_id = g.id) AS devices
+  FROM (SELECT ? AS id) g LEFT JOIN alert_prefs a ON a.sync_id = g.id LEFT JOIN people p ON p.id = a.me_person_id AND p.hidden = 0`).bind(device.sync_id || null);
 
 /**
  * Admin helper: proactively link a browser (its sync group) to a person in the family list, or clear the link when

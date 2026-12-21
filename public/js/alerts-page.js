@@ -66,7 +66,7 @@ function whatCard(a, run) {
   const sw = (key, title, line, g) => {
     const input = h("input", { type: "checkbox", checked: !!p[key], onchange: () => { p[key] = input.checked; prefQueue.set(key, input.checked, !input.checked); show(); } });
     inputs.push({ key, g, input });
-    return h("label.switch-row", input, h("span", h("strong", title), h("small.muted", line), g === "me" && !p.me ? h("small.muted", "Choose who you are first: ", h("a", { href: "#/more/you" }, "More → Profile & Theme"), ".") : null));
+    return h("label.switch-row", input, h("span", h("strong", title), h("small.muted", line), g === "me" && !p.me ? h("small.muted", "Choose who you are first: ", h("a", { href: "#/more/you" }, "Profile & Theme"), ".") : null));
   };
   const master = sw("email_on", "Email", "The master switch. Off means nothing is emailed, and your choices below are kept.");
   const rows = SWITCHES.filter(([, , , g]) => g !== "admin" || p.is_admin).map(([key, title, line, g]) => sw(key, title, line, g));
@@ -102,7 +102,7 @@ function whatCard(a, run) {
 const sortedPeople = () => [...state.people].sort((x, y) => x.name.localeCompare(y.name));
 const personOptions = () => sortedPeople().map(personOption);
 
-/** Who to follow. (Who you are, "This is me", is on More → You.) */
+/** Who to follow. (Who you are, "This is me", is on Profile & Theme.) */
 function aboutCard(a, run) {
   const p = a.prefs || {};
   if (!a.available) return null;

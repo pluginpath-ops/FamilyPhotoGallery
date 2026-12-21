@@ -185,12 +185,12 @@ function actions(buttons) {
   }));
 }
 
-export function dialog(title, content, buttons = [{ label: "OK", value: true, primary: true }], { onOpen, beforeClose, backdropClose = false } = {}) {
+export function dialog(title, content, buttons = [{ label: "OK", value: true, primary: true }], { onOpen, beforeClose, backdropClose = false, label = null } = {}) {
   return new Promise((resolve) => {
-    const dlg = h("dialog.dlg");
+    const dlg = h("dialog.dlg", { "aria-label": title ? null : label }); // no title on the screen: `label` is read out instead
     const body = h("div.dlg-body", content);
     const form = h("form", { method: "dialog" },
-      h("h2", title),
+      title ? h("h2", title) : null,
       h("div.dlg-scroll", body, moreBubble(body)),
       actions(buttons),
     );

@@ -125,7 +125,7 @@ test("link-me requests are counted, open Access requests, and ignore hidden peop
   assert.deepEqual(summarize({ links: 2 }), { access: 0, untrusted: 0, links: 2, review: 0, flagged: 0, total: 2, tab: "access" });
 });
 
-test("More → You: who this browser says it is, whether it can choose itself or must ask an admin", async () => {
+test("Profile & Theme: who this browser says it is, whether it can choose itself or must ask an admin", async () => {
   const { myPerson } = await import("../src/alertme.js");
   const env = setup();
   const d = env.DB.raw;

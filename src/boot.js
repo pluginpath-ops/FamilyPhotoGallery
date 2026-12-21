@@ -9,6 +9,7 @@ import { uploadExif, viewMode, midSpec, requestAccess } from "./auth.js";
 import { adminWaiting } from "./nudge.js";
 import { answeredStatement } from "./questions.js";
 import { seenStatement, seenFields } from "./seen.js";
+import { linkedStatement } from "./alertme.js";
 import { computePeople, peopleForViewers, viewerPeopleTag, PEOPLE_MS } from "./people.js";
 import { computeFacets, FACETS_MS, LIST_FORMAT } from "./photos.js";
 import { computeCollections, COLLECTIONS_MS, collectionsLimited, limitedCollectionsTag } from "./collections.js";
@@ -32,8 +33,8 @@ async function waitingFields(env) {
 }
 
 /** What only the database knows about a signed-in browser, as statements to send with others in one batch; personalFields() reads their results. */
-const personalStatements = (db, device) => [db.prepare("SELECT value FROM settings WHERE key = 'trust_mode'"), answeredStatement(db, device), seenStatement(db, device)];
-const personalFields = ([mode, answered, seen]) => ({ trust_mode: mode.results[0]?.value, answered: answered.results[0]?.n || 0, ...seenFields(seen.results[0]) });
+const personalStatements = (db, device) => [db.prepare("SELECT value FROM settings WHERE key = 'trust_mode'"), answeredStatement(db, device), seenStatement(db, device), linkedStatement(db, device)];
+const personalFields = ([mode, answered, seen, linked]) => ({ trust_mode: mode.results[0]?.value, answered: answered.results[0]?.n || 0, ...seenFields(seen.results[0]), ...linked.results[0] });
 
 /** GET /api/me: who this browser is, with everything personal looked up. */
 export const whoAmI = async (env, device) => meInfo(env, device, device.viewer ? null : personalFields(await env.DB.batch(personalStatements(env.DB, device))));

@@ -1,4 +1,4 @@
-// More: the one list of pages, and which of them a browser has (public/js/lib/more-tabs.js).
+// The page behind the circle (Profile, or Admin): the one list of pages, and which of them a browser has (public/js/lib/more-tabs.js).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { moreGroups, morePages, moreRoute, pageLabel, LEADS, MORE_TABS } from "../public/js/lib/more-tabs.js";
@@ -9,9 +9,9 @@ const admin = { is_admin: 1, can_upload: 1 }, uploader = { can_upload: 1 }, memb
 const names = (me) => moreGroups(me).map(([g]) => g);
 const labels = (me) => moreGroups(me).flatMap(([, items]) => items.map(([, l]) => l));
 
-test("everyone has You, Alerts, My devices and Share links, first", () => {
+test("everyone has Profile & Theme, Alerts, My devices and Share links, first", () => {
   for (const me of [admin, uploader, member]) {
-    assert.equal(moreGroups(me)[0][0], "You");
+    assert.equal(moreGroups(me)[0][0], "Your settings");
     assert.deepEqual(moreGroups(me)[0][1].map(([, l]) => l), ["Profile & Theme", "Alerts", "My devices", "Share links", "About"]);
   }
 });
@@ -24,9 +24,9 @@ test("Manage is there for uploaders and admins, not for members or view-only vis
 test("a contributor sees none of the admin's pages; an admin sees all of them", () => {
   for (const me of [uploader, member]) for (const p of ADMIN_PAGES) assert.ok(!morePages(me).includes(p), `${p} for a non-admin`);
   for (const p of ADMIN_PAGES) assert.ok(morePages(admin).includes(p), `${p} for the admin`);
-  assert.deepEqual(names(admin), ["You", "People", "Library", "Family tree", "Site"]);
-  assert.deepEqual(names(uploader), ["You", "Library", "Admin"]); // Library holds only Manage
-  assert.deepEqual(names(member), ["You", "Admin"]);
+  assert.deepEqual(names(admin), ["Your settings", "People", "Library", "Family tree", "Site"]);
+  assert.deepEqual(names(uploader), ["Your settings", "Library", "Admin"]); // Library holds only Manage
+  assert.deepEqual(names(member), ["Your settings", "Admin"]);
 });
 test("Manage leads the Library group; the moved tools are not separate pages any more", () => {
   const photos = moreGroups(admin).find(([g]) => g === "Library")[1].map(([k]) => k);

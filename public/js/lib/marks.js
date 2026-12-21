@@ -8,6 +8,14 @@ const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 /** Is there a weekly streak to lose, not yet safe this week, that hasn't been looked at this week? `score` is provisional.js getScore(). */
 export const streakAtRisk = (score, week, seenWeek) => !!score && !score.muted && score.streakLen >= 1 && score.week < score.threshold && !(seenWeek && seenWeek >= week);
 
+/** What the last button (and the page behind it) is called: it goes by the browser, so an admin's phone can still say Profile. */
+export const circleName = (me) => (me?.is_admin ? "Admin" : "Profile");
+/** What is in the circle: the first letter of your name, or the person icon before you have one. */
+export function circlePicture(me) {
+  const first = [...String(me?.name || "").trim()][0];
+  return first ? { kind: "initial", text: first.toUpperCase() } : { kind: "icon" };
+}
+
 /** The address of the new photos: everything others added after photo `since`. It keeps its starting point, so reload and Back show the same ones. */
 export const newPhotosHref = (since) => `#/?newer=${since}&uploaded=others`;
 /** "3", or "999+" (the server stops counting at 1,000). */
@@ -29,7 +37,7 @@ export function navMarks({ me, fresh = 0, since = 0, change = false, points = fa
     // One mark at a time: work (the admin's number) wins over news (the dot). The menu shows both.
     circle: {
       count: waiting ? waitingLabel(me.admin_waiting) : "", dot: !waiting && news, change: !!change, points: !!points,
-      label: ["More", waiting ? `${waiting} waiting for you` : news ? "something new" : null].filter(Boolean).join(", "),
+      label: [circleName(me), me?.name || null, waiting ? `${waiting} waiting for you` : news ? "something new" : null].filter(Boolean).join(", "),
     },
   };
 }

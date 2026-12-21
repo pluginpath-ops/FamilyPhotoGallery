@@ -1,4 +1,4 @@
-// More: the one place for everything about you and the site. A grouped list you tap into on a phone, a sidebar on a wide
+// The page behind the circle (Profile, or Admin on an admin's browser; #/more): the one place for everything about you and the site. A grouped list you tap into on a phone, a sidebar on a wide
 // screen, with the same pages for everyone and the pages a browser may not use left out: your own settings for all, Manage for
 // anyone who can upload, the admin's pages for admins, and (for everyone else) the way to become an admin. Pure, so the tests
 // can run it. Addresses: personal pages #/more/<page> (and #/alerts, #/devices), Manage #/manage, admin pages #/admin/<page>.
@@ -10,10 +10,10 @@ const YOU = [["me", "Profile & Theme", "face", "#/more/you"], ["alerts-me", "Ale
 /** The old More tab names (#/more/<tab>) and the page each opens. */
 export const MORE_TABS = { you: "me", alerts: "alerts-me", devices: "devices-me", share: "share", admin: "elevate" };
 
-/** [group, [[page, label, icon, address], …]] for this browser. Everyone gets You; uploaders and admins get Manage (first in Library); admins the rest; others "Admin" to sign in. */
+/** [group, [[page, label, icon, address], …]] for this browser. Everyone gets Your settings; uploaders and admins get Manage (first in Library); admins the rest; others "Admin" to sign in. */
 export function moreGroups(me) {
   const admin = !!me?.is_admin;
-  const groups = [["You", YOU]];
+  const groups = [["Your settings", YOU]];
   for (const [group, items] of ADMIN_GROUPS) {
     const list = admin ? items.map(([k, label, icon]) => [k, label, icon, `#/admin/${k}`]) : [];
     if (group === "Library" && canManage(me)) list.unshift(["manage", "Manage", "wrench", "#/manage"]);
@@ -25,7 +25,7 @@ export function moreGroups(me) {
 export const morePages = (me) => moreGroups(me).flatMap(([, items]) => items.map(([k]) => k));
 /** The page opened beside the list on a wide screen when the address is just #/more (a phone shows the list). */
 export const FIRST_PAGE = "me";
-export const pageLabel = (me, page) => moreGroups(me).flatMap(([, items]) => items).find(([k]) => k === page)?.[1] || "More";
+export const pageLabel = (me, page) => moreGroups(me).flatMap(([, items]) => items).find(([k]) => k === page)?.[1] || "Profile";
 
 /** One line under each page's title. */
 export const LEADS = {

@@ -1,14 +1,15 @@
 // App shell: sign-in, routing, the photo grid view, search and filters, live updates.
 import { getScore, setUser, syncFromBoard, onScoreChange, needsSync } from "./provisional.js";
 import { noteNewest, newSince, lastLooked, caughtUp, refreshSeen, settleSeen, hasNewChange, seenPointsWeek, markPointsSeen, reshuffle } from "./news.js";
-import { navMarks, streakAtRisk, newPhotosHref, freshLabel } from "./lib/marks.js";
+import { navMarks, streakAtRisk, newPhotosHref, freshLabel, circleName } from "./lib/marks.js";
+import { circle, drawCircles, myPerson } from "./circle.js";
 import { weekStart } from "./lib/scoring.js";
 import { api, state, imgUrl, photoCache, forgetPhotoList, nameHint, bootSettled, bootDone, loadPeople, loadFacets, loadCollections, refreshLists, showStored, bootRequest, forgetLists, remember, matchPeople, personName, albumName, groupName } from "./api.js";
 import { whoIs, shellOf } from "./lib/listcache.js";
 import { CACHE_VERSION, validEntry, planFor, changesCover, applyChanges, recordToSave } from "./lib/photocache.js";
 import { setStars, setVote, addToAlbumDialog, moveToAlbumDialog, renderAlbumsPage, editAlbumDialog, groupDialog } from "./collections.js";
 import { BRANCHES, PARAM, branchLabel, ruleFromParams } from "./lib/group.js";
-import { h, clear, $, icon, siteLogo, setFavicons, iconButton, toast, dialog, confirmDialog, chipInput, combobox } from "./ui.js";
+import { h, clear, $, icon, dotted, siteLogo, setFavicons, iconButton, toast, dialog, confirmDialog, chipInput, combobox } from "./ui.js";
 import { Grid, R } from "./grid.js";
 import { loadGate } from "./lib/loadgate.js";
 import { parseWhen, decadeOf } from "./lib/dates.js";
@@ -27,7 +28,7 @@ const later = {
 import { shareDialog } from "./share.js";
 import { clearShared } from "./lib/sharing.js";
 import { savedSort, saveSort } from "./lib/sortpref.js";
-import { NONE, withTotal, waitingHref, waitingLabel, waitingTitle } from "./lib/waiting.js";
+import { NONE, withTotal, waitingHref, waitingRows } from "./lib/waiting.js";
 import { shouldPing } from "./lib/visits.js";
 import { canManage, canFix, canSeeTree } from "./lib/manage-tabs.js";
 import { MAX_PRINT_PHOTOS } from "./lib/print-layout.js";
@@ -98,8 +99,7 @@ async function askName(force = false) {
       state.me.name = name;
       remember();
       if (saved?.taken) setTimeout(() => later.alerts().then((m) => m.nameTakenNotice(name)), 300);
-      const me = $(".me");
-      if (me) me.textContent = name[0].toUpperCase();
+      updateDots();
       return;
     }
     catch (e) { toast(e.message, { error: true }); }
@@ -120,19 +120,17 @@ function navLinks(cls) {
     h("a", { href: "#/albums", "data-nav": "albums" }, icon("album"), h("span", "Library")),
     h("a", { href: "#/?needs=1", "data-nav": "needs" }, icon("help"), h("span", "Needs info")),
     !isBottom && (me.can_upload || me.is_admin) ? h("a", { href: "#/upload", "data-nav": "upload" }, icon("upload"), h("span", "Upload")) : null,
-    h("a", { href: waitingHref(me.admin_waiting), "data-nav": "admin", onclick: (e) => { e.preventDefault(); meMenu(); } }, icon("menu"), h("span", "More")));
+    h("button.you", { type: "button", "data-nav": "admin", "aria-haspopup": "dialog", onclick: meMenu }, circle(), h("span.you-label", circleName(me))));
 }
 
 /**
- * What needs the admin (access requests, photos flagged for deletion, browsers waiting for trust), as a count on the
- * More button. Tapping goes to the page holding the most urgent item, else to More. Admins only: others never get the data.
+ * What needs the admin (access requests, photos flagged for deletion, browsers waiting for trust), as a number on the
+ * circle and a row each at the top of its menu. Admins only: others never get the data.
  */
-const waitingBadge = (w) => (w?.total ? h(`b.nav-count${waitingLabel(w).length > 2 ? ".wide" : ""}`, { title: waitingTitle(w) }, waitingLabel(w)) : null);
 function setWaiting(w) {
   if (!state.me?.is_admin || !w) return;
   state.me.admin_waiting = w;
   state.me.access_waiting = w.access;
-  document.querySelectorAll('[data-nav="admin"]').forEach((a) => a.setAttribute("href", waitingHref(w)));
   updateDots();
   window.dispatchEvent(new CustomEvent("admin-waiting-changed", { detail: w }));
 }
@@ -243,30 +241,39 @@ async function meMenu() {
   if (!state.me.points_muted && needsSync()) {
     api("/api/leaderboard?range=all", { quiet: true }).then((d) => { syncFromBoard(d); drawCard(); }).catch(() => {});
   }
+  // What the number or the dot was about comes first: one row per thing, each going straight to its page.
+  const person = myPerson();
+  const row = (ic, label, go, extra = null) => h("button.more-row", { type: "button", onclick: pick(go) }, icon(ic), h("span.more-label", label), extra, icon("right"));
+  const forYou = [
+    ...(me.is_admin ? waitingRows(me.admin_waiting).map(([ic, words, href]) => row(ic, words, href)) : []),
+    news.change ? row("sparkle", "What's new on this site", "news", h("span.new-badge", "New")) : null,
+  ].filter(Boolean);
   const content = h("div.more-menu",
-    news.change ? h("div.for-you", h("button.more-row", { type: "button", onclick: pick("news") }, icon("sparkle"), h("span.more-label", "What's new on this site"), h("span.new-badge", "New"), icon("right"))) : null,
+    forYou.length ? h("div.for-you", forYou) : null,
     h("div.more-menu-head",
       h("div.more-menu-id",
-        h("span.me", (me.name || "?")[0].toUpperCase()),
-        h("div", h("strong", me.name || "You"))),
+        circle({ big: true }),
+        h("div", h("strong", me.name || "You"),
+          person ? h("small.muted", dotted(person.name, me.devices > 1 ? `${me.devices} devices` : null))
+            : h("button.link", { type: "button", onclick: pick("you") }, "Which person are you?"))),
       card,
       mutedLb,
       h("div.more-menu-quick",
         h("button", { type: "button", onclick: pick("name") }, "Change name"),
         h("button.danger", { type: "button", onclick: pick("out") }, "Sign out"))),
     h("div.more-menu-sec",
-      h("h3.lbl", "You"),
-      h("button.more-row", { type: "button", onclick: pick("you") }, icon("face"), h("span.more-label", "Profile & Theme"), icon("right")),
-      h("button.more-row", { type: "button", onclick: pick("alerts") }, icon("mail"), h("span.more-label", "Alerts"), icon("right")),
-      h("button.more-row", { type: "button", onclick: pick("devices") }, icon("people"), h("span.more-label", "My devices"), icon("right")),
-      h("button.more-row", { type: "button", onclick: pick("share") }, icon("link"), h("span.more-label", "Share links"), icon("right"))),
+      h("h3.lbl", "Your settings"),
+      row("face", "Profile & Theme", "you"),
+      row("mail", "Alerts", "alerts"),
+      row("people", "My devices", "devices"),
+      row("link", "Share links", "share")),
     h("div.more-menu-sec",
-      h("h3.lbl", "Admin"),
-      canManage(me) ? h("button.more-row", { type: "button", onclick: pick("manage") }, icon("wrench"), h("span.more-label", "Manage library"), icon("right")) : null,
-      h("button.more-row", { type: "button", onclick: pick("admin") }, icon("shield"), h("span.more-label", me.is_admin ? "Admin tools" : "Admin sign-in"), waitingBadge(me.admin_waiting), icon("right"))),
-    h("div.more-menu-sec",
-      h("button.more-row", { type: "button", onclick: pick("about") }, icon("about"), h("span.more-label", "About"), icon("right"))));
-  await dialog("More", content, [{ label: "Close", value: false, primary: true }], { onOpen: (d) => { dlgRef = d; }, backdropClose: true });
+      h("h3.lbl", "Site"),
+      canManage(me) ? row("wrench", "Manage library", "manage") : null,
+      row("shield", me.is_admin ? "Admin tools" : "Admin sign-in", "admin"),
+      row("about", "About", "about")));
+  await dialog(null, content, [{ label: "Close", value: false, primary: true }], { onOpen: (d) => { dlgRef = d; }, backdropClose: true, label: circleName(me) });
+  if (action?.startsWith("#/")) location.hash = action;
   if (action === "name") askName(true);
   if (action === "out") signOut();
   if (action === "leaderboard") later.people().then((m) => m.leaderboardDialog());
@@ -290,7 +297,7 @@ async function signOut() {
   location.hash = "#/";
   location.reload();
 }
-// The More page (admin-page.js) holds the same things as this menu and asks for them with this event.
+// Profile & Theme (more-page.js) holds the same things as this menu and asks for them with this event.
 window.addEventListener("user-action", (e) => { if (e.detail === "name") askName(true); if (e.detail === "out") signOut(); });
 
 // ---------- photos view ----------
@@ -1050,7 +1057,7 @@ function onRoute() {
   updateDots();
   document.querySelectorAll("[data-nav]").forEach((a) => a.classList.toggle("active",
     (a.dataset.nav === "photos" && path === "/" && !isAskedView(params)) || (a.dataset.nav === "needs" && path === "/" && isAskedView(params)) ||
-    (a.dataset.nav === "admin" && (path === "/devices" || path === "/alerts" || path.startsWith("/more") || path.startsWith("/manage"))) || // My devices and Manage live under More
+    (a.dataset.nav === "admin" && (path === "/devices" || path === "/alerts" || path.startsWith("/more") || path.startsWith("/manage"))) || // My devices and Manage are behind the circle
     (a.dataset.nav === "albums" && /^\/stor(ies|y)/.test(path)) ||
     (a.dataset.nav !== "photos" && a.dataset.nav !== "needs" && path.startsWith(`/${a.dataset.nav}`))));
   const lq = listQuery(params);
@@ -1230,11 +1237,12 @@ function updateDots() {
   mark('[data-nav="photos"]', m.photos);
   mark('[data-nav="needs"]', m.needs);
   mark(".about-btn", m.about);
-  mark('[data-nav="admin"]', m.circle);
+  drawCircles();
   document.querySelectorAll('[data-nav="admin"]').forEach((el) => {
-    el.querySelector(".nav-count")?.remove();
-    const badge = waitingBadge(state.me.is_admin ? state.me.admin_waiting : null);
-    if (badge) el.append(badge);
+    const face = el.querySelector(".you-face"), n = m.circle.count;
+    el.setAttribute("aria-label", m.circle.label);
+    face.classList.toggle("has-dot", m.circle.dot);
+    if (n) face.append(h(`b.nav-count${n.length > 2 ? ".wide" : ""}`, n));
   });
 }
 window.addEventListener("news-changed", () => { updateDots(); if (state.me && route().path === "/" && chipsBar) renderChips(route().params); });

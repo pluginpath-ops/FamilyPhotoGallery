@@ -78,7 +78,7 @@ test("a browser that isn't an admin goes to the Manage page that holds the tool,
   assert.equal(nonAdminRoute("requests", null, viewer), "#/more");
   assert.equal(nonAdminRoute("requests", null, null), "#/more");
 });
-test("the More button lands on the right page (the server still names Site settings and Library tools)", () => {
+test("Admin tools lands on the right page (the server still names Site settings and Library tools)", () => {
   assert.equal(waitingHref(withTotal({ flagged: 2 })), "#/admin/trash");
   assert.equal(waitingHref(withTotal({ links: 1 })), "#/admin/access", "people asking to be linked are answered on Access requests");
   assert.equal(waitingHref(withTotal({ access: 1 })), "#/admin/access");

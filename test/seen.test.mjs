@@ -149,6 +149,14 @@ test("boot and /api/me carry the marks and the count; a view-only visitor gets n
   assert.equal(me.answered, 0);
   assert.ok("trust_mode" in me);
   assert.equal((await whoAmI(env, d)).fresh, 3);
+  assert.deepEqual([me.person_id, me.devices], [null, 0]);
+  const id = env.DB.raw.prepare("INSERT INTO people (name) VALUES ('Anna') RETURNING id").get().id;
+  await join(env, "laptop", await code(env, "phone"));
+  env.DB.raw.prepare("INSERT INTO alert_prefs (sync_id, me_person_id) SELECT id, ? FROM device_syncs").run(id);
+  const both = await whoAmI(env, await dev(env, "laptop"));
+  assert.deepEqual([both.person_id, both.devices], [id, 2], "who the person is linked to, for the circle's menu");
+  env.DB.raw.prepare("UPDATE people SET hidden = 1").run();
+  assert.equal((await whoAmI(env, await dev(env, "laptop"))).person_id, null, "not someone taken off the list");
   const v = (await (await boot(env, { viewer: true, via: "link" }, new URL("https://x/api/boot"))).json()).me;
-  assert.ok(!("seen" in v) && !("fresh" in v));
+  assert.ok(!("seen" in v) && !("fresh" in v) && !("person_id" in v));
 });
