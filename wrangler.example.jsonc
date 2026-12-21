@@ -56,7 +56,7 @@
   "r2_buckets": [
     { "binding": "BUCKET", "bucket_name": "family-photos" }
     // Optional: the raw archive (README, "Archiving RAW files"), the camera RAWs photos were made from, in their own bucket made with
-    //   npx wrangler r2 bucket create family-photos-raw --default-storage-class InfrequentAccess
+    //   npx wrangler r2 bucket create family-photos-raw --storage-class InfrequentAccess
     // The site only ever READS it (src/rawbucket.js); npm run raw-archive uploads into it with your own wrangler login. Uncomment:
     // ,{ "binding": "RAW_BUCKET", "bucket_name": "family-photos-raw" }
   ],
