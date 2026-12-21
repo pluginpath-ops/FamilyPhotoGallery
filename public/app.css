@@ -1803,6 +1803,11 @@ body.has-selbar .search-matches { display: none; }
 .trash-head { margin: var(--s4) 0 var(--s2); font-size: var(--text-sm); font-weight: 600; color: var(--fg-2); }
 .raw-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 .raw-field .file-name { overflow-wrap: anywhere; }
+/* The RAW buttons (Download, Replace…, Remove) share one line, like the photo's sizes: each sizes to its label and grows to fill the
+   line, with little side padding, so all three fit with room to spare on the smallest phone panel (320 px screen). They wrap only
+   if the text is set very large, rather than clip. */
+.raw-actions { display: flex; flex-wrap: wrap; gap: 0.25rem; }
+.raw-actions > .button, .raw-actions > button { flex: 1 1 auto; min-width: 0; padding-left: 0.25rem; padding-right: 0.25rem; white-space: nowrap; justify-content: center; }
 .person-links { display: flex; justify-content: center; align-items: baseline; gap: var(--s3); }
 .person-links > * { font: inherit; font-size: var(--text-sm); line-height: 1.3; } /* About (a link) and Edit (a button) are the same size */
 .album-about .about-link { margin: var(--s2) 0 0; font-size: var(--text-sm); }

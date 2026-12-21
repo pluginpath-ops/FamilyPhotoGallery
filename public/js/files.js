@@ -81,10 +81,10 @@ export function rawField(photo, { canAttach, canRemove, onChange }) {
     raw && archived ? h("small.muted", "The RAW archive also holds a different file, ", h("a.link", { href: rawArchiveUrl(photo), download: "" }, `${archived.name} (${fmtBytes(archived.bytes)})`), ".") : null,
     !raw && !inArchive ? h("small.muted", "No RAW file kept with this photo.") : null,
     !mayReplace && canAttach && raw ? h("small.muted", "Only a trusted browser or the admin can replace a RAW file.") : null,
-    h("div.raw-row", download, canAttach && mayReplace && !(inArchive && !raw) ? attach : null, raw && canRemove ? h("button", { type: "button", onclick: async () => {
+    h("div.raw-actions", download, canAttach && mayReplace && !(inArchive && !raw) ? attach : null, raw && canRemove ? h("button", { type: "button", onclick: async () => {
       try { await api("/api/file-links", { method: "POST", body: { target, remove: [raw.id] } }); toast("RAW taken off this photo (it is still under Files)"); onChange(); }
       catch (e) { toast(e.message, { error: true }); }
-    } }, "Remove") : null, input, status));
+    } }, "Remove") : null, input), status);
 }
 
 /** Whether this browser's changes are taken at face value (the admin, or a trusted browser): only those may swap one file for another. */

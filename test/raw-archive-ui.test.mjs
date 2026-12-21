@@ -91,3 +91,13 @@ test("the download row wraps on a narrow panel, and each button keeps its label 
   assert.doesNotMatch(btn, /flex: 1 1 0/, "a zero basis squeezes the buttons onto one line and the labels spill past the edge");
   assert.match(css, /\.info\.read-only \.dl-more, \.info\.read-only \.raw-field \{ order: 2; \}/);
 });
+
+test("the RAW buttons share one line (they fit with room to spare on a 320 px phone) and wrap rather than clip if text is huge", () => {
+  const css = readFileSync(new URL("../public/app.css", import.meta.url), "utf8");
+  assert.match(css, /^\.raw-actions \{ display: flex; flex-wrap: wrap; gap: 0\.25rem; \}/m);
+  assert.match(css, /^\.raw-actions > \.button, \.raw-actions > button \{ flex: 1 1 auto; min-width: 0; padding-left: 0\.25rem; padding-right: 0\.25rem; white-space: nowrap;/m);
+  const el = draw({ raw: ATT });
+  const row = el.all((e) => e.classList.list.includes("raw-actions"))[0];
+  assert.deepEqual(row.children.filter((c) => c.tag === "a" || c.tag === "button").map((c) => c.textContent.trim()), ["Download", "Replace…", "Remove"]);
+  assert.ok(!row.children.some((c) => c.attrs?.role === "status"), "the upload status line sits under the buttons, not in their line");
+});
