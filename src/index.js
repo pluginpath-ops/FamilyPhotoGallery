@@ -18,6 +18,7 @@ import * as print from "./print.js";
 import * as bios from "./bios.js";
 import * as albumAbout from "./album-about.js";
 import * as files from "./files.js";
+import * as rawArchive from "./rawarchive.js";
 import * as dupes from "./dupes.js";
 import * as coll from "./collections.js";
 import * as share from "./share.js";
@@ -66,6 +67,9 @@ const routes = [
   ["GET", /^\/api\/edits\/mine$/, ({ env, device }) => admin.listOwnEdits(env, device)],
   ["POST", /^\/api\/photos\/(\d+)\/take-over$/, ({ request, env, device }, id) => photos.takeOver(request, env, device, Number(id))],
   ["GET", /^\/api\/upload-batches$/, ({ request, env, device }) => photos.uploadBatches(request, env, device), VIEW],
+  // The raw archive (rawarchive.js): the archived RAW as a download; the admin's offline script records what it uploaded.
+  ["GET", /^\/api\/photos\/(\d+)\/raw-archive$/, ({ env, device }, id) => rawArchive.downloadRawArchive(env, device, Number(id)), VIEW],
+  ["POST", /^\/api\/admin\/raw-archive$/, ({ request, env, device }) => rawArchive.recordRawArchive(request, env, device)],
   ["GET", /^\/api\/photos\/(\d+)\/download$/, ({ env, ctx, device, url }, id) => photos.download(env, ctx, device, Number(id), url), VIEW],
   ["POST", /^\/api\/upload\/check$/, ({ request, env, device }) => photos.uploadCheck(request, env, device)],
   ["POST", /^\/api\/upload\/convert$/, ({ request, env, device }) => photos.convertSource(request, env, device)],

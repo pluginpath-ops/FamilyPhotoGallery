@@ -269,6 +269,17 @@ node scripts/seed-site.mjs reset --url https://test.example.com --yes     # dele
 - **Everything, to your disk:** `npm run archive -- ~/Pictures/family-archive --url https://photos.example.com` asks for the admin password. It mirrors every photo, with its metadata written in, into `<decade>s/` folders, plus `metadata.json` and `metadata.csv`. Re-running it only downloads what's new or changed.
 - **Database:** D1 Time Travel can restore the database to any minute in the last 7 days (`npx wrangler d1 time-travel restore family-photos-db --timestamp=…`). Plain `wrangler d1 export` refuses the search index; `--compatibility sqlite3_cli_only` gets past that (see [A local copy of a real site](#a-local-copy-of-a-real-site)), but `metadata.json` from the archive is still the long-term copy.
 
+### Archiving RAW files (Infrequent Access)
+
+The camera RAWs (and slide captures) your photos were made from are big working files: 20–35 MB each, tens of GB in all. Rather than attach them one by one (a photo's **RAW file** field, which keeps them in the site's own bucket), you can archive a whole folder of folders into a separate bucket whose storage class is **Infrequent Access**, cheaper to keep and a little dearer to read. Each archived photo then gets an **Original RAW** button next to its other download sizes; view-only visitors see it only when the Admin page's **RAW downloads for view-only visitors** is on, the same rule as attached RAWs.
+
+1. Make the bucket (once per site): `npx wrangler r2 bucket create family-photos-raw --default-storage-class InfrequentAccess`
+2. Add `{ "binding": "RAW_BUCKET", "bucket_name": "family-photos-raw" }` to the site's `r2_buckets` in `wrangler.jsonc` (see the commented line in `wrangler.example.jsonc`), apply the migrations (`npm run db:migrate:remote`) and deploy.
+3. Look first: `npm run raw-archive -- ~/Pictures/Slides --url https://photos.example.com --dry-run`. It asks for the admin password, finds every RAW file in the folder and the folders inside it, and writes `raw-archive-report.csv` saying which photo each would go to, and which are **ambiguous** (the same name in two folders with different content, two photos with that name, or IMG_1.CR2 and IMG_1.DNG both present) or **unmatched**. A photo matches its RAW by the RAW name Lightroom wrote into the export (`raw_filename`), else by its own original file name without the extension (IMG_1234.jpg ↔ IMG_1234.CR2). Nothing is guessed.
+4. Run it without `--dry-run`. Each matched RAW is uploaded once as `raw/<sha256>.<ext>` with `wrangler r2 object put --remote`, using **your own** `wrangler login` (the site never gets credentials to write to this bucket), and then recorded on its photo(s); the site checks the file is in the bucket with the right size before recording it. Run it again after adding folders: what is already archived is skipped, and file hashes are remembered in `~/.cache/family-photos/raw-archive-hashes.json` so the disk isn't read twice. `--bucket` picks the bucket when the config has no `RAW_BUCKET` (or use `--env <site>`), `--report` names the report.
+
+The site can only **read** the raw bucket: it reaches it through `src/rawbucket.js`, which offers just `get` and `head`, and a test fails if any other code touches the binding. Deleting a photo leaves its archived RAW in the bucket; remove objects by hand in the Cloudflare dashboard if you ever need to.
+
 ## Costs
 
 Everything starts on Cloudflare's free tiers. The allowances are per Cloudflare account, so several sites share them.
@@ -279,6 +290,7 @@ Everything starts on Cloudflare's free tiers. The allowances are per Cloudflare 
 | R2 operations | 1M writes, 10M reads | Not reachable by a family (about 3 writes per uploaded photo). |
 | Workers | 100,000 requests/day | Thumbnails are cached by browsers. Workers Paid is $5/month if you ever need more, and is needed to email family members (email alerts, when they arrive: 3,000 messages a month included). |
 | D1 | 5M reads, 100k writes/day, 5 GB | Far below the limits. |
+| R2 Infrequent Access (the optional raw archive) | none | About $0.01 per GB-month stored (100 GB ≈ **$1/month**), plus a retrieval fee of about $0.01 per GB read (a 20–35 MB RAW download ≈ $0.0003; downloading all of a 30 GB archive once ≈ $0.30, 100 GB ≈ $1), dearer writes and reads per operation, and a 30-day minimum: a file deleted sooner is billed for 30 days. Check [Cloudflare's current R2 pricing](https://developers.cloudflare.com/r2/pricing/). |
 
 ## Photo formats: HEIC, PNG, GIF, WebP and AVIF
 

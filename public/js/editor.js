@@ -550,6 +550,9 @@ function aroundStrip(photo, rows, param, label, extra = null) {
 function otherSizes(photo, { primary = false } = {}) {
   const s = photo.sizes || {};
   const kind = photo.original_ext !== "jpg" ? photo.original_ext : null;
+  // The archived RAW (raw archive bucket), unless it is the same file as the RAW kept beside the photo: that one is cheaper to fetch.
+  const a = photo.raw_archive;
+  const archived = a && !(photo.raw && photo.raw.name.toLowerCase() === String(a.name).toLowerCase() && photo.raw.bytes === a.bytes) ? a : null;
   const view = (size, label, bytes) => h("a.button.dl-view", { href: `/api/photos/${photo.id}/download?size=${size}&inline=1`, target: "_blank", rel: "noopener", title: `Open the ${label === "HD" ? "HD copy" : "original"} in a new tab` },
     h("span", label), bytes ? h("small", fmtBytes(bytes)) : null);
   return h("div.field.dl-more", primary ? h("span.lbl", "Other sizes") : null,
@@ -558,7 +561,9 @@ function otherSizes(photo, { primary = false } = {}) {
       kind ? null : view("original", "Original", s.original),
       s.display && (kind || Math.max(photo.width, photo.height) > 2048) ? view("display", "HD", s.display) : null,
       photo.raw ? h("a.button.dl-view", { href: `/api/files/${photo.raw.id}/download`, "aria-label": `Download the RAW file, ${photo.raw.name}, ${fmtBytes(photo.raw.bytes)}`, title: `Download ${photo.raw.name}, as it came off the camera` },
-        h("span", `RAW (${photo.raw.ext.toUpperCase()})`), h("small", fmtBytes(photo.raw.bytes))) : null),
+        h("span", `RAW (${photo.raw.ext.toUpperCase()})`), h("small", fmtBytes(photo.raw.bytes))) : null,
+      archived ? h("a.button.dl-view", { href: `/api/photos/${photo.id}/raw-archive`, "aria-label": `Download the archived RAW file, ${archived.name}, ${fmtBytes(archived.bytes)}`, title: `Download ${archived.name}, the original this photo was made from (kept in the raw archive)` },
+        h("span", `Original RAW (${archived.ext.toUpperCase()})`), h("small", fmtBytes(archived.bytes))) : null),
     photo.source_ext ? h("small.muted.dl-note",
       `The ${photo.source_ext.toUpperCase()} file is kept exactly as taken, but it can't carry the details (date, people, place); the JPEGs have them written in. `,
       h("button.link", { type: "button", onclick: () => downloadMod().then((m) => m.downloadOne(photo.id, "source")) }, `Download the ${photo.source_ext.toUpperCase()}${photo.source_bytes ? ` (${fmtBytes(photo.source_bytes)})` : ""}`))
