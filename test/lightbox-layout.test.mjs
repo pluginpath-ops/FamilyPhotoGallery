@@ -49,11 +49,11 @@ test("edit pane, on every screen: the details, then This photo, Around then and 
   assert.doesNotMatch(editor, /downloadButtons|"Download"\), h\("a\.link"/); // one set of buttons, not a second one for wide screens
 });
 
-test("the pane builds the copies (Download / Original / HD) and the lightbox the hide button", () => {
+test("the pane builds the copies (Download / Full / HD) and the lightbox the hide button", () => {
   const editor = readFileSync(new URL("../public/js/editor.js", import.meta.url), "utf8");
   const lb = readFileSync(new URL("../public/js/lightbox.js", import.meta.url), "utf8");
   assert.match(editor, /"Other sizes"/); // read-only view
-  assert.match(editor, /view\("original", "Original"/);
+  assert.match(editor, /view\("original", "Full"/);
   assert.match(editor, /target: "_blank"/);
   assert.match(lb, /toggleBare/);
   assert.match(lb, /dragScrollFacts/); // a mouse drags the prompts row sideways

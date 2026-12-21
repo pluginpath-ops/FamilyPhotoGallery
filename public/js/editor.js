@@ -539,7 +539,7 @@ function aroundStrip(photo, rows, param, label, extra = null) {
 
 /**
  * The copies, the same on every screen: three actions, each with the real file size: Download (the original), and
- * Original / HD, which open the JPEG in a new tab. Download is the view's action colour only where it's the main thing
+ * Full / HD, which open the JPEG in a new tab (Full is the original JPEG, full size). A RAW is downloaded from the RAW file section. Download is the view's action colour only where it's the main thing
  * to do (`primary`, the read-only view); while editing that's Done. HD only when it's smaller than the original. A PNG, GIF,
  * WebP or AVIF original can't be shown by a browser, so only HD can be viewed. JPEGs have the photo's details written
  * in; not every original can carry them, so a note says which doesn't:
@@ -550,15 +550,13 @@ function aroundStrip(photo, rows, param, label, extra = null) {
 function otherSizes(photo, { primary = false } = {}) {
   const s = photo.sizes || {};
   const kind = photo.original_ext !== "jpg" ? photo.original_ext : null;
-  const view = (size, label, bytes) => h("a.button.dl-view", { href: `/api/photos/${photo.id}/download?size=${size}&inline=1`, target: "_blank", rel: "noopener", title: `Open the ${label === "HD" ? "HD copy" : "original"} in a new tab` },
+  const view = (size, label, bytes) => h("a.button.dl-view", { href: `/api/photos/${photo.id}/download?size=${size}&inline=1`, target: "_blank", rel: "noopener", title: `Open the ${label === "HD" ? "HD copy" : "full-size JPEG"} in a new tab` },
     h("span", label), bytes ? h("small", fmtBytes(bytes)) : null);
-  return h("div.field.dl-more", primary ? h("span.lbl", "Other sizes") : null,
+  return h("div.field.dl-more", h("span.lbl", "Other sizes"),
     h("div.dl-group",
       h(`button.dl-btn${primary ? ".primary" : ""}`, { type: "button", onclick: () => downloadMod().then((m) => m.downloadOne(photo.id, "original")) }, h("span", icon("download"), "Download"), s.original ? h("small", fmtBytes(s.original)) : null),
-      kind ? null : view("original", "Original", s.original),
-      s.display && (kind || Math.max(photo.width, photo.height) > 2048) ? view("display", "HD", s.display) : null,
-      photo.raw ? h("a.button.dl-view", { href: `/api/files/${photo.raw.id}/download`, "aria-label": `Download the RAW file, ${photo.raw.name}, ${fmtBytes(photo.raw.bytes)}`, title: `Download ${photo.raw.name}, as it came off the camera` },
-        h("span", `RAW (${photo.raw.ext.toUpperCase()})`), h("small", fmtBytes(photo.raw.bytes))) : null),
+      kind ? null : view("original", "Full", s.original),
+      s.display && (kind || Math.max(photo.width, photo.height) > 2048) ? view("display", "HD", s.display) : null),
     photo.source_ext ? h("small.muted.dl-note",
       `The ${photo.source_ext.toUpperCase()} file is kept exactly as taken, but it can't carry the details (date, people, place); the JPEGs have them written in. `,
       h("button.link", { type: "button", onclick: () => downloadMod().then((m) => m.downloadOne(photo.id, "source")) }, `Download the ${photo.source_ext.toUpperCase()}${photo.source_bytes ? ` (${fmtBytes(photo.source_bytes)})` : ""}`))
@@ -580,7 +578,7 @@ function renderReadOnly(photo, onHover = () => {}) {
     row("Albums", photo.albums?.length ? h("div.ro-chips", photo.albums.map((a) => h("a.chip", { href: `#/?album=${a.id}` }, a.name))) : null),
     !photo.date_text && !photo.people.length && !photo.place && !photo.caption ? h("p.muted", "Nothing is known about this photo yet.") : null,
     nearbyStrip(photo),
-    h("div.info-actions", otherSizes(photo, { primary: true })),
+    h("div.info-actions", otherSizes(photo, { primary: true }), rawField(photo, { canAttach: false, canRemove: false, onChange() {} })),
     h("p.meta", `${photo.width} × ${photo.height} · ${fmtBytes(photo.bytes)} · #${photo.id}`));
 }
 
