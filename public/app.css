@@ -592,11 +592,13 @@ summary.more-row::-webkit-details-marker { display: none; }
 .more-list .req-list { margin: 0; font-size: var(--text-sm); }
 /* The read-only view's order: details, Other sizes, Taken/Uploaded around then, the file. */
 .info-actions { display: contents; }
-.info.read-only .dl-more { order: 2; }
+.info.read-only .dl-more, .info.read-only .raw-field { order: 2; }
 .info.read-only .nearby { order: 3; }
 .info.read-only .meta { order: 6; }
-.dl-more .dl-group { flex-wrap: nowrap; gap: 0.25rem; }
-.dl-more .dl-btn, a.button.dl-view { flex: 1 1 0; min-width: 0; padding-left: 0.25rem; padding-right: 0.25rem; white-space: nowrap; }
+/* The download buttons share the row and wrap onto a second line when they don't fit (four of them, with a RAW, are wider than a
+   phone's panel): each keeps its label whole and grows to fill its line, so both lines end at the panel's edges. */
+.dl-more .dl-group { flex-wrap: wrap; gap: 0.25rem; }
+.dl-more .dl-btn, a.button.dl-view { flex: 1 1 auto; min-width: 0; max-width: 100%; padding-left: 0.5rem; padding-right: 0.5rem; white-space: nowrap; }
 a.button.dl-view { display: inline-flex; flex-direction: column; align-items: center; line-height: 1.2; padding-top: 0.375rem; padding-bottom: 0.375rem; }
 .dl-more .dl-note { display: block; margin-top: 0.25rem; }
 
