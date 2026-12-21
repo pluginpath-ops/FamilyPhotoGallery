@@ -10,11 +10,17 @@ export const streakAtRisk = (score, week, seenWeek) => !!score && !score.muted &
 
 /** What the last button (and the page behind it) is called: it goes by the browser, so an admin's phone can still say Profile. */
 export const circleName = (me) => (me?.is_admin ? "Admin" : "Profile");
-/** What is in the circle: the first letter of your name, or the person icon before you have one. */
-export function circlePicture(me) {
+/**
+ * What is in the circle: your face, only if you are linked to a person who has a face picture and you said yes to showing it;
+ * else the first letter of your name, or the person icon before you have one. `person`: the linked person's row in the people list.
+ */
+export function circlePicture(me, person = null) {
+  if (person?.cover && person.id === me?.person_id && me.show_face === 1) return { kind: "face", key: person.cover };
   const first = [...String(me?.name || "").trim()][0];
   return first ? { kind: "initial", text: first.toUpperCase() } : { kind: "icon" };
 }
+/** Should the question "Show your face on your circle?" be asked? Once linked, until it is answered, and only if there is a face to show. */
+export const askFace = (me, person) => !!(person?.cover && person.id === me?.person_id && (me.show_face ?? null) === null);
 
 /** The address of the new photos: everything others added after photo `since`. It keeps its starting point, so reload and Back show the same ones. */
 export const newPhotosHref = (since) => `#/?newer=${since}&uploaded=others`;

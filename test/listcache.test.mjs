@@ -63,4 +63,5 @@ test("the shell only changes when what its menus show changes", () => {
   assert.notEqual(shellOf(me), shellOf({ ...me, name: "B" }));
   assert.notEqual(shellOf(me), shellOf({ viewer: true }));
   assert.notEqual(shellOf(me), shellOf({ ...me, person_id: 7 }), "linked to a person: the circle and its menu change");
+  assert.notEqual(shellOf({ ...me, person_id: 7 }), shellOf({ ...me, person_id: 7, show_face: 1 }), "said yes to the face");
 });

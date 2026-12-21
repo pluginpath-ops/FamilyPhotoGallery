@@ -200,6 +200,7 @@ const routes = [
   ["GET", /^\/api\/admin\/alerts\/links$/, ({ env, device }) => alertMe.listLinks(env, device)],
   ["POST", /^\/api\/admin\/alerts\/links\/([0-9]+)$/, ({ request, env, device }, id) => alertMe.decideLink(request, env, device, id)],
   ["GET", /^\/api\/me\/person$/, ({ env, device }) => alertMe.myPerson(env, device)],
+  ["POST", /^\/api\/me\/face$/, ({ request, env, device }) => alertMe.setFace(request, env, device)],
   ["POST", /^\/api\/alerts\/me$/, ({ request, env, ctx, device }) => alertPrefs.putMe(request, env, device, ctx)],
   ["POST", /^\/api\/alerts\/follows$/, ({ request, env, device }) => alertPrefs.putFollows(request, env, device)],
   ["POST", /^\/api\/alerts\/test$/, ({ request, env, device }) => alertPrefs.sendMyTest(request, env, device)],

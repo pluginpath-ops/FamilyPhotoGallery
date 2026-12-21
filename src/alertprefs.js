@@ -12,7 +12,7 @@ import { sqlTime } from "./alertevents.js";
 import { MAX_FOLLOWS } from "./alertnews.js";
 import { cleanRule, branchLabel } from "../public/js/lib/group.js";
 import { parseJson } from "./util.js";
-import { pendingLink } from "./alertme.js";
+import { pendingLink, linkPersonStmt } from "./alertme.js";
 
 const ADMIN_SWITCHES = ["a_admin", "a_urgent"];
 const NEEDS_ME = ["a_me_tagged", "a_about_me"]; // "I'm newly tagged" and "on photos I'm in" need a chosen person
@@ -115,11 +115,11 @@ export async function putMe(request, env, device, ctx = null) {
   const prev = await env.DB.prepare("SELECT me_person_id FROM alert_prefs WHERE sync_id = ?").bind(syncId).first();
   await env.DB.prepare("INSERT OR IGNORE INTO alert_prefs (sync_id) VALUES (?)").bind(syncId).run();
   if (person_id === null) {
-    await env.DB.prepare("UPDATE alert_prefs SET me_person_id = NULL, a_me_tagged = 0, a_about_me = 0, updated_at = datetime('now') WHERE sync_id = ?").bind(syncId).run();
+    await linkPersonStmt(env.DB, syncId, null).run();
   } else {
     if (!Number.isInteger(person_id) || !(await env.DB.prepare("SELECT 1 AS x FROM people WHERE id = ? AND hidden = 0").bind(person_id).first())) throw new HttpError(400, "That person isn't in the family list.");
     await env.DB.batch([
-      env.DB.prepare("UPDATE alert_prefs SET me_person_id = ?, updated_at = datetime('now') WHERE sync_id = ?").bind(person_id, syncId),
+      linkPersonStmt(env.DB, syncId, person_id),
       env.DB.prepare("DELETE FROM alert_me_requests WHERE sync_id = ?").bind(syncId), // a waiting request is settled
     ]);
     if (!device.is_admin && prev?.me_person_id !== person_id) await signal(env, ctx, request, "claimme", { deviceId: device.id });

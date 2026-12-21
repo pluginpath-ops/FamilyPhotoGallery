@@ -260,6 +260,9 @@ const ROUTES = [
   R("seen: read", "GET", "/api/seen", undefined, members, "member"),
   R("seen: mark", "POST", "/api/seen", { photo_id: 1 }, members, "member"),
 
+  // --- your face on your own circle: a question nobody else can answer for you ---
+  R("circle: show my face", "POST", "/api/me/face", { on: true }, members, "member", { ok: 409 }), // nobody here is linked to a person
+
   // --- gamification: the board is for anyone signed in; "Looks right" for trusted browsers (an untrusted one's edits wait for review) ---
   R("leaderboard", "GET", "/api/leaderboard?range=week", undefined, members, "member"),
   R("Looks right on someone else's detail", "POST", "/api/photos/1/vouch", { field: "caption" }, trusted, "tree"),

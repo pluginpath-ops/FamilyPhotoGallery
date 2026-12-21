@@ -1,7 +1,7 @@
 // App shell: sign-in, routing, the photo grid view, search and filters, live updates.
 import { getScore, setUser, syncFromBoard, onScoreChange, needsSync } from "./provisional.js";
 import { noteNewest, newSince, lastLooked, caughtUp, refreshSeen, settleSeen, hasNewChange, seenPointsWeek, markPointsSeen, reshuffle } from "./news.js";
-import { navMarks, streakAtRisk, newPhotosHref, freshLabel, circleName } from "./lib/marks.js";
+import { navMarks, streakAtRisk, newPhotosHref, freshLabel, circleName, askFace } from "./lib/marks.js";
 import { circle, drawCircles, myPerson } from "./circle.js";
 import { weekStart } from "./lib/scoring.js";
 import { api, state, imgUrl, photoCache, forgetPhotoList, nameHint, bootSettled, bootDone, loadPeople, loadFacets, loadCollections, refreshLists, showStored, bootRequest, forgetLists, remember, matchPeople, personName, albumName, groupName } from "./api.js";
@@ -246,6 +246,7 @@ async function meMenu() {
   const row = (ic, label, go, extra = null) => h("button.more-row", { type: "button", onclick: pick(go) }, icon(ic), h("span.more-label", label), extra, icon("right"));
   const forYou = [
     ...(me.is_admin ? waitingRows(me.admin_waiting).map(([ic, words, href]) => row(ic, words, href)) : []),
+    askFace(me, person) ? row("face", `You're linked to ${person.name}. Choose your picture`, "you") : null,
     news.change ? row("sparkle", "What's new on this site", "news", h("span.new-badge", "New")) : null,
   ].filter(Boolean);
   const content = h("div.more-menu",
