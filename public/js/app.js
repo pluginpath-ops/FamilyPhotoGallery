@@ -1,6 +1,8 @@
 // App shell: sign-in, routing, the photo grid view, search and filters, live updates.
 import { getScore, setUser, syncFromBoard, onScoreChange, needsSync } from "./provisional.js";
-import { noteNewest, newSince, caughtUp, hasNewChange, reshuffle } from "./news.js";
+import { noteNewest, newSince, caughtUp, hasNewChange, seenPointsWeek, markPointsSeen, reshuffle } from "./news.js";
+import { navMarks, streakAtRisk } from "./lib/marks.js";
+import { weekStart } from "./lib/scoring.js";
 import { api, state, imgUrl, photoCache, forgetPhotoList, nameHint, bootSettled, bootDone, loadPeople, loadFacets, loadCollections, refreshLists, showStored, bootRequest, forgetLists, remember, matchPeople, personName, albumName, groupName } from "./api.js";
 import { whoIs, shellOf } from "./lib/listcache.js";
 import { CACHE_VERSION, validEntry, planFor, changesCover, applyChanges, recordToSave } from "./lib/photocache.js";
@@ -118,7 +120,7 @@ function navLinks(cls) {
     h("a", { href: "#/albums", "data-nav": "albums" }, icon("album"), h("span", "Library")),
     h("a", { href: "#/?needs=1", "data-nav": "needs" }, icon("help"), h("span", "Needs info")),
     !isBottom && (me.can_upload || me.is_admin) ? h("a", { href: "#/upload", "data-nav": "upload" }, icon("upload"), h("span", "Upload")) : null,
-    h("a", { href: waitingHref(me.admin_waiting), "data-nav": "admin", "data-me-btn": "", onclick: (e) => { e.preventDefault(); meMenu(); } }, icon("menu"), h("span", "More"), waitingBadge(me.admin_waiting)));
+    h("a", { href: waitingHref(me.admin_waiting), "data-nav": "admin", onclick: (e) => { e.preventDefault(); meMenu(); } }, icon("menu"), h("span", "More")));
 }
 
 /**
@@ -130,12 +132,8 @@ function setWaiting(w) {
   if (!state.me?.is_admin || !w) return;
   state.me.admin_waiting = w;
   state.me.access_waiting = w.access;
-  document.querySelectorAll('[data-nav="admin"]').forEach((a) => {
-    a.querySelector(".nav-count")?.remove();
-    a.setAttribute("href", waitingHref(w));
-    const badge = waitingBadge(w);
-    if (badge) a.append(badge);
-  });
+  document.querySelectorAll('[data-nav="admin"]').forEach((a) => a.setAttribute("href", waitingHref(w)));
+  updateDots();
   window.dispatchEvent(new CustomEvent("admin-waiting-changed", { detail: w }));
 }
 /** A page that knows one count changed says so ({ access: 2 }); the sum and the tab are worked out here. */
@@ -200,19 +198,10 @@ function renderShell() {
   const sideNav = navLinks("side");
   const bottomNav = navLinks("bottom");
   const viewerBtns = state.me.viewer
-    ? [h("button.icon-btn.about-btn", { type: "button", onclick: () => later.aboutDialog().then((m) => m.aboutDialog()), title: "About this site", "aria-label": "About this site" }, icon("about")),
+    ? [h("button.icon-btn.about-btn", { type: "button", onclick: () => { if (hasNewChange()) location.hash = "#/about"; else later.aboutDialog().then((m) => m.aboutDialog()); }, title: "About this site", "aria-label": "About this site" }, icon("about")),
        h("button.signin", { type: "button", onclick: () => renderLogin("", { back: true }), title: "Sign in with the family password to add names, dates and places" }, "Sign in")]
     : null;
-  if (!state.me.viewer) {
-    setUser({ id: state.me.id, muted: !!state.me.points_muted });
-    const syncDot = () => {
-      const s = getScore();
-      const on = !s.muted && s.week < s.threshold;
-      for (const el of [sideNav, bottomNav]) el.querySelector("[data-me-btn]")?.classList.toggle("has-pts-dot", on);
-    };
-    syncDot();
-    onScoreChange(syncDot);
-  }
+  if (!state.me.viewer) setUser({ id: state.me.id, muted: !!state.me.points_muted });
   const header = h("header.top",
     h("a.brand", { href: "#/", "aria-label": state.site.title || "Home" }, siteLogo(state.site), h("span", state.site.title)),
     h("form.search", { role: "search", onsubmit: (e) => e.preventDefault() }, icon("search"), searchInput, suggest),
@@ -226,6 +215,8 @@ function renderShell() {
 
 async function meMenu() {
   const me = state.me;
+  const news = marksNow().circle;
+  if (news.points) { markPointsSeen(weekStart()); updateDots(); } // the points are the first thing in the menu: seen now
   let dlgRef = null;
   let action = null;
   const pick = (v) => () => { action = v; dlgRef?.close(); };
@@ -253,6 +244,7 @@ async function meMenu() {
     api("/api/leaderboard?range=all", { quiet: true }).then((d) => { syncFromBoard(d); drawCard(); }).catch(() => {});
   }
   const content = h("div.more-menu",
+    news.change ? h("div.for-you", h("button.more-row", { type: "button", onclick: pick("news") }, icon("sparkle"), h("span.more-label", "What's new on this site"), h("span.new-badge", "New"), icon("right"))) : null,
     h("div.more-menu-head",
       h("div.more-menu-id",
         h("span.me", (me.name || "?")[0].toUpperCase()),
@@ -284,6 +276,7 @@ async function meMenu() {
   if (action === "share") shareDialog();
   if (action === "manage") location.hash = "#/manage";
   if (action === "admin") location.hash = me.is_admin ? waitingHref(me.admin_waiting) : "#/more/admin";
+  if (action === "news") location.hash = "#/about";
   if (action === "about") later.aboutDialog().then((m) => m.aboutDialog());
 }
 
@@ -351,6 +344,7 @@ function renderPhotosView(params) {
     if (persons.length === 1) return h("div.context-bar", h("a.back", { href: "#/people" }, icon("left"), "People"), h("span.muted", "·"), h("strong", personName(Number(persons[0]))));
     const story = params.get("story");
     if (story) return h("div.context-bar", h("a.back", { href: `#/story/${story}` }, icon("left"), "Back to story"), storyTitles.get(Number(story)) ? [h("span.muted", "·"), h("strong", storyTitles.get(Number(story)))] : null);
+    if (params.get("asked") === "answered") return h("div.context-bar", h("a.back", { href: "#/?needs=1" }, icon("left"), "Needs info"), h("span.muted", "·"), h("strong", "Your questions, answered"));
     if (params.get("batch")) return h("div.context-bar", h("a.back", { href: "#/upload" }, icon("left"), "Upload"), h("span.muted", "·"), h("strong", "Upload batch"));
     return null;
   })();
@@ -393,7 +387,7 @@ function renderChips(params) {
   const chip = (label, key, value, ico) => chips.push(h("span.fchip", ico ? icon(ico) : null, label, h("button", { type: "button", "aria-label": "Remove filter",
     onclick: () => setParams({ [key]: value === undefined ? null : params.getAll(key).filter((x) => x !== value) }) }, icon("close"))));
   if (params.get("q")) chip(`“${params.get("q")}”`, "q");
-  if (params.get("newer")) chip("New since your last visit", "newer", undefined, "sparkle");
+  if (params.get("newer")) chip("New since you last looked", "newer", undefined, "sparkle");
   if (params.get("near")) chip(`Uploaded around the same time as #${params.get("near")}`, "near", undefined, "clock");
   if (params.get("dnear")) chip(`Taken around the same time as #${params.get("dnear")}`, "dnear", undefined, "calendar");
   if (params.get("when")) chip(parseWhen(params.get("when"))?.label || params.get("when"), "when", undefined, "calendar");
@@ -465,11 +459,11 @@ function renderChips(params) {
   if (params.get("needs")) chip("Needs info", "needs");
   if (params.get("batch")) chip("Upload batch", "batch");
   if (params.get("trash")) chip("Trash", "trash");
-  // New uploads since the last visit (counted from the list when it's the whole archive).
+  // Uploads you haven't looked at yet (counted from the list when it's the whole archive).
   const since = newSince();
   if (!chips.length && state.facets.latest_id > since) {
     const n = isUnfiltered(params) && listRows.length ? listRows.filter((r) => r[R.id] > since).length : 0;
-    chips.push(h("a.fchip.suggest-chip.new-chip", { href: `#/?newer=${since}` }, icon("sparkle"), `${n ? `${n} new` : "New photos"} since your last visit`));
+    chips.push(h("a.fchip.suggest-chip.new-chip", { href: `#/?newer=${since}` }, icon("sparkle"), `${n ? `${n} new` : "New photos"} since you last looked`));
   }
   if (!chips.filter((c) => !c.classList.contains("new-chip")).length && state.facets.total && !state.me.viewer) {
     const needsN = state.facets.needs || 0;
@@ -1177,19 +1171,44 @@ async function boot() {
   sendLeftovers(); // changes a previous visit didn't get to save
   // Face crops of photos rotated since their faces were found are re-cut quietly (browsers that can upload).
   setTimeout(() => later.faces().then((m) => m.fixCrops()), 5000);
+  setTimeout(checkStreak, 2500);
 }
 
 // Your own uploads aren't news to you.
 onUploaded(() => { clearTimeout(pollTimer); pollTimer = setTimeout(async () => { await poll(); await loadFacets().catch(() => {}); caughtUp(state.facets.latest_id); updateDots(); }, 1500); });
 
-/** Red dots: Photos when photos have arrived since your last visit, ⓘ when there's a new What's new entry. */
+/** What the navigation shows now (lib/marks.js decides; this only gathers what it needs). */
+const marksNow = () => navMarks({ me: state.me, fresh: state.facets.latest_id > newSince(), change: hasNewChange(),
+  points: !state.me.viewer && streakAtRisk(getScore(), weekStart(), seenPointsWeek()) });
+/** Draw the dots and the admin's number, and point each button at what its dot is about. */
 function updateDots() {
   if (!state.me) return;
-  const newPhotos = state.facets.latest_id > newSince();
-  document.querySelectorAll('[data-nav="photos"]').forEach((a) => a.classList.toggle("has-dot", newPhotos));
-  document.querySelectorAll(".about-btn").forEach((b) => b.classList.toggle("has-dot", hasNewChange()));
-  document.querySelectorAll('[data-nav="needs"]').forEach((a) => a.classList.toggle("has-dot", !!state.me.answered));
+  const m = marksNow();
+  const mark = (sel, x) => document.querySelectorAll(sel).forEach((el) => {
+    el.classList.toggle("has-dot", x.dot);
+    el.setAttribute("aria-label", x.label);
+    if (x.href && el.tagName === "A") el.setAttribute("href", x.href);
+  });
+  mark('[data-nav="photos"]', m.photos);
+  mark('[data-nav="needs"]', m.needs);
+  mark(".about-btn", m.about);
+  mark('[data-nav="admin"]', m.circle);
+  document.querySelectorAll('[data-nav="admin"]').forEach((el) => {
+    el.querySelector(".nav-count")?.remove();
+    const badge = waitingBadge(state.me.is_admin ? state.me.admin_waiting : null);
+    if (badge) el.append(badge);
+  });
 }
 window.addEventListener("news-changed", updateDots);
+onScoreChange(updateDots);
+/**
+ * The points dot needs this week's points and streak, which only the board has. A browser that hasn't asked this week (the kept
+ * score starts over on Monday), or is about to show the dot from an old answer (points earned on another device), asks once.
+ */
+function checkStreak() {
+  if (!state.me || state.me.viewer || state.me.points_muted) return;
+  if (getScore().synced && !(marksNow().circle.points && needsSync())) return;
+  api("/api/leaderboard?range=all", { quiet: true }).then(syncFromBoard).catch(() => {});
+}
 
 boot();

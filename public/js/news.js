@@ -1,23 +1,24 @@
-// "Since your last visit": the dots on Photos (new uploads) and ⓘ (a new changelog entry). Kept in this browser only.
+// What this browser has seen, for the dots (lib/marks.js): new photos, What's new, and the week whose points were looked at.
 import { LATEST_CHANGE, CHANGELOG_START } from "./lib/changelog-meta.js";
 
 const VISIT_GAP = 30 * 60_000; // a tab quiet for this long starts a new visit
 const read = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
 const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 
-// Uploads: { prev: newest photo id when the last visit began… seen, last: newest id seen in this visit, at: last activity }
+// Uploads: { prev: the newest photo id when the new photos were last looked at, last: newest id known, at: last activity }.
+// Only looking moves `prev` (caughtUp): coming back another day doesn't, or photos nobody looked at would stop being new.
 let visit = read("visit");
 /** Call with the newest photo id whenever it's known (boot, reloads, page changes). */
 export function noteNewest(latestId) {
   if (!latestId) return;
   const now = Date.now();
   if (!visit) visit = { prev: latestId, last: latestId, at: now, seed: newSeed() }; // first visit: nothing counts as new yet
-  else if (now - visit.at > VISIT_GAP) Object.assign(visit, { prev: visit.last, seed: newSeed() }); // a new visit: new = arrived since the last one; a fresh shuffle
+  else if (now - visit.at > VISIT_GAP) visit.seed = newSeed(); // a new visit: a fresh shuffle
   visit.last = Math.max(visit.last || 0, latestId);
   visit.at = now;
   write("visit", visit);
 }
-/** Photos with an id above this are new since the last visit. */
+/** Photos with an id above this are new since you last looked. */
 export const newSince = () => visit?.prev ?? Infinity;
 /** You've looked at the new ones (or uploaded them yourself). */
 export function caughtUp(latestId) {
@@ -38,3 +39,7 @@ export function reshuffle() {
 export const seenChange = () => read("seen-change") ?? CHANGELOG_START;
 export const hasNewChange = () => LATEST_CHANGE > seenChange();
 export const markChangesSeen = () => write("seen-change", LATEST_CHANGE);
+
+// Points: the week (its Monday) in which the menu was last opened with a streak at risk.
+export const seenPointsWeek = () => read("seen-points-week");
+export const markPointsSeen = (week) => write("seen-points-week", week);

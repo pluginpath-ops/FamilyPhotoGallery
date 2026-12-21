@@ -1,0 +1,29 @@
+// The marks on the navigation: which button has a dot or a number, where a tap then goes, and what a screen reader says.
+// One rule: a dot is a promise. Tap it and you see what it was about, and seeing it clears it. A number is work: it clears
+// when the work is done. Pure, and the only place that decides, so a dot can't point one way and be described another.
+import { waitingLabel } from "./waiting.js";
+
+const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** Is there a weekly streak to lose, not yet safe this week, that hasn't been looked at this week? `score` is provisional.js getScore(). */
+export const streakAtRisk = (score, week, seenWeek) => !!score && !score.muted && score.streakLen >= 1 && score.week < score.threshold && !(seenWeek && seenWeek >= week);
+
+/**
+ * me: who this browser is (state.me). fresh: are there photos it hasn't looked at? change: an unseen What's new entry?
+ * points: streakAtRisk(). Returns { photos, needs, about, circle }, each with { dot, href, label } (the label is the spoken one).
+ */
+export function navMarks({ me, fresh = false, change = false, points = false }) {
+  const answered = me?.viewer ? 0 : me?.answered || 0;
+  const waiting = me?.is_admin ? me.admin_waiting?.total || 0 : 0;
+  const news = !!(change || points);
+  return {
+    photos: { dot: !!fresh, href: "#/", label: fresh ? "Photos, new photos" : "Photos" },
+    needs: { dot: answered > 0, href: answered ? "#/?asked=answered" : "#/?needs=1", label: answered ? `Needs info, ${count(answered, "answer")} to your questions` : "Needs info" },
+    about: { dot: !!change, href: change ? "#/about" : null, label: change ? "About this site, something new" : "About this site" },
+    // One mark at a time: work (the admin's number) wins over news (the dot). The menu shows both.
+    circle: {
+      count: waiting ? waitingLabel(me.admin_waiting) : "", dot: !waiting && news, change: !!change, points: !!points,
+      label: ["More", waiting ? `${waiting} waiting for you` : news ? "something new" : null].filter(Boolean).join(", "),
+    },
+  };
+}

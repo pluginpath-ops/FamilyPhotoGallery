@@ -204,6 +204,12 @@ body.local-search .top .search { display: none; }
 .more-menu-lb { justify-content: center; width: 100%; }
 .me-pts-card .more-menu-lb { margin-top: var(--s2); }
 .more-menu-sec { display: grid; }
+/* What the dot or number on the button was about: first in the menu */
+.for-you { display: grid; padding: var(--s1) var(--s3); border-radius: var(--r); background: var(--attention-tint); color: var(--attention-on-tint); }
+.for-you .more-row { min-height: 44px; border-top-color: color-mix(in srgb, var(--attention-line) 30%, transparent); }
+.for-you .more-row:first-child { border-top: 0; }
+.for-you .more-row .icon { color: var(--attention-on-tint); }
+.for-you button.more-row:hover:not(:disabled) { background: none; }
 .more-menu-sec > .lbl { margin: 0 0 var(--s1); }
 .more-menu-sec .more-row.danger { color: var(--danger-text); }
 .more-menu-sec .more-row.danger .icon { color: var(--danger-text); }
@@ -905,8 +911,6 @@ a[data-nav="upload"][data-badge]::after { content: attr(data-badge); position: a
 .leader-rules summary { cursor: pointer; color: var(--fg-2); }
 .leader-rules ul { margin: 0.375rem 0 0; padding-left: 1.25rem; display: grid; gap: 0.1875rem; }
 /* Top-right user avatar dot, user modal points card, floating +# pts popup, inline vouch pill, bounty badge */
-button.me { position: relative; }
-button.me.has-pts-dot::after { content: ""; position: absolute; top: 0.125rem; right: 0.125rem; width: 0.5rem; height: 0.5rem; border-radius: 999px; background: var(--attention-fill); border: 1.5px solid var(--bg); }
 .me-pts-card { background: var(--bg-2); border: 1px solid var(--line); border-radius: 10px; padding: 0.625rem 0.75rem; margin-bottom: 0.75rem; display: grid; gap: 0.375rem; }
 .me-pts-row { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; font-size: 0.9375rem; }
 .me-pts-bar { height: 0.375rem; border-radius: 999px; background: var(--bg-3); overflow: hidden; }
@@ -976,9 +980,10 @@ button.me.has-pts-dot::after { content: ""; position: absolute; top: 0.125rem; r
 .whats-new details summary { cursor: pointer; color: var(--action-text); font-size: 0.875rem; margin: 0.375rem 0; }
 .new-badge { font-size: 0.6875rem; font-weight: 700; padding: 1px 0.4375rem; border-radius: 999px; background: var(--action-fill); color: var(--action-on); }
 .about-title { font-size: 1.0625rem; margin: 1rem 0 0.25rem; }
+/* The dot (lib/marks.js): on the icon, never on the word. Its edge is --attention-line, because the fill alone is only 2:1 on white. */
 .has-dot { position: relative; }
-.has-dot::after { content: ""; position: absolute; top: 0.3125rem; right: 0.3125rem; width: 0.5625rem; height: 0.5625rem; border-radius: 9px; background: var(--attention-fill); box-shadow: 0 0 0 2px var(--bg); pointer-events: none; }
-nav.side a.has-dot::after { top: 0.25rem; right: 0.25rem; }
+.has-dot::after { content: ""; position: absolute; box-sizing: border-box; top: 0.3125rem; right: 0.3125rem; width: 0.625rem; height: 0.625rem; border-radius: 9px; background: var(--attention-fill); border: 1.5px solid var(--attention-line); box-shadow: 0 0 0 2px var(--bg); pointer-events: none; }
+nav.side a.has-dot::after { top: 0.25rem; left: 1.375rem; right: auto; }
 nav.bottom a.has-dot::after { top: 0.375rem; right: calc(50% - 1.125rem); }
 
 /* Requests: a better copy, or keep the original */
