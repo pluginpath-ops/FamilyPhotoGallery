@@ -40,10 +40,10 @@ export const rawArchiveUrl = (photo) => `/api/photos/${photo.id}/raw-archive`;
 /**
  * The photo's RAW file, in its details: the one place a RAW is downloaded from (the download row has the photo's sizes only).
  *  - None: "No RAW file kept with this photo." and Attach RAW… for people who can upload.
- *  - Attached (a file kept beside the photo, in the site's own bucket): its name and size, Download RAW, Replace RAW… and Remove.
+ *  - Attached (a file kept beside the photo, in the site's own bucket): its name and size, Download, Replace… and Remove.
  *    Replacing only ever swaps the attached file; the RAW archive is never touched (the site can only read it).
- *  - Only in the RAW archive (put there by the admin's script): its name and size, where it is kept, and Download RAW. Nothing to
- *    replace or attach, so nothing can look like it changes the archive.
+ *  - Only in the RAW archive (put there by the admin's script): its name and size, where it is kept, and Download. Nothing to
+ *    replace or attach, so nothing can look like it changes the archive. (The section is headed "RAW file", so the buttons don't repeat it.)
  *  - Both: the attached one is downloaded; a note says the archive holds a copy, or names the archived file when it is a different one.
  * `canAttach` (people who can upload) adds and replaces; `canRemove` (also trusted browsers) takes it off. `onChange` redraws the details.
  */
@@ -53,7 +53,7 @@ export function rawField(photo, { canAttach, canRemove, onChange }) {
   const target = { kind: "photo", id: photo.id };
   const status = h("small.muted", { role: "status", "aria-live": "polite" });
   const input = h("input", { type: "file", accept: RAW_ACCEPT, hidden: true, "aria-label": "Choose the RAW file" });
-  const attach = h("button", { type: "button", onclick: () => input.click() }, raw ? "Replace RAW…" : "Attach RAW…");
+  const attach = h("button", { type: "button", onclick: () => input.click() }, raw ? "Replace…" : "Attach RAW…");
   const mayReplace = !raw || canReplaceFiles();
   input.addEventListener("change", async () => {
     const file = input.files[0];
@@ -70,9 +70,9 @@ export function rawField(photo, { canAttach, canRemove, onChange }) {
     } catch (e) { status.textContent = ""; attach.disabled = false; toast(e.message, { error: true, ms: 7000 }); }
   });
   const nameRow = (name, bytes, ...extra) => h("div.raw-row", h("span.file-name", name), h("small.muted", fmtBytes(bytes)), ...extra);
-  const shown = raw || photo.raw_archive; // what Download RAW gets
+  const shown = raw || photo.raw_archive; // what Download gets
   const download = shown ? h("a.button", { href: raw ? `/api/files/${raw.id}/download` : rawArchiveUrl(photo), download: "",
-    "aria-label": `Download RAW, ${shown.name}, ${fmtBytes(shown.bytes)}` }, icon("download"), "Download RAW") : null;
+    "aria-label": `Download the RAW file, ${shown.name}, ${fmtBytes(shown.bytes)}` }, icon("download"), "Download") : null;
   return h("div.field.raw-field", h("span.lbl", "RAW file"),
     raw ? nameRow(raw.name, raw.bytes, raw.pending ? h("span.status-chip.attention", "Waiting for the admin") : null) : null,
     raw && inArchive && !archived ? h("small.muted", "A copy is also kept in the RAW archive.") : null,

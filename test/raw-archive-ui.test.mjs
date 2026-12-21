@@ -1,6 +1,6 @@
-// The photo panel's RAW file section, the one place a RAW is downloaded from: Attach RAW… when there is none, Download RAW with
-// Replace RAW… and Remove for an attached RAW, and Download RAW only (nothing to replace or attach) for a RAW in the RAW archive,
-// which the site can only read. Also: the download row (Download / Full / HD) has no RAW, and wraps instead of running past the
+// The photo panel's RAW file section, the one place a RAW is downloaded from: Attach RAW… when there is none, Download with
+// Replace… and Remove for an attached RAW, and Download only (nothing to replace or attach) for a RAW in the RAW archive,
+// which the site can only read. Also: the download row (Orig. / Full / HD) has no RAW, and wraps instead of running past the
 // panel's edge (docs/design.md, "Page edges": buttons that don't fit).
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -41,26 +41,26 @@ test("no RAW: says so, and Attach RAW… for uploaders only", () => {
   assert.equal(draw({}, { canAttach: false }), null);
 });
 
-test("only in the RAW archive: name, size, where it is kept and Download RAW; no Replace and no Attach, for anyone", () => {
+test("only in the RAW archive: name, size, where it is kept and Download; no Replace and no Attach, for anyone", () => {
   for (const o of [{}, { canAttach: false, canRemove: false }]) {
     const el = draw({ raw_archive: ARCH }, o);
     assert.match(el.textContent, /IMG_1\.CR2/);
     assert.match(el.textContent, /23\.5 MB/);
     assert.match(el.textContent, /Kept in the RAW archive/);
     assert.doesNotMatch(el.textContent, /No RAW file/);
-    assert.deepEqual(links(el), [["Download RAW", "/api/photos/75/raw-archive"]]);
+    assert.deepEqual(links(el), [["Download", "/api/photos/75/raw-archive"]]);
     assert.deepEqual(buttons(el), [], "nothing that could look like it changes the archive");
   }
 });
 
-test("attached RAW: Download RAW gets the attached file, with Replace RAW… and Remove; a copy in the archive is noted", () => {
+test("attached RAW: Download gets the attached file, with Replace… and Remove; a copy in the archive is noted", () => {
   const el = draw({ raw: ATT, raw_archive: ARCH });
   assert.equal(archivedRaw({ raw: ATT, raw_archive: ARCH }), null, "the same file in both places is one RAW");
-  assert.deepEqual(links(el), [["Download RAW", "/api/files/7/download"]]);
-  assert.deepEqual(buttons(el), ["Replace RAW…", "Remove"]);
+  assert.deepEqual(links(el), [["Download", "/api/files/7/download"]]);
+  assert.deepEqual(buttons(el), ["Replace…", "Remove"]);
   assert.match(el.textContent, /copy is also kept in the RAW archive/);
   const plain = draw({ raw: ATT });
-  assert.deepEqual(buttons(plain), ["Replace RAW…", "Remove"]);
+  assert.deepEqual(buttons(plain), ["Replace…", "Remove"]);
   assert.doesNotMatch(plain.textContent, /archive/);
   // a view-only visitor allowed RAWs: just the download
   assert.deepEqual(buttons(draw({ raw: ATT }, { canAttach: false, canRemove: false })), []);
@@ -68,15 +68,15 @@ test("attached RAW: Download RAW gets the attached file, with Replace RAW… and
 
 test("attached and archived are different files: the attached one is the download, the archived one is linked by name", () => {
   const el = draw({ raw: ATT, raw_archive: { ...ARCH, name: "IMG_1.DNG", ext: "dng" } });
-  assert.deepEqual(links(el), [["IMG_1.DNG (23.5 MB)", "/api/photos/75/raw-archive"], ["Download RAW", "/api/files/7/download"]]);
+  assert.deepEqual(links(el), [["IMG_1.DNG (23.5 MB)", "/api/photos/75/raw-archive"], ["Download", "/api/files/7/download"]]);
   assert.match(el.textContent, /also holds a different file/);
-  assert.deepEqual(buttons(el), ["Replace RAW…", "Remove"]);
+  assert.deepEqual(buttons(el), ["Replace…", "Remove"]);
 });
 
-test("the download row has the photo's sizes only (Download / Full / HD), and the read-only view shows the RAW section", () => {
+test("the download row has the photo's sizes only (Orig. / Full / HD), and the read-only view shows the RAW section", () => {
   const sizes = editor.slice(editor.indexOf("function otherSizes("), editor.indexOf("function renderReadOnly("));
   assert.doesNotMatch(sizes, /raw/i);
-  assert.match(sizes, /view\("original", "Full"/);
+  assert.match(sizes, /dl\("original", "Full"/);
   assert.doesNotMatch(sizes, /"Original"/);
   assert.match(editor, /h\("div\.info-actions", otherSizes\(photo, \{ primary: true \}\), rawField\(photo, \{ canAttach: false, canRemove: false/);
 });
@@ -85,7 +85,7 @@ test("the download row wraps on a narrow panel, and each button keeps its label 
   const css = readFileSync(new URL("../public/app.css", import.meta.url), "utf8");
   const rule = (sel) => (new RegExp(`^${sel.replace(/[.()]/g, "\\$&")} \\{([^}]*)\\}`, "m").exec(css) || [])[1] || "";
   assert.match(rule(".dl-more .dl-group"), /flex-wrap: wrap/);
-  const btn = rule(".dl-more .dl-btn, a.button.dl-view");
+  const btn = rule(".dl-more .dl-btn");
   assert.match(btn, /flex: 1 1 auto/, "buttons size to their label and grow to fill their line, so a full line ends at the panel's edge");
   assert.match(btn, /max-width: 100%/);
   assert.doesNotMatch(btn, /flex: 1 1 0/, "a zero basis squeezes the buttons onto one line and the labels spill past the edge");
