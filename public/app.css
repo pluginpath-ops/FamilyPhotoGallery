@@ -587,6 +587,8 @@ summary.more-row { list-style: none; }
 summary.more-row::-webkit-details-marker { display: none; }
 .more-fold[open] > summary.more-row > .icon:last-child { rotate: 90deg; }
 .more-sub { margin: 0; padding: 0 0 var(--s2) calc(1rem + var(--s2)); }
+/* The Downloads fold: full width (the buttons need it on a phone), the sizes then the RAW. */
+.dl-fold { display: grid; gap: var(--s3); padding: var(--s1) 0 var(--s3); }
 .history { list-style: none; display: grid; gap: 0.375rem; font-size: var(--text-sm); }
 .history li small { color: var(--fg-2); }
 .history li.reverted { text-decoration: line-through; opacity: .6; }

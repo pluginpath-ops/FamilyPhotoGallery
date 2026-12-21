@@ -10,6 +10,8 @@
 // It looks through the folder and every folder inside it for RAW files, matches each to the gallery photo made from it by file name
 // (scripts/raw-archive-match.mjs: only when that is unambiguous), uploads each matched RAW once as raw/<sha256>.<ext> with your
 // own `wrangler login` (`wrangler r2 object put --remote`), and records it on the photo(s). Running it again uploads nothing twice.
+// It prints its progress as it goes: each file as it is read (on a terminal), then one line per RAW uploaded, with the photo(s) it
+// went to and roughly how long is left. Each RAW is recorded on the site as soon as it is uploaded, so stopping partway loses nothing.
 // The report lists every RAW: uploaded, already archived, ambiguous (and why), unmatched, failed.
 // It signs in with the ADMIN password (asked for at a hidden prompt, or from PHOTOS_ADMIN_PASSWORD) and never prints it.
 // RAW_ARCHIVE_WRANGLER: the wrangler command to run (default `npx wrangler`); the tests point it at a stand-in.
@@ -38,6 +40,14 @@ const configPath = opt("config"), envName = opt("env");
 let bucket = opt("bucket");
 const folder = args[0] && resolve(args[0].replace(/^~(?=$|\/)/, homedir()));
 const die = (m) => { console.error(m); process.exit(1); };
+const mb = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${(n / 1e6).toFixed(1)} MB`);
+const secs = (ms) => (ms < 60000 ? `${(ms / 1000).toFixed(1)}s` : ms < 3600000 ? `${Math.round(ms / 60000)} min` : `${(ms / 3600000).toFixed(1)} h`);
+// Progress: on a terminal, a line that rewrites itself while a file is read; finished steps stay as their own lines.
+const tty = process.stdout.isTTY;
+let live = false;
+const status = (line) => { if (tty) { process.stdout.write(`\r\x1b[K${line}`); live = true; } };
+const done = (line) => { if (live) { process.stdout.write("\r\x1b[K"); live = false; } console.log(line); };
+const saveCache = async (cache) => { await mkdir(dirname(cachePath), { recursive: true }); await writeFile(cachePath, JSON.stringify(cache)); };
 if (!folder || !/^https?:\/\//.test(base)) die("Usage: npm run raw-archive -- <folder> --url https://photos.example.com [--dry-run] [--bucket name] [--report file.csv]\n(or set PHOTOS_URL instead of --url)");
 
 function askHidden(prompt) {
@@ -93,19 +103,26 @@ async function main() {
   if (!dryRun && !bucket) bucket = bucketFromConfig();
   const paths = await findRaws(folder);
   console.log(`${paths.length} RAW files under ${folder}`);
+  console.log("Reading each file to fingerprint it (only new or changed files; this is the slow part on a USB drive)…");
   // Hashes are remembered by path, size and modification time, so a second run doesn't read 30 GB again.
   const cache = JSON.parse(await readFile(cachePath, "utf8").catch(() => "{}"));
   const raws = [];
   let hashed = 0;
-  for (const p of paths) {
+  const t0 = Date.now();
+  for (const [i, p] of paths.entries()) {
     const s = await stat(p);
     const sig = `${s.size}:${s.mtimeMs}`;
     let sha = cache[p]?.sig === sig ? cache[p].sha256 : null;
-    if (!sha) { sha = await hashFile(p); cache[p] = { sig, sha256: sha }; if (++hashed % 100 === 0) console.log(`  ${hashed} hashed…`); }
+    if (!sha) {
+      status(`  reading ${i + 1}/${paths.length}  ${p.split("/").pop()} (${mb(s.size)})`);
+      sha = await hashFile(p); cache[p] = { sig, sha256: sha };
+      // Save the cache now and then, so a stopped run doesn't read everything again.
+      if (++hashed % 50 === 0) await saveCache(cache);
+    }
     raws.push({ path: p, name: p.split("/").pop(), sha256: sha, bytes: s.size });
   }
-  await mkdir(dirname(cachePath), { recursive: true });
-  await writeFile(cachePath, JSON.stringify(cache));
+  done(`  read ${hashed} new file${hashed === 1 ? "" : "s"} (${paths.length - hashed} remembered from before) in ${secs(Date.now() - t0)}`);
+  await saveCache(cache);
 
   const cookie = await login();
   const res = await fetch(`${base}/api/export`, { headers: { cookie } });
@@ -121,35 +138,48 @@ async function main() {
   // Keys the site already has (on any photo): uploaded before, so only the record is needed.
   const stored = new Set(photos.map((p) => p.raw_archive?.key).filter(Boolean));
   let uploaded = 0, failed = 0;
+  const toSend = m.matched.filter((x) => !stored.has(x.key)).reduce((n, x) => n + x.raw.bytes, 0);
+  console.log(`Matched ${m.matched.length} to archive (${mb(toSend)} to upload), ${m.already.length} already archived, ${m.ambiguous.length} ambiguous, ${m.unmatched.length} unmatched${m.copies.length ? `, ${m.copies.length} copies` : ""}.`);
   if (dryRun) {
     for (const x of m.matched) row("would upload", x.raw, x.photos.map((p) => p.id), stored.has(x.key) ? "already in the bucket; would only be recorded" : "");
   } else {
     const put = uploader();
-    const done = [];
-    const todo = [...m.matched];
+    const todo = m.matched.map((x, i) => ({ ...x, n: i + 1 }));
+    const total = todo.length, width = String(total).length;
+    const start = Date.now();
+    let sent = 0;
+    // Record one RAW's photos on the site, right after its upload: a stopped run keeps what it finished, and a re-run skips it.
+    const record = async (x) => {
+      const r = await fetch(`${base}/api/admin/raw-archive`, { method: "POST", headers: { cookie, "content-type": "application/json", "x-requested-with": "photos" },
+        body: JSON.stringify({ items: x.photos.map((p) => ({ photo_id: p.id, key: x.key, name: x.raw.name, bytes: x.raw.bytes })) }) });
+      const out = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(`record: ${out.error || r.status}`);
+      if (out.errors?.length) throw new Error(out.errors.map((e) => `record photo ${e.photo_id}: ${e.error}`).join("; "));
+    };
     const worker = async () => {
       for (let x = todo.shift(); x; x = todo.shift()) {
+        const tag = `[${String(x.n).padStart(width)}/${total}] ${x.raw.name}`;
+        const photosTxt = `photo${x.photos.length > 1 ? "s" : ""} ${x.photos.map((p) => p.id).join(", ")}`;
+        const t = Date.now();
         try {
-          if (!stored.has(x.key)) { await put(x.key, x.raw.path); uploaded++; stored.add(x.key); }
-          done.push(x);
-        } catch (e) { failed++; row("failed", x.raw, x.photos.map((p) => p.id), `upload: ${String(e.stderr || e.message).trim().split("\n").pop()}`); }
+          let how = "already in the bucket, recorded";
+          if (!stored.has(x.key)) {
+            await put(x.key, x.raw.path); uploaded++; stored.add(x.key); sent += x.raw.bytes;
+            const rate = sent / Math.max((Date.now() - start) / 1000, 0.001);
+            how = `uploaded ${mb(x.raw.bytes)} in ${secs(Date.now() - t)}, ~${secs(((toSend - sent) / rate) * 1000)} left`;
+          }
+          await record(x);
+          row("uploaded", x.raw, x.photos.map((p) => p.id));
+          done(`${tag} → ${photosTxt}: ${how}`);
+        } catch (e) {
+          failed++;
+          const why = String(e.stderr || e.message).trim().split("\n").pop();
+          row("failed", x.raw, x.photos.map((p) => p.id), e.message.startsWith("record") ? why : `upload: ${why}`);
+          done(`${tag} → ${photosTxt}: FAILED (${why})`);
+        }
       }
     };
     await Promise.all([worker(), worker()]);
-    // Record them, 100 photos at a time.
-    const items = done.flatMap((x) => x.photos.map((p) => ({ photo_id: p.id, key: x.key, name: x.raw.name, bytes: x.raw.bytes, x })));
-    const bad = new Map();
-    for (let i = 0; i < items.length; i += 100) {
-      const part = items.slice(i, i + 100);
-      const r = await fetch(`${base}/api/admin/raw-archive`, { method: "POST", headers: { cookie, "content-type": "application/json", "x-requested-with": "photos" },
-        body: JSON.stringify({ items: part.map(({ x, ...it }) => it) }) });
-      const out = await r.json().catch(() => ({}));
-      if (!r.ok) { for (const it of part) bad.set(it.x, `record: ${out.error || r.status}`); continue; }
-      for (const e of out.errors || []) { const it = part.find((p) => p.photo_id === e.photo_id); if (it) bad.set(it.x, `record photo ${e.photo_id}: ${e.error}`); }
-    }
-    for (const x of done) {
-      if (bad.has(x)) { failed++; row("failed", x.raw, x.photos.map((p) => p.id), bad.get(x)); } else row("uploaded", x.raw, x.photos.map((p) => p.id));
-    }
   }
   const order = ["failed", "ambiguous", "unmatched", "would upload", "uploaded", "already", "copy"];
   rows.sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status) || a.path.localeCompare(b.path));

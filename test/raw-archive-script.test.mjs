@@ -77,6 +77,13 @@ test("dry run, a real run, and a re-run that uploads nothing; ambiguous and unma
     const real = await go();
     assert.doesNotMatch(real.stdout + real.stderr, new RegExp(PASSWORD));
     assert.match(real.stdout, /2 archived \(2 uploaded\)/);
+    // Progress, file by file: which photo(s) each RAW went to, the size and time, and roughly how long is left.
+    assert.match(real.stdout, /Matched 2 to archive \(0\.0 MB to upload\), 0 already archived, 2 ambiguous, 1 unmatched\./);
+    assert.match(real.stdout, /^\[1\/2\] IMG_\d\.CR2 → photos? [\d, ]+: uploaded 0\.0 MB in [\d.]+s, ~[\d.]+s left$/m);
+    assert.match(real.stdout, /^\[2\/2\] IMG_\d\.CR2 → /m);
+    assert.match(real.stdout, /IMG_2\.CR2 → photos 2, 3: /);
+    // Each RAW is recorded right after its upload (one call per RAW), so a stopped run keeps what it finished.
+    assert.equal(posts.length, 2);
     const up = await uploads();
     assert.equal(up.length, 2);
     for (const a of up) {

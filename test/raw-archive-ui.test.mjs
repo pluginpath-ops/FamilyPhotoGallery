@@ -35,10 +35,13 @@ const tip = (el) => el.all((e) => e.classList.list.includes("raw-info"))[0]?.att
 const editor = readFileSync(new URL("../public/js/editor.js", import.meta.url), "utf8");
 const DL = "Download 23.5 MB"; // the size is inside the button, like the photo's sizes
 
-test("no RAW: says so, and Attach RAW… for uploaders only", () => {
+test("no RAW: one short line by the heading, 'None · Attach RAW' (a link), for uploaders only; no big button", () => {
   const el = draw({});
-  assert.match(el.textContent, /No RAW file kept with this photo/);
-  assert.deepEqual(buttons(el), ["Attach RAW…"]);
+  const head = el.children[0];
+  assert.equal(head.textContent.replace(/\s+/g, " ").trim(), "RAW file None · Attach RAW");
+  const link = el.all((e) => e.tag === "button")[0];
+  assert.deepEqual(link.classList.list.includes("link") || link.className.includes("link"), true, "a text link, not a button");
+  assert.equal(el.all((e) => e.classList.list.includes("raw-actions")).length, 0);
   assert.deepEqual(links(el), []);
   assert.equal(tip(el), null);
   assert.equal(draw({}, { canAttach: false }), null);
@@ -85,8 +88,16 @@ test("the ⓘ adds no height to its heading, and has a 44 px tap area on touch s
   assert.match(touch, /\.raw-info::after \{ content: ""; position: absolute; inset: calc\(\(var\(--control-h\) - 100%\) \/ -2\); \}/);
 });
 
-test("Other sizes has its heading on every screen, so the sizes don't run on from Rotate and Delete", () => {
+test("Other sizes has its heading on every screen", () => {
   assert.match(editor, /h\("div\.field\.dl-more", h\("span\.lbl", "Other sizes"\),/);
+});
+
+test("edit pane: Other sizes and the RAW are folded into Downloads, first in the More list (above Ask for a better copy), like History", () => {
+  assert.match(editor, /const downloads = fold\("download", hasRaw \? "Downloads · with RAW" : "Downloads", h\("div\.dl-fold", otherSizes\(photo\), raw\)\);/);
+  assert.match(editor, /h\("section\.info-group\.more-list",\s*downloads,\s*requestRows\(photo, onChange\),/);
+  const thisPhoto = editor.slice(editor.indexOf('const thisPhoto = h("section.info-group"'), editor.indexOf("const strips = nearbyStrip"));
+  assert.doesNotMatch(thisPhoto, /otherSizes|rawField/, "This photo keeps only Rotate, Delete and the duplicates hint");
+  assert.match(editor, /downloads\.open = downloadsOpen;/); // stays open across the pane's rebuilds once opened
 });
 
 test("the download row has the photo's sizes only (Download / Full / HD), and the read-only view shows the RAW section", () => {
