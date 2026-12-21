@@ -34,7 +34,7 @@ test("RAW files go beside their photos, can be left out, follow changes, and are
   const dest = await mkdtemp(join(tmpdir(), "archive-raw-"));
   const records = { current: [photo(1, { raw_file: { id: 7, name: "IMG_1.CR2", bytes: 4, ext: "cr2" } }), photo(2, { raw_file: null })] };
   const { server, hits, url } = await serve(records);
-  const go = (...flags) => run("node", [script, dest, "--url", url, ...flags], { env: { ...process.env, PHOTOS_ADMIN_PASSWORD: "x" } });
+  const go = (...flags) => run("node", [script, dest, "--url", url, ...flags], { env: { ...process.env, PHOTOS_ADMIN_PASSWORD: "x", FAMILY_PHOTOS_CACHE_DIR: join(dest, ".login-cache") } });
   try {
     await go();
     const files = await walk(dest);

@@ -13,7 +13,8 @@
 // It prints its progress as it goes: each file as it is read (on a terminal), then one line per RAW uploaded, with the photo(s) it
 // went to and roughly how long is left. Each RAW is recorded on the site as soon as it is uploaded, so stopping partway loses nothing.
 // The report lists every RAW: uploaded, already archived, ambiguous (and why), unmatched, failed.
-// It signs in with the ADMIN password (asked for at a hidden prompt, or from PHOTOS_ADMIN_PASSWORD) and never prints it.
+// It signs in with the ADMIN password (asked for at a hidden prompt, or from PHOTOS_ADMIN_PASSWORD) and never prints it; the sign-in
+// is saved and reused on later runs (scripts/script-login.mjs). `--forget-login --url <site>` deletes the saved sign-in.
 // RAW_ARCHIVE_WRANGLER: the wrangler command to run (default `npx wrangler`); the tests point it at a stand-in.
 import { readdir, stat, readFile, writeFile, mkdir } from "node:fs/promises";
 import { createReadStream } from "node:fs";
@@ -27,13 +28,18 @@ import { isRawName } from "../public/js/lib/raw-pairs.js";
 import { matchArchive } from "./raw-archive-match.mjs";
 import { toCsv } from "../public/js/lib/names.js";
 import { readJsonc } from "./jsonc.mjs";
+import { scriptLogin, forgetLoginAndSay } from "./script-login.mjs";
+import { SCRIPT_DEVICE_NAMES } from "../src/script-devices.js";
 
 const run = promisify(execFile);
 const args = process.argv.slice(2);
 const flag = (name) => { const i = args.indexOf(`--${name}`); if (i < 0) return false; args.splice(i, 1); return true; };
 const opt = (name) => { const i = args.indexOf(`--${name}`); return i < 0 ? null : args.splice(i, 2)[1]; };
 const dryRun = flag("dry-run");
+const forget = flag("forget-login");
 const base = String(opt("url") || process.env.PHOTOS_URL || "").replace(/\/$/, "");
+const LOGIN_NAME = SCRIPT_DEVICE_NAMES.rawArchive;
+if (forget && /^https?:\/\//.test(base)) { await forgetLoginAndSay(base, LOGIN_NAME); process.exit(0); }
 const reportPath = resolve(opt("report") || "raw-archive-report.csv");
 const cachePath = resolve(opt("cache") || join(homedir(), ".cache", "family-photos", "raw-archive-hashes.json"));
 const configPath = opt("config"), envName = opt("env");
@@ -48,7 +54,7 @@ let live = false;
 const status = (line) => { if (tty) { process.stdout.write(`\r\x1b[K${line}`); live = true; } };
 const done = (line) => { if (live) { process.stdout.write("\r\x1b[K"); live = false; } console.log(line); };
 const saveCache = async (cache) => { await mkdir(dirname(cachePath), { recursive: true }); await writeFile(cachePath, JSON.stringify(cache)); };
-if (!folder || !/^https?:\/\//.test(base)) die("Usage: npm run raw-archive -- <folder> --url https://photos.example.com [--dry-run] [--bucket name] [--report file.csv]\n(or set PHOTOS_URL instead of --url)");
+if (!folder || !/^https?:\/\//.test(base)) die("Usage: npm run raw-archive -- <folder> --url https://photos.example.com [--dry-run] [--bucket name] [--report file.csv]\n(or set PHOTOS_URL instead of --url)\n--forget-login --url <site>: delete this script's saved sign-in for that site");
 
 function askHidden(prompt) {
   return new Promise((res) => {
@@ -59,12 +65,7 @@ function askHidden(prompt) {
 }
 
 async function login() {
-  const password = process.env.PHOTOS_ADMIN_PASSWORD || (await askHidden("Admin password: "));
-  const res = await fetch(`${base}/api/login`, { method: "POST", headers: { "content-type": "application/json", "x-requested-with": "photos" }, body: JSON.stringify({ password }) });
-  if (!res.ok) throw new Error(`Sign-in failed: ${(await res.json().catch(() => ({}))).error || res.status}`);
-  const cookie = res.headers.get("set-cookie")?.split(";")[0];
-  if (!cookie) throw new Error("No session cookie returned");
-  await fetch(`${base}/api/me`, { method: "POST", headers: { cookie, "content-type": "application/json", "x-requested-with": "photos" }, body: JSON.stringify({ name: "Raw archive script" }) });
+  const { cookie } = await scriptLogin({ url: base, name: LOGIN_NAME, admin: true, password: async () => process.env.PHOTOS_ADMIN_PASSWORD || (await askHidden("Admin password: ")) });
   return cookie;
 }
 

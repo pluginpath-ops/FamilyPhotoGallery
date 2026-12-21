@@ -63,7 +63,7 @@ test("dry run, a real run, and a re-run that uploads nothing; ambiguous and unma
   ];
   const { server, posts, url } = await serve(site);
   const go = (...flags) => run("node", [script, photos, "--url", url, "--bucket", "test-raw", "--report", report, "--cache", join(dir, "cache.json"), ...flags],
-    { env: { ...process.env, PHOTOS_ADMIN_PASSWORD: PASSWORD, RAW_ARCHIVE_WRANGLER: `node ${fake}` } });
+    { env: { ...process.env, PHOTOS_ADMIN_PASSWORD: PASSWORD, RAW_ARCHIVE_WRANGLER: `node ${fake}`, FAMILY_PHOTOS_CACHE_DIR: join(dir, "logins") } });
   const uploads = async () => (await readFile(log, "utf8").catch(() => "")).trim().split("\n").filter(Boolean).map((l) => JSON.parse(l));
   const csv = async () => (await readFile(report, "utf8")).trim().split("\r\n").slice(1).map((l) => l.split(","));
   try {
@@ -115,6 +115,6 @@ test("a wrong password stops it before anything is uploaded, without printing th
   const { server, url } = await serve([{ id: 1, original_filename: "IMG_1.jpg", raw_filename: null, raw_archive: null }]);
   try {
     await assert.rejects(run("node", [script, dir, "--url", url, "--bucket", "b", "--report", join(dir, "r.csv"), "--cache", join(dir, "c.json")],
-      { env: { ...process.env, PHOTOS_ADMIN_PASSWORD: "wrong-pw-123", RAW_ARCHIVE_WRANGLER: "false" } }), (e) => /Sign-in failed/.test(e.stderr) && !/wrong-pw-123/.test(e.stdout + e.stderr));
+      { env: { ...process.env, PHOTOS_ADMIN_PASSWORD: "wrong-pw-123", RAW_ARCHIVE_WRANGLER: "false", FAMILY_PHOTOS_CACHE_DIR: join(dir, "logins") } }), (e) => /Sign-in failed/.test(e.stderr) && !/wrong-pw-123/.test(e.stdout + e.stderr));
   } finally { server.close(); await rm(dir, { recursive: true, force: true }); }
 });

@@ -7,7 +7,8 @@
 //
 // Layout:  <dest>/<decade or "undated">/<descriptive-name>.jpg  +  <descriptive-name>.cr2 (the RAW beside it, if it has one)  +  metadata.json  +  metadata.csv
 // Re-running only downloads new photos and photos whose metadata changed, and moves renamed files.
-// It signs in with the ADMIN password (asked for at a hidden prompt, or from PHOTOS_ADMIN_PASSWORD).
+// It signs in with the ADMIN password (asked for at a hidden prompt, or from PHOTOS_ADMIN_PASSWORD) once, and reuses that sign-in
+// on later runs (scripts/script-login.mjs). `--forget-login --url <site>` deletes the saved sign-in.
 import { mkdir, writeFile, readFile, rename, unlink, stat } from "node:fs/promises";
 import { createWriteStream } from "node:fs";
 import { Readable } from "node:stream";
@@ -16,15 +17,20 @@ import { join, resolve, dirname } from "node:path";
 import { createInterface } from "node:readline";
 import { photoFilename, toCsv, EXPORT_COLUMNS, SOURCE_COLUMNS } from "../public/js/lib/names.js";
 import { decadeOf } from "../public/js/lib/dates.js";
+import { scriptLogin, forgetLoginAndSay } from "./script-login.mjs";
+import { SCRIPT_DEVICE_NAMES } from "../src/script-devices.js";
 
 const args = process.argv.slice(2);
-const skipRaw = args.includes("--skip-raw");
-if (skipRaw) args.splice(args.indexOf("--skip-raw"), 1);
+const flag = (name) => { const i = args.indexOf(`--${name}`); if (i < 0) return false; args.splice(i, 1); return true; };
+const skipRaw = flag("skip-raw");
+const forget = flag("forget-login");
 const urlIdx = args.indexOf("--url");
 const base = String((urlIdx >= 0 ? args.splice(urlIdx, 2)[1] : process.env.PHOTOS_URL) || "").replace(/\/$/, "");
+const LOGIN_NAME = SCRIPT_DEVICE_NAMES.archive;
+if (forget && /^https?:\/\//.test(base)) { await forgetLoginAndSay(base, LOGIN_NAME); process.exit(0); }
 const dest = args[0] && resolve(args[0].replace(/^~(?=$|\/)/, process.env.HOME));
 if (!dest || !/^https?:\/\//.test(base)) {
-  console.error("Usage: npm run archive -- <destination folder> --url https://photos.example.com\n(or set PHOTOS_URL instead of --url)");
+  console.error("Usage: npm run archive -- <destination folder> --url https://photos.example.com\n(or set PHOTOS_URL instead of --url)\n--forget-login --url <site>: delete this script's saved sign-in for that site");
   process.exit(1);
 }
 const CONCURRENCY = 4;
@@ -38,17 +44,7 @@ function askHidden(prompt) {
 }
 
 async function login() {
-  const password = process.env.PHOTOS_ADMIN_PASSWORD || (await askHidden("Admin password: "));
-  const res = await fetch(`${base}/api/login`, {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-requested-with": "photos" },
-    body: JSON.stringify({ password }),
-  });
-  if (!res.ok) throw new Error(`Sign-in failed: ${(await res.json().catch(() => ({}))).error || res.status}`);
-  const cookie = res.headers.get("set-cookie")?.split(";")[0];
-  if (!cookie) throw new Error("No session cookie returned");
-  // Label this session on the admin page.
-  await fetch(`${base}/api/me`, { method: "POST", headers: { cookie, "content-type": "application/json", "x-requested-with": "photos" }, body: JSON.stringify({ name: "Archive script" }) });
+  const { cookie } = await scriptLogin({ url: base, name: LOGIN_NAME, admin: true, password: async () => process.env.PHOTOS_ADMIN_PASSWORD || (await askHidden("Admin password: ")) });
   return cookie;
 }
 

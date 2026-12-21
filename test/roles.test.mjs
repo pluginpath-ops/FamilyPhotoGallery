@@ -118,6 +118,8 @@ const ROUTES = [
   R("devices: allow uploads on another browser", "POST", "/api/admin/devices/aa01", { action: "allow_upload" }, adminOnly, "admin"),
   R("devices: preview the idle browsers", "GET", "/api/admin/devices/idle", undefined, adminOnly, "admin"),
   R("devices: remove the idle browsers", "POST", "/api/admin/devices/remove-idle", { hours: 24 }, adminOnly, "admin"),
+  R("devices: preview the duplicate script browsers", "GET", "/api/admin/devices/script-duplicates", undefined, adminOnly, "admin"),
+  R("devices: remove the duplicate script browsers", "POST", "/api/admin/devices/remove-script-duplicates", {}, adminOnly, "admin"),
   R("devices: snooze a browser (Not now)", "POST", "/api/admin/devices/aa01", { action: "snooze" }, adminOnly, "admin"),
   R("devices: adjust points controls", "POST", "/api/admin/devices/aa01/points", { exclude_uploads: true }, adminOnly, "admin"),
   R("devices: put browsers together", "POST", "/api/admin/sync/group", { device_ids: ["aa01", "maker"], name: "Sam" }, adminOnly, "admin"),
