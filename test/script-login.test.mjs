@@ -134,8 +134,10 @@ test("every converted script's --forget-login deletes its own entry, makes no re
   const entries = Object.fromEntries([...Object.values(scripts), "Someone else"].map((name) => [`${site} ${name}`, { cookie: `ph=secret-cookie-${name.length}` }]));
   try {
     await writeFile(cachePath(dir), JSON.stringify(entries), { mode: 0o600 });
+    // Every script's password variable is set, so a script that wrongly tried to sign in would get as far as the (unreachable) site.
+    const passwords = Object.fromEntries(["PHOTOS_ADMIN_PASSWORD", "ADMIN_PASSWORD", "SEED_PASSWORD", "SMOKE_PASSWORD"].map((k) => [k, PASSWORD]));
     for (const [script, name] of Object.entries(scripts)) {
-      const r = spawnSync(process.execPath, [script, "--forget-login", "--url", site], { encoding: "utf8", env: { ...process.env, FAMILY_PHOTOS_CACHE_DIR: dir, PHOTOS_ADMIN_PASSWORD: PASSWORD, ADMIN_PASSWORD: PASSWORD, SEED_PASSWORD: PASSWORD, SMOKE_PASSWORD: PASSWORD } });
+      const r = spawnSync(process.execPath, [script, "--forget-login", "--url", site], { encoding: "utf8", env: { ...process.env, FAMILY_PHOTOS_CACHE_DIR: dir, ...passwords } });
       assert.equal(r.status, 0, `${script}: ${r.stderr}`);
       assert.match(r.stdout, new RegExp(`Forgot the saved sign-in for "${name.replace(/[()]/g, "\\$&")}"`));
       assert.doesNotMatch(r.stdout + r.stderr, /secret-cookie|adm1n-pw/);

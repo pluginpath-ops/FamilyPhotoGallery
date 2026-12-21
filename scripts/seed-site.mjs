@@ -30,6 +30,7 @@ import { resolve, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseGedcom, decodeGedcom, sourceTag } from "../public/js/lib/gedcom.js";
 import { scriptLogin, forgetLoginAndSay } from "./script-login.mjs";
+import { SCRIPT_DEVICE_NAMES } from "../src/script-devices.js";
 
 const args = process.argv.slice(2);
 const cmd = args[0];
@@ -37,7 +38,7 @@ const opt = (n) => { const i = args.indexOf(`--${n}`); return i >= 0 ? args[i + 
 const flag = (n) => args.includes(`--${n}`);
 const die = (m) => { console.error(m); process.exit(1); };
 const url = (opt("url") || "").replace(/\/$/, "");
-const LOGIN_NAME = "Seed script";
+const LOGIN_NAME = SCRIPT_DEVICE_NAMES.seedSite;
 if (flag("forget-login") && /^https?:\/\//.test(url)) { await forgetLoginAndSay(url, LOGIN_NAME); process.exit(0); }
 if (!["seed", "reset"].includes(cmd) || !/^https?:\/\//.test(url)) die("Usage: node scripts/seed-site.mjs seed|reset --url https://site --manifest manifest.json   (see the top of this file)\n       node scripts/seed-site.mjs --forget-login --url https://site   (delete the saved sign-in)");
 const password = () => process.env.ADMIN_PASSWORD || die("Set ADMIN_PASSWORD in the environment (the site's admin password).");

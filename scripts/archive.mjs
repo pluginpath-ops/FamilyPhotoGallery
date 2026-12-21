@@ -18,6 +18,7 @@ import { createInterface } from "node:readline";
 import { photoFilename, toCsv, EXPORT_COLUMNS, SOURCE_COLUMNS } from "../public/js/lib/names.js";
 import { decadeOf } from "../public/js/lib/dates.js";
 import { scriptLogin, forgetLoginAndSay } from "./script-login.mjs";
+import { SCRIPT_DEVICE_NAMES } from "../src/script-devices.js";
 
 const args = process.argv.slice(2);
 const flag = (name) => { const i = args.indexOf(`--${name}`); if (i < 0) return false; args.splice(i, 1); return true; };
@@ -25,7 +26,7 @@ const skipRaw = flag("skip-raw");
 const forget = flag("forget-login");
 const urlIdx = args.indexOf("--url");
 const base = String((urlIdx >= 0 ? args.splice(urlIdx, 2)[1] : process.env.PHOTOS_URL) || "").replace(/\/$/, "");
-const LOGIN_NAME = "Archive script";
+const LOGIN_NAME = SCRIPT_DEVICE_NAMES.archive;
 if (forget && /^https?:\/\//.test(base)) { await forgetLoginAndSay(base, LOGIN_NAME); process.exit(0); }
 const dest = args[0] && resolve(args[0].replace(/^~(?=$|\/)/, process.env.HOME));
 if (!dest || !/^https?:\/\//.test(base)) {

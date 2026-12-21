@@ -23,8 +23,9 @@
 import { pathToFileURL } from "node:url";
 import { assertAllowedUrl } from "./smoke-lib.mjs";
 import { scriptLogin, forgetLoginAndSay } from "./script-login.mjs";
+import { SCRIPT_DEVICE_NAMES } from "../src/script-devices.js";
 
-export const SEED_NAME = "Names seed script (test)";
+export const SEED_NAME = SCRIPT_DEVICE_NAMES.seedNames;
 
 const last = (display) => String(display).trim().split(/\s+/).at(-1) || "Smith";
 const K = (n, k) => ({ n, k });

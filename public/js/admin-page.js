@@ -74,6 +74,7 @@ async function devicesPage(body) {
   const [{ devices: all, me }] = await Promise.all([api("/api/admin/devices"), loadPeople().catch(() => {})]);
   // Idle browsers (no name, no edits, seen over a day ago; see IDLE_SQL in src/admin.js) are hidden unless asked for.
   const idleCount = all.filter((d) => d.idle).length;
+  const dupeCount = all.filter((d) => d.script_dupe).length;
   const devices = showIdle ? all : all.filter((d) => !d.idle);
   const act = async (d, action, confirmText, extra = {}) => {
     if (confirmText && !(await confirmDialog("Are you sure?", confirmText, "Yes", true))) return;
@@ -237,7 +238,7 @@ async function devicesPage(body) {
     h("p.muted", state.me.trust_mode === "manual"
       ? "Manual trust: new browsers' edits are provisional until you trust them."
       : "Every browser that signs in is trusted, so its edits count straight away. Untrust a browser to make its future edits provisional, or revert everything it did."),
-    bar, idleLine(idleCount, devices_), list);
+    bar, idleLine(idleCount, devices_), dupeLine(dupeCount, devices_), list);
 }
 let showIdle = false;
 /** "N idle browsers hidden. Show them" (or "Hide them"), and the admin's "Remove idle browsers…". */
@@ -257,6 +258,29 @@ function idleLine(n, again) {
         [{ label: "Cancel", value: false }, { label: "Remove", value: true, primary: true }]);
       if (!ok) return;
       const r = await api("/api/admin/devices/remove-idle", { method: "POST", body: { hours } });
+      toast(`Removed ${r.removed}`);
+      again();
+    } catch (e) { toast(e.message, { error: true }); }
+  }
+}
+/**
+ * "Remove duplicate script browsers…": older copies of an admin script's browser (each script run used to sign in as a new one; see
+ * DUP_SQL in src/admin.js). Shown whenever there are some; the newest of each name is kept, and only ones nothing points at are hidden.
+ */
+function dupeLine(n, again) {
+  if (!n) return null;
+  return h("p.muted.idle-line", `${n} older script browser${n === 1 ? "" : "s"}. `, h("button.link", { type: "button", onclick: removeDupes }, "Remove duplicate script browsers…"));
+  async function removeDupes() {
+    try {
+      const { count, sample } = await api("/api/admin/devices/script-duplicates");
+      if (!count) return toast("No duplicate script browsers");
+      const list = h("ul", sample.map((d) => h("li", `${d.name}: ${shortUa(d.ua) || "Unknown browser"}, seen ${timeAgo(d.last_seen)}`)));
+      const ok = await dialog(`Remove ${count} duplicate script browser${count === 1 ? "" : "s"}?`, h("div",
+        h("p", "Older copies of a script's browser, with no edits, uploads or links. The newest of each name is kept. They are hidden, not deleted; one that is used again shows again."),
+        list, count > sample.length ? h("p.muted", `…and ${count - sample.length} more like them`) : null),
+        [{ label: "Cancel", value: false }, { label: "Remove", value: true, primary: true }]);
+      if (!ok) return;
+      const r = await api("/api/admin/devices/remove-script-duplicates", { method: "POST", body: {} });
       toast(`Removed ${r.removed}`);
       again();
     } catch (e) { toast(e.message, { error: true }); }

@@ -19,6 +19,7 @@ import { SNOOZED_SQL } from "./nudge.js";
 import { LIMITS } from "./access.js";
 import { colorSetting, defaultAction } from "./webapp.js";
 import { ROLE_DEFAULTS } from "../public/js/lib/colors.js";
+import { SCRIPT_DEVICE_NAME_LIST } from "./script-devices.js";
 
 const CHUNK = 25;
 
@@ -40,6 +41,46 @@ const IDLE_SQL = `(d.hidden_at IS NULL AND d.is_admin = 0 AND d.status IN ('trus
   AND NOT EXISTS (SELECT 1 FROM share_claims c WHERE c.device_id = d.id)
   AND NOT EXISTS (SELECT 1 FROM alert_me_requests r WHERE r.device_id = d.id)
   AND NOT EXISTS (SELECT 1 FROM device_sync_members m WHERE m.device_id = d.id))`;
+
+/**
+ * SQL: an older copy of a script's browser (scripts/script-login.mjs; before it, each run signed in as a new one). Its name is exactly one
+ * of SCRIPT_DEVICE_NAME_LIST, it is listed (not hidden, or seen again since), nothing points at it (as for IDLE_SQL), it is not the asker's
+ * own, and a newer listed browser has the same name, so the newest per name always stays. Admin is allowed: script browsers are admin.
+ * Binds: the names, then the asker's own device id.
+ */
+const LISTED = (a) => `(${a}.hidden_at IS NULL OR ${a}.last_seen > ${a}.hidden_at)`;
+const DUP_SQL = `(${LISTED("d")} AND d.status IN ('trusted', 'untrusted') AND d.can_upload != ${UPLOADS_STOPPED}
+  AND d.name IN (${placeholders(SCRIPT_DEVICE_NAME_LIST.length)}) AND d.id != ?
+  AND EXISTS (SELECT 1 FROM devices n WHERE n.name = d.name AND n.id != d.id AND ${LISTED("n")} AND n.status NOT IN ('requested', 'denied')
+    AND (n.last_seen > d.last_seen OR (n.last_seen = d.last_seen AND n.id > d.id)))
+  AND NOT EXISTS (SELECT 1 FROM edits e WHERE e.device_id = d.id)
+  AND NOT EXISTS (SELECT 1 FROM photos p WHERE p.uploaded_by = d.id)
+  AND NOT EXISTS (SELECT 1 FROM share_links l WHERE l.device_id = d.id)
+  AND NOT EXISTS (SELECT 1 FROM share_codes c WHERE c.device_id = d.id)
+  AND NOT EXISTS (SELECT 1 FROM share_claims c WHERE c.device_id = d.id)
+  AND NOT EXISTS (SELECT 1 FROM alert_me_requests r WHERE r.device_id = d.id)
+  AND NOT EXISTS (SELECT 1 FROM device_sync_members m WHERE m.device_id = d.id))`;
+
+/** GET /api/admin/devices/script-duplicates — how many browsers "Remove duplicate script browsers" would hide, and a sample. */
+export async function scriptDuplicateDevices(env, device) {
+  requireAdmin(device);
+  const [n, sample] = await env.DB.batch([
+    env.DB.prepare(`SELECT COUNT(*) AS n FROM devices d WHERE ${DUP_SQL}`).bind(...SCRIPT_DEVICE_NAME_LIST, device.id),
+    env.DB.prepare(`SELECT d.id, d.name, d.ua, d.last_seen FROM devices d WHERE ${DUP_SQL} ORDER BY d.last_seen DESC LIMIT 8`).bind(...SCRIPT_DEVICE_NAME_LIST, device.id),
+  ]);
+  return json({ count: n.results[0].n, sample: sample.results });
+}
+
+/** POST /api/admin/devices/remove-script-duplicates — hides exactly those (see DUP_SQL). Rows are kept: other tables point at device ids. */
+export async function removeScriptDuplicateDevices(env, device) {
+  requireAdmin(device);
+  // The ids first, then one UPDATE: deciding "newest per name" inside the UPDATE would see its own earlier changes.
+  const { results } = await env.DB.prepare(`SELECT d.id FROM devices d WHERE ${DUP_SQL}`).bind(...SCRIPT_DEVICE_NAME_LIST, device.id).all();
+  if (!results.length) return json({ removed: 0 });
+  const ids = results.map((r) => r.id);
+  const r = await env.DB.prepare(`UPDATE devices SET hidden_at = datetime('now') WHERE id IN (${placeholders(ids.length)})`).bind(...ids).run();
+  return json({ removed: r.meta?.changes ?? 0 });
+}
 
 /** GET /api/admin/devices/idle?hours= — how many browsers "Remove idle browsers" would hide, and a sample. */
 export async function idleDevices(env, device, url) {
@@ -72,10 +113,11 @@ export async function listDevices(env, device) {
       (SELECT COUNT(*) FROM photos p WHERE p.uploaded_by = d.id) AS uploads,
       CASE WHEN ${SNOOZED_SQL} THEN d.snoozed_until END AS snoozed_until,
       (SELECT value FROM settings WHERE key = 'trust_mode') AS trust_mode,
-      CASE WHEN ${IDLE_SQL} THEN 1 ELSE 0 END AS idle
+      CASE WHEN ${IDLE_SQL} THEN 1 ELSE 0 END AS idle,
+      CASE WHEN ${DUP_SQL} THEN 1 ELSE 0 END AS script_dupe
     FROM devices d LEFT JOIN device_sync_members m ON m.device_id = d.id LEFT JOIN device_syncs s ON s.id = m.sync_id
       LEFT JOIN points_controls pc ON pc.who = COALESCE('g:' || m.sync_id, 'd:' || d.id)
-    WHERE d.status NOT IN ('requested', 'denied') AND (d.hidden_at IS NULL OR d.last_seen > d.hidden_at) ORDER BY d.last_seen DESC`).bind(IDLE_HOURS, device.id).all();
+    WHERE d.status NOT IN ('requested', 'denied') AND (d.hidden_at IS NULL OR d.last_seen > d.hidden_at) ORDER BY d.last_seen DESC`).bind(IDLE_HOURS, device.id, ...SCRIPT_DEVICE_NAME_LIST, device.id).all();
   // What each browser can do now, as the server decides it (see loadDevice): "Stop uploads" wins; otherwise a browser may upload when allowed,
   // when the site lets everyone signed in, or when warm-up is on and it is trusted.
   const [mode, warm, linked] = await Promise.all([uploadMode(env), warmup(env), linkedPeopleBySync(env)]);

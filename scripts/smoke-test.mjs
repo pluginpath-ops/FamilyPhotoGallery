@@ -17,13 +17,14 @@
 // adds a row ("Smoke test script") to the site's list of devices. That, and the device's name, is all it writes.
 import { appendFileSync } from "node:fs";
 import { scriptLogin, forgetLoginAndSay } from "./script-login.mjs";
+import { SCRIPT_DEVICE_NAMES } from "../src/script-devices.js";
 import { assertAllowedUrl, checkPng, checkSiteInfo, checkManifest, checkServiceWorker, checkPhotoList, checkUploadBatches, checkShareCodes, summaryMarkdown } from "./smoke-lib.mjs";
 
 const args = process.argv.slice(2);
 const opt = (n, env) => { const i = args.indexOf(`--${n}`); return i >= 0 ? args[i + 1] : env ? process.env[env] : undefined; };
 const die = (m) => { console.error(m); process.exit(1); };
 
-const LOGIN_NAME = "Smoke test script";
+const LOGIN_NAME = SCRIPT_DEVICE_NAMES.smoke;
 if (args.includes("--forget-login")) {
   if (!/^https?:\/\//.test(opt("url") || "")) die("--forget-login needs --url <site>.");
   await forgetLoginAndSay(opt("url"), LOGIN_NAME);

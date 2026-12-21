@@ -29,6 +29,7 @@ import { matchArchive } from "./raw-archive-match.mjs";
 import { toCsv } from "../public/js/lib/names.js";
 import { readJsonc } from "./jsonc.mjs";
 import { scriptLogin, forgetLoginAndSay } from "./script-login.mjs";
+import { SCRIPT_DEVICE_NAMES } from "../src/script-devices.js";
 
 const run = promisify(execFile);
 const args = process.argv.slice(2);
@@ -37,7 +38,7 @@ const opt = (name) => { const i = args.indexOf(`--${name}`); return i < 0 ? null
 const dryRun = flag("dry-run");
 const forget = flag("forget-login");
 const base = String(opt("url") || process.env.PHOTOS_URL || "").replace(/\/$/, "");
-const LOGIN_NAME = "Raw archive script";
+const LOGIN_NAME = SCRIPT_DEVICE_NAMES.rawArchive;
 if (forget && /^https?:\/\//.test(base)) { await forgetLoginAndSay(base, LOGIN_NAME); process.exit(0); }
 const reportPath = resolve(opt("report") || "raw-archive-report.csv");
 const cachePath = resolve(opt("cache") || join(homedir(), ".cache", "family-photos", "raw-archive-hashes.json"));
