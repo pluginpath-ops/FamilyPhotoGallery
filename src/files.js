@@ -182,16 +182,18 @@ export async function downloadFile(env, device, id) {
   if (device.viewer && !(await viewerMayFetch(env, id))) throw new HttpError(404, "No such file");
   const obj = await env.BUCKET.get(row.key);
   if (!obj) throw new HttpError(404, "The file is missing from storage");
-  const type = FILE_TYPES[row.ext];
-  return new Response(obj.body, { headers: {
-    "content-type": type?.mime || "application/octet-stream",
-    "content-disposition": `attachment; filename="${asciiName(row.name)}"; filename*=UTF-8''${encodeURIComponent(row.name)}`,
-    "content-length": String(row.bytes),
-    "cache-control": "private, no-store",
-    "x-content-type-options": "nosniff",
-    "content-security-policy": "sandbox; default-src 'none'",
-  } });
+  return new Response(obj.body, { headers: downloadHeaders(row.name, row.ext, row.bytes) });
 }
+
+/** Headers for a file served as a download only (also used for the raw archive, src/rawarchive.js). */
+export const downloadHeaders = (name, ext, bytes) => ({
+  "content-type": FILE_TYPES[ext]?.mime || "application/octet-stream",
+  "content-disposition": `attachment; filename="${asciiName(name)}"; filename*=UTF-8''${encodeURIComponent(name)}`,
+  "content-length": String(bytes),
+  "cache-control": "private, no-store",
+  "x-content-type-options": "nosniff",
+  "content-security-policy": "sandbox; default-src 'none'",
+});
 
 // ---------- editing (through the edit log) ----------
 const editStmt = (db, device, entity, id, field, old, next, batch) =>

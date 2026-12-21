@@ -15,6 +15,7 @@ import { ageBonus } from "../public/js/lib/scoring.js";
 import { storyVisibility } from "./stories.js";
 import { trustLevel } from "./privacy.js";
 import { fileVisibility, rawViewersOn } from "./files.js";
+import { rawArchiveFor } from "./rawarchive.js";
 import { DATE_ORDER, datedAroundSql } from "./dateorder.js";
 import { betterCopyDone, openRequests, openRequestsStatement, shapeRequests } from "./requests.js";
 import { photoQuestions, photoQuestionsStatement, shapeQuestions, askedFilter } from "./questions.js";
@@ -131,10 +132,10 @@ async function filters(env, device, sp) {
     where.push(`p.id IN (SELECT l.target_id FROM text_links l JOIN stories s ON s.id = l.src_id WHERE l.src_kind = 'story' AND l.src_id = ? AND l.target_kind = 'photo' AND l.live = 1 AND ${vis.sql})`);
     binds.push(Number(sp.get("story")) || 0, ...vis.binds);
   }
-  // has=raw: photos with a RAW file kept beside them (view-only visitors only when the admin lets them have RAWs).
+  // has=raw: photos with a RAW file kept beside them or in the raw archive (view-only visitors only when the admin lets them have RAWs).
   if (sp.get("has") === "raw") {
     if (device.viewer && !(await rawViewersOn(env))) where.push("0");
-    else where.push("p.id IN (SELECT l.target_id FROM file_links l JOIN files f ON f.id = l.file_id WHERE l.target_kind = 'photo' AND l.role = 'raw' AND l.live = 1 AND f.deleted_at IS NULL AND f.status = 'live')");
+    else where.push("(p.raw_archive_key IS NOT NULL OR p.id IN (SELECT l.target_id FROM file_links l JOIN files f ON f.id = l.file_id WHERE l.target_kind = 'photo' AND l.role = 'raw' AND l.live = 1 AND f.deleted_at IS NULL AND f.status = 'live'))");
   }
   if (sp.get("starred") === "any") where.push("p.stars > 0");
   if (sp.get("starred") === "me" && !device.viewer) { where.push("p.id IN (SELECT photo_id FROM stars WHERE who = ?)"); binds.push(whoKey(device)); }
@@ -458,9 +459,10 @@ export async function getPhoto(env, device, id) {
   const mine = rows("mine")[0], nearby = rows("nearby")[0], taken = rows("taken")[0], points = rows("points");
   const requests = shapeRequests(device, rows("requests")), questions = shapeQuestions(device, rows("questions"));
   const heads = [{ size: displaySize }, { size: midSize }];
+  const rawArchive = await rawArchiveFor(env, device, p);
   const out = {
     ...coreFields(p, people),
-    history: trusted ? null : [], history_count: historyCount, faces: faces.results, points, dupes, albums: albums.results, stories: storyRows.map((r) => ({ id: r.id, title: r.title, draft: !!r.draft })), raw: rawRows[0] ? { id: rawRows[0].id, name: rawRows[0].name, ext: rawRows[0].ext, bytes: rawRows[0].bytes, pending: rawRows[0].status === "pending" } : null, starred: !!mine?.star, downed: !!mine?.down,
+    history: trusted ? null : [], history_count: historyCount, faces: faces.results, points, dupes, albums: albums.results, stories: storyRows.map((r) => ({ id: r.id, title: r.title, draft: !!r.draft })), raw: rawRows[0] ? { id: rawRows[0].id, name: rawRows[0].name, ext: rawRows[0].ext, bytes: rawRows[0].bytes, pending: rawRows[0].status === "pending" } : null, raw_archive: rawArchive, starred: !!mine?.star, downed: !!mine?.down,
     sizes: { original: p.bytes, display: heads[0]?.size ?? null, mid: heads[1]?.size ?? null },
     nearby: parseJson(nearby?.j, []), taken: parseJson(taken?.j, []),
     requests, questions,
@@ -1077,7 +1079,8 @@ export async function exportMetadata(request, env, device) {
   const admin = request.method === "GET" ? `, 'original_filename', p.original_filename, 'raw_filename', p.raw_filename,
     'scanned_at', p.scanned_at, 'source', json(p.source_json),
     'raw_file', json((SELECT json_object('id', f.id, 'name', f.name, 'bytes', f.bytes, 'ext', f.ext) FROM file_links l JOIN files f ON f.id = l.file_id
-      WHERE l.target_kind = 'photo' AND l.target_id = p.id AND l.role = 'raw' AND l.live = 1 AND f.deleted_at IS NULL AND f.status = 'live' LIMIT 1))` : "";
+      WHERE l.target_kind = 'photo' AND l.target_id = p.id AND l.role = 'raw' AND l.live = 1 AND f.deleted_at IS NULL AND f.status = 'live' LIMIT 1)),
+    'raw_archive', CASE WHEN p.raw_archive_key IS NOT NULL THEN json_object('key', p.raw_archive_key, 'name', p.raw_archive_name, 'bytes', p.raw_archive_bytes) END` : "";
   const prov = device?.viewer ? "json('{}')" : "json(p.provisional_json)";
   const row = await env.DB.prepare(EXPORT_SQL.replace("%WHERE%", where).replace("%ADMIN%", admin).replace("%PROV%", prov)).bind(...binds).first();
   return rawJson(row.j);
