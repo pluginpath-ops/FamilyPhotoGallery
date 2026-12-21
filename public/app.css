@@ -1804,7 +1804,11 @@ body.has-selbar .search-matches { display: none; }
 @media (max-width: 600px) { .file-row { flex-wrap: wrap; } .file-actions { width: 100%; justify-content: flex-start; } }
 .trash-head { margin: var(--s4) 0 var(--s2); font-size: var(--text-sm); font-weight: 600; color: var(--fg-2); }
 .raw-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
-.raw-info { display: inline-flex; align-items: center; padding: 0; border: 0; background: none; color: var(--fg-2); cursor: help; }
+/* The ⓘ is drawn at the heading's text size: no button height or padding, so the heading line stays as tall as the others (the tap
+   area on touch screens is its ::after, in the touch targets block). */
+.raw-info { display: inline-flex; align-items: center; min-height: 0; height: 1rem; padding: 0; border: 0; border-radius: 0; background: none; color: var(--fg-2); line-height: 1; cursor: help; }
+.raw-info:hover:not(:disabled) { background: none; color: var(--fg); }
+.raw-field > .lbl-row { min-height: 0; } /* as tall as a plain heading ("Other sizes"): the row's usual height is for a field's pill */
 .raw-info .icon { width: 1rem; height: 1rem; }
 .raw-actions > .dl-btn { flex-direction: column; }
 /* The RAW buttons (Download, Replace…, Remove) share one line, like the photo's sizes: each sizes to its label and grows to fill the

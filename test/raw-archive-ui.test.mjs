@@ -76,8 +76,11 @@ test("attached and archived are different files: the attached one is the downloa
   assert.deepEqual(buttons(el), ["Replace…", "Remove"]);
 });
 
-test("the ⓘ has a 44 px tap area on touch screens", () => {
+test("the ⓘ adds no height to its heading, and has a 44 px tap area on touch screens", () => {
   const css = readFileSync(new URL("../public/app.css", import.meta.url), "utf8");
+  // A button is 38 px tall by default; the ⓘ is 16 px and its heading line as tall as a plain one ("Other sizes").
+  assert.match(css, /^\.raw-info \{[^}]*min-height: 0; height: 1rem; padding: 0;/m);
+  assert.match(css, /^\.raw-field > \.lbl-row \{ min-height: 0; \}/m);
   const touch = css.slice(css.indexOf("/* ---------- touch targets"));
   assert.match(touch, /\.raw-info::after \{ content: ""; position: absolute; inset: calc\(\(var\(--control-h\) - 100%\) \/ -2\); \}/);
 });
