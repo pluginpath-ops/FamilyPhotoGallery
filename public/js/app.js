@@ -770,7 +770,7 @@ async function loadList(params) {
     countEl.textContent = `${listRows.length.toLocaleString()} photo${listRows.length === 1 ? "" : "s"}`;
     renderJump(params);
     if (newHeading) {
-      newHeading.textContent = `${freshLabel(listRows.length)} new since ${newHeading.dataset.since}`;
+      newHeading.textContent = listRows.length ? `${freshLabel(listRows.length)} new since ${newHeading.dataset.since}` : "Nothing new";
       if (focusNew) newHeading.focus({ preventScroll: true });
       // They're on the screen: seen, as far as this answer goes (an address that starts after the mark would skip some, so it doesn't count).
       if (isNewView(params) && Number(params.get("newer")) <= newSince()) caughtUp(data.newest);

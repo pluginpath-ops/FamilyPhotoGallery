@@ -2,6 +2,14 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 64, date: "2026-12-21", title: "Dots that take you there, and a circle for you",
+    items: [
+      "A yellow dot now takes you to what it is about, and goes away once you've seen it. When Photos has one, tapping it shows only the photos other people added since you last looked; All photos goes back to everything. Look on your phone and the dot goes on your joined computer too.",
+      "More is now called Profile (Admin on an admin's browser), and it is a circle with your initial. Everything that was behind More is still there, and anything waiting for you comes first.",
+      "If you're linked to a person in the family, Profile & Theme asks whether to show your face in the circle. Only you see it, and it stays your initial until you say yes.",
+    ],
+  },
+  {
     id: 63, date: "2026-12-19", title: "Points, weekly streaks, bounty albums and Looks right",
     items: [
       "The Leaderboard now shows unified points with a This week / All time toggle, weekly streak badges (hit 100 pts a week for an escalating +20 / +40 / +60 bonus), and a new Stories category.",

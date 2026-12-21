@@ -1,6 +1,6 @@
 # Plan: dots that take you there, and Profile instead of More
 
-Status: **the owner's answers of 2026-12-21 are folded in (section 9). Nothing here is built.** Written 2026-12-21 against `main` at `d4d9ff6`. The names (Anna, Ben, Cora) are invented and the photos in the mockups are drawings.
+Status: **built, in the same pull request as this plan (#136), as one commit per step.** The lasting rules are in `docs/design.md`. Written 2026-12-21 against `main` at `d4d9ff6`. The names (Anna, Ben, Cora) are invented and the photos in the mockups are drawings.
 
 **Mockups:** the pictures below, and a clickable version: open [`nav-dots-and-account/index.html`](nav-dots-and-account/index.html) from a checkout in a browser and tap the dots. They use the app's real stylesheet. They are throwaway: PR 4 deletes the folder, and the lasting rules go in `docs/design.md`.
 
