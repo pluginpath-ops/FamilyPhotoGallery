@@ -629,7 +629,8 @@ dialog.dlg h2 { margin: 0; font-size: 1.125rem; }
 .dlg-body { display: grid; gap: 0.625rem; max-height: 65vh; max-height: 65dvh; overflow: auto; outline: none; /* scrollable, so the browser can focus it: no ring around the whole body */
   /* Mac overlay scrollbars take no room: this strip keeps them off the content. */
   scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--fg) 35%, transparent) transparent;
-  margin-right: -0.875rem; padding-right: 0.875rem;
+  /* The other sides: room for a focused field's ring (3px outside it), which this box would cut off; taken back by the margin. */
+  margin: calc(-1 * var(--s1)) -0.875rem calc(-1 * var(--s1)) calc(-1 * var(--s1)); padding: var(--s1) 0.875rem var(--s1) var(--s1);
 }
 .dlg-scroll { position: relative; display: grid; }
 .dlg-scroll.scrolls .dlg-body { padding-bottom: 2.75rem; } /* room under the last line for the "More ↓" bubble */
