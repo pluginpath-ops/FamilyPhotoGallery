@@ -61,7 +61,7 @@ export async function pickUpShared({ enqueue, room, noteEl }) {
           ? h("button", { type: "button", onclick: takeInbox }, `Add ${Math.min(left, room())} now`)
           : "Add them once the ones on their way are done."),
         h("button.link", { type: "button", onclick: async () => {
-          if (await confirmDialog("Don't upload them?", "The shared copies are removed from this browser. The photos stay on your phone.", "Remove")) { await clearShared().catch(() => {}); show(); }
+          if (await confirmDialog("Don't upload them?", "The shared copies are removed from this device. The photos stay on your phone.", "Remove")) { await clearShared().catch(() => {}); show(); }
         } }, "Don't upload them"),
       ] : []);
       inboxEl.hidden = !left;
@@ -169,7 +169,7 @@ function codesList() {
   const load = async () => {
     try {
       const { codes } = await api("/api/share/codes");
-      clear(el, codes.length ? [h("strong", "Share codes made in this browser"), h("ul", codes.map((c) => h("li",
+      clear(el, codes.length ? [h("strong", "Share codes made on this device"), h("ul", codes.map((c) => h("li",
         `${c.label || "Share code"}, made ${c.created_at.slice(0, 10)}${c.last_used ? `, last used ${c.last_used.slice(0, 10)}` : ", not used yet"} `,
         h("button.link", { type: "button", onclick: async () => {
           if (!(await confirmDialog("Turn off this Share code?", "The Shortcut using it will stop working until it's given a new code.", "Turn off", true))) return;

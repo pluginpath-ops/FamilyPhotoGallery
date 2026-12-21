@@ -34,7 +34,7 @@ export function requestAccessScreen(app, site, { onApproved, onBack, status = nu
     timer = setTimeout(check, CHECK_MS);
   }
   function denied() {
-    card(h("h2.waiting-title", "Not this time"), h("p", `${site.admin} hasn't given this browser access. If you think that's a mistake, ask them directly.`), back());
+    card(h("h2.waiting-title", "Not this time"), h("p", `${site.admin} hasn't given this device access. If you think that's a mistake, ask them directly.`), back());
   }
   function form() {
     const name = h("input", { type: "text", placeholder: "Your name (optional)", autocomplete: "name", maxlength: 60 });

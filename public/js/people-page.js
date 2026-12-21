@@ -84,7 +84,7 @@ export async function drawFaces(el, onNamed, { batch = null } = {}) {
   const canScan = state.me.can_upload || state.me.is_admin;
   const scanNote = data.unscanned && canScan && !batch
     ? h("p.muted", `${data.unscanned} photo${data.unscanned === 1 ? " hasn't" : "s haven't"} been checked for faces yet. `,
-        h("button.link", { type: "button", onclick: () => scanAll() }, "Find faces now"), " (runs in this browser; keep the tab open)")
+        h("button.link", { type: "button", onclick: () => scanAll() }, "Find faces now"), " (runs on this device; keep the tab open)")
     : null;
   const recheckNote = data.recheck && canFix(state.me) && !batch
     ? h("p.muted", `${data.recheck} photo${data.recheck === 1 ? " was" : "s were"} turned since faces were found in them. `,
@@ -234,7 +234,7 @@ export async function editPerson(p) {
     h("label.field", h("span.lbl", "Full name at birth"), names.birth, h("small.muted", "Optional. One box, however you like: “Susan B. Palmer”.")),
     names.more,
     h("div.family-grid", h("label.field", h("span.lbl", "Born"), born), h("label.field", h("span.lbl", "Died"), died)),
-    !tree ? h("small.muted", "Birth and death dates can only be changed from trusted browsers.") : null,
+    !tree ? h("small.muted", "Birth and death dates can only be changed from trusted devices.") : null,
     h("label.field", h("span.lbl", "Sex"), sex),
     h("label.tree-check", inTree, " Part of the family tree ", h("small.muted", "(untick for pets, animals or places tagged like people)")),
     tree ? familyList(p.id, () => dlg?.close("family")) : null, mergeNote), [...buttons, { label: "Picture", value: "picture", hidden: true }, { label: "Family", value: "family", hidden: true }],

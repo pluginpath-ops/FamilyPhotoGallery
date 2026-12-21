@@ -121,7 +121,7 @@ export async function renderAlbumsPage(root) {
     clear(grid, albums.length ? albums.map((a) => h("div.album-card",
       h("a", { href: `#/?album=${a.id}` },
         h("div.album-cover", a.cover ? h("img", { src: thumbUrl(a.cover), alt: "", loading: "lazy" }) : icon("album")),
-        h("strong", a.name, a.is_bounty ? h("span.bounty-badge", { title: "Bounty album: 2× points" }, "2×") : null),
+        h("strong", a.name, a.is_bounty ? h("span.bounty-badge", { title: "Bounty album: 2× points" }, "2× pts") : null),
         h("small", `${a.n} photo${a.n === 1 ? "" : "s"}`)),
       state.me.viewer ? null : h("button.link", { type: "button", onclick: async () => { if (await editAlbumDialog(a)) draw(); } }, "Edit")))
       : h("p.muted", "No albums yet."));

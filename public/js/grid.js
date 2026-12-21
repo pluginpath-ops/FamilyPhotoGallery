@@ -299,7 +299,7 @@ export class Grid {
         flags & 32 ? h("span.req", { title: "Someone asked for a better copy, or for the original to be kept" }, icon("wrench")) : null) : null,
       // What's been asked about: spelled out in the questions lists, just a question mark elsewhere.
       r[R.asked] ? (this.askedFirst ? h("span.q-pill", icon("help"), askedLabel(r[R.asked])) : h("span.badge.q-badge", { title: `Someone asked: ${askedLabel(r[R.asked])}` }, icon("help"))) : null,
-      h("span.check"));
+      h("span.check", { title: "Select photo" }));
     let timer = null, longPressed = false;
     t.addEventListener("pointerdown", (e) => {
       longPressed = false;
@@ -319,11 +319,15 @@ export class Grid {
     t.addEventListener("click", (e) => {
       if (longPressed) { longPressed = false; return; }
       if (this.dragJustEnded) return; // the click that ends a mouse drag
+      const hitCheck = !!e.target.closest(".check");
       if (e.shiftKey && this.selecting && this.anchor != null && this.anchor !== id && this.byId.has(this.anchor)) {
         this.paintRange(this.anchor, id, !this.selected.has(id), new Set(this.selected));
         this.anchor = id;
-      } else if (this.selecting || e.shiftKey || e.metaKey || e.ctrlKey) { this.setSelecting(true); this.toggle(id); }
-      else this.onOpen(id);
+      } else if (hitCheck || this.selecting || e.shiftKey || e.metaKey || e.ctrlKey) {
+        this.setSelecting(true);
+        this.toggle(id);
+        if (this.selecting && !this.selected.size) this.setSelecting(false);
+      } else this.onOpen(id);
     });
     return t;
   }

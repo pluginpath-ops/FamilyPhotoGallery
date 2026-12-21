@@ -230,10 +230,13 @@ async function meMenu() {
   let action = null;
   const pick = (v) => () => { action = v; dlgRef?.close(); };
   const card = h("div.me-pts-card");
+  const lbBtn = () => h("button.more-menu-lb", { type: "button", onclick: pick("leaderboard") }, icon("star"), "Leaderboard");
+  const mutedLb = h("div", { hidden: true }, lbBtn());
   const drawCard = () => {
     const s = getScore();
-    if (s.muted) { card.hidden = true; return; }
+    if (s.muted) { card.hidden = true; mutedLb.hidden = false; return; }
     card.hidden = false;
+    mutedLb.hidden = true;
     const pct = Math.min(100, Math.round((100 * s.week) / Math.max(1, s.threshold)));
     const rem = Math.max(0, s.threshold - s.week);
     clear(card,
@@ -242,7 +245,8 @@ async function meMenu() {
         s.streakLen >= 1 ? h("span.streak-badge", `🔥 ${s.streakLen} wk streak`) : null),
       h("div.me-pts-bar", h("span", { style: { width: `${pct}%` } })),
       h("div.me-pts-foot",
-        h("small.muted", rem > 0 ? `${rem} to keep streak · All time: ${s.all.toLocaleString()}` : `Streak secured!${s.streakBonus ? ` (+${s.streakBonus} bonus)` : ""} · All time: ${s.all.toLocaleString()}`)));
+        h("small.muted", rem > 0 ? `${rem} to keep streak · All time: ${s.all.toLocaleString()}` : `Streak secured!${s.streakBonus ? ` (+${s.streakBonus} bonus)` : ""} · All time: ${s.all.toLocaleString()}`)),
+      lbBtn());
   };
   drawCard();
   if (!state.me.points_muted && needsSync()) {
@@ -254,10 +258,10 @@ async function meMenu() {
         h("span.me", (me.name || "?")[0].toUpperCase()),
         h("div", h("strong", me.name || "You"))),
       card,
+      mutedLb,
       h("div.more-menu-quick",
         h("button", { type: "button", onclick: pick("name") }, "Change name"),
-        h("button.danger", { type: "button", onclick: pick("out") }, "Sign out")),
-      h("button.more-menu-lb", { type: "button", onclick: pick("leaderboard") }, icon("star"), "Leaderboard")),
+        h("button.danger", { type: "button", onclick: pick("out") }, "Sign out"))),
     h("div.more-menu-sec",
       h("h3.lbl", "You"),
       h("button.more-row", { type: "button", onclick: pick("you") }, icon("face"), h("span.more-label", "Profile & Theme"), icon("right")),
