@@ -2,7 +2,7 @@
 // and send yourself a test. Everything is off until you do something here, and the address is optional. Also the pages the
 // messages link to (#/alerts/confirm, #/alerts/never and #/alerts/unsub), which work without signing in.
 import { api, state, loadPeople, loadCollections } from "./api.js";
-import { h, clear, toast, confirmDialog, dialog, timeAgo, icon } from "./ui.js";
+import { h, clear, toast, confirmDialog, dialog, timeAgo, icon, combobox, personOption } from "./ui.js";
 import { createSerial, createGuard, createSaveQueue } from "./lib/savequeue.js";
 
 // Everything this page sends goes one request at a time, in order; the page redraws from the newest answer only; and the switches
@@ -100,8 +100,7 @@ function whatCard(a, run) {
 }
 
 const sortedPeople = () => [...state.people].sort((x, y) => x.name.localeCompare(y.name));
-const pick = (label, options) => h("select", { "aria-label": label }, h("option", { value: "" }, label), options);
-const personOptions = () => sortedPeople().map((x) => h("option", { value: x.id }, x.name));
+const personOptions = () => sortedPeople().map(personOption);
 
 /** Who to follow. (Who you are, "This is me", is on More → You.) */
 function aboutCard(a, run) {
@@ -123,11 +122,10 @@ function aboutCard(a, run) {
     sync();
     return h("div.follow-add", h("h4.lbl", title), hint ? h("p.muted", hint) : null, h("div.follow-row", ...shown, btn));
   };
-  const person = pick("Choose a person…", personOptions());
+  const person = combobox({ options: personOptions(), emptyLabel: "Choose a person…", ariaLabel: "Choose a person" });
   const groups = state.collections.groups || [];
-  const group = pick("Choose a saved group…", groups.map((g) => h("option", { value: g.id }, g.name)));
-  const base = pick("Choose a person…", personOptions());
-  base.setAttribute("aria-label", "Person to base the lineage on");
+  const group = combobox({ options: groups.map((g) => ({ value: String(g.id), label: g.name })), emptyLabel: "Choose a saved group…", ariaLabel: "Choose a saved group" });
+  const base = combobox({ options: personOptions(), emptyLabel: "Choose a person…", ariaLabel: "Person to base the lineage on" });
   const kind = h("select", { "aria-label": "Branches to follow" }, [["descendants", "Descendants"], ["tree", "Whole family"], ["siblings", "Brothers and sisters"], ["ancestors", "Ancestors"]].map(([v, t]) => h("option", { value: v }, t)));
   return h("section.card.follow-card", h("h2", "Who you follow"),
     chips.length ? h("ul.chips", chips) : h("p.muted", "No one yet. “Someone I follow is tagged” stays quiet until you add someone."),

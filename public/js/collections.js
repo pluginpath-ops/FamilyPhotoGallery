@@ -1,6 +1,7 @@
 // Stars (each person's own), albums (named collections of photos) and people groups (saved sets of people).
 import { api, state, loadCollections, thumbUrl, matchPeople, nameHint, personName } from "./api.js";
 import { h, clear, toast, dialog, confirmDialog, chipInput, icon } from "./ui.js";
+import { filterOptions } from "./lib/combobox.js";
 import { branchLabel } from "./lib/group.js";
 import { libraryTabs } from "./library-tabs.js";
 
@@ -22,10 +23,19 @@ export async function pickAlbumDialog(title, { except = null, action = "Make alb
   const albums = state.collections.albums.filter((a) => a.id !== except);
   const name = h("input", { type: "text", placeholder: "New album name, e.g. Lake Tahoe 1978", maxlength: 80 });
   let picked = null, dlg = null;
-  const list = h("div.album-pick", albums.map((a) => h("button", { type: "button", onclick: () => { picked = a; dlg.close(""); } },
-    a.cover ? h("img", { src: thumbUrl(a.cover), alt: "" }) : h("span.ph", icon("album")), h("span", a.name), h("small", `${a.n}`))));
+  const list = h("div.album-pick");
+  const albumOpts = albums.map((a) => ({ value: String(a.id), label: a.name, album: a }));
+  const drawAlbums = (q = "") => {
+    const shown = q ? filterOptions(albumOpts, q).map((o) => o.album) : albums;
+    clear(list, shown.length
+      ? shown.map((a) => h("button", { type: "button", onclick: () => { picked = a; dlg.close(""); } },
+        a.cover ? h("img", { src: thumbUrl(a.cover), alt: "" }) : h("span.ph", icon("album")), h("span", a.name), h("small", `${a.n}`)))
+      : h("p.muted", "No matching albums."));
+  };
+  drawAlbums();
+  const filterIn = albums.length >= 6 ? h("input", { type: "search", placeholder: "Filter albums…", "aria-label": "Filter albums", autocomplete: "off", oninput: () => drawAlbums(filterIn.value) }) : null;
   const r = await dialog(title, h("div.album-dialog",
-    albums.length ? list : h("p.muted", "No albums yet. Make the first one:"),
+    albums.length ? [filterIn, list] : h("p.muted", "No albums yet. Make the first one:"),
     h("label.field", h("span.lbl", "Or a new album"), name)),
   [{ label: "Cancel", value: false }, { label: action, value: "new", primary: true }], { onOpen: (d) => { dlg = d; if (!albums.length) name.focus(); } });
   if (picked) return { id: picked.id, name: picked.name, made: false };

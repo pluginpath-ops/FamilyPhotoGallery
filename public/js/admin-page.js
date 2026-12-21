@@ -3,7 +3,7 @@
 // Sharing, Alerts & email, Appearance). What anyone who can upload may do (duplicates, copy requests, phone-size copies,
 // face re-check, export) is on the Manage page instead (manage-page.js). Addresses: lib/admin-tabs.js.
 import { api, state, thumbUrl, untilDone, loadPeople } from "./api.js";
-import { h, clear, toast, confirmDialog, dialog, timeAgo, fmtBytes, icon } from "./ui.js";
+import { h, clear, toast, confirmDialog, dialog, timeAgo, fmtBytes, icon, combobox, personOption } from "./ui.js";
 import { renderFilesPage, trashFiles } from "./files.js";
 import { pickName } from "./devices-page.js";
 import { renderFamilyAdmin } from "./family-import.js";
@@ -62,9 +62,12 @@ function personSelect(currentId = null, prefillName = "", emptyLabel = "Don't li
     const match = sorted.find((p) => p.name.trim().toLowerCase() === k);
     if (match) selected = match.id;
   }
-  return h("select", { "aria-label": "Link to person in family list" },
-    h("option", { value: "", selected: !selected }, emptyLabel),
-    sorted.map((p) => h("option", { value: String(p.id), selected: p.id === selected }, p.name)));
+  return combobox({
+    options: sorted.map(personOption),
+    value: selected ? String(selected) : "",
+    emptyLabel,
+    ariaLabel: "Link to person in family list",
+  });
 }
 
 async function devicesPage(body) {

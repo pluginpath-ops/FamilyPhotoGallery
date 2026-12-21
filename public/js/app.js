@@ -6,7 +6,7 @@ import { whoIs, shellOf } from "./lib/listcache.js";
 import { CACHE_VERSION, validEntry, planFor, changesCover, applyChanges, recordToSave } from "./lib/photocache.js";
 import { setStars, setVote, addToAlbumDialog, moveToAlbumDialog, renderAlbumsPage, editAlbumDialog, groupDialog } from "./collections.js";
 import { BRANCHES, PARAM, branchLabel, ruleFromParams } from "./lib/group.js";
-import { h, clear, $, icon, siteLogo, setFavicons, iconButton, toast, dialog, confirmDialog, chipInput } from "./ui.js";
+import { h, clear, $, icon, siteLogo, setFavicons, iconButton, toast, dialog, confirmDialog, chipInput, combobox } from "./ui.js";
 import { Grid, R } from "./grid.js";
 import { loadGate } from "./lib/loadgate.js";
 import { parseWhen, decadeOf } from "./lib/dates.js";
@@ -552,10 +552,25 @@ async function filtersDialog() {
   redraw();
   const sel = (options, value) => h("select", options.map(([v, label]) => h("option", { value: v, selected: v === (value || "") }, label)));
   const withSel = sel([["", "Anyone or no one"], ["people", "Anyone named"], ["nobody", "No one named yet"]], params.get("with"));
-  const placeSel = sel([["", "Anywhere"], ...state.facets.places.map((p) => [p.v, `${p.v} (${p.n})`])], params.get("place"));
+  const placeSel = combobox({
+    options: state.facets.places.map((p) => ({ value: p.v, label: p.v, hint: String(p.n) })),
+    value: params.get("place") || "",
+    emptyLabel: "Anywhere",
+    ariaLabel: "Place",
+  });
   const addedSel = sel([["", "Any time"], ...ADDED], params.get("added"));
-  const groupSel = sel([["", "No group"], ...state.collections.groups.map((g) => [String(g.id), g.name])], params.get("group"));
-  const albumSel = sel([["", "Any album or none"], ...state.collections.albums.map((a) => [String(a.id), `${a.name} (${a.n})`])], params.get("album"));
+  const groupSel = combobox({
+    options: state.collections.groups.map((g) => ({ value: String(g.id), label: g.name })),
+    value: params.get("group") || "",
+    emptyLabel: "No group",
+    ariaLabel: "People group",
+  });
+  const albumSel = combobox({
+    options: state.collections.albums.map((a) => ({ value: String(a.id), label: a.name, hint: String(a.n) })),
+    value: params.get("album") || "",
+    emptyLabel: "Any album or none",
+    ariaLabel: "Album",
+  });
   const starSel = sel([["", "Starred or not"], ["me", "My stars"], ["any", "Starred by anyone"]], params.get("starred"));
   const downSel = sel([["", "Show them"], ["hide", "Hide them"], ["any", "Only not needed (anyone's)"], ["me", "Only my not needed"]], params.get("down"));
   const upSel = sel([["", "Anyone"], ["me", "Me (on any of my devices)"]], params.get("uploaded"));

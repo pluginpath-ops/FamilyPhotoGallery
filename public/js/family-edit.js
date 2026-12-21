@@ -4,7 +4,7 @@
 // one group in the edit log, undone together. Used by the Family page and the Edit person dialog.
 import { api, state, loadPeople, loadFamily, matchPeople, personName } from "./api.js";
 import { matchedName } from "./lib/pnames.js";
-import { h, clear, toast, dialog, confirmDialog, icon } from "./ui.js";
+import { h, clear, toast, dialog, confirmDialog, icon, combobox } from "./ui.js";
 import { indexLinks, SUBTYPES, parentLinkProblem, orderPair } from "./lib/family.js";
 import { partnersInOrder } from "./lib/tree.js";
 import { indexCircles, circlesFor, circleTitle } from "./lib/circles.js";
@@ -130,11 +130,17 @@ export async function editFamilyDialog(id, { propose = [] } = {}) {
       return c.why === "member" ? role || "in the group" : c.why === "tied" ? "tied to them" : `through ${personName(c.via)}'s household`;
     };
     const others = [...cx.circles.values()].filter((g) => !g.members.some((m) => m.id === id));
-    const add = h("select", { "aria-label": "Add to a group", disabled: busy, onchange: (e) => {
-      const v = e.target.value;
-      e.target.value = "";
-      if (v) openGroup(v === "new" ? null : Number(v), { members: [id] });
-    } }, h("option", { value: "" }, "Add to a group…"), others.map((g) => h("option", { value: g.id }, circleTitle(g))), h("option", { value: "new" }, "New group…"));
+    const add = combobox({
+      options: [...others.map((g) => ({ value: String(g.id), label: circleTitle(g) })), { value: "new", label: "New group…" }],
+      emptyLabel: "Add to a group…",
+      ariaLabel: "Add to a group",
+      disabled: busy,
+      clearOnSelect: true,
+      onchange: (e) => {
+        const v = e.target.value;
+        if (v) openGroup(v === "new" ? null : Number(v), { members: [id] });
+      },
+    });
     return h("section", head("Groups", busy ? h("span.muted.small", "Save or cancel the changes above first") : null),
       mine.map((c) => h("div.fe-row.ce-row", h("button.link.ce-open", { type: "button", disabled: busy, onclick: () => openGroup(c.circle) }, circleTitle(cx.circles.get(c.circle))),
         h("span.muted.small", why(c)),

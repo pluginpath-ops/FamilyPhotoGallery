@@ -5,7 +5,7 @@ import { nameHaystack, foldName, nameLine } from "./lib/pnames.js";
 import { wantsPicture } from "./lib/avatars.js";
 import { canSeeTree, TREE_LOCKED } from "./lib/manage-tabs.js";
 import { state, loadPeople, loadFamily, loadCollections, api, imgUrl, personName } from "./api.js";
-import { h, clear, toast, icon } from "./ui.js";
+import { h, clear, toast, icon, combobox } from "./ui.js";
 import { indexLinks, parentsOf, childrenOf, partnersOf, siblingsOf, lifeDate, lifeYear } from "./lib/family.js";
 import { focusLayout, overview, treeDots, treeSegments, siteTreeName, siblingBands, nameLines, splitMapBubbles, placeMapColumn, mapTieRoutes, TREE_SIZE, partnersInOrder, CW, CH } from "./lib/tree.js";
 import { editFamilyDialog } from "./family-edit.js";
@@ -765,8 +765,13 @@ export async function renderFamilyPage(view) {
           onclick: () => { pick.any = v; changed(`${label}`); } }, label))) : null,
       pick.branches.length || pick.people.length ? h("div.pk-chips", pick.branches.map((b, i) => chip(branchLabel(b, personName), () => { pick.branches.splice(i, 1); changed("Branch removed"); })),
         pick.people.map((id) => chip(personName(id), () => togglePick(id)))) : null,
-      groups.length ? h("label.field.small", h("span.lbl", "Start from a saved group"), h("select", { onchange: (e) => { const g = groups.find((x) => String(x.id) === e.target.value); if (g) loadGroup(g); e.target.value = ""; } },
-        h("option", { value: "" }, "Choose…"), groups.map((g) => h("option", { value: g.id }, g.name)))) : null));
+      groups.length ? h("label.field.small", h("span.lbl", "Start from a saved group"), combobox({
+        options: groups.map((g) => ({ value: String(g.id), label: g.name })),
+        emptyLabel: "Choose…",
+        ariaLabel: "Start from a saved group",
+        clearOnSelect: true,
+        onchange: (e) => { const g = groups.find((x) => String(x.id) === e.target.value); if (g) loadGroup(g); },
+      })) : null));
   }
   /** Not selecting: shortcuts from the person's own panel (photos of them and their descendants, ancestors, brothers and sisters, whole family). */
   function shortcuts(id) {
