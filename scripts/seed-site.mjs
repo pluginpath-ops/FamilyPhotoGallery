@@ -6,7 +6,9 @@
 //   node scripts/seed-site.mjs reset --url https://test.example.com --yes
 //   ... --only upload|details|family     run one step of `seed`
 //   ... --limit 5                        upload only the first 5 files (to try it)
-//   Password: the site's ADMIN password in the environment variable ADMIN_PASSWORD (never on the command line).
+//   Password: the site's ADMIN password in the environment variable ADMIN_PASSWORD (never on the command line). The sign-in is
+//   saved and reused on later runs (scripts/script-login.mjs), so ADMIN_PASSWORD is needed only when it has to sign in again.
+//   node scripts/seed-site.mjs --forget-login --url https://test.example.com    deletes the saved sign-in
 //
 // How it works: the photos go in through the app's own Upload page, driven in a real Chrome (so the browser-side work the
 // app does, such as removing camera data, making the copies and fingerprints, runs as it does for a person). The details,
@@ -27,6 +29,7 @@ import { readFileSync, writeFileSync, existsSync, rmSync } from "node:fs";
 import { resolve, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseGedcom, decodeGedcom, sourceTag } from "../public/js/lib/gedcom.js";
+import { scriptLogin, forgetLoginAndSay } from "./script-login.mjs";
 
 const args = process.argv.slice(2);
 const cmd = args[0];
@@ -34,8 +37,10 @@ const opt = (n) => { const i = args.indexOf(`--${n}`); return i >= 0 ? args[i + 
 const flag = (n) => args.includes(`--${n}`);
 const die = (m) => { console.error(m); process.exit(1); };
 const url = (opt("url") || "").replace(/\/$/, "");
-if (!["seed", "reset"].includes(cmd) || !/^https?:\/\//.test(url)) die("Usage: node scripts/seed-site.mjs seed|reset --url https://site --manifest manifest.json   (see the top of this file)");
-const password = process.env.ADMIN_PASSWORD || die("Set ADMIN_PASSWORD in the environment (the site's admin password).");
+const LOGIN_NAME = "Seed script";
+if (flag("forget-login") && /^https?:\/\//.test(url)) { await forgetLoginAndSay(url, LOGIN_NAME); process.exit(0); }
+if (!["seed", "reset"].includes(cmd) || !/^https?:\/\//.test(url)) die("Usage: node scripts/seed-site.mjs seed|reset --url https://site --manifest manifest.json   (see the top of this file)\n       node scripts/seed-site.mjs --forget-login --url https://site   (delete the saved sign-in)");
+const password = () => process.env.ADMIN_PASSWORD || die("Set ADMIN_PASSWORD in the environment (the site's admin password).");
 
 // ---------- the API, signed in as admin ----------
 let cookie = "";
@@ -47,9 +52,10 @@ async function api(path, { method = "GET", body } = {}) {
   return res.status === 204 ? null : res.json();
 }
 async function signIn() {
-  await api("/api/login", { method: "POST", body: { password } });
-  const me = await api("/api/me");
-  if (!me.is_admin) die("Signed in, but not as admin: is ADMIN_PASSWORD the admin password?");
+  if (cookie) return;
+  const r = await scriptLogin({ url, name: LOGIN_NAME, admin: true, password });
+  if (!r.me?.is_admin) die("Signed in, but not as admin: is ADMIN_PASSWORD the admin password?");
+  cookie = r.cookie;
 }
 const listPeople = async () => { const r = await api("/api/people"); return r.people || r; };
 const photoIds = async () => (await api("/api/photos?sort=added")).photos.map((r) => r[0]);
@@ -88,13 +94,10 @@ async function upload() {
   const context = await browser.newContext({ viewport: { width: 1200, height: 900 } });
   const page = await context.newPage();
   page.on("pageerror", (e) => console.log("  page error:", e.message));
+  // The browser uses the script's own (saved) sign-in, so it is the same device as the API calls, not a new one each run.
+  await signIn();
+  await context.addCookies(cookie.split("; ").map((c) => { const i = c.indexOf("="); return { name: c.slice(0, i), value: c.slice(i + 1), url }; }));
   await page.goto(url + "/");
-  await page.evaluate(async (pw) => {
-    const r = await fetch("/api/login", { method: "POST", headers: { "content-type": "application/json", "x-requested-with": "photos" }, body: JSON.stringify({ password: pw }) });
-    if (!r.ok) throw new Error("login " + r.status);
-    // The app asks each new browser for a name before anything else.
-    await fetch("/api/me", { method: "POST", headers: { "content-type": "application/json", "x-requested-with": "photos" }, body: JSON.stringify({ name: "Seed script" }) });
-  }, password);
   let todo = manifest.photos.filter((p) => !state.ids[p.file]);
   if (opt("limit")) todo = todo.slice(0, Number(opt("limit")));
   console.log(`Uploading ${todo.length} of ${manifest.photos.length} photos…`);

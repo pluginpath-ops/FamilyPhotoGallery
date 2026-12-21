@@ -8,18 +8,27 @@
 //   --allow-url  the ONE site this script may touch (env SMOKE_ALLOWED_URL). If --url's origin differs, it refuses to start.
 //   --title      expected /api/site title (env SMOKE_EXPECTED_TITLE); not checked when left out.
 //   --no-login   skip the checks that need the contributor password (env SMOKE_PASSWORD).
+//   --forget-login  delete this script's saved sign-in for --url and stop.
 //   Exit code 1 if any check fails.
 //
 // It only reads: GETs, one deliberately wrong sign-in (must be refused), one real sign-in, and one unauthenticated
-// share-upload (must be refused). It never uploads, edits or deletes a photo. (Each sign-in without an existing browser
-// cookie adds one row to the site's list of devices, like any new browser visiting; that is the only thing it writes.)
+// share-upload (must be refused). It never uploads, edits or deletes a photo. The real sign-in sends the cookie saved by the
+// last run (scripts/script-login.mjs), so the site reuses that device; only the first run, or a run after --forget-login,
+// adds a row ("Smoke test script") to the site's list of devices. That, and the device's name, is all it writes.
 import { appendFileSync } from "node:fs";
+import { scriptLogin, forgetLoginAndSay } from "./script-login.mjs";
 import { assertAllowedUrl, checkPng, checkSiteInfo, checkManifest, checkServiceWorker, checkPhotoList, checkUploadBatches, checkShareCodes, summaryMarkdown } from "./smoke-lib.mjs";
 
 const args = process.argv.slice(2);
 const opt = (n, env) => { const i = args.indexOf(`--${n}`); return i >= 0 ? args[i + 1] : env ? process.env[env] : undefined; };
 const die = (m) => { console.error(m); process.exit(1); };
 
+const LOGIN_NAME = "Smoke test script";
+if (args.includes("--forget-login")) {
+  if (!/^https?:\/\//.test(opt("url") || "")) die("--forget-login needs --url <site>.");
+  await forgetLoginAndSay(opt("url"), LOGIN_NAME);
+  process.exit(0);
+}
 let origin;
 try { origin = assertAllowedUrl(opt("url"), opt("allow-url", "SMOKE_ALLOWED_URL")); } catch (e) { die(e.message); }
 const title = opt("title", "SMOKE_EXPECTED_TITLE");
@@ -69,7 +78,8 @@ await check("a wrong password is rejected", async () => { const r = await call("
 
 if (login) {
   let signedIn = false;
-  await check("contributor sign-in works", async () => { const r = await call("/api/login", { method: "POST", body: { password } }); expect(r, 200); if (!cookie) throw new Error("no session cookie came back"); signedIn = true; });
+  // Always a real sign-in with the password (that is what this checks), sent with the saved cookie so the device is reused.
+  await check("contributor sign-in works", async () => { ({ cookie } = await scriptLogin({ url: origin, name: LOGIN_NAME, password, signIn: true })); signedIn = true; });
   if (signedIn) {
     // A freshly signed-in device is "pending" until the admin trusts it (unless the site lets everyone upload), so being unable to upload is normal here.
     await check("signed in (the family password was accepted)", async () => { const r = await call("/api/me"); expect(r, 200); const me = await json(r); return me.can_upload ? "can upload" : "new device, can't upload yet (normal)"; });

@@ -12,7 +12,9 @@
 //   --dry-run    print who would get what, change nothing.
 //   --undo       take back what this script set: it reverts, one by one through the edit log, every person edit (full name at
 //                birth, other names) made by the device this script names itself ("Names seed script (test)"), and nothing else.
-//   Password: the site's ADMIN password, in the environment variable SEED_PASSWORD only; it is never printed.
+//   --forget-login  delete this script's saved sign-in for --url and stop.
+//   Password: the site's ADMIN password, in the environment variable SEED_PASSWORD only; it is never printed. The sign-in is saved
+//   and reused on later runs (scripts/script-login.mjs), so SEED_PASSWORD is needed only when it has to sign in again.
 //
 // Safe by design: it uses only the routes Edit person uses (POST /api/people/:id with birth_name and other_names), so every change is
 // an edit-log row you can revert from Admin → Edit log (they show "by Names seed script (test)"). It never creates, renames or
@@ -20,6 +22,7 @@
 // a case's values is recognised, and people who already have a full name or other names are left alone.
 import { pathToFileURL } from "node:url";
 import { assertAllowedUrl } from "./smoke-lib.mjs";
+import { scriptLogin, forgetLoginAndSay } from "./script-login.mjs";
 
 export const SEED_NAME = "Names seed script (test)";
 
@@ -90,11 +93,14 @@ async function main() {
   const args = process.argv.slice(2);
   const opt = (n, env) => { const i = args.indexOf(`--${n}`); return i >= 0 ? args[i + 1] : env ? process.env[env] : undefined; };
   const die = (m) => { console.error(m); process.exit(1); };
+  if (args.includes("--forget-login")) {
+    if (!/^https?:\/\//.test(opt("url") || "")) die("--forget-login needs --url <site>.");
+    return forgetLoginAndSay(opt("url"), SEED_NAME);
+  }
   let origin;
   try { origin = assertAllowedUrl(opt("url"), opt("allow-url", "SEED_ALLOWED_URL")); } catch (e) { die(e.message.replace("SMOKE_ALLOWED_URL", "SEED_ALLOWED_URL")); }
   const dry = args.includes("--dry-run"), undo = args.includes("--undo");
-  const password = process.env.SEED_PASSWORD;
-  if (!password) die("Set SEED_PASSWORD (the test site's ADMIN password) in the environment.");
+  const password = () => process.env.SEED_PASSWORD || die("Set SEED_PASSWORD (the test site's ADMIN password) in the environment.");
 
   let cookie = "";
   async function api(path, { method = "GET", body } = {}) {
@@ -108,12 +114,11 @@ async function main() {
     if (!res.ok) throw new Error(`${method} ${path}: HTTP ${res.status} ${(await res.text()).slice(0, 160)}`); // the request body (and so the password) is never part of this
     return res.json();
   }
-  const login = await fetch(origin + "/api/login", { method: "POST", redirect: "manual", headers: { "content-type": "application/json", "x-requested-with": "photos" }, body: JSON.stringify({ password }) });
-  if (!login.ok) die(`Sign-in refused (HTTP ${login.status}). Is SEED_PASSWORD the admin password?`);
-  cookie = (login.headers.getSetCookie?.() || []).map((c) => c.split(";")[0]).join("; ");
-  const me = await api("/api/me");
-  if (!me.is_admin) die("Signed in, but not as admin: SEED_PASSWORD must be the admin password.");
-  if (!dry) await api("/api/me", { method: "POST", body: { name: SEED_NAME } }); // so every edit is labelled, and --undo can find exactly these
+  let me;
+  try { ({ cookie, me } = await scriptLogin({ url: origin, name: SEED_NAME, admin: true, password })); } catch (e) { die(e.status ? `Sign-in refused (HTTP ${e.status}). Is SEED_PASSWORD the admin password?` : e.message); }
+  if (!me?.is_admin) die("Signed in, but not as admin: SEED_PASSWORD must be the admin password.");
+  // Named SEED_NAME, so every edit is labelled and --undo can find exactly these (scriptLogin names it on sign-in; this covers a rename since).
+  if (!dry && me.name !== SEED_NAME) await api("/api/me", { method: "POST", body: { name: SEED_NAME } });
 
   if (undo) {
     const mine = [];
