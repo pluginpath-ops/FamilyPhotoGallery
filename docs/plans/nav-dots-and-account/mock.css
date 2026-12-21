@@ -1,6 +1,6 @@
 /* What the mockups add to public/app.css. The rules under "Proposed" are the sketch of what would go into app.css. */
 
-/* ---- Proposed: the You circle ---- */
+/* ---- Proposed: the Profile / Admin circle ---- */
 .you-face { position: relative; display: inline-grid; place-items: center; flex: none; width: 2rem; height: 2rem; border-radius: var(--r-pill); background: var(--bg-3); color: var(--fg); font-size: var(--text-md); font-weight: 600; line-height: 1; }
 .you-face img { width: 100%; height: 100%; border-radius: inherit; object-fit: cover; display: block; }
 .you-face .icon { width: 1.125rem; height: 1.125rem; }
@@ -29,6 +29,15 @@ html.today .has-dot::after { width: 0.5625rem; height: 0.5625rem; border: 0; }
 .new-empty h2 { margin: 0; font-size: var(--text-lg); color: var(--fg); }
 .new-empty p { margin: 0; max-width: 34ch; }
 
+/* ---- Proposed: the picture is offered, never assumed ---- */
+.face-offer { display: grid; gap: var(--s2); padding: var(--s3); margin: 0 0 var(--s3); border: 1px solid var(--line); border-radius: var(--r); }
+.face-offer h3, .face-offer p { margin: 0; }
+.face-offer h3 { font-size: var(--text-md); }
+.face-choices { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); }
+.face-choices button { flex-direction: column; justify-content: center; padding: var(--s3) var(--s1); }
+.face-set { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2); margin: 0 0 var(--s3); }
+.face-set > div { display: grid; gap: 2px; }
+
 /* ---- Only for the mockup ---- */
 html.phone { font-size: 18.375px; } /* what a 375 px touch screen gets from app.css */
 body { min-height: 100vh; }
@@ -40,3 +49,6 @@ body { min-height: 100vh; }
 .fake-dlg { position: fixed; z-index: 41; left: 50%; top: 50%; translate: -50% -50%; width: min(30rem, calc(100% - 1.5rem)); max-height: calc(100vh - 1rem); overflow: auto; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); box-shadow: var(--shadow); }
 .fake-dlg > div { padding: 1rem; display: grid; gap: 0.625rem; }
 .fake-dlg h2 { margin: 0; font-size: 1.125rem; }
+.page > .card > p { margin: 0; }
+.page > .card > button { justify-self: start; }
+.page > .card { margin-bottom: .75rem; }
