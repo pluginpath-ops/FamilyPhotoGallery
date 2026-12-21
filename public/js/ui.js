@@ -345,8 +345,9 @@ export function chipInput({ values, suggest, onAdd, onRemove, placeholder, provi
     window.addEventListener("pointerup", done, { once: true });
     window.addEventListener("pointercancel", done, { once: true });
   });
+  list.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); });
   const render = () => clear(chips, values.map((v) =>
-    h("span.chip", v.label, extra(v), h("button", { type: "button", tabindex: -1, "aria-label": `Remove ${v.label}`, onclick: () => onRemove(v) }, icon("close")))), input);
+    h("span.chip", v.label, extra(v), h("button", { type: "button", tabindex: -1, "aria-label": `Remove ${v.label}`, onclick: (e) => { e.preventDefault(); e.stopPropagation(); onRemove(v); } }, icon("close")))), input);
   const close = () => { clearTimeout(blurTimer); overlay.hide(); items = []; };
   const pick = (it) => { if (!it) return; input.value = ""; close(); onAdd(it); };
   const highlight = () => {
@@ -363,7 +364,7 @@ export function chipInput({ values, suggest, onAdd, onRemove, placeholder, provi
     clear(list, items.map((it, i) => h(`li${i === active ? ".active" : ""}`, {
       role: "option",
       onmousedown: (e) => e.preventDefault(),
-      onclick: () => pick(it),
+      onclick: (e) => { e.preventDefault(); e.stopPropagation(); pick(it); },
     }, it.label, it.hint ? h("small", it.hint) : null)));
     if (items.length) overlay.show();
     else overlay.hide();
@@ -442,6 +443,7 @@ export function combobox({
     hidden: true,
     onmousedown: (e) => e.preventDefault(),
     onclick: (e) => {
+      e.preventDefault();
       e.stopPropagation();
       if (input.disabled) return;
       selectValue("", true);
@@ -463,6 +465,7 @@ export function combobox({
     window.addEventListener("pointercancel", done, { once: true });
   });
 
+  list.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); });
   const labelFor = (val) => (val ? all.find((o) => o.value === val)?.label || "" : "");
 
   const syncDisplay = () => {
@@ -522,7 +525,7 @@ export function combobox({
           role: "option",
           "aria-selected": String(isSel),
           onmousedown: (e) => e.preventDefault(),
-          onclick: () => { selectValue(o.value, true); close(); },
+          onclick: (e) => { e.preventDefault(); e.stopPropagation(); selectValue(o.value, true); close(); },
         }, h("span.opt-label", o.label), o.hint ? h("small", o.hint) : null);
       }));
     }
