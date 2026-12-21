@@ -13,6 +13,9 @@ import { askable, noteAnswersSeen } from "./questions.js";
 import { POINTS } from "./lib/scoring.js";
 import { awardPoints } from "./provisional.js";
 
+/** Whether the edit pane's Downloads fold is open: kept while the viewer moves between photos and the pane is rebuilt. */
+let downloadsOpen = false;
+
 // Heavy action-only modules (face scanning, JPEG rotation, downloads) load on first use.
 const facesMod = () => import("./faces.js");
 const downloadMod = () => import("./download.js");
@@ -436,7 +439,7 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
     canRotate || del ? h("div.photo-tools",
       canRotate ? [h("span.tool-lbl", "Rotate"), iconButton("rotl", "Turn left", turn(-1), ".tool-btn"), iconButton("rotr", "Turn right", turn(1), ".tool-btn")] : null,
       h("span.spacer"), del) : null,
-    otherSizes(photo), rawField(photo, { canAttach: !me.viewer && (me.can_upload || me.is_admin), canRemove: !me.viewer && (me.can_upload || me.is_admin || me.status === "trusted"), onChange }), dupes);
+    dupes);
 
   const strips = nearbyStrip(photo).filter(Boolean);
   const around = strips.length ? h("section.info-group", strips) : null;
@@ -464,7 +467,15 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
       });
     }
   }
+  // Downloads: the photo's other sizes and its RAW, folded away like History (rarely used, and tall). It stays open across the
+  // panel's rebuilds (after a save, or attaching a RAW) once opened, until the viewer closes it.
+  const raw = rawField(photo, { canAttach: !me.viewer && (me.can_upload || me.is_admin), canRemove: !me.viewer && (me.can_upload || me.is_admin || me.status === "trusted"), onChange });
+  const hasRaw = !!(photo.raw || photo.raw_archive);
+  const downloads = fold("download", hasRaw ? "Downloads · with RAW" : "Downloads", h("div.dl-fold", otherSizes(photo), raw));
+  downloads.open = downloadsOpen;
+  downloads.addEventListener("toggle", () => { downloadsOpen = downloads.open; });
   const more = h("section.info-group.more-list",
+    downloads,
     requestRows(photo, onChange),
     historyFold,
     extra.length ? fold("info", fileLabel, h("p.meta.more-sub", extra.map((x, i) => [i ? " · " : "", x]))) : moreRow("info", fileLabel));
