@@ -1,6 +1,6 @@
 // The photo panel's RAW file section, the one place a RAW is downloaded from: Attach RAW… when there is none, Download with
 // Replace… and Remove for an attached RAW, and Download only (nothing to replace or attach) for a RAW in the RAW archive,
-// which the site can only read. Also: the download row (Orig. / Full / HD) has no RAW, and wraps instead of running past the
+// which the site can only read. Also: the download row (Download / Full / HD) has no RAW, and wraps instead of running past the
 // panel's edge (docs/design.md, "Page edges": buttons that don't fit).
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -73,10 +73,10 @@ test("attached and archived are different files: the attached one is the downloa
   assert.deepEqual(buttons(el), ["Replace…", "Remove"]);
 });
 
-test("the download row has the photo's sizes only (Orig. / Full / HD), and the read-only view shows the RAW section", () => {
+test("the download row has the photo's sizes only (Download / Full / HD), and the read-only view shows the RAW section", () => {
   const sizes = editor.slice(editor.indexOf("function otherSizes("), editor.indexOf("function renderReadOnly("));
   assert.doesNotMatch(sizes, /raw/i);
-  assert.match(sizes, /dl\("original", "Full"/);
+  assert.match(sizes, /view\("original", "Full"/);
   assert.doesNotMatch(sizes, /"Original"/);
   assert.match(editor, /h\("div\.info-actions", otherSizes\(photo, \{ primary: true \}\), rawField\(photo, \{ canAttach: false, canRemove: false/);
 });
@@ -85,7 +85,7 @@ test("the download row wraps on a narrow panel, and each button keeps its label 
   const css = readFileSync(new URL("../public/app.css", import.meta.url), "utf8");
   const rule = (sel) => (new RegExp(`^${sel.replace(/[.()]/g, "\\$&")} \\{([^}]*)\\}`, "m").exec(css) || [])[1] || "";
   assert.match(rule(".dl-more .dl-group"), /flex-wrap: wrap/);
-  const btn = rule(".dl-more .dl-btn");
+  const btn = rule(".dl-more .dl-btn, a.button.dl-view");
   assert.match(btn, /flex: 1 1 auto/, "buttons size to their label and grow to fill their line, so a full line ends at the panel's edge");
   assert.match(btn, /max-width: 100%/);
   assert.doesNotMatch(btn, /flex: 1 1 0/, "a zero basis squeezes the buttons onto one line and the labels spill past the edge");

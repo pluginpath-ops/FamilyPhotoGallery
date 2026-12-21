@@ -559,7 +559,7 @@ html.kb-up dialog.dlg .face-big { width: 4rem; height: 4rem; }
 .dl-btn { display: inline-flex; flex-direction: column; align-items: center; line-height: 1.2; padding-top: 0.375rem; padding-bottom: 0.375rem; }
 .dl-btn > span { display: inline-flex; align-items: center; gap: var(--s1); }
 .dl-btn .icon { width: 1rem; height: 1rem; }
-.dl-btn small { font-size: var(--text-xs); font-weight: 400; color: var(--fg-2); }
+.dl-btn small, a.button.dl-view small { font-size: var(--text-xs); font-weight: 400; color: var(--fg-2); }
 .dl-btn.primary small { color: var(--action-on); }
 /* This photo: "Rotate" ↺ ↻ on the left, a labelled Delete on the right. */
 .photo-tools { display: flex; align-items: center; gap: var(--s2); }
@@ -598,7 +598,8 @@ summary.more-row::-webkit-details-marker { display: none; }
 /* The download buttons share the row and wrap onto a second line when they don't fit (four of them, with a RAW, are wider than a
    phone's panel): each keeps its label whole and grows to fill its line, so both lines end at the panel's edges. */
 .dl-more .dl-group { flex-wrap: wrap; gap: 0.25rem; }
-.dl-more .dl-btn { flex: 1 1 auto; min-width: 0; max-width: 100%; padding-left: 0.5rem; padding-right: 0.5rem; white-space: nowrap; }
+.dl-more .dl-btn, a.button.dl-view { flex: 1 1 auto; min-width: 0; max-width: 100%; padding-left: 0.5rem; padding-right: 0.5rem; white-space: nowrap; }
+a.button.dl-view { display: inline-flex; flex-direction: column; align-items: center; line-height: 1.2; padding-top: 0.375rem; padding-bottom: 0.375rem; }
 .dl-more .dl-note { display: block; margin-top: 0.25rem; }
 
 /* ---------- dialogs & toasts ---------- */

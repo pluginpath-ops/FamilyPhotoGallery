@@ -49,18 +49,16 @@ test("edit pane, on every screen: the details, then This photo, Around then and 
   assert.doesNotMatch(editor, /downloadButtons|"Download"\), h\("a\.link"/); // one set of buttons, not a second one for wide screens
 });
 
-test("the pane builds the sizes (Orig. / Full / HD downloads) and the lightbox the hide button", () => {
+test("the pane builds the copies (Download / Full / HD) and the lightbox the hide button", () => {
   const editor = readFileSync(new URL("../public/js/editor.js", import.meta.url), "utf8");
   const lb = readFileSync(new URL("../public/js/lightbox.js", import.meta.url), "utf8");
   assert.match(editor, /"Other sizes"/); // read-only view
-  assert.match(editor, /src \? dl\("source", "Orig\."/); // only a format browsers don't show (HEIC) has an Orig.
-  assert.match(editor, /dl\("original", "Full"/);
-  assert.doesNotMatch(editor, /target: "_blank"/); // the sizes are downloads, not new tabs: the viewer already shows the photo
+  assert.match(editor, /view\("original", "Full"/);
+  assert.match(editor, /target: "_blank"/);
   assert.match(lb, /toggleBare/);
   assert.match(lb, /dragScrollFacts/); // a mouse drags the prompts row sideways
-  assert.match(editor, /Math\.max\(photo\.width, photo\.height\) > 2048\) \? dl\("display", "HD"/); // only when there is a real HD copy
-  assert.match(editor, /primary \? "\.primary" : ""/); // Full is the action only in the read-only view; while editing that's Done
-  assert.match(editor, /const dl = [\s\S]{0,400}?icon\("download"\)/); // every size has the download icon
+  assert.match(editor, /Math\.max\(photo\.width, photo\.height\) > 2048\) \? view\("display", "HD"/); // only when there is a real HD copy
+  assert.match(editor, /button\.dl-btn\$\{primary \? "\.primary" : ""\}/); // Download is the action only in the read-only view; while editing that's Done
 });
 
 test("phone edit pane with the keyboard up (portrait): the panel takes nearly the whole short screen, and focused fields scroll clear of the header", () => {

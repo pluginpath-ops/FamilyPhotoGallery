@@ -538,26 +538,29 @@ function aroundStrip(photo, rows, param, label, extra = null) {
 }
 
 /**
- * The photo's sizes, the same on every screen, each a download with its real file size (a RAW is in the RAW file section):
- *  - Orig.: the file exactly as taken, only when it is a format browsers don't show (a HEIC); it can't carry the details.
- *  - Full: the original-size JPEG with the details written in (a HEIC photo's full-size JPEG). A PNG, GIF, WebP or AVIF photo has
- *    no full-size JPEG, so its Full is the file as uploaded, which can't carry the details either; a note says so.
- *  - HD: the 2048 px JPEG with the details, only when the photo is bigger than that (else it is the same picture as Full).
- * Full is the view's action colour only where downloading is the main thing to do (`primary`, the read-only view); while editing that's Done.
+ * The copies, the same on every screen: three actions, each with the real file size: Download (the original), and
+ * Full / HD, which open the JPEG in a new tab (Full is the original JPEG, full size). A RAW is downloaded from the RAW file section. Download is the view's action colour only where it's the main thing
+ * to do (`primary`, the read-only view); while editing that's Done. HD only when it's smaller than the original. A PNG, GIF,
+ * WebP or AVIF original can't be shown by a browser, so only HD can be viewed. JPEGs have the photo's details written
+ * in; not every original can carry them, so a note says which doesn't:
+ *  - a JPEG's original, and a HEIC photo's full-size JPEG, have them;
+ *  - a HEIC's own file and a PNG, GIF, WebP or AVIF original don't (only the JPEG copies do).
+ * A HEIC photo also gets a link to its own file, kept exactly as taken.
  */
 function otherSizes(photo, { primary = false } = {}) {
   const s = photo.sizes || {};
   const kind = photo.original_ext !== "jpg" ? photo.original_ext : null;
-  const dl = (size, label, bytes, title, cls = "") => h(`button.dl-btn${cls}`, { type: "button", title, "aria-label": `Download ${title.replace(/^Download /, "")}${bytes ? `, ${fmtBytes(bytes)}` : ""}`,
-    onclick: () => downloadMod().then((m) => m.downloadOne(photo.id, size)) }, h("span", icon("download"), label), bytes ? h("small", fmtBytes(bytes)) : null);
-  const src = photo.source_ext?.toUpperCase();
+  const view = (size, label, bytes) => h("a.button.dl-view", { href: `/api/photos/${photo.id}/download?size=${size}&inline=1`, target: "_blank", rel: "noopener", title: `Open the ${label === "HD" ? "HD copy" : "full-size JPEG"} in a new tab` },
+    h("span", label), bytes ? h("small", fmtBytes(bytes)) : null);
   return h("div.field.dl-more", primary ? h("span.lbl", "Other sizes") : null,
     h("div.dl-group",
-      src ? dl("source", "Orig.", photo.source_bytes, `Download the ${src} file exactly as taken`) : null,
-      dl("original", "Full", s.original, kind ? `Download the ${kind.toUpperCase()} file as uploaded, full size` : "Download the full-size JPEG", primary ? ".primary" : ""),
-      s.display && (kind || Math.max(photo.width, photo.height) > 2048) ? dl("display", "HD", s.display, "Download the HD (2048 px) JPEG") : null),
-    src ? h("small.muted.dl-note", `Orig. is the ${src} file exactly as taken; it can't carry the details (date, people, place). Full and HD are JPEGs with them written in.`)
-    : kind ? h("small.muted.dl-note", `Full is the ${kind.toUpperCase()} file as uploaded, which can't carry the details (date, people, place). HD is a JPEG with them written in, and so is metadata.json in a ZIP.`) : null);
+      h(`button.dl-btn${primary ? ".primary" : ""}`, { type: "button", onclick: () => downloadMod().then((m) => m.downloadOne(photo.id, "original")) }, h("span", icon("download"), "Download"), s.original ? h("small", fmtBytes(s.original)) : null),
+      kind ? null : view("original", "Full", s.original),
+      s.display && (kind || Math.max(photo.width, photo.height) > 2048) ? view("display", "HD", s.display) : null),
+    photo.source_ext ? h("small.muted.dl-note",
+      `The ${photo.source_ext.toUpperCase()} file is kept exactly as taken, but it can't carry the details (date, people, place); the JPEGs have them written in. `,
+      h("button.link", { type: "button", onclick: () => downloadMod().then((m) => m.downloadOne(photo.id, "source")) }, `Download the ${photo.source_ext.toUpperCase()}${photo.source_bytes ? ` (${fmtBytes(photo.source_bytes)})` : ""}`))
+    : kind ? h("small.muted.dl-note", `${kind.toUpperCase()} can't carry the details (date, people, place), so the original is the file as uploaded. The JPEGs have them written in, and so does metadata.json in a ZIP.`) : null);
 }
 
 /** What a view-only visitor sees: the information, as text, and the sizes to download. */
