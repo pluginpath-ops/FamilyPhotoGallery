@@ -153,11 +153,25 @@ button.link { background: none; border: 0; padding: 0; min-height: 0; color: var
 }
 .search > .icon { position: absolute; left: 0.625rem; color: var(--fg-2); width: 1.125rem; height: 1.125rem; }
 .search input { padding-left: 2.125rem; background: var(--bg-2); border-color: transparent; border-radius: 999px; }
-.suggest { position: absolute; top: calc(100% + 0.25rem); left: 0; right: 0; z-index: 30; list-style: none; margin: 0; padding: 0.25rem; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); max-height: 50vh; overflow: auto; }
+.suggest { position: absolute; top: calc(100% + 0.25rem); left: 0; right: 0; z-index: 30; list-style: none; margin: 0; padding: 0.25rem; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); max-height: 50vh; overflow: auto; }
 .suggest li { padding: 0.5rem 0.625rem; border-radius: 6px; cursor: pointer; display: flex; gap: 0.5rem; align-items: baseline; }
 .suggest li small { color: var(--fg-2); font-size: 0.75rem; min-width: 2.875rem; }
 .suggest li:hover, .suggest li.active { background: var(--bg-2); }
-.dlg-body .suggest { position: static; margin-top: 0.25rem; box-shadow: none; max-height: 30vh; }
+.suggest-float { position: fixed; inset: auto; margin: 0; z-index: 120; box-sizing: border-box; color: var(--fg); overscroll-behavior: contain; }
+.suggest-float li .opt-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.suggest-float li small { min-width: 0; margin-left: auto; text-align: right; }
+.suggest-float li.selected { font-weight: 600; color: var(--action-text); }
+.suggest-float li.empty-opt { color: var(--fg-2); }
+.suggest-float li.suggest-empty { color: var(--fg-2); cursor: default; background: none; }
+@media (pointer: coarse) { .suggest-float li { min-height: 2.5rem; align-items: center; } }
+.combobox { position: relative; display: flex; align-items: center; width: 100%; min-width: 0; }
+.combobox-input { width: 100%; min-width: 0; padding-right: 2.125rem; text-overflow: ellipsis; }
+.combobox.has-value .combobox-input { padding-right: 3.625rem; }
+.combobox-clear { position: absolute; right: 1.625rem; display: inline-flex; align-items: center; justify-content: center; width: 1.75rem; height: 1.75rem; min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--fg-2); }
+.combobox-clear:hover:not(:disabled) { background: var(--bg-3); color: var(--fg); }
+.combobox-clear .icon { width: 0.9375rem; height: 0.9375rem; }
+.combobox-arrow { position: absolute; right: 0.75rem; width: 0.4375rem; height: 0.4375rem; border-right: 1.75px solid var(--fg-2); border-bottom: 1.75px solid var(--fg-2); transform: translateY(-25%) rotate(45deg); pointer-events: none; }
+.combobox.is-disabled .combobox-arrow { opacity: var(--faded); }
 /* ---------- Names (issue #112): the quiet line under a name, and "More names" in Edit person ---------- */
 .name-line { margin: 0.125rem 0 0; font-size: 0.875rem; overflow-wrap: anywhere; }
 .more-names { margin: var(--s2) 0; }
@@ -749,7 +763,7 @@ html.lb-lock .scan-pill { display: none; }
 .pick-bar { display: flex; align-items: center; gap: 0.875rem; flex-wrap: wrap; font-size: 0.875rem; }
 .pick-bar .muted { margin-right: auto; }
 .filters-form { display: grid; gap: 0.75rem; }
-.filters-form select { width: 100%; }
+.filters-form select, .filters-form .combobox { width: 100%; }
 .filters-more summary { cursor: pointer; font-weight: 600; font-size: var(--text-sm); color: var(--fg-2); padding: 0.375rem 0; }
 .filters-more-body { display: grid; gap: 0.75rem; padding-top: 0.5rem; }
 /* Rows sized by their faces (max-content), not squeezed to fit the capped height: with many faces the grid scrolls
@@ -1364,7 +1378,7 @@ dialog.dlg:has(.family-edit) { width: min(42rem, calc(100% - 1.5rem)); }
 .ce-end p { margin: 0; }
 .ce-row .ce-open { justify-self: start; text-align: left; font-weight: 600; position: relative; }
 .ce-row .ce-open:disabled { color: var(--fg-2); opacity: var(--faded, .45); }
-.fe-add select { width: 100%; }
+.fe-add select, .fe-add .combobox { width: 100%; }
 .circle-sheet .family-list { margin: 0 0 var(--s3); }
 .family-list .ce-link { font-weight: 600; }
 @media (pointer: coarse) {
@@ -1395,7 +1409,7 @@ dialog.dlg:has(.family-edit) { width: min(42rem, calc(100% - 1.5rem)); }
 .access-head { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; align-items: baseline; justify-content: space-between; }
 .access-note { margin: 0; overflow-wrap: anywhere; }
 .access-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.25rem; }
-.access-actions select { flex: 1 1 12rem; min-width: 0; }
+.access-actions select, .access-actions .combobox { flex: 1 1 12rem; min-width: 0; }
 .access-denied summary { cursor: pointer; margin-bottom: 0.5rem; color: var(--fg-2); }
 /* The count of people waiting for access, on the Admin button */
 .nav-count { position: absolute; top: 0.125rem; min-width: 1.125rem; padding: 0 0.3125rem; border-radius: 0.5625rem; background: var(--attention-fill); color: var(--attention-on); font-size: 0.6875rem; font-weight: 600; line-height: 1.125rem; text-align: center; box-shadow: 0 0 0 2px var(--bg); pointer-events: none; }
@@ -1411,19 +1425,19 @@ nav.bottom .nav-count { right: calc(50% - 1.625rem); top: 0.0625rem; }
 .sync-members li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.25rem 0.75rem; align-items: baseline; }
 .sync-members .who { min-width: 0; overflow-wrap: anywhere; }
 .sync-row { display: flex; gap: 0.5rem; flex-wrap: wrap; }
-.sync-row input { flex: 1 1 11rem; min-width: 0; }
+.sync-row input, .sync-row .combobox { flex: 1 1 11rem; min-width: 0; }
 /* Alerts → who you follow: three sections of one shape (a label, the choice, Add), told apart by a rule */
 .follow-add { display: grid; gap: var(--s2); margin-top: var(--s4); padding-top: var(--s4); border-top: 1px solid var(--line); }
 .follow-add h4.lbl, .follow-add p { margin: 0; }
 .follow-row { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: flex-end; }
 .follow-field { display: grid; gap: var(--s1); flex: 1 1 12rem; min-width: 0; }
-.follow-field select { width: 100%; min-height: var(--control-h); }
-.follow-row > select { flex: 1 1 12rem; min-width: 0; min-height: var(--control-h); }
-.follow-row button { min-height: var(--control-h); min-width: 5rem; }
+.follow-field select, .follow-field .combobox { width: 100%; min-height: var(--control-h); }
+.follow-row > select, .follow-row > .combobox { flex: 1 1 12rem; min-width: 0; min-height: var(--control-h); }
+.follow-row > button { min-height: var(--control-h); min-width: 5rem; }
 .follow-full { margin: var(--s3) 0 0; padding: var(--s2) var(--s3); border-radius: var(--r-sm); background: var(--attention-tint); color: var(--attention-on-tint); }
 .follow-card .chip button { position: relative; }
 @media (pointer: coarse) { .follow-card .chip button::after { content: ""; position: absolute; inset: -8px -6px; } } /* a 44 px tall tap area */
-@media (max-width: 600px) { .follow-row > select, .follow-row button, .follow-field { flex: 1 1 100%; } }
+@media (max-width: 600px) { .follow-row > select, .follow-row > .combobox, .follow-row > button, .follow-field { flex: 1 1 100%; } }
 .sync-code { font: 700 2.25rem/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.12em; text-align: center; padding: 0.75rem 0.5rem; background: var(--bg-3); border-radius: var(--r); user-select: all; overflow-wrap: anywhere; }
 .sync-code-input { text-transform: uppercase; letter-spacing: 0.08em; }
 .card.sync-forced { border-color: var(--action-line); }

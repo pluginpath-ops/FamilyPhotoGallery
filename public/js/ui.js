@@ -1,4 +1,6 @@
-// Tiny DOM helpers: h() element builder, toasts, dialogs, chip inputs with autocomplete.
+// Tiny DOM helpers: h() element builder, toasts, dialogs, chip inputs with autocomplete, searchable comboboxes.
+import { filterOptions, normalizeOption, placeOverlay, isAnchorVisible, personOption } from "./lib/combobox.js";
+export { personOption };
 
 /** h("div.cls#id", { attrs, onclick }, ...children) */
 export function h(tag, props, ...children) {
@@ -237,6 +239,95 @@ export const confirmDialog = (title, text, label = "OK", danger = false) =>
   dialog(title, h("p", text), [{ label: "Cancel", value: false }, { label, value: true, primary: !danger, danger }]);
 
 /**
+ * Floating top-layer overlay controller for suggestion lists (`chipInput` and `combobox`).
+ * Uses native `popover="manual"` when available so the list floats above modal `<dialog>`s without being
+ * clipped by `.dlg-body { overflow: auto }` or shifting lower fields, with a fixed-position fallback.
+ */
+function floatingList(anchor, list, { onClose } = {}) {
+  list.classList.add("suggest-float");
+  list.setAttribute("popover", "manual");
+  let open = false, raf = 0;
+
+  const viewportBox = () => {
+    const vv = window.visualViewport;
+    return {
+      top: vv ? vv.offsetTop : 0,
+      left: vv ? vv.offsetLeft : 0,
+      width: vv ? vv.width : window.innerWidth,
+      height: vv ? vv.height : window.innerHeight,
+    };
+  };
+
+  const position = () => {
+    if (!open) return;
+    if (!anchor.isConnected) { hide(); return; }
+    const rect = anchor.getBoundingClientRect();
+    const clip = anchor.closest(".dlg-body, .lb-info");
+    if (clip && !isAnchorVisible(rect, clip.getBoundingClientRect())) { hide(); return; }
+    const pos = placeOverlay(rect, viewportBox(), { contentHeight: list.scrollHeight || 200 });
+    Object.assign(list.style, {
+      left: `${pos.left}px`,
+      top: `${pos.top}px`,
+      width: `${pos.width}px`,
+      maxHeight: `${pos.maxHeight}px`,
+    });
+  };
+
+  const schedulePosition = () => {
+    if (!open || raf) return;
+    raf = requestAnimationFrame(() => { raf = 0; position(); });
+  };
+
+  const onScroll = (e) => {
+    if (e.target === list || list.contains(e.target)) return;
+    schedulePosition();
+  };
+
+  const onDialogClosed = () => {
+    if (!anchor.isConnected || anchor.closest("dialog")) hide();
+  };
+
+  const bind = () => {
+    window.addEventListener("resize", schedulePosition, { passive: true });
+    window.visualViewport?.addEventListener("resize", schedulePosition, { passive: true });
+    window.visualViewport?.addEventListener("scroll", schedulePosition, { passive: true });
+    document.addEventListener("scroll", onScroll, { capture: true, passive: true });
+    window.addEventListener("dialog-closed", onDialogClosed);
+  };
+
+  const unbind = () => {
+    window.removeEventListener("resize", schedulePosition);
+    window.visualViewport?.removeEventListener("resize", schedulePosition);
+    window.visualViewport?.removeEventListener("scroll", schedulePosition);
+    document.removeEventListener("scroll", onScroll, true);
+    window.removeEventListener("dialog-closed", onDialogClosed);
+    if (raf) { cancelAnimationFrame(raf); raf = 0; }
+  };
+
+  const show = () => {
+    list.hidden = false;
+    if (!open) {
+      open = true;
+      try { list.showPopover?.(); } catch {}
+      bind();
+    }
+    position();
+    schedulePosition();
+  };
+
+  const hide = () => {
+    if (!open && list.hidden) return;
+    open = false;
+    list.hidden = true;
+    try { list.hidePopover?.(); } catch {}
+    unbind();
+    onClose?.();
+  };
+
+  return { show, hide, position, isOpen: () => open };
+}
+
+/**
  * Chip input with autocomplete.
  * opts: { values: [{ id, label }], suggest: (query) => [{ id, label, hint, create }], onAdd(item), onRemove(item), placeholder }
  */
@@ -245,39 +336,61 @@ export function chipInput({ values, suggest, onAdd, onRemove, placeholder, provi
   const list = h("ul.suggest", { role: "listbox", hidden: true });
   const input = h("input", { type: "text", id, placeholder, autocomplete: "off", autocapitalize: "words", enterkeyhint: "next" });
   const chips = h("div.chips" + (provisional ? ".provisional" : ""));
-  let items = [], active = 0;
+  const overlay = floatingList(chips, list);
+  let items = [], active = 0, interacting = false, blurTimer = 0;
+  list.addEventListener("pointerdown", () => {
+    interacting = true;
+    clearTimeout(blurTimer);
+    const done = () => { interacting = false; };
+    window.addEventListener("pointerup", done, { once: true });
+    window.addEventListener("pointercancel", done, { once: true });
+  });
+  list.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); });
   const render = () => clear(chips, values.map((v) =>
-    h("span.chip", v.label, extra(v), h("button", { type: "button", tabindex: -1, "aria-label": `Remove ${v.label}`, onclick: () => onRemove(v) }, icon("close")))), input);
-  const close = () => { list.hidden = true; items = []; };
+    h("span.chip", v.label, extra(v), h("button", { type: "button", tabindex: -1, "aria-label": `Remove ${v.label}`, onclick: (e) => { e.preventDefault(); e.stopPropagation(); onRemove(v); } }, icon("close")))), input);
+  const close = () => { clearTimeout(blurTimer); overlay.hide(); items = []; };
   const pick = (it) => { if (!it) return; input.value = ""; close(); onAdd(it); };
+  const highlight = () => {
+    [...list.children].forEach((li, i) => {
+      const on = i === active;
+      li.classList.toggle("active", on);
+      if (on) li.scrollIntoView?.({ block: "nearest" });
+    });
+  };
   const show = () => {
     const q = input.value.trim();
     items = q ? suggest(q) : [];
     active = 0;
-    clear(list, items.map((it, i) => h(`li${i === active ? ".active" : ""}`, { role: "option", onmousedown: (e) => { e.preventDefault(); pick(it); } },
-      it.label, it.hint ? h("small", it.hint) : null)));
-    list.hidden = !items.length;
+    clear(list, items.map((it, i) => h(`li${i === active ? ".active" : ""}`, {
+      role: "option",
+      onmousedown: (e) => e.preventDefault(),
+      onclick: (e) => { e.preventDefault(); e.stopPropagation(); pick(it); },
+    }, it.label, it.hint ? h("small", it.hint) : null)));
+    if (items.length) overlay.show();
+    else overlay.hide();
   };
   input.addEventListener("input", show);
   input.addEventListener("blur", () => {
+    if (interacting) return;
     const q = input.value.trim();
     if (q) {
       const candidate = items[active] || suggest(q)[0];
       if (candidate) { pick(candidate); return; }
     }
-    setTimeout(close, 150);
+    blurTimer = setTimeout(close, 150);
   });
   input.addEventListener("keydown", (e) => {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      if (!items.length) return;
       e.preventDefault();
-      active = (active + (e.key === "ArrowDown" ? 1 : -1) + items.length) % Math.max(items.length, 1);
-      [...list.children].forEach((li, i) => li.classList.toggle("active", i === active));
+      active = (active + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+      highlight();
     } else if (e.key === "Enter") {
       e.preventDefault();
       if (input.value.trim()) pick(items[active] || suggest(input.value.trim())[0]);
       else onEnterEmpty?.(input);
     } else if (e.key === "Backspace" && !input.value && values.length) onRemove(values[values.length - 1]);
-    else if (e.key === "Escape") { close(); e.stopPropagation(); }
+    else if (e.key === "Escape" && overlay.isOpen()) { close(); e.preventDefault(); e.stopPropagation(); }
   });
   render();
   const el = h("div.chip-input", chips, list);
@@ -288,6 +401,201 @@ export function chipInput({ values, suggest, onAdd, onRemove, placeholder, provi
     render();
     if (had) { input.focus(); try { input.setSelectionRange(a, b); } catch { /* not a text input */ } }
   };
+  return el;
+}
+
+/**
+ * Single-select searchable combobox with a floating top-layer suggestion list.
+ * Drop-in replacement for long `<select>` dropdowns: exposes `.value`, `.disabled`, and dispatches `"change"`.
+ */
+export function combobox({
+  options = [],
+  value = "",
+  emptyLabel = "Any…",
+  allowEmpty = true,
+  ariaLabel,
+  id,
+  disabled = false,
+  onchange,
+  clearOnSelect = false,
+} = {}) {
+  const all = options.map(normalizeOption).filter((o) => o.value !== "");
+  let current = value == null ? "" : String(value);
+  if (current && !all.some((o) => o.value === current)) current = "";
+
+  const input = h("input.combobox-input", {
+    type: "text",
+    id,
+    role: "combobox",
+    "aria-label": ariaLabel || emptyLabel,
+    "aria-autocomplete": "list",
+    "aria-expanded": "false",
+    placeholder: emptyLabel,
+    autocomplete: "off",
+    enterkeyhint: "done",
+    disabled,
+  });
+  const clearBtn = h("button.combobox-clear", {
+    type: "button",
+    tabindex: -1,
+    "aria-label": `Clear (${emptyLabel})`,
+    title: emptyLabel,
+    hidden: true,
+    onmousedown: (e) => e.preventDefault(),
+    onclick: (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (input.disabled) return;
+      selectValue("", true);
+      close();
+    },
+  }, icon("close"));
+  const arrow = h("span.combobox-arrow", { "aria-hidden": "true" });
+  const list = h("ul.suggest", { role: "listbox", hidden: true });
+  const el = h("div.combobox" + (disabled ? ".is-disabled" : ""), input, clearBtn, arrow, list);
+  const overlay = floatingList(el, list, { onClose: () => input.setAttribute("aria-expanded", "false") });
+
+  let shown = [], active = -1, typing = false, interacting = false, blurTimer = 0;
+
+  list.addEventListener("pointerdown", () => {
+    interacting = true;
+    clearTimeout(blurTimer);
+    const done = () => { interacting = false; };
+    window.addEventListener("pointerup", done, { once: true });
+    window.addEventListener("pointercancel", done, { once: true });
+  });
+
+  list.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); });
+  const labelFor = (val) => (val ? all.find((o) => o.value === val)?.label || "" : "");
+
+  const syncDisplay = () => {
+    input.value = labelFor(current);
+    clearBtn.hidden = !allowEmpty || !current || input.disabled;
+    el.classList.toggle("has-value", !!current);
+  };
+
+  const close = () => {
+    clearTimeout(blurTimer);
+    typing = false;
+    overlay.hide();
+    syncDisplay();
+  };
+
+  const highlight = (scroll = true) => {
+    [...list.children].forEach((li, i) => {
+      const on = i === active;
+      li.classList.toggle("active", on);
+      if (on && scroll) li.scrollIntoView?.({ block: "nearest" });
+    });
+  };
+
+  const selectValue = (val, fire = true) => {
+    const next = val == null ? "" : String(val);
+    const changed = next !== current;
+    current = next;
+    typing = false;
+    syncDisplay();
+    if (fire && (changed || (clearOnSelect && next !== ""))) {
+      const ev = new Event("change", { bubbles: true });
+      el.dispatchEvent(ev);
+      onchange?.(ev);
+      if (clearOnSelect && current !== "") {
+        current = "";
+        syncDisplay();
+      }
+    }
+  };
+
+  const renderList = () => {
+    const q = typing ? input.value : "";
+    const filtered = filterOptions(all, q);
+    shown = [];
+    if (allowEmpty && !q.trim()) shown.push({ value: "", label: emptyLabel, hint: "", isEmpty: true });
+    shown.push(...filtered);
+
+    if (!shown.length) {
+      active = -1;
+      clear(list, h("li.suggest-empty", { role: "presentation" }, "No matches"));
+    } else {
+      const selectedIdx = shown.findIndex((o) => o.value === current);
+      active = typing ? 0 : (selectedIdx >= 0 ? selectedIdx : 0);
+      clear(list, shown.map((o, i) => {
+        const isSel = o.value === current;
+        return h(`li${i === active ? ".active" : ""}${isSel ? ".selected" : ""}${o.isEmpty ? ".empty-opt" : ""}`, {
+          role: "option",
+          "aria-selected": String(isSel),
+          onmousedown: (e) => e.preventDefault(),
+          onclick: (e) => { e.preventDefault(); e.stopPropagation(); selectValue(o.value, true); close(); },
+        }, h("span.opt-label", o.label), o.hint ? h("small", o.hint) : null);
+      }));
+    }
+    input.setAttribute("aria-expanded", "true");
+    overlay.show();
+    if (active >= 0) list.children[active]?.scrollIntoView?.({ block: "nearest" });
+  };
+
+  input.addEventListener("focus", () => {
+    if (input.disabled) return;
+    typing = false;
+    renderList();
+    if (input.value) {
+      try { input.select(); } catch {}
+    }
+  });
+  input.addEventListener("click", () => {
+    if (input.disabled) return;
+    if (!overlay.isOpen()) { typing = false; renderList(); }
+  });
+  input.addEventListener("input", () => {
+    if (input.disabled) return;
+    typing = true;
+    renderList();
+  });
+  input.addEventListener("blur", () => {
+    if (interacting) return;
+    blurTimer = setTimeout(() => {
+      if (typing && allowEmpty && !input.value.trim() && current !== "") selectValue("", true);
+      close();
+    }, 150);
+  });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!overlay.isOpen()) { typing = false; renderList(); return; }
+      if (!shown.length) return;
+      active = (active + (e.key === "ArrowDown" ? 1 : -1) + shown.length) % shown.length;
+      highlight();
+    } else if (e.key === "Enter") {
+      if (!overlay.isOpen()) return;
+      e.preventDefault();
+      if (active >= 0 && shown[active]) {
+        selectValue(shown[active].value, true);
+      }
+      close();
+    } else if (e.key === "Escape") {
+      if (!overlay.isOpen()) return;
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    }
+  });
+
+  Object.defineProperty(el, "value", {
+    get: () => current,
+    set: (v) => { selectValue(v, false); },
+  });
+  Object.defineProperty(el, "disabled", {
+    get: () => input.disabled,
+    set: (v) => {
+      input.disabled = !!v;
+      el.classList.toggle("is-disabled", !!v);
+      if (v) close();
+      else syncDisplay();
+    },
+  });
+  el.focus = () => input.focus();
+
+  syncDisplay();
   return el;
 }
 

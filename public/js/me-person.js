@@ -2,7 +2,7 @@
 // person agree to their biography being shown on view-only links. With a confirmed email you choose for yourself (src/alertprefs.js putMe);
 // without one you ask an admin, who answers under Admin → Access requests (src/alertme.js). Works whether or not email alerts are on.
 import { api, state, loadPeople } from "./api.js";
-import { h, clear, toast } from "./ui.js";
+import { h, clear, toast, combobox, personOption } from "./ui.js";
 
 /** The card, filled in from the server and redrawn after each change. */
 export function meCard() {
@@ -22,8 +22,11 @@ export function meCard() {
         h("button", { type: "button", onclick: () => post("/api/alerts/me/request/cancel", {}, "Request cancelled") }, "Cancel the request"));
       return;
     }
-    const who = h("select", { "aria-label": "Choose who you are" }, h("option", { value: "" }, "Choose who you are…"),
-      [...state.people].sort((a, b) => a.name.localeCompare(b.name)).map((p) => h("option", { value: p.id }, p.name)));
+    const who = combobox({
+      options: [...state.people].sort((a, b) => a.name.localeCompare(b.name)).map(personOption),
+      emptyLabel: "Choose who you are…",
+      ariaLabel: "Choose who you are",
+    });
     const go = h("button.primary", { type: "button", disabled: true, onclick: () => (r.can_choose
       ? post("/api/alerts/me", { person_id: Number(who.value) }, "Saved")
       : post("/api/alerts/me/request", { person_id: Number(who.value) }, "Asked. An admin will answer.")) }, r.can_choose ? "This is me" : "Ask an admin to confirm");
