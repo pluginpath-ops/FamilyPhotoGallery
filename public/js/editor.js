@@ -1,6 +1,7 @@
 // Info panel: inline metadata editors for one photo, plus the bulk-edit dialog.
 import { api, state, imgUrl, thumbUrl, matchPeople, nameHint, loadPeople, loadCollections, noteFacet, personName } from "./api.js";
-import { h, clear, chipInput, toast, dialog, confirmDialog, icon, iconButton, moreRow, timeAgo, fmtBytes } from "./ui.js";
+import { h, clear, chipInput, suggestText, toast, dialog, confirmDialog, icon, iconButton, moreRow, timeAgo, fmtBytes } from "./ui.js";
+import { textSuggestions } from "./lib/combobox.js";
 import { parseDate, formatRange } from "./lib/dates.js";
 import { applyPending, parseGeo } from "./lib/pending.js";
 import { queueEdit, dropField, flush, pendingFor, fieldStatus, isSending, onSaved, onStatus, offerUndo } from "./saving.js";
@@ -141,12 +142,13 @@ function focusNextField(el, photoId) {
  * to the next field (or saves on the last field), Escape puts back what's saved. `value` is the saved value; a change
  * still waiting is shown instead.
  */
-function textField({ photo, photoId, key, label, value, placeholder, multiline, prov, hint, list, onLocal, valid = () => true }) {
+function textField({ photo, photoId, key, label, value, placeholder, multiline, prov, hint, suggest, onLocal, valid = () => true }) {
   const waiting = pendingFor(photoId)[key];
   const shown = waiting ? waiting.value ?? "" : value || "";
   const input = multiline
     ? h("textarea", { rows: 2, placeholder, value: shown, maxlength: MAX[key] })
-    : h("input", { type: "text", placeholder, value: shown, list, enterkeyhint: "next", maxlength: MAX[key] });
+    : h("input", { type: "text", placeholder, value: shown, enterkeyhint: "next", maxlength: MAX[key] });
+  if (suggest) suggestText(input, suggest); // before the keys below: Enter and Escape are the open list's first
   input.dataset.key = key;
   input.id = `f-${photoId}-${key}`;
   const dot = saveDot(photoId, key);
@@ -177,6 +179,9 @@ function textField({ photo, photoId, key, label, value, placeholder, multiline, 
   }
   return h(`div.field${prov ? ".provisional" : ""}`, labelRow(label, dot, input.id, photo ? vouchPill(photo, key) : null), input, hint || null, prov);
 }
+
+/** Places already used on the site, for a Place field. */
+const placeSuggest = (q) => textSuggestions(state.facets.places, q);
 
 function datePreview(text) {
   if (!text) return "e.g. “summer 1978”, “c. 1965”, “early 70s”, “4 July 1976”";
@@ -365,7 +370,6 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
     turned ? h("small.muted", " (about a minute the first time)") : null,
     " · ", h("button.link", { type: "button", onclick: async () => { if (await (await facesMod()).setAsideDialog(id)) onChange(); } }, "See dismissed faces")) : null;
 
-  const placeList = `places-${id}`;
   // Coordinates are only saved once they look like coordinates.
   const geoHint = h("small.hint", { hidden: true }, "Not saved until it looks like 39.0968, -120.0324");
   const placeSet = [view.city, view.state, view.country].filter(Boolean).join(", ");
@@ -379,8 +383,7 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
       valid: (v, input) => { const ok = parseGeo(v) !== undefined; const el = hintOf(input); if (el) el.hidden = ok; return ok; } }),
   );
   const placeField = h("div",
-    tf("place", { label: "Place", value: photo.place, placeholder: "e.g. Lake Tahoe, Grandma's house", list: placeList }),
-    h("datalist", { id: placeList }, state.facets.places.map((p) => h("option", { value: p.v }))),
+    tf("place", { label: "Place", value: photo.place, placeholder: "e.g. Lake Tahoe, Grandma's house", suggest: placeSuggest }),
     details);
 
   const tagsInputId = `f-${id}-tags`;
@@ -603,7 +606,7 @@ export async function detailsDialog(title, values = {}, { intro = null, applyLab
   const date = h("input", { type: "text", value: values.date || "", placeholder: "Leave empty to keep each photo's date" });
   const dateHint = h("small.hint", values.date ? datePreview(values.date) : "");
   date.addEventListener("input", () => (dateHint.textContent = date.value ? datePreview(date.value) : ""));
-  const place = h("input", { type: "text", value: values.place || "", placeholder: "Leave empty to keep", list: "bulk-places" });
+  const place = suggestText(h("input", { type: "text", value: values.place || "", placeholder: "Leave empty to keep" }), placeSuggest);
   const caption = h("textarea", { rows: 2, value: values.caption || "", placeholder: "Leave empty to keep each photo's caption" });
   const renderPeople = () => clear(peopleBox, chipInput({
     values: people.map((p) => ({ id: p.id ?? p.create, label: p.label })), placeholder: "Add people to all",
@@ -622,7 +625,7 @@ export async function detailsDialog(title, values = {}, { intro = null, applyLab
   const ok = await dialog(title, h("div.bulk",
     intro ? h("p.muted", intro) : null,
     h("label.field", h("span.lbl", "When"), date, dateHint),
-    h("label.field", h("span.lbl", "Where"), place, h("datalist", { id: "bulk-places" }, state.facets.places.map((p) => h("option", { value: p.v })))),
+    h("label.field", h("span.lbl", "Where"), place),
     h("div.field", h("span.lbl", "Add people"), peopleBox),
     h("div.field", h("span.lbl", "Add tags"), tagsBox),
     h("label.field", h("span.lbl", "Caption"), caption)),

@@ -48,6 +48,16 @@ export function filterOptions(options, query) {
 }
 
 /**
+ * What to offer under a free-text field that has known values (a place): `known` is [{ v, n }], the values and how many photos
+ * have each. Nothing for an empty query, and not the value that is already typed in full.
+ */
+export function textSuggestions(known, query, max = 50) {
+  if (!String(query ?? "").trim()) return [];
+  const typed = String(query).trim();
+  return filterOptions(known.map((k) => ({ label: String(k.v), n: k.n })), query).filter((o) => o.label !== typed).slice(0, max);
+}
+
+/**
  * Compute viewport-clamped fixed coordinates for a floating suggestion overlay anchored to a field.
  * `viewport` should come from `visualViewport` when available so the overlay stays above mobile keyboards.
  */
