@@ -147,7 +147,10 @@ button.link { background: none; border: 0; padding: 0; min-height: 0; color: var
 }
 .brand { display: flex; align-items: center; gap: 0.5rem; color: var(--fg); text-decoration: none; font-weight: 600; font-size: 1.0625rem; }
 .brand .icon { color: var(--action-text); }
-.search { position: relative; flex: 1; max-width: 40rem; display: flex; align-items: center; }
+.search { position: relative; flex: 1; min-width: 3.5rem; max-width: 40rem; display: flex; align-items: center; }
+@media (min-width: 861px) and (max-width: 1220px) {
+  .top:has(.search:focus-within) nav.side { display: none; }
+}
 .search > .icon { position: absolute; left: 0.625rem; color: var(--fg-2); width: 1.125rem; height: 1.125rem; }
 .search input { padding-left: 2.125rem; background: var(--bg-2); border-color: transparent; border-radius: 999px; }
 .suggest { position: absolute; top: calc(100% + 0.25rem); left: 0; right: 0; z-index: 30; list-style: none; margin: 0; padding: 0.25rem; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); max-height: 50vh; overflow: auto; }
