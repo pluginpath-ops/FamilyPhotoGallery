@@ -349,7 +349,7 @@ Every pull request and every push to `main` runs [`.github/workflows/ci.yml`](.g
 5. `scripts/check-migrations.mjs`: files in `migrations/` are numbered uniquely and with no gaps.
 6. Using a placeholder `wrangler.jsonc` copied from `wrangler.example.jsonc`: the migrations apply to an empty local D1, and `wrangler deploy --dry-run` builds the Worker.
 
-The checks in a browser (`npm run test-site:check`) aren't part of this job: run them yourself.
+The checks in a browser (`npm run test-site:check`) aren't part of this job: run them yourself. What only a person can try goes under **To try by hand** in the pull request ([CLAUDE.md](CLAUDE.md), "Hand-test checklists").
 
 Run the same locally with `npm run check` (add `--base origin/main` to `node scripts/check-repo.mjs` for the changelog warning). Dependabot opens weekly pull requests for npm (wrangler) and for the GitHub Actions versions.
 

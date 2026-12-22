@@ -2,6 +2,13 @@
 
 <!-- A sentence or two. Link the issue it closes, e.g. "Closes #12". -->
 
+## To try by hand
+
+<!-- One observable behaviour per box, leaving out what `npm run check` and `npm run test-site:check` already cover.
+     Nothing to try? Write "Nothing to try" and why instead. Leave the boxes unticked: see CLAUDE.md. -->
+
+- [ ] 
+
 ## Checklist
 
 - [ ] `npm run check` passes (CI runs the same).
