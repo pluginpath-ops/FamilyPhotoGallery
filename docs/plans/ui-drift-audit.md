@@ -213,7 +213,7 @@ A check in `npm run check` could refuse the ways round them: `h("dialog"`, `.sho
 
 ## Status
 
-Two stacks (`gh stack`) and single PRs from `main`. All of it was also merged together locally: no conflicts, `npm run check` passes, and so do 243 checks in Chrome.
+Two stacks (`gh stack`) and single PRs from `main`. All of it was also merged together locally: no conflicts, `npm run check` passes, and so do 245 checks in Chrome.
 
 | PR | Covers |
 |---|---|
