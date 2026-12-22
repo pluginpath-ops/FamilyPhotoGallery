@@ -2,6 +2,12 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 67, date: "2026-12-22", title: "Share links, right on the page",
+    items: [
+      "The Share links page now has the box to make a link and the list of your links on it, with no extra step. Sharing from the menu or from a photo works as before.",
+    ],
+  },
+  {
     id: 66, date: "2026-12-22", title: "News when you come back, and a search for albums",
     items: [
       "When someone asks for help with a photo, Needs info gets a dot for everyone else. Dots and new photos now show up when you come back to the page; you don't have to reload it.",

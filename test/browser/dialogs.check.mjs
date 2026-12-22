@@ -40,8 +40,9 @@ async function keys(t) {
     t.ok("Enter in Filters shows the photos", (await page.hash()).includes("when=1978"), await page.hash());
   });
   await t.step(page, "share with Enter", async () => {
-    await page.go("#/more/share");
-    await page.click("=Share a view-only link…");
+    await page.go("#/");
+    await page.click("button.you");
+    await page.click("=Share links");
     await page.click(`${D} input[placeholder^="Who is it for"]`);
     await page.type("Aunt");
     await page.key("Enter");
