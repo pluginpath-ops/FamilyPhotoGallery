@@ -118,6 +118,14 @@ async function connect(address, { shots }) {
       await sleep(60);
       await page.idle();
     },
+    /** Tap the corner of the screen, which is outside any open dialog. */
+    async tapOutside() {
+      for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x: 5, y: 5, button: "left", clickCount: 1 });
+      await sleep(200);
+    },
+    /** Make the page's requests to addresses containing `part` fail: with this message from the server, or as if offline. `mend` ends it. */
+    breakRequests: (part, { method = "", message = "" } = {}) => page.eval(`window.__fetch ||= window.fetch; window.__broken = 0; window.fetch = (u, o) => { if (!String(u).includes(${JSON.stringify(part)}) || (${JSON.stringify(method)} && o?.method !== ${JSON.stringify(method)})) return window.__fetch(u, o); window.__broken++; return ${JSON.stringify(message)} ? new Promise((r) => setTimeout(() => r(new Response(JSON.stringify({ error: ${JSON.stringify(message)} }), { status: 500 })), 150)) : Promise.reject(new TypeError("No connection")); }; return 1;`),
+    mend: () => page.eval("void (window.fetch = window.__fetch)"),
     async type(text) { await send("Input.insertText", { text }); await sleep(80); await page.idle(); },
     async key(key) {
       const text = key === "Enter" ? "\r" : key === " " ? " " : undefined, code = key === " " ? "Space" : key;
@@ -138,6 +146,8 @@ async function connect(address, { shots }) {
     text: (selector) => page.eval(`document.querySelector(${JSON.stringify(selector)})?.textContent || ""`),
     texts: (selector) => page.eval(`[...document.querySelectorAll(${JSON.stringify(selector)})].map((e) => e.textContent.trim())`),
     count: (selector) => page.eval(`document.querySelectorAll(${JSON.stringify(selector)}).length`),
+    /** What the open list of suggestions offers. */
+    suggestions: () => page.eval(`[...document.querySelectorAll(".suggest-float:not([hidden]) li")].map((l) => l.firstChild.textContent)`),
     /** The heading of the open dialog, or null. */
     dialog: () => page.eval(`const d = [...document.querySelectorAll("dialog[open]")].at(-1); return d ? d.querySelector("h2")?.textContent || "(no heading)" : null;`),
     toast: () => page.eval(`document.querySelector("#toast")?.textContent || null`),
