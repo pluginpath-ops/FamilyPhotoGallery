@@ -11,11 +11,14 @@ export const NUDGE_TABS = { access: "access", untrusted: "devices", links: "acce
 export const SNOOZED_SQL = `(d.snoozed_until IS NOT NULL AND d.snoozed_until > datetime('now')
   AND (SELECT COUNT(*) FROM edits e WHERE e.device_id = d.id AND e.status = 'provisional') <= d.snoozed_prov)`;
 
+/** SQL over devices: someone asking to be let in, or let in to look and asking to do more (src/access.js). */
+export const ASKING_SQL = "(status = 'requested' OR (status = 'viewonly' AND more_access = 'requested'))";
+
 /** Counts of what needs the admin, the sum, and the tab holding the most urgent item (null when nothing waits). */
 export async function adminWaiting(env) {
   const [row, flagged] = await Promise.all([
     env.DB.prepare(`SELECT
-        (SELECT COUNT(*) FROM devices WHERE status = 'requested') AS access,
+        (SELECT COUNT(*) FROM devices WHERE ${ASKING_SQL}) AS access,
         (SELECT COUNT(*) FROM devices d WHERE d.status = 'untrusted' AND NOT ${SNOOZED_SQL}) AS untrusted,
         (SELECT COUNT(*) FROM alert_me_requests r JOIN people p ON p.id = r.person_id AND p.hidden = 0) AS links,
         (SELECT COUNT(*) FROM devices d WHERE EXISTS (SELECT 1 FROM edits e WHERE e.device_id = d.id AND e.status = 'provisional')

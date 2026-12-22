@@ -259,3 +259,58 @@ test("a visitor on a view-only link keeps it while waiting, and is a normal devi
   const me = await requireDevice(new Request("https://x/api/x", { headers: withCookie(done) }), env);
   assert.deepEqual([me.viewer, me.id, me.status], [undefined, id, "trusted"]); // now a device at the chosen level, not the link
 });
+
+test("someone approved to look can ask for more, and keeps looking whatever the answer", async () => {
+  const env = setup();
+  const waiting = cookieOf(await ask(env, { name: "Pat" }));
+  const id = env.DB.raw.prepare("SELECT id FROM devices WHERE status = 'requested'").get().id;
+  const decide = async (b) => access.decideAccess(post(b), env, adminDev(env), id);
+  const lists = async () => { const r = await (await access.listAccess(env, adminDev(env))).json(); return [r.requests, r.denied].map((l) => l.map((x) => `${x.id === id ? "Pat" : x.id}:${x.status}:${x.looking}`).join()); };
+  await decide({ action: "approve", level: "view" });
+  const swapped = await access.accessStatus(get(withCookie(waiting)), env), c = withCookie(cookieOf(swapped));
+  assert.equal((await swapped.json()).status, "approved");
+  const status = async () => (await (await access.accessStatus(get(c), env)).json()).status;
+  const looks = async () => { const d = await requireDevice(new Request("https://x/api/photos", { headers: c }), env); return [d.viewer, d.via, (await meInfo(env, d)).access]; };
+  assert.equal(await status(), "view");
+  assert.deepEqual(await looks(), [true, "approved", "view"]);
+  assert.deepEqual(await lists(), ["", ""], "nothing for the admin to answer");
+
+  assert.equal((await (await ask(env, { note: "I can name the cousins" }, c)).json()).status, "requested");
+  assert.deepEqual(await looks(), [true, "approved", "requested"], "still looking");
+  assert.deepEqual([dev(env, id).name, dev(env, id).note], ["Pat", "I can name the cousins"]);
+  assert.deepEqual(await lists(), ["Pat:requested:true", ""]);
+  assert.equal(await access.waitingCount(env), 1);
+  assert.equal(env.DB.raw.prepare("SELECT COUNT(*) AS n FROM devices").get().n, 3, "the same browser, not another row");
+
+  await decide({ action: "deny" });
+  assert.deepEqual(await looks(), [true, "approved", "denied"], "no to more isn't no to looking");
+  assert.equal((await (await ask(env, {}, c)).json()).status, "denied", "and it can't keep asking");
+  assert.deepEqual(await lists(), ["", "Pat:denied:true"]);
+  await decide({ action: "remove" });
+  assert.equal(await status(), "view", "removed from the denied list: it may ask afresh");
+  assert.equal(await err(decide({ action: "remove" })), 404, "a browser that isn't asking can't be removed from here");
+
+  await ask(env, {}, c);
+  await decide({ action: "approve", level: "contributor" });
+  assert.equal(await status(), "approved");
+  const d = await requireDevice(new Request("https://x/api/photos", { headers: c }), env);
+  assert.deepEqual([!!d.viewer, d.status, d.can_upload, d.more_access], [false, "trusted", 1, null]);
+  assert.equal(await err(ask(env, {}, c)), 400, "someone who has it all has nothing to ask for");
+});
+
+test("a waiting browser on an open site or a shared link is told where its request stands", async () => {
+  const env = setup();
+  env.DB.raw.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('view_mode', 'public')").run();
+  forgetSetting("view_mode");
+  const me = async (cookie) => meInfo(env, await requireDevice(new Request("https://x/api/boot", { headers: cookie ? withCookie(cookie) : {} }), env));
+  assert.equal((await me(null)).access, null);
+  const c = cookieOf(await ask(env, {}));
+  const id = env.DB.raw.prepare("SELECT id FROM devices WHERE status = 'requested'").get().id;
+  assert.equal((await me(c)).access, "requested");
+  await access.decideAccess(post({ action: "approve", level: "member" }), env, adminDev(env), id);
+  assert.deepEqual([(await me(c)).viewer, (await me(c)).access], [true, "approved"], "it still has the waiting cookie, so the page has it swapped");
+  env.DB.raw.prepare("UPDATE devices SET status = 'denied' WHERE id = ?").run(id);
+  assert.equal((await me(c)).access, "denied");
+  assert.ok(!JSON.stringify(await me(c)).includes(id), "without its id");
+  forgetSetting("view_mode");
+});

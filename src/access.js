@@ -4,9 +4,11 @@
 // cookie { r: deviceId } that grants nothing (see readSession): a waiting browser sees exactly what an unknown visitor
 // sees. Approval picks a LEVEL (below), the browser's waiting screen notices, swaps the cookie for a normal device
 // one ({ d }), and carries on. A request the admin denies stays as status 'denied', so the same browser can't ask again.
+// A browser approved as View only can ask once more, to add and edit too: it stays 'viewonly' and keeps looking, and
+// devices.more_access says where that request stands ('requested', 'denied'; NULL = hasn't asked).
 // Off by default (setting request_access); no email or password is collected here.
 import { HttpError, json, body, randomId } from "./util.js";
-import { adminWaiting } from "./nudge.js";
+import { adminWaiting, ASKING_SQL } from "./nudge.js";
 import { readSession, sign, cookieHeader, requireAdmin, requestAccess, siteSetting, forgetDevice } from "./auth.js";
 import { signal } from "./urgent.js";
 import { linkDevicePerson } from "./alertme.js";
@@ -36,6 +38,15 @@ export async function limit(env, name) {
 const clientIp = (request) => request.headers.get("cf-connecting-ip") || "local";
 const clean = (s, max) => String(s ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().replace(/\s+/g, " ").slice(0, max);
 
+/** Where a device's own request stands, for its page: "requested", "denied", "approved" (it can come in) or "view" (approved to look only). */
+export function standing(row) {
+  if (!row) return null;
+  if (row.status === "requested") return "requested";
+  if (row.status === "denied" || row.status === "blocked") return "denied";
+  if (row.status === "viewonly") return row.more_access || "view";
+  return "approved";
+}
+
 /** POST /api/access/request { name?, note? }: public. Idempotent for a browser that already asked. */
 export async function requestAccessRoute(request, env, ctx) {
   if ((await requestAccess(env)) !== "on") throw new HttpError(403, "Requesting access isn't turned on for this site.");
@@ -43,22 +54,32 @@ export async function requestAccessRoute(request, env, ctx) {
   const name = clean(b.name, 60) || null, note = clean(b.note, 200) || null;
   const session = await readSession(request, env);
   // (A cookie for a device that no longer exists counts as not signed in, as it does on the sign-in page.)
-  if (session?.d && (await env.DB.prepare("SELECT 1 AS x FROM devices WHERE id = ?").bind(session.d).first())) throw new HttpError(400, "This browser is already signed in.");
+  const signedIn = session?.d && (await env.DB.prepare("SELECT id, status, more_access FROM devices WHERE id = ?").bind(session.d).first());
+  if (signedIn && signedIn.status !== "viewonly") throw new HttpError(400, "This browser is already signed in.");
   // The same browser asking again (a reload, a second tap) updates its one request instead of adding another.
-  const mine = session?.r && (await env.DB.prepare("SELECT id, status FROM devices WHERE id = ?").bind(session.r).first());
-  if (mine && mine.status === "requested") {
+  const mine = signedIn || (session?.r && (await env.DB.prepare("SELECT id, status, more_access FROM devices WHERE id = ?").bind(session.r).first()));
+  const stands = standing(mine);
+  if (stands === "requested") {
     await env.DB.prepare("UPDATE devices SET name = COALESCE(?, name), note = COALESCE(?, note) WHERE id = ?").bind(name, note, mine.id).run();
     return json({ status: "requested" });
   }
-  if (mine && mine.status === "denied") return json({ status: "denied" });
-  if (mine) return accessStatus(request, env); // already answered
+  if (stands === "denied") return json({ status: "denied" });
+  if (stands && stands !== "view") return accessStatus(request, env); // already answered
   const ip = "req:" + clientIp(request), now = Math.floor(Date.now() / 1000);
   const [{ results: [recent] }, { results: [waiting] }] = await env.DB.batch([
     env.DB.prepare("SELECT COUNT(*) AS n FROM login_attempts WHERE ip = ? AND at > ?").bind(ip, now - PER_IP_MS),
-    env.DB.prepare("SELECT COUNT(*) AS n FROM devices WHERE status = 'requested'"),
+    env.DB.prepare(`SELECT COUNT(*) AS n FROM devices WHERE ${ASKING_SQL}`),
   ]);
   if (recent.n >= (await limit(env, "per_hour"))) throw new HttpError(429, "Too many requests from here. Please try again in an hour.");
   if (waiting.n >= (await limit(env, "waiting"))) throw new HttpError(429, "There are already a lot of requests waiting. Please ask the admin directly.");
+  if (stands === "view") { // approved to look, and asking to do more: the same row, so it keeps looking meanwhile
+    await env.DB.batch([
+      env.DB.prepare("UPDATE devices SET more_access = 'requested', more_at = datetime('now'), name = COALESCE(?, name), note = ? WHERE id = ?").bind(name, note, mine.id),
+      env.DB.prepare("INSERT INTO login_attempts (ip, at) VALUES (?, ?)").bind(ip, now),
+    ]);
+    await signal(env, ctx, request, "access", { deviceId: mine.id });
+    return json({ status: "requested" });
+  }
   const id = randomId();
   const ua = (request.headers.get("user-agent") || "").slice(0, 200);
   await env.DB.batch([
@@ -71,15 +92,17 @@ export async function requestAccessRoute(request, env, ctx) {
 }
 
 /**
- * GET /api/access/status: public; tells a waiting browser where its request stands. On approval it swaps the browser's
- * cookie for a normal one. Says nothing about anyone else's request.
+ * GET /api/access/status: public; tells a waiting browser where its request stands: "none", "requested", "denied", "view" (it may
+ * look, and can ask for more) or "approved". On approval it swaps the browser's cookie for a normal one. Says nothing about
+ * anyone else's request.
  */
 export async function accessStatus(request, env) {
   const session = await readSession(request, env);
-  const row = session?.r && (await env.DB.prepare("SELECT id, status FROM devices WHERE id = ?").bind(session.r).first());
+  const id = session?.d || session?.r;
+  const row = id && (await env.DB.prepare("SELECT id, status, more_access FROM devices WHERE id = ?").bind(id).first());
   if (!row) return json({ status: "none" });
-  if (row.status === "requested") return json({ status: "requested" });
-  if (row.status === "denied" || row.status === "blocked") return json({ status: "denied" });
+  if (session.d) return json({ status: standing(row) }); // it has its normal cookie already
+  if (row.status !== "viewonly" && standing(row) !== "approved") return json({ status: standing(row) });
   const cookie = await sign(env, { d: row.id, t: Math.floor(Date.now() / 1000) });
   return json({ status: "approved" }, { headers: { "set-cookie": cookieHeader(cookie, request) } });
 }
@@ -92,31 +115,38 @@ export async function accessCount(env, device) {
 }
 
 /** How many requests are waiting (for the admin's badge). */
-export const waitingCount = async (env) => (await env.DB.prepare("SELECT COUNT(*) AS n FROM devices WHERE status = 'requested'").first()).n;
+export const waitingCount = async (env) => (await env.DB.prepare(`SELECT COUNT(*) AS n FROM devices WHERE ${ASKING_SQL}`).first()).n;
 
-/** GET /api/admin/access: waiting requests, oldest first, then the denied ones. */
+/** GET /api/admin/access: waiting requests, oldest first, then the denied ones. `looking`: it is approved as View only already, and asks for more. */
 export async function listAccess(env, device) {
   requireAdmin(device);
-  const { results } = await env.DB.prepare("SELECT id, name, note, status, ua, created_at FROM devices WHERE status IN ('requested', 'denied') ORDER BY status = 'denied', created_at, rowid").all();
+  const { results: rows } = await env.DB.prepare(`SELECT id, name, note, CASE WHEN status = 'viewonly' THEN more_access ELSE status END AS status, status = 'viewonly' AS looking, ua,
+      CASE WHEN status = 'viewonly' THEN more_at ELSE created_at END AS created_at
+    FROM devices WHERE ${ASKING_SQL} OR status = 'denied' OR (status = 'viewonly' AND more_access = 'denied') ORDER BY 7, rowid`).all();
+  const results = rows.map((r) => ({ ...r, looking: !!r.looking }));
   return json({ requests: results.filter((r) => r.status === "requested"), denied: results.filter((r) => r.status === "denied"), levels: Object.entries(LEVELS).map(([k, v]) => ({ level: k, label: v.label })),
     limits: Object.fromEntries(await Promise.all(Object.entries(LIMITS).map(async ([n, L]) => [n, { value: await limit(env, n), min: L.min, max: L.max }]))) });
 }
 
-/** POST /api/admin/access/:id { action: 'approve', level, person_id? } | { action: 'deny' } | { action: 'remove' } */
+/**
+ * POST /api/admin/access/:id { action: 'approve', level, person_id? } | { action: 'deny' } | { action: 'remove' }. For a browser that is
+ * View only and asked for more, deny leaves it View only and remove lets it ask again; neither takes away what it has.
+ */
 export async function decideAccess(request, env, device, id) {
   requireAdmin(device);
   const { action, level, person_id } = await body(request);
-  const row = await env.DB.prepare("SELECT id, status FROM devices WHERE id = ?").bind(id).first();
-  if (!row || !["requested", "denied"].includes(row.status)) throw new HttpError(404, "No such request");
+  const row = await env.DB.prepare("SELECT id, status, more_access FROM devices WHERE id = ?").bind(id).first();
+  const looking = row?.status === "viewonly";
+  if (!row || !["requested", "denied"].includes(standing(row)) || row.status === "blocked") throw new HttpError(404, "No such request");
   if (action === "approve") {
     const f = levelFields(level);
-    await env.DB.prepare("UPDATE devices SET status = ?, can_upload = ?, is_admin = 0 WHERE id = ?").bind(f.status, f.can_upload, id).run();
+    await env.DB.prepare("UPDATE devices SET status = ?, can_upload = ?, is_admin = 0, more_access = NULL, more_at = NULL WHERE id = ?").bind(f.status, f.can_upload, id).run();
     if (level !== "view" && person_id !== undefined && person_id !== null && person_id !== "") await linkDevicePerson(env, id, person_id);
   } else if (action === "deny") {
-    await env.DB.prepare("UPDATE devices SET status = 'denied' WHERE id = ?").bind(id).run();
+    await env.DB.prepare(looking ? "UPDATE devices SET more_access = 'denied' WHERE id = ?" : "UPDATE devices SET status = 'denied' WHERE id = ?").bind(id).run();
   } else if (action === "remove") {
-    if (row.status !== "denied") throw new HttpError(400, "Deny a request before removing it");
-    await env.DB.prepare("DELETE FROM devices WHERE id = ?").bind(id).run();
+    if (standing(row) !== "denied") throw new HttpError(400, "Deny a request before removing it");
+    await env.DB.prepare(looking ? "UPDATE devices SET more_access = NULL, more_at = NULL WHERE id = ?" : "DELETE FROM devices WHERE id = ?").bind(id).run();
   } else throw new HttpError(400, "Unknown action");
   forgetDevice(id);
   return json({ ok: true });

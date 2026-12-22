@@ -313,13 +313,14 @@ async function accessRequests(body) {
   const decide = async (e, r, payload, done) => { if (await attempt(() => api(`/api/admin/access/${r.id}`, { method: "POST", body: payload }), { done, button: e.currentTarget })) again(); };
   const who = (r) => r.name || "(no name given)";
   const card = (r, isDenied) => {
-    const level = h("select", { "aria-label": "Access level" }, levels.map((l) => h("option", { value: l.level }, l.label)));
+    // Someone who can look already (r.looking) is asking for more, so they start at the next level up.
+    const level = h("select", { "aria-label": "Access level" }, levels.map((l) => h("option", { value: l.level, selected: l.level === (r.looking ? "member" : "view") }, l.label)));
     const person = personSelect(null, r.name, "Don't link to a person");
     const syncPerson = () => { person.hidden = level.value === "view"; };
     level.addEventListener("change", syncPerson);
     syncPerson();
     return h("li.access-card",
-      h("div.access-head", h("strong", who(r)), h("small.muted", timeAgo(r.created_at))),
+      h("div.access-head", h("strong", who(r)), r.looking ? h("span.tag", "View only now, asks for more") : null, h("small.muted", timeAgo(r.created_at))),
       r.note ? h("p.access-note", `“${r.note}”`) : null,
       h("small.muted", shortUa(r.ua) || "Unknown browser"),
       h("div.access-actions",
@@ -328,7 +329,7 @@ async function accessRequests(body) {
         h("button.primary", { onclick: (e) => decide(e, r, { action: "approve", level: level.value, ...(level.value !== "view" && person.value ? { person_id: Number(person.value) } : {}) }, `${who(r)} can now come in (${levels.find((l) => l.level === level.value).label.toLowerCase()})`) }, "Approve"),
         isDenied
           ? h("button.danger", { onclick: (e) => decide(e, r, { action: "remove" }, "Removed") }, "Remove")
-          : h("button.danger", { onclick: (e) => decide(e, r, { action: "deny" }, "Denied. That browser can't ask again.") }, "Deny")));
+          : h("button.danger", { onclick: (e) => decide(e, r, { action: "deny" }, r.looking ? "Kept at View only. That browser can't ask again." : "Denied. That browser can't ask again.") }, r.looking ? "Keep at View only" : "Deny")));
   };
   clear(body,
     names,

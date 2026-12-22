@@ -78,13 +78,28 @@ function renderLogin(message, { back = false } = {}) {
     route().path === "/upload" && (route().params.get("shared") || route().params.get("claim"))
       ? h("p.notice", "Sign in to upload the photos you shared. They'll be waiting on the Upload page.") : null,
     h("p.muted", back ? "Enter the family password to help label the photos." : "Enter the family password to see and help label the photos."), pw, h("button.primary", "Sign in"), err,
-    back ? h("button.link", { type: "button", onclick: () => { dropGrid(); renderShell(); lastPath = null; onRoute(); } }, "← Back to the photos") : null,
+    back ? h("button.link", { type: "button", onclick: backToPhotos }, "← Back to the photos") : null,
     state.site.request_access ? h("div.or-request", h("span", "or"),
-      h("button", { type: "button", onclick: async () => (await later.access()).requestAccessScreen(app, state.site, { onApproved: boot, onBack: () => renderLogin("", { back }) }) }, "Request access")) : null,
+      h("button", { type: "button", onclick: () => accessScreen({ back }) }, "Request access")) : null,
     h("button.link.about-link", { type: "button", onclick: () => later.aboutDialog().then((m) => m.aboutDialog()) }, "How this site works, and your privacy"));
   clear(app, h("div.login", form));
   pw.focus();
 }
+
+/**
+ * The request card instead of the password box: the form, or where this browser's request stands (always asked first, so nobody who is
+ * waiting is offered to ask again). `back`: they came from the photos, not from the sign-in page.
+ */
+async function accessScreen({ back = false, status } = {}) {
+  const access = await later.access();
+  status ??= await access.pendingRequest();
+  if (status === "approved") return enterAgain();
+  access.requestAccessScreen(app, state.site, { status, onApproved: enterAgain, onStatus: (now) => { if (state.me?.viewer) state.me.access = now === "none" ? null : now; },
+    ...(back ? { back: "Back to the photos", onBack: backToPhotos, onPassword: () => renderLogin("", { back }) } : { onBack: () => renderLogin() }) });
+}
+const backToPhotos = () => { dropGrid(); renderShell(); lastPath = null; onRoute(); };
+/** Start again as whoever this browser is now (it has just been let in, or let do more). */
+function enterAgain() { dropGrid(); lastPath = null; forgetLists(); state.me = null; return boot(); }
 
 async function askName(force = false) {
   if (state.me.name && !force) return;
@@ -218,7 +233,7 @@ function renderShell() {
   const bottomNav = navLinks("bottom");
   const viewerBtns = state.me.viewer
     ? [h("button.icon-btn.about-btn", { type: "button", onclick: () => { if (hasNewChange()) location.hash = "#/about"; else later.aboutDialog().then((m) => m.aboutDialog()); }, title: "About this site", "aria-label": "About this site" }, icon("about")),
-       h("button.signin", { type: "button", onclick: () => renderLogin("", { back: true }), title: "Sign in with the family password to add names, dates and places" }, "Sign in")]
+       viewerButton(state.me.access)]
     : null;
   if (!state.me.viewer) setUser({ id: state.me.id, muted: !!state.me.points_muted });
   const header = h("header.top",
@@ -230,6 +245,14 @@ function renderShell() {
   view = h("main#view");
   selBar = h("div.selbar", { hidden: true });
   clear(app, header, view, bottomNav, selBar);
+}
+
+/** The last button of someone who can only look: Sign in, or, once this browser has asked to be let in, where that stands. */
+function viewerButton(access) {
+  const [label, title, go] = access === "requested" ? ["Request sent", "Waiting for an admin to answer. Tap to see where it stands", () => accessScreen({ back: true, status: access })]
+    : access === "view" || (access === "denied" && state.me.via === "approved") ? ["View only", "You can look at everything. Tap to ask to add names, dates and places too", () => accessScreen({ back: true, status: access })]
+    : ["Sign in", "Sign in with the family password to add names, dates and places", () => renderLogin("", { back: true })];
+  return h(`button.signin${label === "Sign in" ? "" : ".quiet"}`, { type: "button", onclick: go, title }, label);
 }
 
 async function meMenu() {
@@ -1018,10 +1041,14 @@ let lastReturn = Date.now(), returnTimer = 0;
 /** Someone is back on this page: what changed meanwhile, and is there something new for them? At most every 15 seconds; sooner than that, once it has been that long. */
 async function checkOnReturn() {
   clearTimeout(returnTimer);
-  if (!state.me || !bootDone || document.visibilityState !== "visible") return;
+  if (!state.me || !bootDone || !view?.isConnected || document.visibilityState !== "visible") return; // (nor under the sign-in card)
   const wait = recheckIn(Date.now(), lastReturn);
   if (wait) { returnTimer = setTimeout(checkOnReturn, wait); return; }
   lastReturn = Date.now();
+  if (state.me.viewer && state.me.access === "requested") { // answered meanwhile?
+    const now = await (await later.access()).pendingRequest();
+    if (now && now !== "requested") return enterAgain();
+  }
   await poll(); // the photos, people, albums and counts, and the admin's number
   refreshSeen();
   checkStreak();
@@ -1182,6 +1209,7 @@ function registerServiceWorker() {
 
 // One request starts the page (/api/boot: site, who, people, counts, albums). If this browser kept the lists from its
 // last visit, the page is drawn from them straight away and the answer then updates it.
+let tookUp = false;
 async function boot() {
   registerServiceWorker();
   const stored = showStored();
@@ -1199,12 +1227,14 @@ async function boot() {
     if (e.status === 401) {
       const access = await later.access();
       const waiting = await access.pendingRequest(); // asked before: show where the request stands, even if requests have been turned off since
-      if (waiting) return access.requestAccessScreen(app, state.site, { status: waiting, onApproved: boot, onBack: () => renderLogin() });
+      if (waiting) return accessScreen({ status: waiting });
       return renderLogin();
     }
     if (e.status === 403) return clear(app, h("div.login", h("div.login-card", h("h1", "Blocked"), h("p", e.message))));
     return clear(app, h("div.login", h("div.login-card", h("h1", "Can't connect"), h("p.error", e.message))));
   }
+  // Let in while this browser was looking at an open site or a shared link: take up the new access (once: the cookie is swapped by asking).
+  if (state.me.access === "approved" && !tookUp) { tookUp = true; if ((await (await later.access()).pendingRequest()) === "approved") return enterAgain(); }
   document.title = state.site.title;
   latestAsked = state.facets.latest_id;
   settleSeen(state.facets.latest_id);

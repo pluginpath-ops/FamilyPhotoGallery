@@ -16,6 +16,7 @@ import { alertsKeyOk } from "./alertskey.js";
 import { quickMessage, breakerMessage } from "./messages.js";
 import { linkTokens, sampleTokens } from "./alertunsub.js";
 import { recordEvent, QUICK_KINDS, ALL_QUICK_KINDS, sqlTime, coarseDevice } from "./alertevents.js";
+import { ASKING_SQL } from "./nudge.js";
 import { recipients, addressOf, enabled as alertsEnabled, dryRun, siteOf, noteSent } from "./alertsend.js";
 
 export const QUICK = { perDay: 10, coalesceMinutes: 10, breakerPerHour: 20, staleHours: 24 };
@@ -76,7 +77,7 @@ async function oneClass(env, site, r, cls, t, out) {
 
   let waiting = 0;
   if (cls === "access") {
-    waiting = (await env.DB.prepare("SELECT COUNT(*) AS n FROM devices WHERE status = 'requested'").first()).n;
+    waiting = (await env.DB.prepare(`SELECT COUNT(*) AS n FROM devices WHERE ${ASKING_SQL}`).first()).n;
     if (!waiting) { await advance(newest); return; } // approved or denied meanwhile: nothing to tell
   }
   const usedToday = (await env.DB.prepare("SELECT COALESCE(SUM(count), 0) AS n FROM alert_urgent_state WHERE sync_id = ? AND day = ?").bind(r.sync_id, t.today).first()).n;

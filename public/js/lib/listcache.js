@@ -62,4 +62,4 @@ export function listsFromBoot(held, answer) {
 }
 
 /** The parts of "me" the page's menus are built from: when these change, the shell is drawn again. */
-export const shellOf = (me) => JSON.stringify([!!me?.viewer, !!me?.is_admin, !!me?.can_upload, me?.name || "", me?.person_id || 0, me?.show_face ?? null]);
+export const shellOf = (me) => JSON.stringify([!!me?.viewer, !!me?.is_admin, !!me?.can_upload, me?.name || "", me?.person_id || 0, me?.show_face ?? null, me?.access || null]);
