@@ -2,7 +2,7 @@
 // A story is its own item: one headline, a body in the markdown subset (lib/markdown.js), and links to photos and people.
 // It can have no links at all; they can be added any time. docs/plans/attachments-stories-bios.md.
 import { api, state, thumbUrl, personSuggestions } from "./api.js";
-import { h, clear, toast, dialog, confirmDialog, chipInput, pickerField, icon } from "./ui.js";
+import { h, clear, toast, dialog, confirmDialog, chipInput, pickerField, icon, fieldError } from "./ui.js";
 import { libraryTabs } from "./library-tabs.js";
 import { renderMarkdown } from "./lib/markdown-dom.js";
 import { textEditor, editorSaved } from "./text-editor.js";
@@ -177,12 +177,12 @@ export async function renderStoryEditor(root, id, { photos: startWith = [] } = {
   /** What the server has goes into every box (Undo, or someone else's version). */
   const adopt = (r) => {
     cur = { title: r.story.title, body: r.story.body, when: r.story.when || "", draft: r.story.draft };
-    title.value = cur.title; editor.ta.value = cur.body; whenIn.value = cur.when; sent = { ...cur }; ver = r.story.ver; links = r.links; drawLinks();
+    title.value = cur.title; editor.ta.value = cur.body; whenIn.value = cur.when; sent = { ...cur }; ver = r.story.ver; links = r.links; drawLinks(); checkHeadline();
   };
   const editor = textEditor({ value: cur.body, rows: 14, label: "Story text", placeholder: "Write the story. Use the buttons above for bold, italic, headings and lists.", thing: "this story",
     here: () => (sid === null ? "#/story/new" : `#/story/${sid}/edit`),
     changed: dirty,
-    ready: () => (title.value.trim() ? null : "Add a headline and it saves by itself."),
+    ready: () => (title.value.trim() ? null : "Not saved yet: it needs a headline"),
     send: async (d, { keepalive }) => {
       const r = await api(sid === null ? "/api/stories" : `/api/stories/${sid}`, { method: "POST", body: sid === null ? { ...d, add: startWith.map((p) => ({ kind: "photo", id: p })) } : { ...d, ver }, keepalive });
       if (sid === null && r.id) { sid = r.id; if (location.hash.startsWith("#/story/new")) history.replaceState(null, "", `#/story/${sid}/edit`); drawFiles(); }
@@ -195,10 +195,18 @@ export async function renderStoryEditor(root, id, { photos: startWith = [] } = {
     reload: async () => adopt(await api(`/api/stories/${sid}`)),
     latest: async () => { const theirs = (await api(`/api/stories/${sid}`)).story.ver; return () => { ver = theirs; }; } });
   for (const el of [title, whenIn]) el.addEventListener("input", editor.touch);
+  // A story with words and no headline isn't being saved, so the headline box says so, in red. A new, empty one isn't scolded.
+  let headlineError = null;
+  const wantHeadline = ({ go = false } = {}) => { headlineError?.(); headlineError = fieldError(title, "Add a headline and it saves by itself.", { scroll: go }); if (go) title.focus(); };
+  const checkHeadline = () => {
+    const lacking = !title.value.trim() && !!editor.ta.value.trim(), shown = title.hasAttribute("aria-invalid");
+    if (lacking && !shown) wantHeadline(); else if (!lacking && shown) headlineError?.();
+  };
+  for (const el of [title, editor.ta]) el.addEventListener("input", () => setTimeout(checkHeadline)); // (after the message has cleared itself, as it does on any typing in its box)
 
   const ensureSaved = async () => {
     if (sid !== null) return true;
-    if (!title.value.trim()) { toast("Give the story a headline first.", { error: true }); title.focus(); return false; }
+    if (!title.value.trim()) { wantHeadline({ go: true }); return false; }
     await editor.save();
     return sid !== null;
   };
@@ -254,14 +262,14 @@ export async function renderStoryEditor(root, id, { photos: startWith = [] } = {
     }
     if (hasUnsaved && noTitle) {
       e.preventDefault();
-      if (!(await confirmDialog("Discard unsaved story?", "Add a headline to save your story, or discard what you wrote.", "Discard", true))) { title.focus(); return; }
+      if (!(await confirmDialog("Discard unsaved story?", "Add a headline to save your story, or discard what you wrote.", "Discard", true))) { wantHeadline({ go: true }); return; }
       editor.discard(backHref);
       return;
     }
     if (hasUnsaved) { e.preventDefault(); editor.leave(backHref); } // saved first, so the page it goes to shows it
   };
   clear(root, h("div.page.story-editor",
-    h("div.page-head", h("a.back", { href: backHref, onclick: onBack }, icon("left"), "Back"), h("h1", isNew ? "Write a story" : "Edit story"), h("a.button.primary", { href: "#/stories", onclick: async (e) => { e.preventDefault(); if (title.value.trim()) await editor.save(); editor.leave(sid ? storyHref(sid) : "#/stories"); } }, "Done")),
+    h("div.page-head", h("a.back", { href: backHref, onclick: onBack }, icon("left"), "Back"), h("h1", isNew ? "Write a story" : "Edit story"), h("a.button.primary", { href: "#/stories", onclick: async (e) => { e.preventDefault(); if (!title.value.trim() && dirty()) { wantHeadline({ go: true }); return; } if (title.value.trim()) await editor.save(); editor.leave(sid ? storyHref(sid) : "#/stories"); } }, "Done")),
     editor.pill, editor.conflictBox, metaLine,
     h("label.field", h("span.lbl", "Headline"), title),
     h("label.field", h("span.lbl", "When did it happen?"), whenIn),

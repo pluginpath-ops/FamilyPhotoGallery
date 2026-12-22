@@ -181,9 +181,10 @@ function moreBubble(box) {
 let fieldErrors = 0;
 /**
  * Say what a box needs, under it and in red, until something is typed or chosen: where the person is looking, and not over the
- * buttons as a toast is on a phone. A row of ticks has it above the first one.
+ * buttons as a toast is on a phone. A row of ticks has it above the first one. `scroll: false`: they are typing somewhere else, so the
+ * page stays where it is. Returns a function that takes it away.
  */
-export function fieldError(box, text) {
+export function fieldError(box, text, { scroll = true } = {}) {
   const tick = box.type === "checkbox" || box.type === "radio";
   const at = tick ? box.closest("label").parentElement : box.closest(".chip-input, .combobox") || (box.closest(".field") ? box : box.closest("label") || box);
   const root = at.parentElement;
@@ -202,7 +203,7 @@ export function fieldError(box, text) {
   // Typing or ticking clears it; so does taking the half-typed text out of a chip box, or choosing someone.
   const changed = (e) => { if (e.type !== "click" || e.target.closest?.(".chips button, .suggest")) done(); };
   for (const ev of ["input", "change", "click"]) root.addEventListener(ev, changed);
-  err.scrollIntoView?.({ block: "nearest" });
+  if (scroll) err.scrollIntoView?.({ block: "nearest" });
   return done;
 }
 

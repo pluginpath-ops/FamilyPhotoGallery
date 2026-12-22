@@ -99,6 +99,8 @@ export async function renderFamilyPage(view) {
   const park = () => { // at rest, where the open/closed state says (also after the content or the screen changes size)
     if (anim) return;
     side.style.transform = sheetMode.matches ? `translateY(${restY()}px)` : "";
+    // Fit stands on top of the collapsed panel, however tall that is (a long name, a selection): app.css, .family-zoom.
+    if (!isOpen()) side.parentElement?.style.setProperty("--peek", `${Math.ceil(sheetMode.matches ? peekBottom() : side.offsetHeight)}px`);
     for (const el of sideBody.children) el.inert = false;
     if (sheetMode.matches && !isOpen()) [...sideBody.children].slice(1).forEach((el) => { el.inert = true; }); // nothing to tab to in the part that is off screen
   };

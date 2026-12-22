@@ -10,6 +10,7 @@ import { renderFamilyAdmin } from "./family-import.js";
 import { renderAlertsAdmin, linkRequests } from "./alerts-admin.js";
 import { renderAppearance } from "./appearance.js";
 import { adminRoute } from "./lib/admin-tabs.js";
+import { turnOffText } from "./share.js";
 import { drawHub, setNavStatus, fetchWaiting, wide, wideQuery } from "./hub.js";
 import { rowsCard, settingRow, segmented, toggleSwitch, statusRow, statusChip } from "./lib/rows.js";
 
@@ -466,14 +467,14 @@ async function sharing(body) {
   const save = async (v) => {
     if (v === "public" && !(await confirmDialog("Make the photos public?", `Anyone who finds ${location.host} will be able to see and download every photo (but not change anything). Search engines are asked not to list it.`, "Make public", true))) return false;
     if (!(await saveSetting("view_mode", v, v === "public" ? "The photos are now public (takes up to a minute everywhere)" : "The photos are private again (takes up to a minute everywhere)"))) return false;
-    state.me.view_mode = v;
+    state.me.view_mode = s.view_mode = v;
     hint.textContent = explain(v);
   };
   const active = links.filter((l) => !l.revoked_at);
   setNavStatus("sharing", `${active.length} link${active.length === 1 ? "" : "s"}`);
   const again = () => sharing(body).catch((e) => clear(body, h("p.error", e.message)));
   const revoke = async (l) => {
-    if (!(await confirmDialog("Turn off this link?", `Made by ${l.author_name || l.device_name || "someone"}${l.label ? ` for “${l.label}”` : ""}. Anyone using it loses access within a minute.`, "Turn off", true))) return;
+    if (!(await confirmDialog("Turn off this link?", `Made by ${l.author_name || l.device_name || "someone"}${l.label ? ` for “${l.label}”` : ""}. ${s.view_mode === "public" ? turnOffText() : "Anyone using it loses access within a minute."}`, "Turn off", true))) return;
     try { await api(`/api/shares/${l.id}/revoke`, { method: "POST" }); toast("Link turned off"); again(); } catch (e) { toast(e.message, { error: true }); }
   };
   clear(body,

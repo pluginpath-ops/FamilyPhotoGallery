@@ -19,7 +19,7 @@ import { parse } from "./css-parse.mjs";
  */
 export const EDGE_GROUPS = [
   { name: "the photos view",
-    blocks: [".photos-head", ".search-matches", "box:.callout", ".grid-wrap"],
+    blocks: [".search-matches", ".photos-head", "box:.callout", ".grid-wrap"],
     optional: [".search-matches"],
     allow: [
       { viewport: "phone", block: ".grid-wrap", reason: "the photo grid runs nearly edge to edge on a phone, so more photos fit across" },

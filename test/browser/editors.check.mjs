@@ -66,19 +66,35 @@ async function editor(t, k) {
 async function newStory(t) {
   const page = await t.open();
   await t.step(page, "new story", async () => {
+    const headline = `input[aria-label="Headline"]`, says = () => page.eval(`document.querySelector(".story-editor .field-error")?.textContent || ""`);
+    const red = () => page.eval(`const probe = document.createElement("i"); probe.style.color = "var(--danger-line)"; document.body.append(probe); const want = getComputedStyle(probe).color; probe.remove(); return getComputedStyle(document.querySelector('${headline}')).borderTopColor === want`);
     await page.go("#/story/new");
+    t.ok("a new, empty story isn't scolded", (await says()) === "" && !(await red()));
     await page.click(WORDS);
     await page.type("No headline yet");
-    t.ok("a new story asks for a headline", /headline/.test(await pill(page)), await pill(page));
+    t.ok("with words and no headline, the pill says it isn't saved", /headline/.test(await pill(page)), await pill(page));
+    t.ok("and the headline box is red and says what to do", (await says()) === "Add a headline and it saves by itself." && (await red()), await says());
+    t.ok("without taking the cursor away", await page.eval(`document.activeElement === document.querySelector("${WORDS}")`));
     await page.click("=Done");
-    t.ok("and Done doesn't drop it", (await page.hash()) === "#/story/new", await page.hash());
-    await page.click(`input[aria-label="Headline"]`);
+    t.ok("Done doesn't drop it, and goes to the box", (await page.hash()) === "#/story/new" && (await page.eval(`document.activeElement === document.querySelector('${headline}')`)), await page.hash());
+    t.ok("saying it once, and not in a toast", (await page.count(".story-editor .field-error")) === 1 && !(await page.eval(`document.querySelector("#toast")?.classList.contains("show")`)));
+    await page.type("Brand new");
+    t.ok("a headline takes the red away", (await says()) === "" && !(await red()), await says());
+    await page.clear(headline);
+    await new Promise((r) => setTimeout(r, 50));
+    t.ok("and it comes back if the headline goes", (await says()) !== "");
     await page.type("Brand new");
     await page.click("=Save now");
     await page.until(`/^#\\/story\\/\\d+\\/edit$/.test(location.hash)`);
     await page.click("=Publish for the family");
     await page.until(`document.querySelector("#toast")?.textContent === "Published for the family"`);
     t.ok("it is saved at its own address and published", true);
+  });
+  await t.step(page, "nothing written", async () => {
+    await page.go("#/stories");
+    await page.go("#/story/new");
+    await page.click("=Done");
+    t.ok("Done on an empty new story just leaves", (await page.hash()) === "#/stories", await page.hash());
   });
   await t.step(page, "thrown away", async () => {
     await page.go("#/albums");

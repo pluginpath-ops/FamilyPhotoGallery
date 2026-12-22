@@ -17,6 +17,11 @@ async function hand(url, input) {
   if (!(await copy(url))) { input.select(); toast("Press Ctrl+C / ⌘C to copy"); }
 }
 
+/** What turning a link off does, for the question before it. On a site open to everyone it hides nothing, so it says so. */
+export const turnOffText = (who = "Anyone who has it") => (state.me.view_mode === "public"
+  ? "This site is open to everyone right now, so the photos stay visible to anyone who visits, with or without this link. The link itself stops working. This can't be undone, but you can make a new link."
+  : `${who} won't be able to see the photos any more. This can't be undone, but you can make a new link.`);
+
 function linkRow(link, photoId, onChange) {
   const url = shareUrl(link, photoId);
   const off = !!link.revoked_at;
@@ -28,8 +33,8 @@ function linkRow(link, photoId, onChange) {
     off ? null : h("div.actions",
       h("button", { type: "button", onclick: (e) => hand(url, e.target.closest("li").querySelector("input")) }, "Copy"),
       h("button.danger", { type: "button", onclick: async () => {
-        if (!(await confirmDialog("Turn off this link?", "Anyone who has it won't be able to see the photos any more. This can't be undone, but you can make a new link.", "Turn off", true))) return;
-        try { await api(`/api/shares/${link.id}/revoke`, { method: "POST" }); toast("Link turned off"); onChange(); } catch (e) { toast(e.message, { error: true }); }
+        if (!(await confirmDialog("Turn off this link?", turnOffText(), "Turn off", true))) return;
+        try { await api(`/api/shares/${link.id}/revoke`, { method: "POST" }); toast(state.me.view_mode === "public" ? "Link turned off. The site is still open to everyone" : "Link turned off"); onChange(); } catch (e) { toast(e.message, { error: true }); }
       } }, "Turn off")),
     off ? null : h("input.share-url", { type: "text", readonly: true, value: url, onfocus: (e) => e.target.select() }));
 }
