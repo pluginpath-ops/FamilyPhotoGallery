@@ -16,7 +16,8 @@ import { requireMember, siteSetting } from "./auth.js";
 import { encryptText, decryptText, hmacHex, addressHash, alertsKeyOk } from "./alertskey.js";
 import { alertsEnabled } from "./alerts.js";
 import { mailConfig, sendMail, siteBase, siteLink, renderEmail, cleanAddress, cleanText, MAIL_UNAVAILABLE } from "./mail.js";
-import { ensureGroup, membership, joinGroupByEmail, shortUa, forgetBoard } from "./sync.js";
+import { ensureGroup, membership, joinGroupByEmail, forgetBoard } from "./sync.js";
+import { shortUa } from "../public/js/lib/useragent.js";
 import { readPrefs } from "./alertprefs.js";
 
 export const TOKEN_HOURS = 24;

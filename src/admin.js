@@ -4,6 +4,7 @@ import { photoEvent } from "./alertevents.js";
 import { requireAdmin, requireTrusted, UPLOADS_STOPPED, forgetSetting, forgetDevice, forgetLinks, siteSetting, viewMode, uploadMode, uploadExif, warmup, requestAccess, midSpec, MID_EDGES, MID_QUALITIES } from "./auth.js";
 import { signal, coarseDevice } from "./urgent.js";
 import { linkDevicePerson, linkedPeopleBySync } from "./alertme.js";
+import { forgetAskedFromStmt } from "./asking.js";
 import { recomputePhotos, recomputePeople, applyPhotoEdits, ftsStatements, bumpRev, FIELDS } from "./edits.js";
 import { recomputeFaces, bumpFaces } from "./faces.js";
 import { recomputePoints } from "./points.js";
@@ -217,6 +218,8 @@ export async function deviceAction(request, env, device, id, ctx = null) {
   if (id === device.id && ["block", "untrust", "remove_admin"].includes(action)) throw new HttpError(400, "You can't do that to your own browser");
   // Deciding about a browser ends its "Not now".
   if (["trust", "accept", "untrust", "revert", "block", "unsnooze"].includes(action)) await env.DB.prepare("UPDATE devices SET snoozed_until = NULL, snoozed_prov = 0 WHERE id = ?").bind(id).run();
+  // And any request it had waiting (one that may only look and asked for more), so where it asked from goes too.
+  if (["trust", "untrust", "block", "unblock", "make_admin"].includes(action)) await forgetAskedFromStmt(env.DB, id).run();
   const set = (sql, ...args) => env.DB.prepare(`UPDATE devices SET ${sql} WHERE id = ?`).bind(...args, id).run();
   switch (action) {
     case "trust":

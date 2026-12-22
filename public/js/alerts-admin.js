@@ -2,6 +2,7 @@
 import { api, state, imgUrl } from "./api.js";
 import { h, clear, toast, attempt, timeAgo, icon, dotted } from "./ui.js";
 import { rowsCard, settingRow, toggleSwitch, statusRow } from "./lib/rows.js";
+import { factLines } from "./lib/asking.js";
 
 // For the preview line "who would hear what": a plain name per kind of line (numbers are people, never names).
 const REASON_NAMES = { photos: "new photos", flagged: "flagged for deletion", overdue: "overdue requests", newbrowsers: "new browsers", answers: "answers", tagged_me: "tagged me", tagged_follow: "followed tagged",
@@ -119,12 +120,6 @@ export async function linkRequests(again) {
   if (!requests.length) return null;
   const decide = async (e, r, action) => { if (await attempt(() => api(`/api/admin/alerts/links/${r.id}`, { method: "POST", body: { action } }), { done: action === "approve" ? `Linked to ${r.person}` : "Not linked", button: e.currentTarget })) again(); };
   const n = (count, one) => `${count} ${one}${count === 1 ? "" : "s"}`;
-  // What helps to tell whether it is really them; a line with nothing to say is left out.
-  const facts = (r) => [
-    ["Device", [r.browser, r.browsers > 1 ? `${r.browsers} joined devices` : null]],
-    ["Asked from", [r.place ? `near ${r.place}` : null, r.network ? `on ${r.network}` : null]],
-    ["Here since", [r.since ? new Date(`${r.since.replace(" ", "T")}Z`).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : null, r.status === "trusted" ? "trusted" : "not trusted yet"]],
-    ["Has done", [n(r.edits, "edit"), n(r.uploads, "upload")]]].map(([name, parts]) => [name, parts.filter(Boolean)]).filter(([, parts]) => parts.length);
   return h("section.card.asks-card", h("h2", `Which person are they? (${requests.length})`),
     h("p.muted", "They have no confirmed email, so an admin says who they are. Yes sets “This is me” on all their devices, for alerts about that person and their picture."),
     h("ul.access-list", requests.map((r) => {
@@ -135,8 +130,11 @@ export async function linkRequests(again) {
           h("p.ask-line", h("b", r.who ? `“${r.who}”` : "Someone with no name yet"), " says they are ", h("strong", r.person)),
           h("small.muted", `Asked ${timeAgo(r.created_at)}${p ? ` · ${r.person} is in ${n(p.n, "photo")}` : ""}`),
           r.taken ? h("p.ask-taken", icon("info"), `${r.taken_by ? `“${r.taken_by}”` : "Someone else"} is already linked to ${r.person}.`) : null),
-        h("dl.ask-facts", facts(r).map(([name, parts]) => [h("dt", name), h("dd", dotted(parts))])),
+        requestFacts(r),
         h("div.access-actions", h("button.primary", { type: "button", onclick: (e) => decide(e, r, "approve") }, `Yes, this is ${r.person}`), h("button", { type: "button", onclick: (e) => decide(e, r, "deny") }, "No")));
-    })),
-    h("small.muted", "Where they asked from and whose internet they used are only a guide (a phone or a VPN can be far off). Only admins see them, and they are deleted when you answer, or after 30 days."));
+    })));
 }
+
+/** What helps to tell who is asking, on every kind of request (lib/asking.js), and the line under the lists that says how far to trust it. */
+export const requestFacts = (r) => h("dl.ask-facts", factLines(r).map(([name, parts]) => [h("dt", name), h("dd", dotted(parts))]));
+export const requestFactsNote = () => h("p.muted", "Where they asked from and whose internet they used are only a guide (a phone or a VPN can be far off). Only admins see them, and they are deleted when you answer, or after 30 days.");

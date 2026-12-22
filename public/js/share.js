@@ -39,16 +39,21 @@ function linkRow(link, photoId, onChange) {
     off ? null : h("input.share-url", { type: "text", readonly: true, value: url, onfocus: (e) => e.target.select() }));
 }
 
-/** The Share dialog. With photoId, new and copied links open straight to that photo. */
-export async function shareDialog(photoId = null) {
+/**
+ * The form to make a link and the list of your links: the whole of the Share dialog, and what the Share links page
+ * (more-page.js) holds. With photoId, new and copied links open straight to that photo.
+ */
+export function sharePanel(photoId = null) {
   const label = h("input", { type: "text", maxlength: 80, placeholder: "Who is it for? (optional, e.g. “Aunt Sue”)",
-    onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); make.click(); } } }); // the button beside it, not Done
+    onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); make.click(); } } }); // the button beside it, not the dialog's Close
   const fresh = h("div.share-new");
+  let freshId = null; // the link shown in `fresh`, so turning it off takes it away there too
   const list = h("ul.share-list", h("li.muted", "Loading…"));
   const load = async () => {
     try {
       const links = await api("/api/shares");
       clear(list, links.length ? links.map((l) => linkRow(l, photoId, load)) : h("li.muted", "You haven't made any links yet."));
+      if (links.some((l) => l.id === freshId && l.revoked_at)) clear(fresh);
     } catch (e) { clear(list, h("li.error", e.message)); }
   };
   const make = h("button.primary", { type: "button", onclick: async () => {
@@ -57,6 +62,7 @@ export async function shareDialog(photoId = null) {
       const link = await api("/api/shares", { method: "POST", body: { label: label.value } });
       const url = shareUrl(link, photoId);
       const input = h("input.share-url", { type: "text", readonly: true, value: url, onfocus: (e) => e.target.select() });
+      freshId = link.id;
       clear(fresh, h("p", h("strong", "New link: "), "anyone with it can look at and download the photos, but can't change anything."), input,
         h("button.primary", { type: "button", onclick: () => hand(url, input) }, navigator.share && matchMedia("(pointer: coarse)").matches ? "Share…" : "Copy link"));
       label.value = "";
@@ -69,11 +75,15 @@ export async function shareDialog(photoId = null) {
   const viewMode = state.me.view_mode === "public"
     ? h("p.hint", "This site is currently open to everyone, so a link isn't needed right now. Links keep working if the admin makes it private again.")
     : null;
-  await dialog(photoId ? "Share this photo" : "Share the photos", h("div.share",
+  return h("div.share",
     h("p.muted", `A view-only link lets someone see ${photoId ? "this photo and the rest of the archive" : "the archive"} without the family password. ` +
       "It's tied to you, and you or an admin can turn it off at any time."),
     viewMode,
     h("div.share-make", label, make), fresh,
-    h("h3", "Your links"), list),
-    [{ label: "Close", value: true }]);
+    h("h3", "Your links"), list);
+}
+
+/** The Share dialog, from the circle's menu and a photo's Share button. */
+export async function shareDialog(photoId = null) {
+  await dialog(photoId ? "Share this photo" : "Share the photos", sharePanel(photoId), [{ label: "Close", value: true }]);
 }

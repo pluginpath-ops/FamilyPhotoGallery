@@ -14,6 +14,7 @@ import { HttpError, json, body, randomId } from "./util.js";
 import { requireAdmin, requireMember } from "./auth.js";
 import { forgetCachedJson } from "./util.js";
 import { joinSeenStmts, copySeenStmts, cleanSeenStmt } from "./seen.js";
+import { shortUa } from "../public/js/lib/useragent.js";
 
 export const MAX_MEMBERS = 8;
 export const CODE_MINUTES = 5;
@@ -173,13 +174,6 @@ async function groupName(env, syncId) {
 }
 
 // ---------- what a browser sees ----------
-/** "Chrome on Mac": a coarse label so a person can tell their own browsers apart (every member has the same name now). */
-export function shortUa(ua = "") {
-  const os = /iPhone|iPad|Android|Mac OS X|Windows|Linux/.exec(ua || "")?.[0]?.replace("Mac OS X", "Mac") || "";
-  const br = /Edg|Firefox|CriOS|Chrome|Safari/.exec(ua || "")?.[0]?.replace("Edg", "Edge").replace("CriOS", "Chrome") || "";
-  return [br, os].filter(Boolean).join(" on ");
-}
-
 /** GET /api/sync — this browser's group: its one name and its members' browser kind and last seen (never ids, permissions or anything else). */
 export async function getSync(env, device) {
   requireMember(device);

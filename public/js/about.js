@@ -60,7 +60,7 @@ export function renderAboutSitePage(root) {
       "People someone has sent a view-only link to. Links can be turned off at any time.",
       isPublic ? "Right now an admin has also made the site open to anyone with its address (look only, no changes)." : null,
       "Admins can see which devices have signed in (the name you typed, the kind of device, when it was last used) and who changed what.",
-      "If you ask to be linked to a person (“This is me”), admins also see roughly where you asked from (the town) and your internet provider, to check it's you. That is deleted once they answer, or after 30 days.",
+      "If you ask to be let in, to do more than look, or to be linked to a person (“This is me”), admins also see roughly where you asked from (the town) and your internet provider, to check it's you. Those two are deleted once they answer, or after 30 days.",
       "If you put your own devices together in My devices, they use one name and count as one person on the leaderboard.",
       "Stars and Not needed show how many people gave one, not who."),
     section("When a photo is uploaded",

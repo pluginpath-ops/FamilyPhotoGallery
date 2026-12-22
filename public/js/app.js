@@ -325,7 +325,11 @@ async function meMenu() {
   if (action === "you") location.hash = "#/more/you";
   if (action === "alerts") location.hash = "#/alerts";
   if (action === "devices") location.hash = "#/devices";
-  if (action === "share") shareDialog();
+  if (action === "share") {
+    const box = location.hash === "#/more/share" ? document.querySelector("#view .share-make input") : null;
+    if (box) box.focus(); // already on the page that holds the form and list: no dialog over it
+    else shareDialog();
+  }
   if (action === "manage") location.hash = "#/manage";
   if (action === "admin") location.hash = me.is_admin ? waitingHref(me.admin_waiting) : "#/more/admin";
   if (action === "news") location.hash = "#/about";

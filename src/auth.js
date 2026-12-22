@@ -2,6 +2,7 @@
 import { HttpError, json, body, randomId, nowIso } from "./util.js";
 import { signal } from "./urgent.js";
 import { coarseDevice } from "./alertevents.js";
+import { forgetAskedFromStmt } from "./asking.js";
 
 const COOKIE = "ph";
 const MAX_AGE = 400 * 24 * 3600; // browsers cap cookies at 400 days
@@ -102,6 +103,7 @@ export async function login(request, env, ctx) {
     const status = isAdmin || mode?.value !== "manual" ? "trusted" : "untrusted";
     if (asked) {
       await env.DB.prepare("UPDATE devices SET status = ?, can_upload = ?, is_admin = ? WHERE id = ?").bind(status, isAdmin ? 1 : 0, isAdmin ? 1 : 0, device.id).run();
+      await forgetAskedFromStmt(env.DB, device.id).run(); // its request, if one was waiting, is settled
       news = { status, isAdmin, ua: device.ua };
     } else {
       const id = randomId();
