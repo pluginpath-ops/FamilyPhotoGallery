@@ -58,6 +58,17 @@ export function textSuggestions(known, query, max = 50) {
 }
 
 /**
+ * The suggestion that is exactly what was typed, or null: someone with that very name (only if there is just one), or a tag spelled that
+ * way (a tag's id is its text). Accents and case don't matter. Never a new person: making one takes a tap or Enter.
+ */
+export function exactItem(items, typed) {
+  const t = foldText(typed).trim();
+  if (!t) return null;
+  const same = items.filter((it) => !it.create && foldText(typeof it.id === "string" ? it.id : it.label).trim() === t);
+  return same.length === 1 ? same[0] : null;
+}
+
+/**
  * Compute viewport-clamped fixed coordinates for a floating suggestion overlay anchored to a field.
  * `viewport` should come from `visualViewport` when available so the overlay stays above mobile keyboards.
  */

@@ -1,7 +1,7 @@
 // Full-screen viewer: swipe/arrow navigation, double-tap and pinch zoom, info panel with editors.
 import { api, state, imgUrl, thumbUrl, personName } from "./api.js";
 import { h, clear, icon, iconButton, toast } from "./ui.js";
-import { renderInfo, fieldText } from "./editor.js";
+import { renderInfo, fieldText, notAdded } from "./editor.js";
 import { POINTS } from "./lib/scoring.js";
 import { awardPoints } from "./provisional.js";
 import { flush, pendingFor, onSaved } from "./saving.js";
@@ -319,7 +319,10 @@ export class Lightbox {
    */
   flushEdits(note) {
     if (this.info.contains(document.activeElement)) document.activeElement.blur();
-    if (this.id) flush(this.id, { note });
+    if (!this.id) return;
+    const left = notAdded(this.id), warn = left ? `“${left}” isn't added yet. Open the details to choose.` : null;
+    if (warn) toast(warn, { ms: 6000 });
+    flush(this.id, { note: note && warn ? `${note}. ${warn}` : note });
   }
 
   /**

@@ -236,9 +236,10 @@ export function dialog(title, content, buttons = [{ label: "Close", value: true 
       form.querySelectorAll(".dlg-actions button").forEach((x) => { x.disabled = false; });
       if (ok !== false) dlg.close(v);
     };
-    if (beforeClose || check) form.addEventListener("submit", (e) => {
+    form.addEventListener("submit", (e) => {
       const v = e.submitter?.value ?? "";
-      const lack = missing(check, buttons.find((x) => String(x.value) === v)?.value);
+      const half = e.submitter?.classList.contains("primary") ? form.querySelector(".chip-input[data-left]") : null; // a name typed and not chosen
+      const lack = missing(check, buttons.find((x) => String(x.value) === v)?.value) || (half && [`“${half.dataset.left}” isn't added yet. Choose from the list, or clear it.`, half.querySelector("input")]);
       if (lack) { e.preventDefault(); toast(lack[0], { error: true }); lack[1]?.focus(); return; }
       if (beforeClose) { e.preventDefault(); attempt(v); }
     });
@@ -346,16 +347,32 @@ function floatingList(anchor, list, { onClose } = {}) {
   return { show, hide, position, isOpen: () => open };
 }
 
+import { exactItem } from "./lib/combobox.js";
 /**
  * Chip input with autocomplete.
  * opts: { values: [{ id, label }], suggest: (query) => [{ id, label, hint, create }], onAdd(item), onRemove(item), placeholder }
  */
-/** `extra(value)`, if given, adds something (a button) to a chip, before its ×. */
-export function chipInput({ values, suggest, onAdd, onRemove, placeholder, provisional, id, extra = () => null, onEnterEmpty }) {
+/**
+ * `extra(value)`, if given, adds something (a button) to a chip, before its ×.
+ * Leaving the box takes what was typed only when it is exactly a name or a tag. Anything else stays in the box with a line saying it
+ * isn't added yet: a half-typed name is nobody's, and must not become a new person. `draft` ({ get, set }) keeps that text for a box
+ * that is made again meanwhile (the photo pane); dialog() holds its main button until it is chosen or cleared.
+ */
+export function chipInput({ values, suggest, onAdd, onRemove, placeholder, provisional, id, extra = () => null, onEnterEmpty, draft = null }) {
   const list = h("ul.suggest", { role: "listbox", hidden: true });
   const input = h("input", { type: "text", id, placeholder, autocomplete: "off", autocapitalize: "words", enterkeyhint: "next" });
   const chips = h("div.chips" + (provisional ? ".provisional" : ""));
+  const note = h("small.hint.chip-note", { role: "status", hidden: true });
+  const el = h("div.chip-input", chips, note, list);
   const overlay = floatingList(chips, list);
+  /** What is typed and not chosen: kept, and said once the box is left. */
+  const typed = (left = false) => {
+    const q = input.value.trim();
+    draft?.set(q);
+    if (q) el.dataset.left = q; else delete el.dataset.left;
+    note.hidden = !(left && q);
+    if (left && q) note.textContent = suggest(q).length ? `“${q}” isn't added yet. Tap it to choose.` : `No match for “${q}”.`;
+  };
   let items = [], active = 0, interacting = false, blurTimer = 0;
   list.addEventListener("pointerdown", () => {
     interacting = true;
@@ -368,7 +385,7 @@ export function chipInput({ values, suggest, onAdd, onRemove, placeholder, provi
   const render = () => clear(chips, values.map((v) =>
     h("span.chip", v.label, extra(v), h("button", { type: "button", tabindex: -1, "aria-label": `Remove ${v.label}`, onclick: (e) => { e.preventDefault(); e.stopPropagation(); onRemove(v); } }, icon("close")))), input);
   const close = () => { clearTimeout(blurTimer); overlay.hide(); items = []; };
-  const pick = (it) => { if (!it) return; input.value = ""; close(); onAdd(it); };
+  const pick = (it) => { if (!it) return; input.value = ""; typed(); close(); onAdd(it); };
   const highlight = () => {
     [...list.children].forEach((li, i) => {
       const on = i === active;
@@ -377,6 +394,7 @@ export function chipInput({ values, suggest, onAdd, onRemove, placeholder, provi
     });
   };
   const show = () => {
+    clearTimeout(blurTimer); // back in the box before it closed
     const q = input.value.trim();
     items = q ? suggest(q) : [];
     active = 0;
@@ -388,14 +406,13 @@ export function chipInput({ values, suggest, onAdd, onRemove, placeholder, provi
     if (items.length) overlay.show();
     else overlay.hide();
   };
-  input.addEventListener("input", show);
+  input.addEventListener("input", () => { typed(); show(); });
+  input.addEventListener("focus", () => { note.hidden = true; if (input.value.trim()) show(); }); // back to something half typed: the choices again
   input.addEventListener("blur", () => {
     if (interacting) return;
-    const q = input.value.trim();
-    if (q) {
-      const candidate = items[active] || suggest(q)[0];
-      if (candidate) { pick(candidate); return; }
-    }
+    const exact = exactItem(suggest(input.value.trim()), input.value);
+    if (exact) { pick(exact); return; }
+    typed(true);
     blurTimer = setTimeout(close, 150);
   });
   input.addEventListener("keydown", (e) => {
@@ -411,8 +428,9 @@ export function chipInput({ values, suggest, onAdd, onRemove, placeholder, provi
     } else if (e.key === "Backspace" && !input.value && values.length) onRemove(values[values.length - 1]);
     else if (e.key === "Escape" && overlay.isOpen()) { close(); e.preventDefault(); e.stopPropagation(); }
   });
+  input.value = draft?.get() || "";
   render();
-  const el = h("div.chip-input", chips, list);
+  typed(true);
   // For a page that changes `values` (the same array, in place) while someone is typing here: draw the chips again without
   // losing the typed text, the caret or the focus (clear() takes the input out of the page, which would blur it).
   el.refresh = () => {

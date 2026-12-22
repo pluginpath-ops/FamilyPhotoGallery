@@ -197,6 +197,12 @@ function tagSuggest(q, current) {
   return out;
 }
 
+// A name or tag typed in a photo's details and not chosen yet: the pane is made again after every save, and the text must survive that.
+const halfTyped = new Map();
+const draftOf = (key) => ({ get: () => halfTyped.get(key), set: (v) => { if (v) halfTyped.set(key, v); else halfTyped.delete(key); } });
+/** What is typed but not added in a photo's Who or Tags, or null (said when the pane is left; see lightbox.js). */
+export const notAdded = (photoId) => halfTyped.get(`${photoId}:people`) || halfTyped.get(`${photoId}:tags`) || null;
+
 function describeEdit(e) {
   const val = (v) => {
     try { v = JSON.parse(v); } catch {}
@@ -320,6 +326,7 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
   const peopleField = h(`div.field${photo.provisional.people ? ".provisional" : ""}`, labelRow("Who", peopleDot, peopleInputId, vouchPill(photo, "people")),
     chipInput({
       id: peopleInputId,
+      draft: draftOf(`${id}:people`),
       values: view.people.map((p) => ({ id: p.id, label: p.name })),
       placeholder: view.people.length ? "Add someone" : "Who's in this photo?",
       suggest: (q) => personSuggestions(q, { without: view.people.map((p) => p.id), create: true }),
@@ -383,6 +390,7 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
   const tagsField = h(`div.field${photo.provisional.tags ? ".provisional" : ""}`, labelRow("Tags", saveDot(id, "tags"), tagsInputId, vouchPill(photo, "tags")),
     chipInput({
       id: tagsInputId,
+      draft: draftOf(`${id}:tags`),
       values: view.tags.map((t) => ({ id: t, label: t })),
       placeholder: "Add a tag…",
       suggest: (q) => tagSuggest(q, view.tags),
