@@ -3,8 +3,9 @@ export default async function (t) {
   const page = await t.open();
   const asked = () => page.text("dialog[open]:last-of-type p");
   const fromMenu = async () => {
-    await page.go("#/more/share");
-    await page.click("=Share a view-only link…");
+    await page.go("#/");
+    await page.click("button.you");
+    await page.click("=Share links");
     await page.until(`document.querySelector("dialog[open] .share-link button.danger")`);
     await page.click("dialog[open] .share-link button.danger");
     return asked();
