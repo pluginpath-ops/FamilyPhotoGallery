@@ -16,6 +16,7 @@ import { parseWhen, decadeOf } from "./lib/dates.js";
 import { Lightbox } from "./lightbox.js";
 import { bulkEdit, rotateMany } from "./editor.js";
 import { flushAll, sendLeftovers } from "./saving.js";
+import { offerPagePill } from "./savepill.js";
 import { rowFacts, photoFacts, countsDelta } from "./lib/pending.js";
 import { onUploaded } from "./uploadnotify.js";
 // Pages and action-only tools not needed for the first screen load when first opened (the browser fetches each once; see src/assets.js).
@@ -856,11 +857,12 @@ function renderSelBar(selected) {
   const doRotate = () => rotateSelected(ids());
   const doFaces = () => facesSelected(ids());
   const doRemoveAlbum = async () => {
-    const n = selected.size;
+    const list = ids(), n = list.length, album = route().params.get("album"), name = albumName(album);
+    const send = async (how) => { await api(`/api/albums/${album}/photos`, { method: "POST", body: { [how]: list } }); loadCollections().catch(() => {}); poll(); };
     try {
-      await api(`/api/albums/${route().params.get("album")}/photos`, { method: "POST", body: { remove: ids() } });
-      toast(`Took ${n} photo${n === 1 ? "" : "s"} out of ${albumName(route().params.get("album"))}`);
-      grid.setSelecting(false); loadCollections().catch(() => {}); poll();
+      await send("remove");
+      grid.setSelecting(false);
+      offerPagePill({ label: `Took ${n} photo${n === 1 ? "" : "s"} out of ${name}`, icon: "album", run: () => send("add") });
     } catch (e) { toast(e.message, { error: true }); }
   };
   const doMoveAlbum = async () => {
