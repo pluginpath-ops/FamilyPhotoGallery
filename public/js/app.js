@@ -1255,7 +1255,7 @@ async function boot() {
   if (!state.me.viewer && !state.me.name) askName();
   sendLeftovers(); // changes a previous visit didn't get to save
   // Face crops of photos rotated since their faces were found are re-cut quietly (browsers that can upload).
-  setTimeout(() => later.faces().then((m) => m.fixCrops()), 5000);
+  setTimeout(() => later.faces().then((m) => m.fixCrops()).catch(() => {}), 5000); // (no connection: next time)
   setTimeout(checkStreak, 2500);
 }
 

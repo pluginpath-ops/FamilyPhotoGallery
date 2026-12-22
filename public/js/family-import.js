@@ -247,6 +247,6 @@ async function findPerson(start) {
     emptyLabel: "Choose a person…", ariaLabel: "Person here" });
   const input = who.querySelector("input");
   const ok = await dialog("Same as who?", h("div.field", h("span.lbl", "Person here"), who), [{ label: "Cancel", value: false }, { label: "Choose", value: true, primary: true }],
-    { check: () => (who.value ? null : ["Choose a person", input]), onOpen: () => { input.focus(); input.value = start.split(" ")[0]; input.dispatchEvent(new Event("input", { bubbles: true })); } });
+    { check: () => (who.value ? null : ["Choose a person", input]), onOpen: () => { input.focus(); input.value = start.split(" ")[0]; input.dispatchEvent(new Event("input", { bubbles: true })); input.select(); } }); // selected, so typing another name replaces it
   return ok ? Number(who.value) : null;
 }

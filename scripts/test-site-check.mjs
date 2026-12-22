@@ -11,7 +11,7 @@ import { cpSync, readdirSync, rmSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { ROOT } from "./local-site.mjs";
-import { SITES, freePorts, migrate, newSite, seed, signIn, start, sweep } from "./test-site-lib.mjs";
+import { SITES, cookieFor, freePorts, migrate, newSite, runSql, seed, signIn, start, sweep } from "./test-site-lib.mjs";
 import { openPage } from "../test/browser/chrome.mjs";
 
 const CHECKS = join(ROOT, "test", "browser"), PICTURES = join(ROOT, ".wrangler", "test-site-pictures"), LIMIT_S = 60;
@@ -34,14 +34,16 @@ async function run(name, filled) {
   try {
     const made = newSite(folder(name));
     cpSync(join(filled, "state"), join(made.dir, "state"), { recursive: true });
+    const { default: check, sql } = await import(join(CHECKS, `${name}.check.mjs`));
+    if (sql) runSql(made, sql);
     const [port] = await freePorts(1), site = await start(made, { port });
     stop = site.stop;
     stops.add(stop);
     const t = {
-      ok, secrets: made.secrets, fixtures: join(ROOT, "test", "fixtures"),
-      /** A browser signed in as "admin", "family" or "nobody"; `phone: true` for a small touch screen. */
-      async open({ as = "admin", ...options } = {}) {
-        const cookie = as === "nobody" ? "" : (await signIn(site.url, made.secrets, as)).cookie;
+      ok, url: site.url, secrets: made.secrets, fixtures: join(ROOT, "test", "fixtures"),
+      /** A browser signed in as "admin", "family" or "nobody", or one the check's `sql` made (`device`: its id); `phone: true` for a small touch screen. */
+      async open({ as = "admin", device = null, ...options } = {}) {
+        const cookie = device ? await cookieFor(made.secrets, device) : as === "nobody" ? "" : (await signIn(site.url, made.secrets, as)).cookie;
         const page = await openPage(site.url, { cookie, shots: PICTURES, ...options });
         pages.add(page);
         return page;
@@ -54,7 +56,6 @@ async function run(name, filled) {
       /** A picture of the page, only with --shots. */
       shot: (page, what) => (keepShots ? page.shot(`${name}-${what}`) : null),
     };
-    const { default: check } = await import(join(CHECKS, `${name}.check.mjs`));
     await Promise.race([check(t), new Promise((_, no) => { timer = setTimeout(() => no(new Error(`Took more than ${LIMIT_S} s`)), LIMIT_S * 1000); })]);
     const errors = [...new Set([...pages].flatMap((p) => p.errors))];
     ok("no errors in the page", !errors.length, errors.slice(0, 3).join(" | "));

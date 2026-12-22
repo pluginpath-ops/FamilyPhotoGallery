@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { createServer } from "node:net";
 import { dirname, join } from "node:path";
 import { stripJpeg } from "../public/js/lib/jpeg.js";
+import { sign } from "../src/auth.js";
 import { ROOT, localConfig, localEnv, wranglerCommand } from "./local-site.mjs";
 import { apiClient, listPeople, seedDetails, seedFamily } from "./seed-lib.mjs";
 
@@ -56,9 +57,15 @@ export async function freePorts(n) {
 }
 
 /** An empty database with this checkout's tables. All the migrations go in as one file: 1 second instead of 8 (CI applies them one by one). */
-export function migrate({ dir }) {
-  const from = join(ROOT, "migrations"), all = join(dir, "migrations.sql"), [bin, ...first] = wranglerCommand();
-  writeFileSync(all, readdirSync(from).filter((f) => f.endsWith(".sql")).sort().map((f) => readFileSync(join(from, f), "utf8")).join("\n"));
+export function migrate(site) {
+  const from = join(ROOT, "migrations");
+  runSql(site, readdirSync(from).filter((f) => f.endsWith(".sql")).sort().map((f) => readFileSync(join(from, f), "utf8")).join("\n"));
+}
+
+/** Put something in a site's database that using the site can't (a browser last seen a month ago, say). Only while it isn't running. */
+export function runSql({ dir }, sql) {
+  const all = join(dir, "run.sql"), [bin, ...first] = wranglerCommand();
+  writeFileSync(all, sql);
   execFileSync(bin, [...first, "d1", "execute", "DB", "--local", "--config", join(dir, "wrangler.jsonc"), "--persist-to", join(dir, "state"), "--file", all], { cwd: dir, env: siteEnv(dir), stdio: ["ignore", "ignore", "inherit"] });
 }
 
@@ -89,6 +96,9 @@ export async function signIn(url, secrets, as = "admin") {
   await api("/api/me", { method: "POST", body: { name: as === "admin" ? "Tester" : "Family tester" } });
   return api;
 }
+
+/** The sign-in of a browser that is in the database already (runSql), as a cookie. */
+export const cookieFor = async (secrets, device) => `ph=${await sign(secrets, { d: device, t: 1 })}`;
 
 /** Fill the site from test/fixtures/test-site.json. The photos go in as they are, in every size: no browser needed. */
 export async function seed(url, secrets) {

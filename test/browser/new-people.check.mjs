@@ -63,8 +63,10 @@ async function treeImport(t, page) {
     await page.eval(`const s = document.querySelector(".import-table select"); s.value = "other"; s.dispatchEvent(new Event("change", { bubbles: true }));`);
     await page.until(`document.querySelector("dialog[open]")`);
     t.ok("the tree import asks who someone is", (await page.dialog()) === "Same as who?", await page.dialog());
-    await page.clear(`${D} input`); // it starts with the first name from the file
-    await page.type("bobby");
+    const started = await page.eval(`document.querySelector("dialog[open] input").value`);
+    t.ok("starting from the first name in the file, with the people it could be listed", !!started && (await page.suggestions()).length > 0, started);
+    await page.type("bobby"); // typing another name replaces it
+    t.ok("typing looks for someone else", (await page.suggestions()).join() === "Bobby Sample", (await page.suggestions()).join());
     await page.key("Enter");
     await page.click("=Choose");
     t.ok("and links them", await page.until(`[...document.querySelectorAll(".import-table select")].some((s) => s.selectedOptions[0].textContent.startsWith("Same as Bobby Sample"))`));
