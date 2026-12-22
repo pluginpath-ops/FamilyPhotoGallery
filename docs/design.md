@@ -8,7 +8,7 @@ Decided in the December 2026 design pass (#2, #3, #59, #60, #61). All of it is m
 
 | Role | Default hue | Means | Use for | Never for |
 |---|---|---|---|---|
-| **Action** | blue, or the site's icon colour | "You can do this" | the one main button per view, links, selection, active tab, focus ring, switches when on | decoration, headings, status |
+| **Action** | blue, or the site's icon colour | "You can do this" | the one main button per view, links, selected photos, the page you are on in the top and bottom bars, focus ring, switches when on | decoration, headings, status |
 | **Danger** | red | "This removes something" | Delete, Revert all, Sign out, errors, "Not saved" | counts and notifications |
 | **Attention** | amber/yellow | "Look here" | notification dots and counts, "needs info" / "new since" chips, questions asked, provisional edits | buttons |
 | **Success** | green | "Done, all good" | saved, uploaded, confirmed, answered | anything still to do |
@@ -93,6 +93,7 @@ The usual causes (all met so far):
 - **Editing pane order:** the details you fill in (When, Who and faces, Where, Caption, Tags, Albums), then "This photo" (Rotate ↺ ↻, Delete, copies), then "Around then", then a "More" list (requests, history, file info).
 - **Text-only actions look like links.** Orange text, underlined, whether it is an `<a>` (goes somewhere) or a `button.link` (does something): "About" and "Edit" on a person card sit side by side and must match. Never mix an underlined one with a bare one in the same row. A bordered or filled control is a button; only text-only actions are links. (`button.link` is underlined in `app.css`; `<a>` is underlined by default; do not set `text-decoration: none` on either except inside chips.)
 - **A row of links or facts is separated by a dot.** Use `dotted(a, b, c)` (ui.js): "See photos · See on Family Tree · 2020". A bare gap lets links run together or look like one. The dot is muted and not underlined.
+- **One look for a choice:** the chosen one is a white pill in the grey row, everywhere (settings, the leaderboard, the map, groups, printing, and the tabs of Library and People), never a filled blue button; use `segmented()`, which also moves with the arrow keys. **What saves as soon as it changes is a switch** (`toggleSwitch()`, or `switchRow()` outside the admin cards); a tick box is for a form with a Save button, and for ticking several of a list.
 - **A button with an icon uses the same markup for `<a>` and `<button>`:** `a.button` is inline-flex like a button, and icons in a page head are 1.125 rem, so the pencil lines up with its words on both. On a read-only page head the back link is on the left and the buttons on the right; the one main action (Edit) is the orange one.
 - **Words:** plain and short (see the voice pass, #23). "See dismissed faces", not "Set-aside faces".
 - **The family tree and map are for trusted browsers only.** Who is related to whom (and so who is living, who is a partner or a child) is sensitive, so `GET /api/family`, `/api/family/together`, every write to links, groups of friends and "Not related" answers, the photo filters that work from relations (`descendants_of`, `ancestors_of`, `siblings_of`, `tree_of`, `partners`, a saved group with a rule) and the saving of such a group all go through `requireTrusted` (`src/auth.js`): a view-only visitor, an untrusted member and an untrusted uploader get a 403 and no data. Lists the page needs anyway leave the relation out for them (groups with a rule are not in the boot answer or `/api/collections`). In the app, `canSeeTree(me)` (`public/js/lib/manage-tabs.js`) hides People → Map and Family view, the "branch" chips, the Family list in Edit person and "See on Family Tree"; a deep link (`#/people/map`, `#/people/family?focus=`, `#/family`) lands on one short message (`TREE_LOCKED`, same "Trusted browsers only" wording as Manage) with a way back. One person's dates come from `GET /api/people/:id/life` (no relations) so Edit person still works for everyone. Tests: `test/tree-trusted.test.mjs` and the rows in `test/roles.test.mjs`.
@@ -114,6 +115,7 @@ Why the rules above are what they are. The audit screenshots and HTML mockups we
 - **Rotate** is a "Rotate" label followed by ↺ and ↻ buttons, not a single button.
 - **Wording:** "See dismissed faces", not "Set-aside faces".
 - **Switches** read **Off [switch] On**, because a lone coloured switch doesn't say whether its label is the current state or the next one.
+- **One look for choices and switches** (2026-12-22): the chosen one had been a white pill, a filled blue button or blue text, and things that save at once had been tick boxes in some places and switches in others.
 - **Every number box gets a visible label.**
 - **On a phone, Browsers & devices** uses a card per device with a "⋯" menu, because the table was unreadable.
 - **On a phone, the People grid** gets more columns as text gets smaller, never fewer.

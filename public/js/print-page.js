@@ -8,6 +8,7 @@ import { nameLine } from "./lib/pnames.js";
 import { photoOrientation, bestFitRows, bestFitLargeRows, MAX_PRINT_PHOTOS } from "./lib/print-layout.js";
 import { when } from "./stories-page.js";
 import { addToAlbumDialog } from "./collections.js";
+import { segmented } from "./lib/rows.js";
 
 const LARGE_COUNT_HINT = 60;
 const SELECTION_STORE_PREFIX = "print-sel:";
@@ -26,25 +27,7 @@ export function buildPhotosPrintHash(ids, title = "") {
   return `#/print/photos?${sp.toString()}`;
 }
 
-/** Build a segmented control following docs/design.md (.seg with role="radiogroup"). */
-function segControl(label, options, value, onChange) {
-  const btns = options.map((opt) => {
-    const b = h("button", {
-      type: "button",
-      role: "radio",
-      "aria-checked": opt.value === value ? "true" : "false",
-      onclick: () => {
-        if (b.getAttribute("aria-checked") === "true") return;
-        for (const x of btns) x.setAttribute("aria-checked", x === b ? "true" : "false");
-        onChange(opt.value);
-      },
-    }, opt.label);
-    return b;
-  });
-  return h("div.print-ctrl",
-    h("span.print-ctrl-lbl", label),
-    h("div.seg", { role: "radiogroup", "aria-label": label }, btns));
-}
+const segControl = (label, options, value, onChange) => h("div.print-ctrl", h("span.print-ctrl-lbl", label), segmented({ label, value, onChange, options: options.map((o) => [o.value, o.label]) }));
 
 /** Pick the image URL for a photo given the chosen quality ("standard" = mid-size or display; "original" = original or display). */
 const photoSrc = (p, quality) => imgUrl(quality === "original" ? (p.orig || p.display) : (p.mid || p.display));

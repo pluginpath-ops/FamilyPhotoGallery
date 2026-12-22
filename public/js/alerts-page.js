@@ -4,6 +4,7 @@
 import { api, state, loadPeople, loadCollections } from "./api.js";
 import { h, clear, toast, confirmDialog, dialog, timeAgo, icon, combobox, personOption } from "./ui.js";
 import { createSerial, createGuard, createSaveQueue } from "./lib/savequeue.js";
+import { switchRow } from "./lib/rows.js";
 
 // Everything this page sends goes one request at a time, in order; the page redraws from the newest answer only; and the switches
 // remember what was last chosen, so a redraw that started before a save finished never shows an older value.
@@ -64,9 +65,10 @@ function whatCard(a, run) {
   const note = h("p.muted.save-note", { role: "status" });
   const inputs = [];
   const sw = (key, title, line, g) => {
-    const input = h("input", { type: "checkbox", checked: !!p[key], onchange: () => { p[key] = input.checked; prefQueue.set(key, input.checked, !input.checked); show(); } });
-    inputs.push({ key, g, input });
-    return h("label.switch-row", input, h("span", h("strong", title), h("small.muted", line), g === "me" && !p.me ? h("small.muted", "Choose who you are first: ", h("a", { href: "#/more/you" }, "Profile & Theme"), ".") : null));
+    const row = switchRow({ name: title, checked: !!p[key], hint: g === "me" && !p.me ? [line, " Choose who you are first: ", h("a", { href: "#/more/you" }, "Profile & Theme"), "."] : line,
+      onChange: (on) => { p[key] = on; prefQueue.set(key, on, !on); show(); } });
+    inputs.push({ key, g, toggle: row.toggle });
+    return row;
   };
   const master = sw("email_on", "Email", "The master switch. Off means nothing is emailed, and your choices below are kept.");
   const rows = SWITCHES.filter(([, , , g]) => g !== "admin" || p.is_admin).map(([key, title, line, g]) => sw(key, title, line, g));
@@ -76,9 +78,9 @@ function whatCard(a, run) {
   } }, "Send me a test");
   // Only the switches change on screen: no redraw, so nothing else on the page moves or is re-read while you click.
   function show() {
-    for (const { key, g, input } of inputs) {
-      input.checked = !!p[key];
-      if (key !== "email_on") input.disabled = !p.email_on || (g === "me" && !p.me);
+    for (const { key, g, toggle } of inputs) {
+      toggle.set(!!p[key]);
+      if (key !== "email_on") toggle.disabled = !p.email_on || (g === "me" && !p.me);
     }
     none.hidden = !(p.email_on && !SWITCHES.some(([k]) => p[k]));
     test.disabled = !p.email_on;

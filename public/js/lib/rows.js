@@ -1,7 +1,7 @@
 // The shapes every admin setting and tool takes (docs/design.md, "Patterns"): a row with a name, one line of explanation
 // (longer text behind "More about this"), and its control on the right (under it on a phone). Two or three choices are a
 // segmented control or a switch, not a dropdown. Tool rows put a status, coloured by role, beside their button.
-// Used by the Admin pages; the Appearance page will use them too.
+// Used by the Admin pages, and by everything else that has a choice or a switch.
 import { h, icon } from "../ui.js";
 
 let ids = 0;
@@ -76,7 +76,7 @@ export function toggleSwitch({ checked, onChange, labelledBy, describedBy, label
     h("span.switch-knob", { "aria-hidden": "true" }));
   const isOn = () => sw.getAttribute("aria-checked") === "true";
   const set = async (on) => {
-    if (sw.dataset.busy || on === isOn()) return;
+    if (sw.disabled || sw.dataset.busy || on === isOn()) return;
     sw.setAttribute("aria-checked", String(on));
     sw.dataset.busy = "1";
     let ok = true;
@@ -89,7 +89,21 @@ export function toggleSwitch({ checked, onChange, labelledBy, describedBy, label
   const word = (text, on) => h(`span.switch-word.${on ? "is-on" : "is-off"}`, { "aria-hidden": "true", onclick: () => set(on) }, text);
   const group = h("span.switch-group", word("Off", false), sw, word("On", true));
   group.button = sw;
+  group.set = (on) => sw.setAttribute("aria-checked", String(!!on)); // shows it, saves nothing
+  Object.defineProperty(group, "disabled", { get: () => sw.disabled, set: (v) => { sw.disabled = !!v; } });
   return group;
+}
+
+/**
+ * Something that is on or off and saves as soon as it is changed, as a row outside the admin cards: a name, a grey line and the switch.
+ * (A tick box is for a form with a Save button.) `row.toggle` is the switch, with .set(on) and .disabled.
+ */
+export function switchRow({ name, hint = null, checked, onChange }) {
+  let toggle = null;
+  const row = settingRow({ name, hint, control: ({ nameId, hintId }) => (toggle = toggleSwitch({ checked, onChange, labelledBy: nameId, describedBy: hint ? hintId : null })) });
+  row.classList.add("switch-row");
+  row.toggle = toggle;
+  return row;
 }
 
 /** A status beside a tool's button, coloured by role: "attention" (waiting for you), "success" (done), "neutral" (nothing to do). */

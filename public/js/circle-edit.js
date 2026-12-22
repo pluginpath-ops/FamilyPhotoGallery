@@ -8,6 +8,7 @@ import { h, clear, toast, dialog, confirmDialog, icon } from "./ui.js";
 import { indexCircles, circleTitle, CIRCLE_LABELS } from "./lib/circles.js";
 import { personPicker } from "./family-edit.js";
 
+import { segmented } from "./lib/rows.js";
 const tieKey = (t) => `${t.member ?? 0}:${t.person}`;
 
 /**
@@ -55,8 +56,7 @@ export async function editCircleDialog(id = null, start = {}) {
     const chips = CIRCLE_LABELS.map((l) => h("button.fchip.mode-chip", { type: "button", value: l, "aria-pressed": String(l === w.label.trim()), onclick: () => { w.label = l; labelInput.value = l; chips.forEach((c) => c.setAttribute("aria-pressed", String(c.value === l))); } }, l));
     const tieRow = (t) => {
       const k = tieKey(t);
-      const seg = h("div.seg.ce-seg", { role: "group", "aria-label": `Tied to ${personName(t.person)}` },
-        [[false, "Just them"], [true, "Their household"]].map(([v, text]) => h("button.seg-btn", { type: "button", "aria-pressed": String(t.household === v), onclick: () => { t.household = v; draw(); } }, text)));
+      const seg = segmented({ label: `Tied to ${personName(t.person)}`, options: [["person", "Just them"], ["home", "Their household"]], value: t.household ? "home" : "person", onChange: (v) => { t.household = v === "home"; } });
       return h("div.fe-row.ce-tie", h("span.ce-who", t.member !== null ? `${personName(t.member)} → ` : "", h("b", personName(t.person))), seg,
         x(`Untie from ${personName(t.person)}`, () => { w.ties.delete(k); draw(); }));
     };
