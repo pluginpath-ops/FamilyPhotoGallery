@@ -1,6 +1,7 @@
 // What the two checks of editing many photos at once share (bulk-edit.check.mjs, bulk-dates.check.mjs).
 export const D = "dialog[open]";
 export const ASK = "Replace what’s already there?";
+export const USE = "=Use new", KEEP = "=Keep existing", SAME = `${D} label.opt-check`, TAIL = " Photos still to answer stay selected.";
 
 /** A browser, and the steps for three photos of `ids`: two that say something and one that is blank. */
 export async function helpers(t, ids) {
@@ -29,5 +30,16 @@ export async function helpers(t, ids) {
     await reset();
     await fn();
   });
-  return { page, field, fill, apply, closed, done, step };
+  /** Give these answers one by one, press Stop, and check what it says. */
+  const stopAfter = async (what, clicks, expected) => {
+    for (const c of clicks) await page.click(c, c === USE ? { within: D } : {});
+    await page.click("=Stop", { within: D });
+    await closed();
+    await page.until(`/^Stopped/.test(document.querySelector("#toast")?.textContent)`);
+    await page.idle();
+    const said = await page.eval(`document.querySelector("#toast").textContent`);
+    t.ok(what, said === expected, said);
+    t.ok(`${what}: nothing sticks out`, !(await page.sticksOut()).length, (await page.sticksOut()).join());
+  };
+  return { page, field, fill, apply, closed, done, step, stopAfter };
 }

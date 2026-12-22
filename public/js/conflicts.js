@@ -73,10 +73,10 @@ export async function oneByOne(conflicts, { first, replace }) {
     let keepButton = null;
     const answer = await dialog(`${REPLACES[c.field]}: ${i + 1} of ${conflicts.length}`, h("div.bulk",
       c.thumb ? h("img.conflict-photo", { src: imgUrl(c.thumb), alt: `Photo ${c.id}` }) : null,
-      h("dl.conflict-values", value("Now", c.old), value("New", c.next)),
+      h("dl.conflict-values", value("Existing", c.old), value("New", c.next)),
       rest.length ? h("label.opt-check", all, ` Do the same for the other ${rest.length === 1 ? `${REPLACES[c.field]} conflict` : `${rest.length} ${REPLACES[c.field]} conflicts`}`) : null,
       line),
-    [{ label: "Replace", value: "replace", danger: true, row: 0, center: true }, { label: "Keep", value: "keep", primary: true, row: 0 },
+    [{ label: "Use new", value: "replace", danger: true, row: 0, center: true }, { label: "Keep existing", value: "keep", primary: true, row: 0 },
       { label: "Stop", value: false, row: 1, center: true }],
     { enter: false, backdropClose: false, onOpen: (d) => { atRest(d); keepButton = d.querySelector('button[value="keep"]'); }, beforeClose: async (v) => {
       if (!v) return true;
@@ -85,7 +85,7 @@ export async function oneByOne(conflicts, { first, replace }) {
       if (v === "keep") { answered(); return true; }
       line.hidden = true;
       const e = await (saving = run(() => replace(same), answered));
-      // The new value may have got there with only the answer lost, so "Keep" can no longer be promised.
+      // The new value may have got there with only the answer lost, so "Keep existing" can no longer be promised.
       if (e) { say(line, e); keepButton.hidden = true; }
       return !e;
     } });

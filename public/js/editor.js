@@ -13,7 +13,7 @@ import { canFix } from "./lib/manage-tabs.js";
 import { askable, noteAnswersSeen } from "./questions.js";
 import { POINTS } from "./lib/scoring.js";
 import { awardPoints } from "./provisional.js";
-import { conflictKey, replacing, findConflicts, planEdits } from "./lib/conflicts.js";
+import { conflictKey, stoppedMessage, replacing, findConflicts, planEdits } from "./lib/conflicts.js";
 import { askConflicts, oneByOne } from "./conflicts.js";
 
 /** Whether the edit pane's Downloads fold is open: kept while the viewer moves between photos and the pane is rebuilt. */
@@ -712,14 +712,12 @@ async function sendPlan(plan, { onChunk = null, onSaved = null, options = () => 
 const oneAnswer = () => ({ quiet: true, signal: AbortSignal.timeout(30000) });
 
 /**
- * "Go one by one" stopped with questions unanswered: says how far it got. { left } is what to leave selected: the photos
- * still to be answered, or all of them (`all`) where even what didn't conflict isn't saved.
+ * "Go one by one" stopped with questions unanswered: says how far it got (stoppedMessage). { left } is what to leave
+ * selected: the photos still to be answered, or all of them (`all`) where even what didn't conflict isn't saved.
  */
-function stopped(unanswered, saved, all = null) {
-  const open = [...new Set(unanswered.map((c) => c.id))];
-  const done = saved ? `${saved} photo${saved === 1 ? "" : "s"} saved` : "nothing was saved";
-  toast(`Stopped: ${done}. ${open.length} still to answer, ${all ? "selection kept" : "left selected"}.`, { ms: 8000 });
-  return { left: all || open };
+function stopped(unanswered, counts, all = null) {
+  toast(stoppedMessage({ ...counts, open: unanswered.length, saved: !all }), { ms: 10000 });
+  return { left: all || [...new Set(unanswered.map((c) => c.id))] };
 }
 
 /** What these photos already say in the fields about to be set, all in one request: Map of id → { date_text, place, caption, thumb }. */
@@ -738,10 +736,9 @@ export async function bulkEdit(ids) {
   const r = await detailsDialog(`Edit ${ids.length} photo${ids.length === 1 ? "" : "s"}`, {}, { fileDates: canFile, enter: false, later: true });
   if (r?.fileDates) return useFileDates(ids);
   if (!r || (!Object.keys(r.changes).length && !r.people)) return false;
-  let keep = new Set(), edit = ids, conflicts = [];
+  let keep = new Set(), edit = ids, conflicts = [], now = null;
   const fields = replacing(r.changes);
   if (fields.length) {
-    let now;
     try { now = await currentValues(ids, fields); } catch (e) { toast(e.message, { error: true }); return false; }
     conflicts = findConflicts(ids, r.changes, now.current);
     if (conflicts.length) {
@@ -751,7 +748,7 @@ export async function bulkEdit(ids) {
       edit = ids.filter((id) => !now.gone.has(id)); // in the trash since they were ticked, and not ours to see: left alone
     }
   }
-  if (keep === "each") return editOneByOne(edit, r, conflicts);
+  if (keep === "each") return editOneByOne(edit, r, conflicts, now.current);
   if (!(await r.create())) return false;
   const plan = planEdits(edit, r.changes, keep);
   if (!plan.length) { toast("Nothing was changed"); return false; }
@@ -759,7 +756,7 @@ export async function bulkEdit(ids) {
 }
 
 /** "Go one by one" for a bulk edit: everything that doesn't conflict at once, then each new value as it is chosen. */
-async function editOneByOne(ids, r, conflicts) {
+async function editOneByOne(ids, r, conflicts, current) {
   const saved = new Set(), sent = new Set(); // photos changed, and conflictKey()s whose new value is in
   const save = (plan) => sendPlan(plan, { options: oneAnswer, onChunk: (sent, total) => total > 100 && toast(`Saving ${sent} of ${total}…`), onSaved: (chunk, changes) => chunk.forEach((id) => {
     saved.add(id);
@@ -776,7 +773,16 @@ async function editOneByOne(ids, r, conflicts) {
     replace: (same) => save([{ ids: same.map((c) => c.id), changes: { [same[0].field]: r.changes[same[0].field] } }]),
   });
   const unanswered = left.filter((c) => !sent.has(conflictKey(c)));
-  if (unanswered.length) return stopped(unanswered, saved.size, filled ? null : ids);
+  if (unanswered.length) {
+    // What went in without a question: blanks in the fields being set, and people and tags, which go on every photo.
+    const blank = (id) => replacing(r.changes).some((f) => !current.get(id)?.[f]);
+    const also = [ids.some(blank) && "blank fields", r.people && "people", r.changes.tags && "tags"].filter(Boolean);
+    return stopped(unanswered, {
+      total: conflicts.length, changed: conflicts.filter((c) => sent.has(conflictKey(c))).length,
+      also: also.length > 1 ? `${also.slice(0, -1).join(", ")} and ${also.at(-1)}` : also[0],
+      alsoPhotos: r.people || r.changes.tags ? ids.length : ids.filter(blank).length,
+    }, filled ? null : ids);
+  }
   if (!saved.size) { toast("Nothing was changed"); return false; }
   toast(`Updated ${saved.size} photo${saved.size === 1 ? "" : "s"}`);
   return true;
@@ -845,7 +851,7 @@ export async function useFileDates(ids) {
       },
     });
     const unanswered = left.filter((c) => !replaced.has(c.id));
-    if (unanswered.length) return stopped(unanswered, blanks + replaced.size, filled ? null : ids);
+    if (unanswered.length) return stopped(unanswered, { total: conflicts.length, changed: replaced.size, also: "blank dates", alsoPhotos: blanks }, filled ? null : ids);
     changed = blanks + replaced.size;
   } else {
     const replaced = conflicts.filter((c) => !keep.has(conflictKey(c))).map((c) => c.id);

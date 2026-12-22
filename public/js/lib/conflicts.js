@@ -41,3 +41,18 @@ export function planEdits(ids, changes, keep = new Set()) {
   }
   return [...groups.values()];
 }
+
+/**
+ * What "Go one by one" says when it is stopped with questions unanswered. It counts values, as the questions do
+ * ("3 of 3"): of `total`, how many were `changed` and how many are still `open`; the rest were kept, by their answer.
+ * `also`: what was saved without asking, on `alsoPhotos` photos ("blank fields and tags"). `saved` false: not even that
+ * got there, so no question was asked yet.
+ */
+export function stoppedMessage({ total, changed = 0, open, also = "", alsoPhotos = 0, saved = true }) {
+  const values = (n) => `${n} value${n === 1 ? "" : "s"}`;
+  if (!saved) return `Stopped: nothing was saved. ${values(open)} still to answer; your selection is kept.`;
+  const kept = total - changed - open;
+  const parts = [changed && `${changed} changed`, kept && `${kept} kept as ${kept === 1 ? "it was" : "they were"}`, `${open} still to answer`].filter(Boolean);
+  const first = alsoPhotos && also ? ` ${also[0].toUpperCase()}${also.slice(1)} saved on ${alsoPhotos} photo${alsoPhotos === 1 ? "" : "s"}.` : "";
+  return `Stopped. Of ${values(total)}: ${parts.join(", ")}.${first} Photos still to answer stay selected.`;
+}

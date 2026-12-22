@@ -17,8 +17,8 @@ export default async function (t) {
     await page.click("=Use file dates…");
     await page.click("=Set When");
     await page.click("=Go one by one");
-    await page.click("=Replace", { within: D });
-    await page.click("=Keep");
+    await page.click("=Use new", { within: D });
+    await page.click("=Keep existing");
     await done();
     t.ok("replaces the ones chosen", (await field("date_text")) === "4 Jul 1998|1971|4 Jul 1998", await field("date_text"));
   });

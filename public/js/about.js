@@ -71,7 +71,7 @@ export function renderAboutSitePage(root) {
       "A small preview and a short fingerprint (used to spot duplicates) are made on your device and stored with the photo."),
     section("Changing many photos at once",
       "Select photos, then Edit, to give them all the same date, place or caption, or to add people and tags.",
-      "If some already say something else, you are asked first: go through them one by one, only fill the blank ones, replace them all, or cancel. One by one saves each answer as you give it, so you can stop part-way; the photos you haven’t answered stay selected.",
+      "If some already say something else, you are asked first: go through them one by one, only fill the blank ones, replace them all, or cancel. One by one shows the existing and the new value, to Use new or Keep existing. It saves each answer as you give it, so you can stop part-way; the photos you haven’t answered stay selected.",
       "Each change shows in the photo's history."),
     section("Faces",
       "Faces are found on your own device. Photos aren't sent anywhere else for this.",

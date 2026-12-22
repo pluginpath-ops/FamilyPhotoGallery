@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { testDb } from "./d1.mjs";
-import { findConflicts, countConflicts, planEdits, replacing, conflictKey } from "../public/js/lib/conflicts.js";
+import { findConflicts, countConflicts, planEdits, replacing, conflictKey, stoppedMessage } from "../public/js/lib/conflicts.js";
 import { currentValues, useFileDates } from "../src/photos.js";
 
 const changes = { date_text: { value: "1984" }, place: { value: "Alaska" }, tags: { add: ["snow"] } };
@@ -81,4 +81,16 @@ test("Use file dates: the preview lists the Whens that say something else", asyn
   e.DB.raw.exec("UPDATE photos SET scanned_at = '1998-07-04T10:00:00'; UPDATE photos SET date_text = '1950' WHERE id = 1; UPDATE photos SET date_text = '4 Jul 1998' WHERE id = 2");
   const r = await (await useFileDates(post({ ids: [1, 2, 3] }), e, admin)).json();
   assert.deepEqual(r.conflicts, [{ id: 1, old: "1950", value: "4 Jul 1998", thumb: "t/1.jpg" }]);
+});
+
+test("stopped: says what was changed, what was kept and what is left, leaving out the zeros", () => {
+  const say = (changed, open, more = {}) => stoppedMessage({ total: 3, changed, open, ...more });
+  const tail = " Photos still to answer stay selected.";
+  assert.equal(say(0, 3), "Stopped. Of 3 values: 3 still to answer." + tail);
+  assert.equal(say(0, 1), "Stopped. Of 3 values: 2 kept as they were, 1 still to answer." + tail);
+  assert.equal(say(1, 1), "Stopped. Of 3 values: 1 changed, 1 kept as it was, 1 still to answer." + tail);
+  assert.equal(say(2, 1), "Stopped. Of 3 values: 2 changed, 1 still to answer." + tail);
+  assert.equal(say(1, 2, { also: "blank fields and tags", alsoPhotos: 1 }), "Stopped. Of 3 values: 1 changed, 2 still to answer. Blank fields and tags saved on 1 photo." + tail);
+  assert.equal(say(0, 3, { also: "blank dates", alsoPhotos: 0 }), "Stopped. Of 3 values: 3 still to answer." + tail);
+  assert.equal(say(0, 3, { saved: false }), "Stopped: nothing was saved. 3 values still to answer; your selection is kept.");
 });
