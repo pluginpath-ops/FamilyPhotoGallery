@@ -12,6 +12,12 @@ export function enterIn(type, { key, handled = false, composing = false } = {}) 
 }
 
 /**
+ * Whether a tap outside closes a dialog. One you only read or pick from: yes. One with something to fill in: never, a stray tap would
+ * throw it away. `openFor`: ms since it opened; the second tap of a double tap on the button that opened it doesn't count.
+ */
+export const tapOutCloses = ({ allowed = true, hasBox = false, openFor = Infinity } = {}) => allowed && !hasBox && openFor > 400;
+
+/**
  * Whether a dialog may close with `value`. `check(value)` gives [what is missing, the box to go back to], or null when all is well.
  * Cancel, Escape and a tap outside (no value) are never held up.
  */

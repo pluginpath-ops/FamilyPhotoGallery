@@ -60,7 +60,7 @@ function progressDialog(title) {
   const text = h("p", "Starting…");
   const ctl = new AbortController();
   let dlg = null;
-  const done = dialog(title, [text, bar], [{ label: "Cancel", value: "cancel" }], { onOpen: (d) => { dlg = d; } }).then((v) => { if (v === "cancel") ctl.abort(); });
+  const done = dialog(title, [text, bar], [{ label: "Cancel", value: "cancel" }], { onOpen: (d) => { dlg = d; }, backdropClose: false }).then((v) => { if (v === "cancel") ctl.abort(); });
   const close = () => dlg?.close(); // its own, not whichever is open
   return { set: (i, n, label) => { bar.max = n; bar.value = i; text.textContent = label || `${i} of ${n}`; }, signal: ctl.signal, close, done };
 }

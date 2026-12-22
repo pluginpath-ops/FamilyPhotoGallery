@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
-import { enterIn, missing } from "../public/js/lib/dialogs.js";
+import { enterIn, missing, tapOutCloses } from "../public/js/lib/dialogs.js";
 
 const js = new URL("../public/js/", import.meta.url);
 const read = (f) => readFileSync(new URL(f, js), "utf8");
@@ -30,6 +30,23 @@ test("something missing holds up the main button, never Cancel or Escape", () =>
   for (const v of [false, null, undefined]) assert.equal(missing(check, v), null, String(v));
   assert.equal(missing(() => null, true), null);
   assert.equal(missing(undefined, true), null);
+});
+
+test("a tap outside closes what you only read or pick from, never something to fill in", () => {
+  assert.equal(tapOutCloses(), true);
+  assert.equal(tapOutCloses({ hasBox: true }), false);
+  assert.equal(tapOutCloses({ allowed: false }), false);
+  assert.equal(tapOutCloses({ openFor: 120 }), false, "the second tap of a double tap on the button that opened it");
+  assert.match(read("ui.js"), /hasBox: !!form\.querySelector\("\.dlg-body :is\(input, textarea, select\)"\)/, "looked up when it is tapped: a dialog's content can change");
+  assert.match(read("download.js"), /backdropClose: false/, "a tap must not hide a download that goes on");
+});
+
+test("the button that only closes is a grey Close", () => {
+  for (const [f, src] of pages) {
+    if (f === "people-page.js") continue; // the leaderboard's is in the menus PR
+    assert.doesNotMatch(src, /label: "Close", value: (true|false), primary/, f);
+    assert.doesNotMatch(src, /label: "(Done|OK)", value/, f);
+  }
 });
 
 test("dialog() uses those rules, and only the main button is held up by the browser's own checks", () => {

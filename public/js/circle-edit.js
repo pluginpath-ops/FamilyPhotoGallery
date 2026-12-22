@@ -136,6 +136,6 @@ export async function circleSheet(id, { canEdit = false } = {}) {
   const body = h("div.circle-sheet",
     h("ul.family-list", g.members.map((m) => h("li", link(m.id), m.role ? h("span.muted", ` · ${m.role}`) : null))),
     g.ties.length ? h("p", h("b", "Tied to "), g.ties.map((t) => [t.member !== null ? `${personName(t.member)} → ` : "", link(t.person), t.household ? "'s household" : ""]).flatMap((a, i) => (i ? ["; ", ...a] : a))) : h("p.muted.small", "Not tied to anyone in the family."));
-  const v = await dialog(circleTitle(g), body, canEdit ? [{ label: "Close", value: false }, { label: "Edit group…", value: true, primary: true }] : [{ label: "Close", value: false, primary: true }]);
+  const v = await dialog(circleTitle(g), body, canEdit ? [{ label: "Close", value: false }, { label: "Edit group…", value: true, primary: true }] : [{ label: "Close", value: false }]);
   return v === true ? editCircleDialog(id) : false;
 }

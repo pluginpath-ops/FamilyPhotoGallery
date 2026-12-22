@@ -1,6 +1,6 @@
 // Tiny DOM helpers: h() element builder, toasts, dialogs, chip inputs with autocomplete, searchable comboboxes.
 import { filterOptions, normalizeOption, placeOverlay, isAnchorVisible, personOption } from "./lib/combobox.js";
-import { enterIn, missing } from "./lib/dialogs.js";
+import { enterIn, missing, tapOutCloses } from "./lib/dialogs.js";
 export { personOption };
 
 /** h("div.cls#id", { attrs, onclick }, ...children) */
@@ -176,6 +176,8 @@ function moreBubble(box) {
  *  - Enter in a one-line box presses the main (primary) button, never Cancel or Delete; with no main button it does nothing.
  *  - `check(value)`: something is missing? Give [message, box]: the message is shown, the box gets the focus and the dialog stays
  *    open with everything typed in it. Never close a dialog to complain about what is in it.
+ *  - A tap outside closes it (as Cancel), unless there is something to fill in. `backdropClose: false`: never (a download going on).
+ *  - The button that only closes it is "Close", grey; "Cancel" when there is something to cancel. "Done" is the photo pane's.
  *  - `beforeClose(value)` runs for every way of closing it (a button, Escape) and keeps it open by resolving false.
  */
 /** The buttons at the foot of a dialog: one line, or (when some have `row: n`) one line per row; a row holding a `start` button puts it at the left and the rest at the right, a row with a `center` button is centered; `icon` adds an icon name before the label. */
@@ -189,7 +191,7 @@ function actions(buttons) {
   }));
 }
 
-export function dialog(title, content, buttons = [{ label: "OK", value: true, primary: true }], { onOpen, check, beforeClose, backdropClose = false, label = null } = {}) {
+export function dialog(title, content, buttons = [{ label: "Close", value: true }], { onOpen, check, beforeClose, backdropClose = true, label = null } = {}) {
   return new Promise((resolve) => {
     const dlg = h("dialog.dlg", { "aria-label": title ? null : label }); // no title on the screen: `label` is read out instead
     const body = h("div.dlg-body", content);
@@ -212,11 +214,13 @@ export function dialog(title, content, buttons = [{ label: "OK", value: true, pr
       if (beforeClose) { e.preventDefault(); attempt(""); }
     });
     if (backdropClose) {
+      const opened = performance.now();
       let downOnBackdrop = false;
       dlg.addEventListener("pointerdown", (e) => { downOnBackdrop = e.target === dlg; });
       dlg.addEventListener("click", (e) => {
         if (!downOnBackdrop || e.target !== dlg) return;
         downOnBackdrop = false;
+        if (!tapOutCloses({ hasBox: !!form.querySelector(".dlg-body :is(input, textarea, select)"), openFor: performance.now() - opened })) return;
         if (beforeClose) attempt("");
         else dlg.close("");
       });

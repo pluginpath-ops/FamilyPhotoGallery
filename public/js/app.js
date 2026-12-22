@@ -273,7 +273,7 @@ async function meMenu() {
       canManage(me) ? row("wrench", "Manage library", "manage") : null,
       row("shield", me.is_admin ? "Admin tools" : "Admin sign-in", "admin"),
       row("about", "About", "about")));
-  await dialog(null, content, [{ label: "Close", value: false, primary: true }], { onOpen: (d) => { dlgRef = d; }, backdropClose: true, label: circleName(me) });
+  await dialog(null, content, [{ label: "Close", value: false }], { onOpen: (d) => { dlgRef = d; }, label: circleName(me) });
   if (action?.startsWith("#/")) location.hash = action;
   if (action === "name") askName(true);
   if (action === "out") signOut();
@@ -792,7 +792,7 @@ async function rotateSelected(list) {
   const n = list.length;
   const delta = await dialog(`Rotate ${n} photo${n === 1 ? "" : "s"}`, h("p.muted", "Only the copies shown on the site are turned; each original keeps its pixels and gets the new orientation, written into downloads."),
     [{ label: "↺ Left", value: -1, row: 0, center: true }, { label: "180°", value: 2, row: 0, center: true }, { label: "↻ Right", value: 1, row: 0, center: true },
-      { label: "Cancel", value: false, row: 1, center: true }], { backdropClose: true });
+      { label: "Cancel", value: false, row: 1, center: true }]);
   if (!delta) return;
   rotating = true;
   toast(`Rotating 0 of ${n}…`, { ms: 600000 });

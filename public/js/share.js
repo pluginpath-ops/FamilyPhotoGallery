@@ -70,5 +70,5 @@ export async function shareDialog(photoId = null) {
     viewMode,
     h("div.share-make", label, make), fresh,
     h("h3", "Your links"), list),
-    [{ label: "Done", value: true, primary: true }]);
+    [{ label: "Close", value: true }]);
 }
