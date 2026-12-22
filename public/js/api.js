@@ -192,6 +192,18 @@ export function matchPeople(q) {
 /** The small hint after a person's name in a picker or search result: the other name the query matched, else their Also known as names. */
 export const nameHint = (p, q) => matchedName(p, q) || p.aliases || null;
 
+/**
+ * What every people picker offers for `q`: [{ id, label, hint }], without the people already chosen (`without`: their ids).
+ * With `create`, someone nobody here is called gets "Add “Zoe” as a new person" last ({ create: "Zoe", label }); accents and case
+ * don't make a new name, as in search. `hint(person, q)` is the grey text after a name (the photo count, say).
+ */
+export function personSuggestions(q, { without = [], create = false, hint = nameHint } = {}) {
+  const have = new Set(without), name = String(q).trim().replace(/\s+/g, " ");
+  const out = matchPeople(q).filter((p) => !have.has(p.id)).map((p) => ({ id: p.id, label: p.name, hint: hint(p, q) }));
+  if (create && name && !state.people.some((p) => fold(p.name) === fold(name))) out.push({ create: name, label: `Add “${name}” as a new person` });
+  return out;
+}
+
 export function personName(id) {
   return state.people.find((p) => p.id === id)?.name || `#${id}`;
 }

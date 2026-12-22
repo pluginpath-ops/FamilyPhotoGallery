@@ -1,9 +1,9 @@
 // People page: everyone with a cover photo and count; rename, aliases, merge (the admin or a trusted uploader: canFix).
-import { api, state, loadPeople, loadFamily, imgUrl, untilDone, matchPeople, personName } from "./api.js";
+import { api, state, loadPeople, loadFamily, imgUrl, untilDone, personSuggestions, personName } from "./api.js";
 import { editFamilyDialog } from "./family-edit.js";
 import { peopleViews } from "./family-page.js";
 import { indexLinks, parentsOf, childrenOf, siblingsOf } from "./lib/family.js";
-import { h, clear, dialog, toast, confirmDialog, chipInput, icon } from "./ui.js";
+import { h, clear, dialog, toast, confirmDialog, chipInput, pickerField, icon } from "./ui.js";
 import { nameHaystack, foldName, KINDS, cleanOthers, othersFromAliases, nameLine, matchedName } from "./lib/pnames.js";
 import { nameLikeness, possibleDuplicates } from "./lib/names.js";
 import { canFix, canManage, canSeeTree, TRUSTED_ONLY } from "./lib/manage-tabs.js";
@@ -310,13 +310,13 @@ async function mergePerson(p, preset = null) {
   };
   const pick = (x) => { into = x; show(); };
   const picker = chipInput({ values: [], placeholder: "Type a name", onRemove: () => {},
-    suggest: (q) => matchPeople(q).filter((x) => x.id !== p.id).map((x) => ({ id: x.id, label: x.name, hint: `${x.n} photo${x.n === 1 ? "" : "s"}${matchedName(x, q) ? ` · ${matchedName(x, q)}` : x.aliases ? ` · aka ${x.aliases}` : ""}` })),
+    suggest: (q) => personSuggestions(q, { without: [p.id], hint: (x) => `${x.n} photo${x.n === 1 ? "" : "s"}${matchedName(x, q) ? ` · ${matchedName(x, q)}` : x.aliases ? ` · aka ${x.aliases}` : ""}` }),
     onAdd: (it) => pick(others.find((x) => x.id === it.id)) });
   const likely = others.filter((x) => nameLikeness(p, x)).sort((a, b) => b.n - a.n).slice(0, 6);
   const ok = await dialog(`Merge ${p.name}`, h("div",
     h("p", `Move all of ${p.name}'s photos and faces to another person. “${p.name}” becomes one of their aliases, so searching for it still works.`),
     likely.length ? h("div.merge-likely", h("span.lbl", "Similar names"), likely.map((x) => h("button", { type: "button", onclick: () => pick(x) }, `${x.name} (${x.n})`))) : null,
-    h("div.field", h("span.lbl", "Merge into"), picker),
+    pickerField("Merge into", picker),
     target),
     [{ label: "Cancel", value: false }, { label: "Merge", value: true, danger: true }],
     { onOpen: (d) => { dlg = d; okBtn = d.querySelector('.dlg-actions button[value="true"]'); show(); setTimeout(() => d.querySelector(".chip-input input")?.focus(), 50); } });

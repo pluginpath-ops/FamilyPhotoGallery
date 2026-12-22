@@ -4,12 +4,12 @@ import { noteNewest, newSince, lastLooked, caughtUp, refreshSeen, settleSeen, ha
 import { navMarks, streakAtRisk, newPhotosHref, freshLabel, circleName, askFace } from "./lib/marks.js";
 import { circle, drawCircles, myPerson } from "./circle.js";
 import { weekStart } from "./lib/scoring.js";
-import { api, state, imgUrl, photoCache, forgetPhotoList, nameHint, bootSettled, bootDone, loadPeople, loadFacets, loadCollections, refreshLists, showStored, bootRequest, forgetLists, remember, matchPeople, personName, albumName, groupName } from "./api.js";
+import { api, state, imgUrl, photoCache, forgetPhotoList, personSuggestions, bootSettled, bootDone, loadPeople, loadFacets, loadCollections, refreshLists, showStored, bootRequest, forgetLists, remember, matchPeople, personName, albumName, groupName } from "./api.js";
 import { whoIs, shellOf } from "./lib/listcache.js";
 import { CACHE_VERSION, validEntry, planFor, changesCover, applyChanges, recordToSave } from "./lib/photocache.js";
 import { setStars, setVote, addToAlbumDialog, moveToAlbumDialog, renderAlbumsPage, editAlbumDialog, groupDialog } from "./collections.js";
 import { BRANCHES, PARAM, branchLabel, ruleFromParams } from "./lib/group.js";
-import { h, clear, $, icon, dotted, siteLogo, setFavicons, iconButton, toast, dialog, confirmDialog, chipInput, combobox } from "./ui.js";
+import { h, clear, $, icon, dotted, siteLogo, setFavicons, iconButton, toast, dialog, confirmDialog, chipInput, chipList, pickerField, combobox } from "./ui.js";
 import { Grid, R } from "./grid.js";
 import { loadGate } from "./lib/loadgate.js";
 import { parseWhen, decadeOf } from "./lib/dates.js";
@@ -556,7 +556,7 @@ function sinceLabel(added) {
 async function addPersonDialog(persons) {
   let dlg = null, picked = null;
   const picker = chipInput({ values: [], placeholder: "Type a name",
-    suggest: (q) => matchPeople(q).filter((p) => !persons.includes(String(p.id))).map((p) => ({ id: p.id, label: p.name, hint: nameHint(p, q) })),
+    suggest: (q) => personSuggestions(q, { without: persons.map(Number) }),
     onAdd: (it) => { picked = it; dlg?.close(""); }, onRemove: () => {} });
   await dialog("Add a person", h("div", h("p.muted", `Photos with ${persons.map((id) => personName(Number(id))).join(route().params.get("pmode") === "any" ? " or " : ", ")} ${route().params.get("pmode") === "any" ? "or" : "and"}…`), picker),
     [{ label: "Cancel", value: false }], { onOpen: (d) => { dlg = d; setTimeout(() => d.querySelector(".chip-input input")?.focus(), 50); } });
@@ -566,19 +566,12 @@ async function addPersonDialog(persons) {
 /** Filters: basics (people, place, when, album) plus collapsed more filters. */
 async function filtersDialog() {
   const { params } = route();
-  let people = params.getAll("person").map(Number).map((id) => ({ id, label: personName(id) }));
-  const pickerWrap = h("div");
+  const people = params.getAll("person").map(Number).map((id) => ({ id, label: personName(id) }));
   const modeSel = h("select", [["", "All of them together"], ["any", "Any of them"]].map(([v, label]) => h("option", { value: v, selected: v === (params.get("pmode") || "") }, label)));
   const modeField = h("label.field", h("span.lbl", "Match"), modeSel);
   const syncMode = () => { modeField.hidden = people.length + BRANCHES.reduce((n, k) => n + params.getAll(PARAM[k]).length, 0) < 2; };
-  const redraw = () => {
-    clear(pickerWrap, chipInput({ values: people, placeholder: people.length ? "And…" : "Add a person",
-      suggest: (q) => matchPeople(q).filter((p) => !people.some((x) => x.id === p.id)).map((p) => ({ id: p.id, label: p.name, hint: nameHint(p, q) })),
-      onAdd: (it) => { people = [...people, { id: it.id, label: it.label }]; redraw(); pickerWrap.querySelector("input")?.focus(); },
-      onRemove: (it) => { people = people.filter((x) => x.id !== it.id); redraw(); } }));
-    syncMode();
-  };
-  redraw();
+  const picker = chipList(people, { placeholder: "Add a person", more: "And…", onChange: syncMode, suggest: (q) => personSuggestions(q, { without: people.map((p) => p.id) }) });
+  syncMode();
   const sel = (options, value) => h("select", options.map(([v, label]) => h("option", { value: v, selected: v === (value || "") }, label)));
   const withSel = sel([["", "Anyone or no one"], ["people", "Anyone named"], ["nobody", "No one named yet"]], params.get("with"));
   const placeSel = combobox({
@@ -625,7 +618,7 @@ async function filtersDialog() {
       state.me.viewer ? null : h("label.field", h("span.lbl", "Not needed"), downSel),
       state.me.viewer || !(state.me.is_admin || state.me.can_upload) ? null : h("label.field", h("span.lbl", "Uploaded by"), upSel)));
   const r = await dialog("Filters", h("div.filters-form",
-    h("div.field", h("span.lbl", "People"), pickerWrap),
+    pickerField("People", picker),
     modeField,
     h("div.field", h("span.lbl", "Place"), placeSel),
     h("label.field", h("span.lbl", "When"), whenIn, whenHint),

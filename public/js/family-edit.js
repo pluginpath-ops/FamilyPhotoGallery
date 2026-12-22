@@ -2,7 +2,7 @@
 // ones added from the people already here or as a new person with no photo yet. Changes are kept in the dialog (shown
 // straight away, checked against the parent rules as they're made) and sent together on Save, all or none: one save is
 // one group in the edit log, undone together. Used by the Family page and the Edit person dialog.
-import { api, state, loadPeople, loadFamily, matchPeople, personName } from "./api.js";
+import { api, state, loadPeople, loadFamily, personSuggestions, personName } from "./api.js";
 import { matchedName } from "./lib/pnames.js";
 import { h, clear, toast, dialog, confirmDialog, icon, combobox } from "./ui.js";
 import { indexLinks, SUBTYPES, parentLinkProblem, orderPair } from "./lib/family.js";
@@ -219,17 +219,15 @@ export function personPicker(placeholder, taken, onpick) {
   input.addEventListener("input", () => {
     const q = input.value.trim();
     if (!q) { clear(list); return; }
-    const found = matchPeople(q).filter((p) => !taken.has(p.id));
-    const exact = state.people.some((p) => p.name.toLowerCase() === q.toLowerCase());
+    const found = personSuggestions(q, { without: taken, create: true, hint: (p) => `${p.n} photo${p.n === 1 ? "" : "s"}${matchedName(p, q) ? ` · ${matchedName(p, q)}` : ""}` });
     clear(list,
-      found.map((p) => h("button", { type: "button", onclick: () => pick(p.id) }, p.name, h("small.muted", ` ${p.n} photo${p.n === 1 ? "" : "s"}${matchedName(p, q) ? ` · ${matchedName(p, q)}` : ""}`))),
-      exact ? null : h("button.new", { type: "button", onclick: async () => {
+      found.map((it) => !it.create ? h("button", { type: "button", onclick: () => pick(it.id) }, it.label, h("small.muted", ` ${it.hint}`)) : h("button.new", { type: "button", onclick: async () => {
         try {
-          const r = await api("/api/people", { method: "POST", body: { name: q } });
+          const r = await api("/api/people", { method: "POST", body: { name: it.create } });
           await loadPeople({ fresh: true });
           await pick(r.id);
         } catch (e) { toast(e.message, { error: true }); }
-      } }, `+ Add “${q}” as a new person (no photo yet)`));
+      } }, `+ Add “${it.create}” as a new person (no photo yet)`)));
   });
   return h("div.fe-add", input, list);
 }

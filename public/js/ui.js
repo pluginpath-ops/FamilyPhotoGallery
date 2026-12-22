@@ -419,6 +419,30 @@ export function chipInput({ values, suggest, onAdd, onRemove, placeholder, provi
   return el;
 }
 
+/**
+ * A chip input that looks after its own list: `items` ([{ id, label }], or whatever `toItem` makes of a suggestion) is changed in
+ * place, then `onChange()` is called. The box is made once, so typing, the caret and its label are never lost. `more` is the
+ * placeholder once there is something in it.
+ */
+export function chipList(items, { placeholder, more = placeholder, toItem = (it) => it, onChange = () => {}, ...opts }) {
+  const changed = () => { input.placeholder = items.length ? more : placeholder; el.refresh(); onChange(); };
+  const el = chipInput({ ...opts, values: items, placeholder: items.length ? more : placeholder,
+    onAdd: (it) => { items.push(toItem(it)); changed(); }, onRemove: (it) => { items.splice(items.indexOf(it), 1); changed(); } });
+  const input = el.querySelector("input");
+  return el;
+}
+
+let pickerFields = 0;
+/**
+ * A chip input with its label. Never put one inside a <label>: tapping a label presses the first button in it, which is the ✕ of the
+ * first chip. Here the label belongs to the text box, so tapping it puts you there.
+ */
+export function pickerField(label, picker, ...rest) {
+  const input = picker.querySelector("input");
+  input.id ||= `picker-${++pickerFields}`;
+  return h("div.field", h("label.lbl", { for: input.id }, label), picker, ...rest);
+}
+
 let suggestLists = 0;
 /**
  * Suggestions under a free-text input, in the site's own list instead of the browser's (<datalist>). `suggest(query)` gives

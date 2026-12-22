@@ -1,6 +1,6 @@
 // Stars (each person's own), albums (named collections of photos) and people groups (saved sets of people).
-import { api, state, loadCollections, thumbUrl, matchPeople, nameHint, personName } from "./api.js";
-import { h, clear, toast, dialog, confirmDialog, chipInput, icon } from "./ui.js";
+import { api, state, loadCollections, thumbUrl, personSuggestions, personName } from "./api.js";
+import { h, clear, toast, dialog, confirmDialog, chipList, pickerField, icon } from "./ui.js";
 import { filterOptions } from "./lib/combobox.js";
 import { branchLabel } from "./lib/group.js";
 import { libraryTabs } from "./library-tabs.js";
@@ -144,7 +144,7 @@ export async function renderAlbumsPage(root) {
 /** Make or change a people group ("The dogs" = Rex, Daisy). Resolves true if anything changed. */
 export async function groupDialog(group = null, preset = [], presetRule = null) {
   const name = h("input", { type: "text", value: group?.name || "", placeholder: "e.g. The dogs, the cousins", maxlength: 80 });
-  let members = (group?.members || preset).map((id) => ({ id, label: personName(id) }));
+  const members = (group?.members || preset).map((id) => ({ id, label: personName(id) }));
   // A group can also hold a rule: whole branches of the family, worked out each time, so people added later are in it.
   const rule = group ? group.rule : presetRule;
   let branches = [...(rule?.branches || [])], partners = !!rule?.partners;
@@ -152,17 +152,12 @@ export async function groupDialog(group = null, preset = [], presetRule = null) 
   const drawRule = () => clear(ruleWrap, branches.map((b, i) => h("span.fchip", branchLabel(b, personName), h("button", { type: "button", "aria-label": `Remove ${branchLabel(b, personName)}`, onclick: () => { branches.splice(i, 1); drawRule(); } }, icon("close")))),
     h("label.inline.partners-opt", h("input", { type: "checkbox", checked: partners, onchange: (e) => { partners = e.target.checked; } }), "Include partners"));
   drawRule();
-  const wrap = h("div");
-  const redraw = () => clear(wrap, chipInput({ values: members, placeholder: members.length ? "Add someone else" : "Add a person",
-    suggest: (q) => matchPeople(q).filter((p) => !members.some((m) => m.id === p.id)).map((p) => ({ id: p.id, label: p.name, hint: nameHint(p, q) })),
-    onAdd: (it) => { members = [...members, { id: it.id, label: it.label }]; redraw(); wrap.querySelector("input")?.focus(); },
-    onRemove: (it) => { members = members.filter((m) => m.id !== it.id); redraw(); } }));
-  redraw();
+  const wrap = chipList(members, { placeholder: "Add a person", more: "Add someone else", suggest: (q) => personSuggestions(q, { without: members.map((m) => m.id) }) });
   const buttons = [{ label: "Cancel", value: false }, { label: "Save", value: "save", primary: true }];
   if (group) buttons.unshift({ label: "Delete group", value: "delete", danger: true });
   const r = await dialog(group ? "People group" : "New people group", h("div.filters-form",
     h("label.field", h("span.lbl", "Name"), name),
-    h("label.field", h("span.lbl", "Who's in it"), wrap),
+    pickerField("Who's in it", wrap),
     branches.length || partners ? h("div.field", h("span.lbl", "Family branches (kept up to date)"), ruleWrap) : null,
     h("p.muted", "Filtering by a group shows photos with any of these people in them.")),
   buttons, { onOpen: () => name.focus(), check: (v) => (v !== "save" || (name.value.trim() && (members.length || branches.length)) ? null

@@ -1,6 +1,6 @@
 // Info panel: inline metadata editors for one photo, plus the bulk-edit dialog.
-import { api, state, imgUrl, thumbUrl, matchPeople, nameHint, loadPeople, loadCollections, noteFacet, personName } from "./api.js";
-import { h, clear, chipInput, suggestText, toast, dialog, confirmDialog, icon, iconButton, moreRow, timeAgo, fmtBytes } from "./ui.js";
+import { api, state, imgUrl, thumbUrl, personSuggestions, loadPeople, loadCollections, noteFacet, personName } from "./api.js";
+import { h, clear, chipInput, chipList, pickerField, suggestText, toast, dialog, confirmDialog, icon, iconButton, moreRow, timeAgo, fmtBytes } from "./ui.js";
 import { textSuggestions } from "./lib/combobox.js";
 import { parseDate, formatRange } from "./lib/dates.js";
 import { applyPending, parseGeo } from "./lib/pending.js";
@@ -189,13 +189,6 @@ function datePreview(text) {
   return d ? `→ ${d.label}` : "Not recognised as a date (kept as written; the photo stays “undated”)";
 }
 
-function peopleSuggest(q, current) {
-  const have = new Set(current.map((p) => p.id));
-  const out = matchPeople(q).filter((p) => !have.has(p.id)).map((p) => ({ id: p.id, label: p.name, hint: nameHint(p, q) }));
-  if (!state.people.some((p) => p.name.toLowerCase() === q.trim().toLowerCase())) out.push({ create: q.trim(), label: `Add “${q.trim()}” as a new person` });
-  return out;
-}
-
 function tagSuggest(q, current) {
   const t = q.trim().toLowerCase();
   const have = new Set(current.map((x) => x.toLowerCase()));
@@ -329,7 +322,7 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
       id: peopleInputId,
       values: view.people.map((p) => ({ id: p.id, label: p.name })),
       placeholder: view.people.length ? "Add someone" : "Who's in this photo?",
-      suggest: (q) => peopleSuggest(q, view.people),
+      suggest: (q) => personSuggestions(q, { without: view.people.map((p) => p.id), create: true }),
       onAdd: (it) => chipChange("people", { add: [it.create ? { name: it.create } : it.id] }),
       onRemove: (it) => chipChange("people", { remove: [it.id] }),
       onEnterEmpty: (inp) => focusNextField(inp, id),
@@ -601,33 +594,21 @@ function renderReadOnly(photo, onHover = () => {}) {
  * `values` prefills it (from a previous call). Returns { changes, values } with new people already created, or null.
  */
 export async function detailsDialog(title, values = {}, { intro = null, applyLabel = "Apply", fileDates = false } = {}) {
-  const people = [...(values.people || [])], tags = [...(values.tags || [])];
-  let peopleBox, tagsBox;
+  const people = [...(values.people || [])], tags = (values.tags || []).map((t) => ({ id: t, label: t }));
   const date = h("input", { type: "text", value: values.date || "", placeholder: "Leave empty to keep each photo's date" });
   const dateHint = h("small.hint", values.date ? datePreview(values.date) : "");
   date.addEventListener("input", () => (dateHint.textContent = date.value ? datePreview(date.value) : ""));
   const place = suggestText(h("input", { type: "text", value: values.place || "", placeholder: "Leave empty to keep" }), placeSuggest);
   const caption = h("textarea", { rows: 2, value: values.caption || "", placeholder: "Leave empty to keep each photo's caption" });
-  const renderPeople = () => clear(peopleBox, chipInput({
-    values: people.map((p) => ({ id: p.id ?? p.create, label: p.label })), placeholder: "Add people to all",
-    suggest: (q) => peopleSuggest(q, people.filter((p) => p.id)),
-    onAdd: (it) => { people.push(it.create ? { create: it.create, label: it.create } : it); renderPeople(); peopleBox.querySelector("input").focus(); },
-    onRemove: (it) => { people.splice(people.findIndex((p) => (p.id ?? p.create) === it.id), 1); renderPeople(); },
-  }));
-  const renderTags = () => clear(tagsBox, chipInput({
-    values: tags.map((t) => ({ id: t, label: t })), placeholder: "Add tags to all",
-    suggest: (q) => tagSuggest(q, tags),
-    onAdd: (it) => { tags.push(it.id); renderTags(); tagsBox.querySelector("input").focus(); },
-    onRemove: (it) => { tags.splice(tags.indexOf(it.id), 1); renderTags(); },
-  }));
-  peopleBox = h("div"); tagsBox = h("div");
-  renderPeople(); renderTags();
+  const peopleBox = chipList(people, { placeholder: "Add people to all", toItem: (it) => (it.create ? { create: it.create, label: it.create } : it),
+    suggest: (q) => personSuggestions(q, { without: people.map((p) => p.id), create: true }) });
+  const tagsBox = chipList(tags, { placeholder: "Add tags to all", toItem: (it) => ({ id: it.id, label: it.id }), suggest: (q) => tagSuggest(q, tags.map((t) => t.id)) });
   const ok = await dialog(title, h("div.bulk",
     intro ? h("p.muted", intro) : null,
     h("label.field", h("span.lbl", "When"), date, dateHint),
     h("label.field", h("span.lbl", "Where"), place),
-    h("div.field", h("span.lbl", "Add people"), peopleBox),
-    h("div.field", h("span.lbl", "Add tags"), tagsBox),
+    pickerField("Add people", peopleBox),
+    pickerField("Add tags", tagsBox),
     h("label.field", h("span.lbl", "Caption"), caption)),
     [{ label: "Cancel", value: false }, ...(fileDates ? [{ label: "Use file dates…", value: "filedates" }] : []), { label: applyLabel, value: true, primary: true }],
     { onOpen: () => (values.date || values.place ? null : date.focus()) });
@@ -643,8 +624,9 @@ export async function detailsDialog(title, values = {}, { intro = null, applyLab
   if (place.value.trim()) changes.place = { value: place.value.trim() };
   if (caption.value.trim()) changes.caption = { value: caption.value.trim() };
   if (people.length) changes.people = { add: people.map((p) => p.id) };
-  if (tags.length) changes.tags = { add: [...tags] };
-  return { changes, values: { date: date.value.trim(), place: place.value.trim(), caption: caption.value.trim(), people, tags } };
+  const tagNames = tags.map((t) => t.id);
+  if (tags.length) changes.tags = { add: tagNames };
+  return { changes, values: { date: date.value.trim(), place: place.value.trim(), caption: caption.value.trim(), people, tags: tagNames } };
 }
 
 /** One line describing a set of details, e.g. "summer 1985 · Alaska · Bob, Sue · #roll 12". */
