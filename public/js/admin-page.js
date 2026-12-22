@@ -255,7 +255,7 @@ function idleLine(n, again) {
       const ok = await dialog(`Remove ${count} idle browser${count === 1 ? "" : "s"}?`, h("div",
         h("p", `No name, no edits, no uploads, no links, and not seen for ${hours} hours. A browser that comes back signs in again as a new one.`),
         list, count > sample.length ? h("p.muted", `…and ${count - sample.length} more like them`) : null),
-        [{ label: "Cancel", value: false }, { label: "Remove", value: true, primary: true }]);
+        [{ label: "Cancel", value: false }, { label: "Remove", value: true, danger: true }]);
       if (!ok) return;
       const r = await api("/api/admin/devices/remove-idle", { method: "POST", body: { hours } });
       toast(`Removed ${r.removed}`);
@@ -278,7 +278,7 @@ function dupeLine(n, again) {
       const ok = await dialog(`Remove ${count} duplicate script browser${count === 1 ? "" : "s"}?`, h("div",
         h("p", "Older copies of a script's browser, with no edits, uploads or links. The newest of each name is kept. They are hidden, not deleted; one that is used again shows again."),
         list, count > sample.length ? h("p.muted", `…and ${count - sample.length} more like them`) : null),
-        [{ label: "Cancel", value: false }, { label: "Remove", value: true, primary: true }]);
+        [{ label: "Cancel", value: false }, { label: "Remove", value: true, danger: true }]);
       if (!ok) return;
       const r = await api("/api/admin/devices/remove-script-duplicates", { method: "POST", body: {} });
       toast(`Removed ${r.removed}`);

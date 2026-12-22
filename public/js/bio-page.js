@@ -1,7 +1,7 @@
 // A person's biography: the page (#/people/<id>/about) and its editor (#/people/<id>/about/edit). The biography is a field of the person
 // (people.bio, saved through the edit log), written in the same markdown subset and editor as a story; docs/plans/attachments-stories-bios.md §3.
-import { api, state, thumbUrl, matchPeople, nameHint, loadPeople, imgUrl } from "./api.js";
-import { h, clear, toast, chipInput, icon, dotted } from "./ui.js";
+import { api, state, thumbUrl, personSuggestions, loadPeople, imgUrl } from "./api.js";
+import { h, clear, toast, chipInput, pickerField, icon, dotted } from "./ui.js";
 import { renderMarkdown } from "./lib/markdown-dom.js";
 import { MAX_LEN } from "./lib/markdown.js";
 import { markdownToolbar, pickPhotosDialog, when } from "./stories-page.js";
@@ -162,7 +162,7 @@ export async function renderBioEditor(root, id) {
   // The people box and the photo strip are made once and only updated in place, so typing a name isn't interrupted.
   const peopleValues = [];
   const peopleBox = chipInput({ values: peopleValues, placeholder: "Add a person…",
-    suggest: (q) => matchPeople(q).filter((p) => p.id !== id && !links.people.some((x) => x.id === p.id)).map((p) => ({ id: p.id, label: p.name, hint: nameHint(p, q) })),
+    suggest: (q) => personSuggestions(q, { without: [id, ...links.people.map((x) => x.id)] }),
     onAdd: (it) => change({ add: [{ kind: "person", id: it.id }] }), onRemove: (v) => change({ remove: [{ kind: "person", id: v.id }] }),
     extra: (v) => (v.inline ? h("span.sr-only", " (mentioned in the text)") : null) });
   const photoLabel = h("span.lbl");
@@ -194,7 +194,7 @@ export async function renderBioEditor(root, id) {
     h("div.save-line", stat, undoBtn, nowBtn), conflictBox, metaLine,
     pane,
     h("div.story-links-edit",
-      h("div.field", h("span.lbl", `Other people in ${name}'s story`), peopleBox),
+      pickerField(`Other people in ${name}'s story`, peopleBox),
       h("div.field", photoLabel, strip, h("small.muted", "Photos are optional. Add them now or any time later."))),
     filesBox));
   drawLinks(); drawPreview(); drawMeta(); show("idle", "");

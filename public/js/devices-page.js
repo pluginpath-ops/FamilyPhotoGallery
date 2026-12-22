@@ -14,7 +14,7 @@ export async function pickName(title, options, preselect, note, okLabel) {
   const other = h("input", { type: "radio", name: group, checked: useText, onchange: () => { useText = true; text.focus(); } });
   text.addEventListener("input", () => { useText = true; other.checked = true; });
   const ok = await dialog(title, h("div", h("p.muted", note), radios, h("label.sync-opt", other, text)),
-    [{ label: "Cancel", value: false }, { label: okLabel, value: true, primary: true }], { onOpen: () => { if (useText) text.focus(); } });
+    [{ label: "Cancel", value: false }, { label: okLabel, value: true, primary: true }], { onOpen: () => { if (useText) text.focus(); }, check: () => (useText && !text.value.trim() ? ["Type a name, or pick one above", text] : null) });
   if (!ok) return null;
   return (useText ? text.value : value).trim() || null;
 }

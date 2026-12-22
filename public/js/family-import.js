@@ -1,8 +1,8 @@
 // Admin → Family tree: import a GEDCOM file (MyHeritage, Ancestry, …), match its people to the site's, undo an import,
 // and export the site's family as GEDCOM.
 // The file is read here in the browser (lib/gedcom.js); only the chosen people and links go to the server, in chunks.
-import { api, state, loadPeople, matchPeople, untilDone } from "./api.js";
-import { h, clear, toast, confirmDialog, dialog, timeAgo } from "./ui.js";
+import { api, state, loadPeople, untilDone } from "./api.js";
+import { h, clear, toast, confirmDialog, dialog, timeAgo, combobox, personOption } from "./ui.js";
 import { decodeGedcom, parseGedcom, nearby, suggestMatches, sourceTag, toGedcom } from "./lib/gedcom.js";
 import { anchorDownload } from "./download.js";
 import { circleFriendRows } from "./lib/circles.js";
@@ -241,14 +241,12 @@ export async function renderFamilyAdmin(body) {
   }
 }
 
-/** Pick someone already on the site by typing their name. Resolves their id, or null. */
+/** Pick someone already on the site, starting from the first name in the file. Resolves their id, or null. */
 async function findPerson(start) {
-  const input = h("input", { type: "search", value: start.split(" ")[0], placeholder: "Name" });
-  const list = h("div.find-list");
-  let picked = null, dlg = null;
-  const draw = () => clear(list, matchPeople(input.value).map((p) => h("button", { type: "button", onclick: () => { picked = p.id; dlg?.close("ok"); } }, `${p.name} (${p.n} photo${p.n === 1 ? "" : "s"})`)));
-  input.addEventListener("input", draw);
-  draw();
-  await dialog("Same as who?", h("div", input, list), [{ label: "Cancel", value: false }], { onOpen: (d) => { dlg = d; input.focus(); } });
-  return picked;
+  const who = combobox({ options: [...state.people].sort((a, b) => a.name.localeCompare(b.name)).map((p) => ({ ...personOption(p), hint: `${p.n} photo${p.n === 1 ? "" : "s"}` })),
+    emptyLabel: "Choose a person…", ariaLabel: "Person here" });
+  const input = who.querySelector("input");
+  const ok = await dialog("Same as who?", h("div.field", h("span.lbl", "Person here"), who), [{ label: "Cancel", value: false }, { label: "Choose", value: true, primary: true }],
+    { check: () => (who.value ? null : ["Choose a person", input]), onOpen: () => { input.focus(); input.value = start.split(" ")[0]; input.dispatchEvent(new Event("input", { bubbles: true })); } });
+  return ok ? Number(who.value) : null;
 }

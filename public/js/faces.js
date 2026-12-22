@@ -1,8 +1,8 @@
 // Faces in the browser: detection with face-api (TensorFlow.js, WebGL), grouping, and the naming dialogs.
 // Nothing leaves the site: the browser downloads each photo's display copy, finds faces, and sends back only
 // boxes, 128-number descriptors and small crops. face-api and its models (~13 MB) load only when scanning.
-import { api, state, loadPeople, imgUrl, matchPeople, nameHint, ApiError } from "./api.js";
-import { h, clear, toast, dialog, chipInput } from "./ui.js";
+import { api, state, loadPeople, imgUrl, personSuggestions, ApiError } from "./api.js";
+import { h, clear, toast, dialog, chipInput, pickerField } from "./ui.js";
 import { fromUpright, toUpright, nearestCluster, addToCentroid, f32ToHex, hexToF32, b64ToF32, nms, regroup, matchFaces } from "./lib/faces.js";
 import { cropJpeg } from "./imaging.js";
 import { canFix } from "./lib/manage-tabs.js";
@@ -377,11 +377,7 @@ export function regroupNow() {
 }
 
 // ---------- naming ----------
-function personSuggest(q) {
-  const out = matchPeople(q).map((p) => ({ id: p.id, label: p.name, hint: nameHint(p, q) }));
-  if (!state.people.some((p) => p.name.toLowerCase() === q.trim().toLowerCase())) out.push({ create: q.trim(), label: `Add “${q.trim()}” as a new person` });
-  return out;
-}
+const personSuggest = (q) => personSuggestions(q, { create: true });
 const personBody = (it) => (it.create ? { name: it.create } : it.id);
 
 async function post(path, body) {
@@ -451,7 +447,7 @@ export async function nameFace(face, photoId = null) {
   const r = await dialog(face.name ? face.name : suggest ? `Is this ${face.suggest_name}?` : "Who is this?",
     h("div.face-dialog",
       h("img.face-big", { src: imgUrl(face.crop_key), alt: "" }),
-      h("label.field", h("span.lbl", face.name || suggest ? "Someone else?" : "Name"), picker)),
+      pickerField(face.name || suggest ? "Someone else?" : "Name", picker)),
     buttons, { onOpen: (d) => { dlg = d; setTimeout(() => d.querySelector(".chip-input input")?.focus(), 50); }, backdropClose: true });
   const unnamed = face.status !== "named";
   if (picked) {
@@ -526,7 +522,7 @@ export async function reviewGroup([clusterId, personId]) {
       h("div.pick-bar", count, all, none),
       grid,
       data.faces.length > shown.length ? h("p.muted", `Showing ${shown.length} of ${data.faces.length}. The rest stay in this group for next time.`) : null,
-      h("label.field", h("span.lbl", person ? "Or name the selected faces" : "Name"), picker)),
+      pickerField(person ? "Or name the selected faces" : "Name", picker)),
     buttons, { onOpen: (d) => { dlg = d; yesBtn = d.querySelector('.dlg-actions button[value="yes"]'); notBtn = d.querySelector('.dlg-actions button[value="not"]'); sync(); }, backdropClose: true });
   const chosen = shown.filter((f) => !off.has(f.id)).map((f) => f.id);
   const excluded = [...off];

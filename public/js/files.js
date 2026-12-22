@@ -175,8 +175,8 @@ export async function attachFilesDialog(target, have = []) {
   });
   const ok = await dialog("Attach files", h("div.file-dialog", state.me.can_upload || state.me.is_admin ? h("label.field", h("span.lbl", "Upload a file"), input, progress) : null,
     h("label.field", h("span.lbl", "Or one that's already here"), q), list, chosen),
-  [{ label: "Cancel", value: false }, { label: "Attach", value: true, primary: true }], { onOpen: load });
-  if (!ok || !picked.size) return false;
+  [{ label: "Cancel", value: false }, { label: "Attach", value: true, primary: true }], { onOpen: load, check: () => (picked.size ? null : ["Choose a file first", q]) });
+  if (!ok) return false;
   try { await api("/api/file-links", { method: "POST", body: { target, add: [...picked.keys()] } }); toast(`Attached ${picked.size === 1 ? "the file" : `${picked.size} files`}`); return true; }
   catch (e) { toast(e.message, { error: true }); return false; }
 }
@@ -186,10 +186,9 @@ export async function replaceFileDialog(target, f) {
   const input = h("input", { type: "file", accept: `.${f.ext}`, "aria-label": "Choose the newer file" });
   const ok = await dialog("Replace this file", h("div", h("p", `Choose the newer version of “${f.name}”. It takes its place here.`),
     h("p.muted", "The old file isn't deleted straight away: it waits in a queue for the admin to empty, and Undo brings it back until then."), h("label.field", h("span.lbl", "Newer file"), input)),
-  [{ label: "Cancel", value: false }, { label: "Replace", value: true, primary: true }]);
+  [{ label: "Cancel", value: false }, { label: "Replace", value: true, primary: true }], { check: () => (input.files[0] ? null : ["Choose the newer file first", input]) });
   if (!ok) return false;
   const file = input.files[0];
-  if (!file) { toast("Choose the newer file first", { error: true }); return false; }
   try {
     const up = await uploadOne(file);
     if (up.id === f.id) { toast("That is the same file", { error: true }); return false; }

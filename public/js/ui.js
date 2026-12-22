@@ -1,5 +1,6 @@
 // Tiny DOM helpers: h() element builder, toasts, dialogs, chip inputs with autocomplete, searchable comboboxes.
 import { filterOptions, normalizeOption, placeOverlay, isAnchorVisible, personOption } from "./lib/combobox.js";
+import { enterIn, missing, tapOutCloses } from "./lib/dialogs.js";
 export { personOption };
 
 /** h("div.cls#id", { attrs, onclick }, ...children) */
@@ -121,6 +122,9 @@ export function iconButton(name, label, onclick, cls = "") {
   return h(`button.icon-btn${cls}`, { type: "button", title: label, "aria-label": label, onclick }, icon(name));
 }
 
+/** The ✕ that takes one thing out of a list of rows (a name, a parent, someone in a group). Grey, like the ✕ on a chip: red is for deleting. */
+export const removeX = (label, onclick, { disabled = false } = {}) => h("button.x-btn", { type: "button", title: label, "aria-label": label, disabled, onclick }, icon("close"));
+
 /**
  * One row of a "More" list (the photo editing pane): an icon, a label and a chevron, 40 px tall. With `onclick` it's
  * a button; without, plain text. `label` may be text or nodes.
@@ -169,14 +173,47 @@ function moreBubble(box) {
   return btn;
 }
 
-/** Modal dialog. content: Node or array; buttons: [{ label, value, primary, danger }]. Resolves with the button value or null. */
+let fieldErrors = 0;
 /**
- * A modal dialog; resolves with the value of the button that closed it (null for Escape). `beforeClose(value)`, if
- * given, runs first for every way of closing it (a button, Escape) and keeps it open by resolving false.
+ * Say what a box needs, under it and in red, until something is typed or chosen: where the person is looking, and not over the
+ * buttons as a toast is on a phone. A row of ticks has it above the first one.
+ */
+export function fieldError(box, text) {
+  const tick = box.type === "checkbox" || box.type === "radio";
+  const at = tick ? box.closest("label").parentElement : box.closest(".chip-input, .combobox") || (box.closest(".field") ? box : box.closest("label") || box);
+  const root = at.parentElement;
+  root.querySelector(":scope > .field-error")?.remove();
+  const err = h("span.field-error", { role: "alert", id: `field-error-${++fieldErrors}` }, icon("info"), h("span", text));
+  const note = at.querySelector(".chip-note"); // it says the same, in grey
+  if (note) note.hidden = true;
+  if (tick) at.before(err); else at.after(err);
+  box.setAttribute("aria-invalid", "true");
+  box.setAttribute("aria-describedby", err.id);
+  const done = () => {
+    err.remove();
+    box.removeAttribute("aria-invalid"); box.removeAttribute("aria-describedby");
+    for (const ev of ["input", "change", "click"]) root.removeEventListener(ev, changed);
+  };
+  // Typing or ticking clears it; so does taking the half-typed text out of a chip box, or choosing someone.
+  const changed = (e) => { if (e.type !== "click" || e.target.closest?.(".chips button, .suggest")) done(); };
+  for (const ev of ["input", "change", "click"]) root.addEventListener(ev, changed);
+  err.scrollIntoView?.({ block: "nearest" });
+  return done;
+}
+
+/**
+ * A modal dialog; resolves with the value of the button that closed it, or what `dlg.close(value)` was given (null for Escape). content: Node or array;
+ * buttons: [{ label, value, primary, danger }].
+ *  - Enter in a one-line box presses the main (primary) button, never Cancel or Delete; with no main button it does nothing.
+ *  - `check(value)`: something is missing? Give [message, box]: the message is shown under the box in red, the box gets the focus and the dialog stays
+ *    open with everything typed in it. Never close a dialog to complain about what is in it.
+ *  - A tap outside closes it (as Cancel), unless there is something to fill in. `backdropClose: false`: never (a download going on).
+ *  - The button that only closes it is "Close", grey; "Cancel" when there is something to cancel. "Done" is the photo pane's.
+ *  - `beforeClose(value)` runs for every way of closing it (a button, Escape) and keeps it open by resolving false.
  */
 /** The buttons at the foot of a dialog: one line, or (when some have `row: n`) one line per row; a row holding a `start` button puts it at the left and the rest at the right, a row with a `center` button is centered; `icon` adds an icon name before the label. */
 function actions(buttons) {
-  const make = (b) => h(`button${b.primary ? ".primary" : ""}${b.danger ? ".danger" : ""}`, { value: String(b.value), type: b.submit === false ? "button" : "submit" }, b.icon ? icon(b.icon) : null, b.icon ? h("span", b.label) : b.label);
+  const make = (b) => h(`button${b.primary ? ".primary" : ""}${b.danger ? ".danger" : ""}`, { value: String(b.value), type: b.submit === false ? "button" : "submit", formnovalidate: !b.primary }, b.icon ? icon(b.icon) : null, b.icon ? h("span", b.label) : b.label);
   if (!buttons.some((b) => b.row !== undefined)) return h("div.dlg-actions", buttons.map(make));
   const rows = [...new Set(buttons.map((b) => b.row ?? 0))].sort((a, b) => a - b);
   return h("div.dlg-actions.dlg-rows", rows.map((n) => {
@@ -185,7 +222,7 @@ function actions(buttons) {
   }));
 }
 
-export function dialog(title, content, buttons = [{ label: "OK", value: true, primary: true }], { onOpen, beforeClose, backdropClose = false, label = null } = {}) {
+export function dialog(title, content, buttons = [{ label: "Close", value: true }], { onOpen, check, beforeClose, backdropClose = true, label = null } = {}) {
   return new Promise((resolve) => {
     const dlg = h("dialog.dlg", { "aria-label": title ? null : label }); // no title on the screen: `label` is read out instead
     const body = h("div.dlg-body", content);
@@ -201,18 +238,20 @@ export function dialog(title, content, buttons = [{ label: "OK", value: true, pr
       dlg.remove();
       window.dispatchEvent(new Event("dialog-closed"));
       const btn = buttons.find((b) => String(b.value) === v);
-      resolve(btn ? btn.value : null);
+      resolve(btn ? btn.value : v || null); // something in the dialog may close it with an answer of its own: dlg.close("full")
     });
     dlg.addEventListener("cancel", (e) => {
       dlg.returnValue = "";
       if (beforeClose) { e.preventDefault(); attempt(""); }
     });
     if (backdropClose) {
+      const opened = performance.now();
       let downOnBackdrop = false;
       dlg.addEventListener("pointerdown", (e) => { downOnBackdrop = e.target === dlg; });
       dlg.addEventListener("click", (e) => {
         if (!downOnBackdrop || e.target !== dlg) return;
         downOnBackdrop = false;
+        if (!tapOutCloses({ hasBox: !!form.querySelector(".dlg-body :is(input, textarea, select)"), openFor: performance.now() - opened })) return;
         if (beforeClose) attempt("");
         else dlg.close("");
       });
@@ -228,7 +267,19 @@ export function dialog(title, content, buttons = [{ label: "OK", value: true, pr
       form.querySelectorAll(".dlg-actions button").forEach((x) => { x.disabled = false; });
       if (ok !== false) dlg.close(v);
     };
-    if (beforeClose) form.addEventListener("submit", (e) => { e.preventDefault(); attempt(e.submitter?.value ?? ""); });
+    form.addEventListener("submit", (e) => {
+      const v = e.submitter?.value ?? "";
+      const half = e.submitter?.classList.contains("primary") ? form.querySelector(".chip-input[data-left]") : null; // a name typed and not chosen
+      const lack = half ? [`“${half.dataset.left}” isn't added yet. Tap it to choose, or clear it.`, half.querySelector("input")] : missing(check, buttons.find((x) => String(x.value) === v)?.value);
+      if (lack) { e.preventDefault(); fieldError(lack[1], lack[0]); if (!half && !lack[1].closest(".combobox")) lack[1].focus(); return; } // (going back to a half-typed name or a drop-down opens its list, over the message)
+      if (beforeClose) { e.preventDefault(); attempt(v); }
+    });
+    form.addEventListener("keydown", (e) => {
+      const does = enterIn(e.target.matches("input") ? e.target.type : null, { key: e.key, handled: e.defaultPrevented, composing: e.isComposing });
+      if (!does) return;
+      e.preventDefault();
+      if (does === "main") form.querySelector(".dlg-actions button.primary")?.click();
+    });
     dlg.showModal();
     window.dispatchEvent(new Event("dialog-opened"));
     onOpen?.(dlg);
@@ -327,16 +378,32 @@ function floatingList(anchor, list, { onClose } = {}) {
   return { show, hide, position, isOpen: () => open };
 }
 
+import { exactItem } from "./lib/combobox.js";
 /**
  * Chip input with autocomplete.
  * opts: { values: [{ id, label }], suggest: (query) => [{ id, label, hint, create }], onAdd(item), onRemove(item), placeholder }
  */
-/** `extra(value)`, if given, adds something (a button) to a chip, before its ×. */
-export function chipInput({ values, suggest, onAdd, onRemove, placeholder, provisional, id, extra = () => null, onEnterEmpty }) {
+/**
+ * `extra(value)`, if given, adds something (a button) to a chip, before its ×.
+ * Leaving the box takes what was typed only when it is exactly a name or a tag. Anything else stays in the box with a line saying it
+ * isn't added yet: a half-typed name is nobody's, and must not become a new person. `draft` ({ get, set }) keeps that text for a box
+ * that is made again meanwhile (the photo pane); dialog() holds its main button until it is chosen or cleared.
+ */
+export function chipInput({ values, suggest, onAdd, onRemove, placeholder, provisional, id, extra = () => null, onEnterEmpty, draft = null }) {
   const list = h("ul.suggest", { role: "listbox", hidden: true });
   const input = h("input", { type: "text", id, placeholder, autocomplete: "off", autocapitalize: "words", enterkeyhint: "next" });
   const chips = h("div.chips" + (provisional ? ".provisional" : ""));
+  const note = h("small.hint.chip-note", { role: "status", hidden: true });
+  const el = h("div.chip-input", chips, note, list);
   const overlay = floatingList(chips, list);
+  /** What is typed and not chosen: kept, and said once the box is left. */
+  const typed = (left = false) => {
+    const q = input.value.trim();
+    draft?.set(q);
+    if (q) el.dataset.left = q; else delete el.dataset.left;
+    note.hidden = !(left && q);
+    if (left && q) note.textContent = suggest(q).length ? `“${q}” isn't added yet. Tap it to choose.` : `No match for “${q}”.`;
+  };
   let items = [], active = 0, interacting = false, blurTimer = 0;
   list.addEventListener("pointerdown", () => {
     interacting = true;
@@ -349,7 +416,7 @@ export function chipInput({ values, suggest, onAdd, onRemove, placeholder, provi
   const render = () => clear(chips, values.map((v) =>
     h("span.chip", v.label, extra(v), h("button", { type: "button", tabindex: -1, "aria-label": `Remove ${v.label}`, onclick: (e) => { e.preventDefault(); e.stopPropagation(); onRemove(v); } }, icon("close")))), input);
   const close = () => { clearTimeout(blurTimer); overlay.hide(); items = []; };
-  const pick = (it) => { if (!it) return; input.value = ""; close(); onAdd(it); };
+  const pick = (it) => { if (!it) return; input.value = ""; typed(); close(); onAdd(it); el.dispatchEvent(new Event("change", { bubbles: true })); }; // (a message under the box goes when someone is chosen)
   const highlight = () => {
     [...list.children].forEach((li, i) => {
       const on = i === active;
@@ -358,6 +425,7 @@ export function chipInput({ values, suggest, onAdd, onRemove, placeholder, provi
     });
   };
   const show = () => {
+    clearTimeout(blurTimer); // back in the box before it closed
     const q = input.value.trim();
     items = q ? suggest(q) : [];
     active = 0;
@@ -369,14 +437,13 @@ export function chipInput({ values, suggest, onAdd, onRemove, placeholder, provi
     if (items.length) overlay.show();
     else overlay.hide();
   };
-  input.addEventListener("input", show);
+  input.addEventListener("input", () => { typed(); show(); });
+  input.addEventListener("focus", () => { note.hidden = true; if (input.value.trim()) show(); }); // back to something half typed: the choices again
   input.addEventListener("blur", () => {
     if (interacting) return;
-    const q = input.value.trim();
-    if (q) {
-      const candidate = items[active] || suggest(q)[0];
-      if (candidate) { pick(candidate); return; }
-    }
+    const exact = exactItem(suggest(input.value.trim()), input.value);
+    if (exact) { pick(exact); return; }
+    typed(true);
     blurTimer = setTimeout(close, 150);
   });
   input.addEventListener("keydown", (e) => {
@@ -392,8 +459,9 @@ export function chipInput({ values, suggest, onAdd, onRemove, placeholder, provi
     } else if (e.key === "Backspace" && !input.value && values.length) onRemove(values[values.length - 1]);
     else if (e.key === "Escape" && overlay.isOpen()) { close(); e.preventDefault(); e.stopPropagation(); }
   });
+  input.value = draft?.get() || "";
   render();
-  const el = h("div.chip-input", chips, list);
+  typed(true);
   // For a page that changes `values` (the same array, in place) while someone is typing here: draw the chips again without
   // losing the typed text, the caret or the focus (clear() takes the input out of the page, which would blur it).
   el.refresh = () => {
@@ -402,6 +470,30 @@ export function chipInput({ values, suggest, onAdd, onRemove, placeholder, provi
     if (had) { input.focus(); try { input.setSelectionRange(a, b); } catch { /* not a text input */ } }
   };
   return el;
+}
+
+/**
+ * A chip input that looks after its own list: `items` ([{ id, label }], or whatever `toItem` makes of a suggestion) is changed in
+ * place, then `onChange()` is called. The box is made once, so typing, the caret and its label are never lost. `more` is the
+ * placeholder once there is something in it.
+ */
+export function chipList(items, { placeholder, more = placeholder, toItem = (it) => it, onChange = () => {}, ...opts }) {
+  const changed = () => { input.placeholder = items.length ? more : placeholder; el.refresh(); onChange(); };
+  const el = chipInput({ ...opts, values: items, placeholder: items.length ? more : placeholder,
+    onAdd: (it) => { items.push(toItem(it)); changed(); }, onRemove: (it) => { items.splice(items.indexOf(it), 1); changed(); } });
+  const input = el.querySelector("input");
+  return el;
+}
+
+let pickerFields = 0;
+/**
+ * A chip input with its label. Never put one inside a <label>: tapping a label presses the first button in it, which is the ✕ of the
+ * first chip. Here the label belongs to the text box, so tapping it puts you there.
+ */
+export function pickerField(label, picker, ...rest) {
+  const input = picker.querySelector("input");
+  input.id ||= `picker-${++pickerFields}`;
+  return h("div.field", h("label.lbl", { for: input.id }, label), picker, ...rest);
 }
 
 let suggestLists = 0;
