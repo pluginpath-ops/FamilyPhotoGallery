@@ -316,11 +316,23 @@ The Upload page takes JPEG (as always) and, in addition, the formats phones and 
 ## Development
 
 ```bash
-cp .dev.vars.example .dev.vars   # local passwords for the dev server only
-npm run db:migrate:local
-npm run dev                      # http://localhost:8787 with its own throwaway data
+npm install
+npm run test-site                # a site with made-up photos and people, on this computer only; open the address it prints
+npm run test-site:check          # clicks through that site in Chrome and says what's broken
 npm test                         # unit tests; the metadata tests use exiftool if it's installed
 ```
+
+### Check your work in a browser
+
+For anyone changing the app, and for coding agents above all: look at the change before you say it works.
+
+- **Look at it:** `npm run test-site`, or in the Claude app start `test-site` in the browser pane (`.claude/launch.json`). It takes a few seconds, runs the code of the checkout or git worktree you are in, and needs no setup, Cloudflare account or password. Open `http://localhost:8790` and you are signed in as the admin; `/?as=family` is someone who isn't the admin, and `/?as=nobody` is the password page. If 8790 is taken it uses another port and prints it, so several can run at once. Edits show on reload.
+- **Check it:** `npm run test-site:check` (about 20 seconds; needs Google Chrome) opens every page on a computer and a phone, then signs in, uploads, searches, edits a photo and undoes it, and so on. Name checks to run only those (`npm run test-site:check -- photo search`), and add `--shots` to keep pictures of every page (`-- pages --shots`). A failed step prints what never happened and where its picture is.
+- **Add to it:** a check is a short file in `test/browser/`, named `<name>.check.mjs`; `photo.check.mjs` is a good one to copy, and `chrome.mjs` lists what a page can do. Add one with any change to how something behaves on screen. Each check has a site to itself, so it can change anything.
+- **The data** is `test/fixtures/test-site.json` and the numbered pictures beside it. Checks count on its numbers, so add to the end.
+- **Worth knowing:** the site starts afresh each time and its data goes when it stops. Its passwords are made up on each run and stay in the git-ignored `.wrangler/test-site`; never print them. It can't reach Cloudflare or a real site. HEIC photos are refused, and email is only pretended. The app's own browser pane can't install the service worker (sharing from Android); Chrome can.
+
+`npm run dev` runs the site with a `wrangler.jsonc` of your own (copy `wrangler.example.jsonc`, copy `.dev.vars.example` to `.dev.vars`, then `npm run db:migrate:local`); it starts empty and keeps its data.
 
 ### How the page's JavaScript is cached
 
@@ -336,6 +348,8 @@ Every pull request and every push to `main` runs [`.github/workflows/ci.yml`](.g
 4. `npm test`.
 5. `scripts/check-migrations.mjs`: files in `migrations/` are numbered uniquely and with no gaps.
 6. Using a placeholder `wrangler.jsonc` copied from `wrangler.example.jsonc`: the migrations apply to an empty local D1, and `wrangler deploy --dry-run` builds the Worker.
+
+The checks in a browser (`npm run test-site:check`) aren't part of this job: run them yourself.
 
 Run the same locally with `npm run check` (add `--base origin/main` to `node scripts/check-repo.mjs` for the changelog warning). Dependabot opens weekly pull requests for npm (wrangler) and for the GitHub Actions versions.
 

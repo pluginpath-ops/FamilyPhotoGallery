@@ -1,0 +1,44 @@
+// The search box at the top, and the lists that are searched as you type.
+export default async function (t) {
+  const page = await t.open();
+  const box = "header .search input", list = "header .suggest";
+  await t.step(page, "top search", async () => {
+    await page.click(box);
+    await page.type("bob ex");
+    await page.click(`${list} li`);
+    t.ok("choosing a person shows their photos", /person=3$/.test(await page.hash()), await page.hash());
+    await page.go("#/?q=beach");
+    t.ok("words search the photos", (await page.count(".tile")) === 5, await page.count(".tile"));
+  });
+  await t.step(page, "stories", async () => {
+    await page.go("#/stories");
+    await page.click(".story-search input");
+    await page.eval(`void (window.__fetch = window.fetch, window.__asked = 0, window.fetch = (u, o) => { if (String(u).includes("/api/stories")) window.__asked++; return window.__fetch(u, o); })`);
+    for (const letter of "lake") await page.send("Input.insertText", { text: letter });
+    await page.until("window.__asked > 0");
+    await page.idle();
+    t.ok("a word asks the server once, not once a letter", (await page.eval("window.__asked")) === 1, await page.eval("window.__asked"));
+    t.ok("finds the story", (await page.text(".story-list")).includes("The lake"));
+    await page.type("zzz");
+    await page.until(`document.querySelector(".story-list").textContent === "No stories match."`);
+    t.ok("says when nothing matches", true);
+  });
+  await t.step(page, "photo picker", async () => {
+    await page.go("#/story/1/edit");
+    await page.click("=+ Photos");
+    await page.until(`document.querySelectorAll("dialog[open] .pick-photo").length >= 11`);
+    await page.click("dialog[open] input[type=search]");
+    await page.type("beach");
+    await page.until(`document.querySelectorAll("dialog[open] .pick-photo").length === 5`);
+    t.ok("choosing photos for a story can be searched", true);
+  });
+  await t.step(page, "files", async () => {
+    await page.eval(`const b = new TextEncoder().encode("hello"), sha = [...new Uint8Array(await crypto.subtle.digest("SHA-256", b))].map((x) => x.toString(16).padStart(2, "0")).join(""); return (await fetch("/api/files/" + sha + "?ext=txt&name=Letter.txt", { method: "PUT", headers: { "x-requested-with": "photos" }, body: b })).status`);
+    await page.go("#/admin/files");
+    await page.until(`document.querySelector(".file-list")?.textContent.includes("Letter")`);
+    await page.click(".story-search input");
+    await page.type("zzz");
+    await page.until(`document.querySelector(".file-list").textContent === "No files here."`);
+    t.ok("Files lists a file and can be searched", true);
+  });
+}

@@ -1,0 +1,12 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "test-site",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["scripts/test-site.mjs"],
+      "port": 8790,
+      "autoPort": true
+    }
+  ]
+}
