@@ -4,7 +4,7 @@
 // one group in the edit log, undone together. A new person is made by that save too, never before it. Used by the Family page and the Edit person dialog.
 import { api, state, loadPeople, loadFamily, personSuggestions, personName as nameOf } from "./api.js";
 import { matchedName, foldName } from "./lib/pnames.js";
-import { h, clear, toast, dialog, confirmDialog, icon, combobox, chipInput } from "./ui.js";
+import { h, clear, toast, dialog, confirmDialog, removeX, combobox, chipInput } from "./ui.js";
 import { indexLinks, SUBTYPES, parentLinkProblem, orderPair } from "./lib/family.js";
 import { partnersInOrder } from "./lib/tree.js";
 import { indexCircles, circlesFor, circleTitle } from "./lib/circles.js";
@@ -63,8 +63,7 @@ export async function editFamilyDialog(id, { propose = [] } = {}) {
     const rows = (map) => map.get(id) || [];
     const sub = (kind, link, onchange) => h("select", { "aria-label": "How", onchange: (e) => onchange(e.target.value) },
       SUBTYPES[kind].map((s) => h("option", { value: s, selected: s === (link.subtype || SUBTYPES[kind][0]) }, WORDS[kind][s])));
-    const remove = (link, who, what) => h("button.x-btn", { type: "button", title: `Remove ${who} as ${what}`, "aria-label": `Remove ${who} as ${what}`,
-      onclick: () => save({ kind: link.kind, a: link.a, b: link.b, remove: true }) }, icon("close"));
+    const remove = (link, who, what) => removeX(`Remove ${who} as ${what}`, () => save({ kind: link.kind, a: link.a, b: link.b, remove: true }));
     const name = (x) => h("a", { href: `#/people/family?focus=${x}`, title: `Edit ${personName(x)}'s family`, onclick: (e) => { e.preventDefault(); id = x; draw(); body.closest(".dlg-body")?.scrollTo(0, 0); } }, personName(x));
     const head = (title, extra) => h("div.fe-head", h("h3", title), extra);
     const field = (label, value, onsave, placeholder) => {
@@ -146,7 +145,7 @@ export async function editFamilyDialog(id, { propose = [] } = {}) {
     return h("section", head("Groups", busy ? h("span.muted.small", "Save or cancel the changes above first") : null),
       mine.map((c) => h("div.fe-row.ce-row", h("button.link.ce-open", { type: "button", disabled: busy, onclick: () => openGroup(c.circle) }, circleTitle(cx.circles.get(c.circle))),
         h("span.muted.small", why(c)),
-        c.why === "member" ? h("button.x-btn", { type: "button", disabled: busy, title: `Remove ${me} from the group`, "aria-label": `Remove ${me} from the group`, onclick: () => leave(c.circle) }, icon("close")) : h("span"))),
+        c.why === "member" ? removeX(`Remove ${me} from the group`, () => leave(c.circle), { disabled: busy }) : h("span"))),
       mine.length ? null : h("p.muted.small", "Neighbours, church, school friends: a group keeps several people together under one name."),
       h("div.fe-add", add));
   }

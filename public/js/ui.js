@@ -122,6 +122,9 @@ export function iconButton(name, label, onclick, cls = "") {
   return h(`button.icon-btn${cls}`, { type: "button", title: label, "aria-label": label, onclick }, icon(name));
 }
 
+/** The ✕ that takes one thing out of a list of rows (a name, a parent, someone in a group). Grey, like the ✕ on a chip: red is for deleting. */
+export const removeX = (label, onclick, { disabled = false } = {}) => h("button.x-btn", { type: "button", title: label, "aria-label": label, disabled, onclick }, icon("close"));
+
 /**
  * One row of a "More" list (the photo editing pane): an icon, a label and a chevron, 40 px tall. With `onclick` it's
  * a button; without, plain text. `label` may be text or nodes.

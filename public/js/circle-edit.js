@@ -4,7 +4,7 @@
 // together. "Remove group" ends the group and ✕ on someone takes them out of it; neither ever touches the people, their
 // photos or their tags, and both can be brought back from the edit log. docs/plans/non-tree-relations.md.
 import { api, state, loadPeople, loadFamily, personName as nameOf } from "./api.js";
-import { h, clear, toast, dialog, confirmDialog, icon } from "./ui.js";
+import { h, clear, toast, dialog, confirmDialog, removeX } from "./ui.js";
 import { indexCircles, circleTitle, CIRCLE_LABELS } from "./lib/circles.js";
 import { personPicker, newPeople } from "./family-edit.js";
 
@@ -50,7 +50,7 @@ export async function editCircleDialog(id = null, start = {}) {
   // Enter in a text box finishes the box, not the dialog (the search boxes pick their first result themselves).
   body.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches?.('input[type="text"]')) { e.preventDefault(); e.target.blur(); } });
   const draw = () => clear(body, sections());
-  const x = (title, onclick) => h("button.x-btn", { type: "button", title, "aria-label": title, onclick }, icon("close"));
+  const x = removeX;
 
   function sections() {
     const taken = new Set(w.members.keys());

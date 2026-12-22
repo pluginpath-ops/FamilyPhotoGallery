@@ -3,7 +3,7 @@ import { api, state, loadPeople, loadFamily, imgUrl, untilDone, personSuggestion
 import { editFamilyDialog } from "./family-edit.js";
 import { peopleViews } from "./family-page.js";
 import { indexLinks, parentsOf, childrenOf, siblingsOf } from "./lib/family.js";
-import { h, clear, dialog, toast, confirmDialog, chipInput, pickerField, icon } from "./ui.js";
+import { h, clear, dialog, toast, confirmDialog, chipInput, pickerField, removeX, icon } from "./ui.js";
 import { nameHaystack, foldName, KINDS, cleanOthers, othersFromAliases, nameLine, matchedName } from "./lib/pnames.js";
 import { nameLikeness, possibleDuplicates } from "./lib/names.js";
 import { canFix, canManage, canSeeTree, TRUSTED_ONLY } from "./lib/manage-tabs.js";
@@ -270,7 +270,7 @@ function namesEditor(p) {
   const add = (o = { n: "", k: "married" }, focus = false) => {
     const input = h("input", { type: "text", value: o.n, "aria-label": "Name", placeholder: "e.g. Johnson", autocomplete: "off" });
     const kind = h("select", { "aria-label": "Kind of name" }, KINDS.map(([k, label]) => h("option", { value: k, selected: k === o.k }, label)));
-    const row = h("div.name-row", input, kind, h("button.name-x", { type: "button", "aria-label": "Remove this name", onclick: () => { row.remove(); sync(); } }, icon("close")));
+    const row = h("div.name-row", input, kind, removeX("Remove this name", () => { row.remove(); sync(); }));
     rows.append(row); sync();
     if (focus) input.focus();
   };
