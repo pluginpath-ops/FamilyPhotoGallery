@@ -105,9 +105,10 @@ export async function editAlbumDialog(album) {
   return null;
 }
 
-/** Albums page: every album with its cover and count. */
+/** Albums page: every album with its cover and count, and a search over their names. */
 export async function renderAlbumsPage(root) {
   const grid = h("div.album-grid", h("p.muted", "Loading…"));
+  const search = h("input", { type: "search", placeholder: "Search albums", "aria-label": "Search albums", autocomplete: "off", oninput: () => draw() });
   const createAlbum = async () => {
     const input = h("input", { type: "text", placeholder: "e.g. Summer 1984", maxlength: 80 });
     const ok = await dialog("New album", h("label.field", h("span.lbl", "Album name"), input),
@@ -117,23 +118,24 @@ export async function renderAlbumsPage(root) {
     try {
       await api("/api/albums", { method: "POST", body: { name: input.value.trim() } });
       await loadCollections();
+      search.value = ""; // so the new one is there to see
       draw();
       toast("Album created");
     } catch (e) { toast(e.message, { error: true }); }
   };
   const newBtn = state.me.viewer ? null : h("button.primary", { type: "button", onclick: createAlbum }, "+ New album");
   clear(root, h("div.page.wide", h("div.page-head", h("h1", "Library"), newBtn),
-    libraryTabs("albums"),
+    libraryTabs("albums"), h("label.field.story-search", h("span.sr-only", "Search albums"), search),
     state.me.viewer ? null : h("p.muted", "Add photos to an album using Select on the photos page, or open a photo and tap + Add to album."), grid));
   const draw = () => {
-    const albums = state.collections.albums;
+    const albums = filterOptions(state.collections.albums.map((a) => ({ label: a.name, album: a })), search.value).map((o) => o.album);
     clear(grid, albums.length ? albums.map((a) => h("div.album-card",
       h("a", { href: `#/?album=${a.id}` },
         h("div.album-cover", a.cover ? h("img", { src: thumbUrl(a.cover), alt: "", loading: "lazy" }) : icon("album")),
         h("strong", a.name, a.is_bounty ? h("span.bounty-badge", { title: "Bounty album: 2× points" }, "2× pts") : null),
         h("small", `${a.n} photo${a.n === 1 ? "" : "s"}`)),
       state.me.viewer ? null : h("button.link", { type: "button", onclick: async () => { if (await editAlbumDialog(a)) draw(); } }, "Edit")))
-      : h("p.muted", "No albums yet."));
+      : h("p.muted", state.collections.albums.length ? "No albums match." : "No albums yet."));
   };
   draw();
   await loadCollections().catch(() => {});
