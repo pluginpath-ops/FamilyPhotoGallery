@@ -610,7 +610,7 @@ test("links: the gallery route accepts only known names with whole numbers or fi
 });
 
 // ---------- "Ask an admin to link me to this person" (no confirmed email) ----------
-const { requestLink, cancelLink, listLinks, decideLink, LINK_PER_DAY, LINK_MAX_WAITING } = await import("../src/alertme.js");
+const { requestLink, cancelLink, listLinks, decideLink, askedFrom, cleanAskedFromStmt, LINK_PER_DAY, LINK_MAX_WAITING } = await import("../src/alertme.js");
 const admin = (id = "adm") => ({ id, name: id, status: "trusted", is_admin: 1, can_upload: 1 });
 async function noEmail(env, id) {
   db(env).prepare("INSERT INTO devices (id, name, status, can_upload) VALUES (?, ?, 'trusted', 1)").run(id, id);
@@ -637,6 +637,41 @@ test("link request: no confirmed email -> ask; 'this is me' stays unset until an
   assert.deepEqual(prefs.me, { id: me, name: "Ann" });
   assert.equal(prefs.me_request, null);
   assert.equal((await (await listLinks(env, admin())).json()).requests.length, 0);
+});
+
+test("link request: the admin sees what helps to judge it, never the IP address, and where it came from is kept only until it is answered", async () => {
+  const env = setup();
+  const me = person(env, "Ann"), d = await noEmail(env, "ann1"), other = await member(env, "other", { me });
+  db(env).prepare("UPDATE devices SET ua = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0) Safari/604', status = 'untrusted' WHERE id = 'ann1'").run();
+  db(env).prepare("INSERT INTO edits (entity, entity_id, field, device_id, status) VALUES ('photo', 1, 'caption', 'ann1', 'provisional'), ('photo', 1, 'caption', 'ann1', 'reverted')").run();
+  const from = (cf) => Object.assign(new Request("https://x/", { method: "POST", body: JSON.stringify({ person_id: me }), headers: { "content-type": "application/json", "cf-connecting-ip": "203.0.113.7" } }), { cf });
+  await requestLink(from({ city: "Springfield", region: "Oregon", country: "US", asOrganization: "Example\u0000  Cable", latitude: "44.0462", postalCode: "97477" }), env, d);
+  const list = async () => (await (await listLinks(env, admin())).json()).requests;
+  const [r] = await list();
+  assert.deepEqual([r.who, r.person, r.browser, r.status, r.edits, r.uploads, r.browsers], ["ann1", "Ann", "Safari on iPhone", "untrusted", 1, 0, 1]);
+  assert.deepEqual([r.place, r.network], ["Springfield, Oregon, US", "Example Cable"]);
+  assert.ok(r.taken && r.since);
+  const kept = JSON.stringify(db(env).prepare("SELECT * FROM alert_me_requests").all()) + JSON.stringify(r);
+  for (const never of ["203.0.113.7", "44.04", "97477", "Mozilla"]) assert.ok(!kept.includes(never), never);
+  // Nobody answers: forgotten after 30 days, the request stays.
+  db(env).prepare("UPDATE alert_me_requests SET created_at = datetime('now', '-29 days')").run();
+  await cleanAskedFromStmt(env.DB).run();
+  assert.equal((await list())[0].place, "Springfield, Oregon, US");
+  db(env).prepare("UPDATE alert_me_requests SET created_at = datetime('now', '-31 days')").run();
+  await cleanAskedFromStmt(env.DB).run();
+  assert.deepEqual([(await list())[0].place, (await list())[0].network, (await list())[0].who], [null, null, "ann1"]);
+  // Asked again from somewhere that says nothing about itself, then answered: nothing is left.
+  await requestLink(from(undefined), env, d);
+  assert.deepEqual([(await list())[0].place, (await list())[0].network], [null, null]);
+  await decideLink(post({ action: "deny" }), env, admin(), (await list())[0].id);
+  assert.equal(db(env).prepare("SELECT COUNT(*) AS n FROM alert_me_requests").get().n, 0);
+  void other;
+});
+
+test("where a request came from: a city that is its own region is said once, and long names are cut", () => {
+  assert.deepEqual(askedFrom({ cf: { city: "Singapore", region: "Singapore", country: "SG" } }), { place: "Singapore, SG", network: null });
+  assert.deepEqual(askedFrom({}), { place: null, network: null });
+  assert.equal(askedFrom({ cf: { asOrganization: "x".repeat(500) } }).network.length, 80);
 });
 
 test("link request: deny and cancel remove it and set nothing; asking again replaces the pending one (one per group)", async () => {
