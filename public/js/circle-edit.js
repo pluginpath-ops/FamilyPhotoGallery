@@ -3,10 +3,10 @@
 // Changes are kept in the dialog and sent together on Save, all or none: one save is one group in the edit log, undone
 // together. "Remove group" ends the group and ✕ on someone takes them out of it; neither ever touches the people, their
 // photos or their tags, and both can be brought back from the edit log. docs/plans/non-tree-relations.md.
-import { api, state, loadPeople, loadFamily, personName } from "./api.js";
+import { api, state, loadPeople, loadFamily, personName as nameOf } from "./api.js";
 import { h, clear, toast, dialog, confirmDialog, icon } from "./ui.js";
 import { indexCircles, circleTitle, CIRCLE_LABELS } from "./lib/circles.js";
-import { personPicker } from "./family-edit.js";
+import { personPicker, newPeople } from "./family-edit.js";
 
 const tieKey = (t) => `${t.member ?? 0}:${t.person}`;
 
@@ -30,6 +30,7 @@ export async function editCircleDialog(id = null, start = {}) {
   const unfriend = (start.unfriend || []).filter(([a, b]) => w.members.has(a) || w.members.has(b));
   let dropFriends = unfriend.length > 0;
   let changed = false, dlg = null;
+  const fresh = newPeople(), personName = fresh.name; // someone named here for the first time is made by Save, not before
 
   /** What Save would send, or null when nothing changed. */
   function changes() {
@@ -39,6 +40,8 @@ export async function editCircleDialog(id = null, start = {}) {
     for (const p of saved.members.keys()) if (!w.members.has(p)) { out.members.push({ person: p, remove: true }); n++; }
     for (const [k, t] of w.ties) if (!saved.ties.has(k) || saved.ties.get(k).household !== t.household) { out.ties.push(t); n++; }
     for (const [k, t] of saved.ties) if (!w.ties.has(k)) { out.ties.push({ ...t, remove: true }); n++; }
+    const people = fresh.used([...out.members.filter((m) => !m.remove).map((m) => m.person), ...out.ties.filter((t) => !t.remove).flatMap((t) => [t.member, t.person])]);
+    if (people.length) out.people = people;
     if (dropFriends && unfriend.length) { out.unfriend = unfriend; n += unfriend.length; }
     return n ? out : null;
   }
@@ -76,11 +79,11 @@ export async function editCircleDialog(id = null, start = {}) {
             draw();
           }))),
         w.members.size ? null : h("p.muted.small", "Add at least one person."),
-        personPicker("Add someone to the group", taken, (p) => { w.members.set(p, ""); draw(); })),
+        personPicker("Add someone to the group", taken, (p) => { w.members.set(p, ""); draw(); }, fresh.add)),
       h("section", h("div.fe-head", h("h3", "Tied to the family")),
         [...w.ties.values()].map(tieRow),
         w.ties.size ? null : h("p.muted.small", "Who are they neighbours or friends of? A group needn't be tied to anyone."),
-        personPicker("Tie the group to someone", new Set(), (p) => { const t = { member: null, person: p, household: false }; w.ties.set(tieKey(t), t); draw(); })),
+        personPicker("Tie the group to someone", new Set(), (p) => { const t = { member: null, person: p, household: false }; w.ties.set(tieKey(t), t); draw(); }, fresh.add)),
       unfriend.length ? h("section", h("label.inline.partners-opt", h("input", { type: "checkbox", checked: dropFriends, onchange: (e) => { dropFriends = e.target.checked; } }),
         `Also remove the ${unfriend.length === 1 ? "friend link" : `${unfriend.length} friend links`} this group replaces`)) : null,
       g ? h("section.ce-end", h("button.danger", { type: "button", onclick: endGroup }, "Remove group"),
@@ -111,6 +114,7 @@ export async function editCircleDialog(id = null, start = {}) {
       const r = await api("/api/family/circle", { method: "POST", body: c });
       changed = true;
       toast(r.changed ? "Group saved" : "Saved");
+      if (c.people) await loadPeople({ fresh: true }).catch(() => {});
       await loadFamily().catch(() => {});
       return true;
     } catch (e) {
@@ -132,6 +136,7 @@ export async function editCircleDialog(id = null, start = {}) {
 export async function circleSheet(id, { canEdit = false } = {}) {
   const g = indexCircles(state.family).circles.get(id);
   if (!g) return false;
+  const personName = nameOf;
   const link = (p) => h("a", { href: `#/people/family?focus=${p}`, onclick: () => document.querySelector("dialog.dlg[open]")?.close() }, personName(p));
   const body = h("div.circle-sheet",
     h("ul.family-list", g.members.map((m) => h("li", link(m.id), m.role ? h("span.muted", ` · ${m.role}`) : null))),

@@ -1,9 +1,9 @@
 // "Edit family…": one person's parents, partners, children and friends, each changed or removed in place, and new
 // ones added from the people already here or as a new person with no photo yet. Changes are kept in the dialog (shown
 // straight away, checked against the parent rules as they're made) and sent together on Save, all or none: one save is
-// one group in the edit log, undone together. Used by the Family page and the Edit person dialog.
-import { api, state, loadPeople, loadFamily, personSuggestions, personName } from "./api.js";
-import { matchedName } from "./lib/pnames.js";
+// one group in the edit log, undone together. A new person is made by that save too, never before it. Used by the Family page and the Edit person dialog.
+import { api, state, loadPeople, loadFamily, personSuggestions, personName as nameOf } from "./api.js";
+import { matchedName, foldName } from "./lib/pnames.js";
 import { h, clear, toast, dialog, confirmDialog, icon, combobox } from "./ui.js";
 import { indexLinks, SUBTYPES, parentLinkProblem, orderPair } from "./lib/family.js";
 import { partnersInOrder } from "./lib/tree.js";
@@ -30,6 +30,8 @@ export async function editFamilyDialog(id, { propose = [] } = {}) {
   let changed = false;
   /** Changes not saved yet, by pair: the link as it should be, or { kind, a, b, remove: true }. */
   const pending = new Map();
+  // Someone named here for the first time isn't on the site until Save: a negative number stands in for their id meanwhile.
+  const fresh = newPeople(), personName = fresh.name;
   const body = h("div.family-edit");
   const draw = () => {
     clear(body, sections());
@@ -87,13 +89,13 @@ export async function editFamilyDialog(id, { propose = [] } = {}) {
           const problem = parentLinkProblem(ix, p, id);
           if (problem) { toast(problem, { error: true }); return; }
           save({ kind: "parent", a: p, b: id, subtype: "birth" });
-        }) : null),
+        }, fresh.add) : null),
       h("section", head("Partners and spouses"),
         partners.map(({ id: p, link }) => h("div.fe-row", name(p), sub("partner", link, (v) => save(full(link, { subtype: v }))),
           remove(link, personName(p), `${me}'s partner`),
           h("div.fe-dates", field("From", link.start, (v) => save(full(link, { start: v }))),
             link.subtype === "former" || link.subtype === "widowed" || link.end ? field("Until", link.end, (v) => save(full(link, { end: v }))) : null))),
-        personPicker("Add a partner or spouse", taken, (p) => save({ kind: "partner", a: id, b: p, subtype: "married" }))),
+        personPicker("Add a partner or spouse", taken, (p) => save({ kind: "partner", a: id, b: p, subtype: "married" }), fresh.add)),
       h("section", head("Children", withWhom(ix)),
         children.map(({ id: c, link }) => h("div.fe-row", name(c), sub("parent", link, (v) => save(full(link, { subtype: v }))), remove(link, personName(c), `${me}'s child`))),
         personPicker("Add a child", taken, async (c) => {
@@ -105,10 +107,10 @@ export async function editFamilyDialog(id, { propose = [] } = {}) {
           // Both parents are saved together with everything else, so it's both or neither.
           if (other) stage({ kind: "parent", a: other, b: c, subtype: "birth" });
           save({ kind: "parent", a: id, b: c, subtype: "birth" });
-        })),
+        }, fresh.add)),
       h("section", head("Friends", friends.length ? makeGroupButton() : null),
         friends.map(({ id: f, link }) => h("div.fe-row", name(f), field("As", link.label, (v) => save(full(link, { label: v })), "friend"), remove(link, personName(f), `${me}'s friend`))),
-        personPicker("Add a friend", taken, (f) => save({ kind: "friend", a: id, b: f }))),
+        personPicker("Add a friend", taken, (f) => save({ kind: "friend", a: id, b: f }), fresh.add)),
       groupsSection(),
       h("p.muted.small.fe-status", pending.size
         ? `${pending.size} change${pending.size === 1 ? "" : "s"} not saved yet. Save keeps ${pending.size === 1 ? "it" : "them all"}; Cancel drops ${pending.size === 1 ? "it" : "them"}.`
@@ -189,9 +191,10 @@ export async function editFamilyDialog(id, { propose = [] } = {}) {
     if (!pending.size) return true;
     if (value !== true) return confirmDialog("Discard changes?", `${pending.size} change${pending.size === 1 ? "" : "s"} to family links will be lost.`, "Discard", true);
     try {
-      const r = await api("/api/family/links", { method: "POST", body: { links: [...pending.values()] } });
+      const r = await api("/api/family/links", { method: "POST", body: { links: [...pending.values()], people: fresh.used([...pending.values()].filter((l) => !l.remove).flatMap((l) => [l.a, l.b])) } });
       changed = true;
       pending.clear();
+      if (fresh.any()) await loadPeople({ fresh: true }).catch(() => {});
       toast(r.changed ? `Saved ${r.changed} change${r.changed === 1 ? "" : "s"}` : "Saved");
       await loadFamily().catch(() => {});
       return true;
@@ -210,8 +213,28 @@ export async function editFamilyDialog(id, { propose = [] } = {}) {
   return changed;
 }
 
-/** A search box: someone already here, or a new person with this name (no photo yet). */
-export function personPicker(placeholder, taken, onpick) {
+/**
+ * People named for the first time in a dialog that saves everything together. add(name) gives the negative number that stands in for
+ * their id (the same one for the same name), name(id) is anyone's name, used(ids) lists those among `ids` for the request
+ * ({ ref, name }; src/newpeople.js makes them): someone added and taken out again is never made.
+ */
+export function newPeople() {
+  const names = new Map();
+  return {
+    add(name) {
+      for (const [ref, n] of names) if (foldName(n) === foldName(name)) return ref;
+      const ref = -1 - names.size;
+      names.set(ref, name);
+      return ref;
+    },
+    name: (id) => names.get(id) ?? nameOf(id),
+    used: (ids) => [...names].filter(([ref]) => ids.includes(ref)).map(([ref, name]) => ({ ref, name })),
+    any: () => names.size > 0,
+  };
+}
+
+/** A search box: someone already here, or a new person with this name (no photo yet), whom `add(name)` gives a stand-in id until Save. */
+export function personPicker(placeholder, taken, onpick, add) {
   const list = h("div.fe-results");
   const input = h("input", { type: "search", placeholder, autocomplete: "off", "aria-label": placeholder });
   const pick = async (pid) => { input.value = ""; clear(list); await onpick(pid); };
@@ -221,13 +244,7 @@ export function personPicker(placeholder, taken, onpick) {
     if (!q) { clear(list); return; }
     const found = personSuggestions(q, { without: taken, create: true, hint: (p) => `${p.n} photo${p.n === 1 ? "" : "s"}${matchedName(p, q) ? ` · ${matchedName(p, q)}` : ""}` });
     clear(list,
-      found.map((it) => !it.create ? h("button", { type: "button", onclick: () => pick(it.id) }, it.label, h("small.muted", ` ${it.hint}`)) : h("button.new", { type: "button", onclick: async () => {
-        try {
-          const r = await api("/api/people", { method: "POST", body: { name: it.create } });
-          await loadPeople({ fresh: true });
-          await pick(r.id);
-        } catch (e) { toast(e.message, { error: true }); }
-      } }, `+ Add “${it.create}” as a new person (no photo yet)`)));
+      found.map((it) => !it.create ? h("button", { type: "button", onclick: () => pick(it.id) }, it.label, h("small.muted", ` ${it.hint}`)) : h("button.new", { type: "button", onclick: () => pick(add(it.create)) }, `+ Add “${it.create}” as a new person (no photo yet)`)));
   });
   return h("div.fe-add", input, list);
 }
