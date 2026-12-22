@@ -610,7 +610,8 @@ test("links: the gallery route accepts only known names with whole numbers or fi
 });
 
 // ---------- "Ask an admin to link me to this person" (no confirmed email) ----------
-const { requestLink, cancelLink, listLinks, decideLink, askedFrom, cleanAskedFromStmt, LINK_PER_DAY, LINK_MAX_WAITING } = await import("../src/alertme.js");
+const { requestLink, cancelLink, listLinks, decideLink, LINK_PER_DAY, LINK_MAX_WAITING } = await import("../src/alertme.js");
+const { askedFrom, cleanAskedFrom } = await import("../src/asking.js");
 const admin = (id = "adm") => ({ id, name: id, status: "trusted", is_admin: 1, can_upload: 1 });
 async function noEmail(env, id) {
   db(env).prepare("INSERT INTO devices (id, name, status, can_upload) VALUES (?, ?, 'trusted', 1)").run(id, id);
@@ -655,10 +656,10 @@ test("link request: the admin sees what helps to judge it, never the IP address,
   for (const never of ["203.0.113.7", "44.04", "97477", "Mozilla"]) assert.ok(!kept.includes(never), never);
   // Nobody answers: forgotten after 30 days, the request stays.
   db(env).prepare("UPDATE alert_me_requests SET created_at = datetime('now', '-29 days')").run();
-  await cleanAskedFromStmt(env.DB).run();
+  await cleanAskedFrom(env.DB);
   assert.equal((await list())[0].place, "Springfield, Oregon, US");
   db(env).prepare("UPDATE alert_me_requests SET created_at = datetime('now', '-31 days')").run();
-  await cleanAskedFromStmt(env.DB).run();
+  await cleanAskedFrom(env.DB);
   assert.deepEqual([(await list())[0].place, (await list())[0].network, (await list())[0].who], [null, null, "ann1"]);
   // Asked again from somewhere that says nothing about itself, then answered: nothing is left.
   await requestLink(from(undefined), env, d);

@@ -3,6 +3,7 @@
 // page's next check swaps it for a normal one and calls onApproved.
 import { api } from "./api.js";
 import { h, clear, siteLogo } from "./ui.js";
+import { ASKED_FROM_TOLD } from "./lib/asking.js";
 
 const CHECK_MS = 15000;
 
@@ -59,7 +60,7 @@ export function requestAccessScreen(app, site, { onApproved, onBack, back = "Bac
         if (now === "approved") { stop(); return onApproved(); }
         now === "denied" ? denied() : waiting();
       } catch (ex) { err.textContent = ex.message; send.disabled = false; }
-    } }, name, note, send, err);
+    } }, name, note, h("small.muted", `To check who's asking, admins see this device, ${ASKED_FROM_TOLD}`), send, err);
     card(h("h2.waiting-title", looking ? "You can look at everything" : "Request access"),
       h("p.muted", looking ? "This device can see the photos but not change anything. To add names, dates and places too, ask an admin."
         : "No password? Tell us who you are. An admin decides what you can see and do. No email needed."), site.request_access ? f : null);

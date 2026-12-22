@@ -28,6 +28,7 @@ import * as alerts from "./alerts.js";
 import * as alertEmail from "./alertemail.js";
 import * as alertPrefs from "./alertprefs.js";
 import * as alertMe from "./alertme.js";
+import { cleanAskedFrom } from "./asking.js";
 import * as alertUnsub from "./alertunsub.js";
 import * as sweepJob from "./sweep.js";
 import { manifestResponse, iconResponse, siteColors, siteColorsStyle, siteColorsTag } from "./webapp.js";
@@ -291,7 +292,7 @@ function withSecurityHeaders(res, local) {
 }
 
 /** Daily: delete shared photos nobody took in time, and pairing codes and email links that ran out. */
-const dailyJob = (env) => Promise.all([share.cleanup(env, Date.now(), 500), sync.cleanup(env), alertMe.cleanAskedFromStmt(env.DB).run(), alertEmail.cleanup(env), sweepJob.cleanup(env)]);
+const dailyJob = (env) => Promise.all([share.cleanup(env, Date.now(), 500), sync.cleanup(env), cleanAskedFrom(env.DB), alertEmail.cleanup(env), sweepJob.cleanup(env)]);
 /**
  * Hourly (the entry `17 * * * *`): the alerts sweep, and at 03:xx UTC the daily jobs too (so one trigger per site covers both).
  * A failed sweep never stops the daily jobs, and the other way round.
