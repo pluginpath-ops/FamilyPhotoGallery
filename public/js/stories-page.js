@@ -9,6 +9,7 @@ import { MAX_LEN } from "./lib/markdown.js";
 import { wrapText, prefixText, linkText } from "./lib/mdedit.js";
 import { filesSection } from "./files.js";
 import { viewersToggle } from "./viewers-toggle.js";
+import { attempt } from "./ui.js";
 import { POINTS } from "./lib/scoring.js";
 import { awardPoints } from "./provisional.js";
 
@@ -96,14 +97,11 @@ export async function renderStoryPage(root, id) {
   const s = r.story, l = r.links;
   const filesBox = h("div"); // the story's files, drawn after the page (they come from their own list)
   filesSection({ kind: "story", id }, { canWrite: r.can_write }).then((el) => filesBox.replaceWith(el), () => {});
-  const publish = async () => {
-    try {
-      const willPub = s.draft && s.mine && !s.published; // only the first publish scores
-      await api(`/api/stories/${id}`, { method: "POST", body: { draft: false } });
-      if (willPub) awardPoints(POINTS.story);
-      toast("Published");
-      renderStoryPage(root, id);
-    } catch (e) { toast(e.message, { error: true }); }
+  const publish = async (e) => {
+    const willPub = s.draft && s.mine && !s.published; // only the first publish scores
+    if (!(await attempt(() => api(`/api/stories/${id}`, { method: "POST", body: { draft: false } }), { done: "Published", button: e.currentTarget }))) return;
+    if (willPub) awardPoints(POINTS.story);
+    renderStoryPage(root, id);
   };
   const remove = async () => {
     if (!(await confirmDialog("Delete this story?", "It leaves the Library. The admin can bring it back from the Edit log.", "Delete", true))) return;

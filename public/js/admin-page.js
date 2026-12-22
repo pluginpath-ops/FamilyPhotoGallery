@@ -3,7 +3,7 @@
 // Sharing, Alerts & email, Appearance). What anyone who can upload may do (duplicates, copy requests, phone-size copies,
 // face re-check, export) is on the Manage page instead (manage-page.js). Addresses: lib/admin-tabs.js.
 import { api, state, thumbUrl, untilDone, loadPeople } from "./api.js";
-import { h, clear, toast, confirmDialog, dialog, timeAgo, fmtBytes, icon, combobox, personOption } from "./ui.js";
+import { h, clear, toast, attempt, confirmDialog, dialog, timeAgo, fmtBytes, icon, combobox, personOption } from "./ui.js";
 import { renderFilesPage, trashFiles } from "./files.js";
 import { pickName } from "./devices-page.js";
 import { renderFamilyAdmin } from "./family-import.js";
@@ -310,9 +310,7 @@ async function accessRequests(body) {
   window.dispatchEvent(new CustomEvent("admin-waiting", { detail: { access: requests.length } }));
   const again = () => accessRequests(body).catch((e) => clear(body, h("p.error", e.message)));
   const names = await linkRequests(again); // people asking to be linked to a person ("this is me"), the other kind of request to answer here
-  const decide = async (r, payload, done) => {
-    try { await api(`/api/admin/access/${r.id}`, { method: "POST", body: payload }); toast(done); again(); } catch (e) { toast(e.message, { error: true }); }
-  };
+  const decide = async (e, r, payload, done) => { if (await attempt(() => api(`/api/admin/access/${r.id}`, { method: "POST", body: payload }), { done, button: e.currentTarget })) again(); };
   const who = (r) => r.name || "(no name given)";
   const card = (r, isDenied) => {
     const level = h("select", { "aria-label": "Access level" }, levels.map((l) => h("option", { value: l.level }, l.label)));
@@ -327,10 +325,10 @@ async function accessRequests(body) {
       h("div.access-actions",
         level,
         person,
-        h("button.primary", { onclick: () => decide(r, { action: "approve", level: level.value, ...(level.value !== "view" && person.value ? { person_id: Number(person.value) } : {}) }, `${who(r)} can now come in (${levels.find((l) => l.level === level.value).label.toLowerCase()})`) }, "Approve"),
+        h("button.primary", { onclick: (e) => decide(e, r, { action: "approve", level: level.value, ...(level.value !== "view" && person.value ? { person_id: Number(person.value) } : {}) }, `${who(r)} can now come in (${levels.find((l) => l.level === level.value).label.toLowerCase()})`) }, "Approve"),
         isDenied
-          ? h("button.danger", { onclick: () => decide(r, { action: "remove" }, "Removed") }, "Remove")
-          : h("button.danger", { onclick: () => decide(r, { action: "deny" }, "Denied. That browser can't ask again.") }, "Deny")));
+          ? h("button.danger", { onclick: (e) => decide(e, r, { action: "remove" }, "Removed") }, "Remove")
+          : h("button.danger", { onclick: (e) => decide(e, r, { action: "deny" }, "Denied. That browser can't ask again.") }, "Deny")));
   };
   clear(body,
     names,
@@ -425,8 +423,8 @@ async function edits(body) {
     if (!savedTogether(e) || list[i - 1]?.batch === e.batch) return null;
     const all = list.filter((x) => x.batch === e.batch), live = all.filter((x) => x.status !== "reverted").length;
     return h("li.save-head", h("div", whoLink(e), ` saved ${all.length} family change${all.length === 1 ? "" : "s"} together`),
-      live ? h("button", { onclick: async () => {
-        try { await untilDone("/api/admin/family/import/undo", { batch: e.batch }); toast("Undone"); edits(body); } catch (err) { toast(err.message, { error: true }); }
+      live ? h("button", { onclick: async (ev) => {
+        if (await attempt(() => untilDone("/api/admin/family/import/undo", { batch: e.batch }), { done: "Undone", button: ev.currentTarget })) edits(body);
       } }, live === all.length ? "Undo this save" : `Undo the other ${live}`) : null);
   };
   // Accept everything provisional in view, browser by browser (the same accept as Browsers & devices: a browser's whole backlog, not just the 100 shown).
@@ -451,10 +449,10 @@ async function edits(body) {
         h("br"), h("small", `${timeAgo(e.created_at)} · ${e.status}`)),
       h("span.edit-actions",
         e.status === "provisional" ? h("button", {
-          onclick: async () => { try { await api(`/api/admin/edits/${e.id}/accept`, { method: "POST" }); toast("Accepted"); edits(body); } catch (err) { toast(err.message, { error: true }); } },
+          onclick: async (ev) => { if (await attempt(() => api(`/api/admin/edits/${e.id}/accept`, { method: "POST" }), { done: "Accepted", button: ev.currentTarget })) edits(body); },
         }, "Accept") : null,
         e.status !== "reverted" ? h("button", {
-          onclick: async () => { try { await api(`/api/admin/edits/${e.id}/revert`, { method: "POST" }); toast("Reverted"); edits(body); } catch (err) { toast(err.message, { error: true }); } },
+          onclick: async (ev) => { if (await attempt(() => api(`/api/admin/edits/${e.id}/revert`, { method: "POST" }), { done: "Reverted", button: ev.currentTarget })) edits(body); },
         }, "Revert") : null))])) : h("p.muted", "No edits yet."));
 }
 
@@ -500,6 +498,7 @@ async function trash(body) {
   const { photos } = await api("/api/photos?trash=1&sort=added");
   fetchWaiting();
   const filesBox = h("div");
+  const act = async (button, run, done) => { if (await attempt(run, { done, button })) trash(body); };
   clear(body,
     h("h2.trash-head", "Photos"),
     photos.length ? h("div.trash", photos.map((r) => {
@@ -508,15 +507,14 @@ async function trash(body) {
         h("a", { href: `#/?photo=${id}&trash=1` }, h("img", { src: thumbUrl(hash), alt: "", loading: "lazy" })),
         h("small", flags & 4 ? "In trash" : "Flagged"),
         h("div",
-          h("button", { onclick: async () => { await api(`/api/photos/${id}/restore`, { method: "POST" }); toast("Restored"); trash(body); } }, flags & 4 ? "Restore" : "Keep"),
+          h("button", { onclick: (e) => act(e.currentTarget, () => api(`/api/photos/${id}/restore`, { method: "POST" }), "Restored") }, flags & 4 ? "Restore" : "Keep"),
           flags & 4 ? h("button.danger", {
-            onclick: async () => {
+            onclick: async ({ currentTarget: button }) => {
               if (!(await confirmDialog("Delete permanently?", "The photo and its files are erased from storage. This can't be undone.", "Delete forever", true))) return;
-              try { await api(`/api/admin/photos/${id}/purge`, { method: "POST", body: { confirm: true } }); toast("Deleted permanently"); trash(body); }
-              catch (e) { toast(e.message, { error: true }); }
+              act(button, () => api(`/api/admin/photos/${id}/purge`, { method: "POST", body: { confirm: true } }), "Deleted permanently");
             },
           }, "Delete forever") : h("button.danger", {
-            onclick: async () => { await api(`/api/photos/${id}/edit`, { method: "POST", body: { deleted: { value: true } } }); toast("Moved to trash"); trash(body); },
+            onclick: (e) => act(e.currentTarget, () => api(`/api/photos/${id}/edit`, { method: "POST", body: { deleted: { value: true } } }), "Moved to trash"),
           }, "Move to trash")));
     })) : h("p.muted", "No photos in the trash."),
     h("h2.trash-head", "Files"), filesBox);
