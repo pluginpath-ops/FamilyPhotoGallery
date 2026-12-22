@@ -14,6 +14,19 @@ export default async function (t) {
     const order = await page.eval(`return [".search-matches", ".tools .count", ".jump-bar", ".tile"].map((s) => Math.round(document.querySelector(s).getBoundingClientRect().top))`);
     t.ok("stories, albums and people come first, then the count, the decades and the photos", order.every((y, i) => !i || y > order[i - 1]), order.join());
   });
+  await t.step(page, "albums", async () => {
+    await page.go("#/albums");
+    const names = async () => (await page.texts(".album-card strong")).join();
+    const all = await names();
+    t.ok("Albums has a search of its own, in place of the one at the top", (await page.eval(`!document.querySelector("header .search").getClientRects().length && !!document.querySelector(".story-search input").getClientRects().length`)));
+    await page.click(".story-search input");
+    await page.type("lake");
+    t.ok("typing finds an album", (await names()) === "Lake Trip", await names());
+    await page.type("zzz");
+    t.ok("says when nothing matches", (await page.text(".album-grid")) === "No albums match.", await page.text(".album-grid"));
+    await page.clear(".story-search input");
+    t.ok("and shows them all again when it is empty", (await names()) === all, await names());
+  });
   await t.step(page, "stories", async () => {
     await page.go("#/stories");
     await page.click(".story-search input");

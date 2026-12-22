@@ -1080,7 +1080,7 @@ let returnToHash = null;
 function onRoute() {
   if (!state.me) return;
   const { path, params } = route();
-  document.body.classList.toggle("local-search", path === "/people" || path === "/stories");
+  document.body.classList.toggle("local-search", ["/people", "/albums", "/stories"].includes(path)); // these have a search of their own
   if (path === "/" && params.get("photo") && lastPath && lastPath !== "/") returnToHash = lastNonGalleryHash;
   else if (path !== "/" || !params.get("photo")) returnToHash = null;
   if (path !== "/") lastNonGalleryHash = location.hash;

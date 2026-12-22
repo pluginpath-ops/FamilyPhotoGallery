@@ -2,6 +2,17 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 66, date: "2026-12-22", title: "News when you come back, and a search for albums",
+    items: [
+      "When someone asks for help with a photo, Needs info gets a dot for everyone else. Dots and new photos now show up when you come back to the page; you don't have to reload it.",
+      "Albums has a search box of its own. When you search the photos, stories, albums and people that match now come first, above the photo count.",
+      "Who lists everyone in the photo again, also those with a face below it.",
+      "Taking several photos out of an album offers Undo, and Clear all in Select really clears the ticks.",
+      "Editing several photos at once no longer applies when you press Enter: use Apply.",
+      "If you asked to be let in, the button at the top says where your request stands. If you can only look at the photos, you can ask there to add names and dates too.",
+    ],
+  },
+  {
     id: 65, date: "2026-12-22", title: "Pressing Enter does what you'd expect",
     items: [
       "Pressing Enter in a box like New album, Edit person or Filters now presses the main button (Create, Save, Show photos). It used to press Cancel, Delete or Clear all.",
