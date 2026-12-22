@@ -535,15 +535,6 @@ export function suggestText(input, suggest) {
     picking = true;
     try { input.dispatchEvent(new Event("input", { bubbles: true })); } finally { picking = false; } // whoever saves the field hears about it
   };
-  const highlight = () => {
-    [...list.children].forEach((li, i) => {
-      li.classList.toggle("active", i === active);
-      li.setAttribute("aria-selected", String(i === active));
-      if (i === active) li.scrollIntoView?.({ block: "nearest" });
-    });
-    if (active >= 0) input.setAttribute("aria-activedescendant", `${list.id}-${active}`);
-    else input.removeAttribute("aria-activedescendant");
-  };
   const show = () => {
     clearTimeout(blurTimer);
     const found = suggest(input.value);
@@ -573,15 +564,30 @@ export function suggestText(input, suggest) {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       if (!overlay.isOpen()) { if (e.key === "ArrowDown") show(); if (!overlay.isOpen()) return; }
       mine();
-      const n = items.length + 1; // one stop is the typed text itself
-      active = ((active + 1 + (e.key === "ArrowDown" ? 1 : -1) + n) % n) - 1;
-      highlight();
+      active = stepRow(active, items.length, e.key);
+      markRow(input, list, active);
     } else if (e.key === "Enter" && overlay.isOpen()) {
       if (active >= 0) { mine(); pick(items[active]); } else overlay.hide();
     } else if (e.key === "Escape" && overlay.isOpen()) { mine(); overlay.hide(); }
   });
   return input;
 }
+
+/**
+ * Mark row `i` of the list under a box (-1: none), for the eye and for a screen reader. The rows need an id each. With stepRow(), the
+ * arrow keys of every list of suggestions: one stop is the typed text itself, so going past either end comes back to it.
+ */
+export function markRow(input, list, i) {
+  [...list.children].forEach((li, n) => {
+    li.classList.toggle("active", n === i);
+    li.setAttribute("aria-selected", String(n === i));
+    if (n === i) li.scrollIntoView?.({ block: "nearest" });
+  });
+  if (i >= 0) input.setAttribute("aria-activedescendant", list.children[i].id);
+  else input.removeAttribute("aria-activedescendant");
+}
+import { stepRow } from "./lib/combobox.js";
+export { stepRow };
 
 /**
  * Single-select searchable combobox with a floating top-layer suggestion list.

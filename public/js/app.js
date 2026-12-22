@@ -33,6 +33,7 @@ import { shouldPing } from "./lib/visits.js";
 import { canManage, canFix, canSeeTree } from "./lib/manage-tabs.js";
 import { MAX_PRINT_PHOTOS } from "./lib/print-layout.js";
 import { matchedName } from "./lib/pnames.js";
+import { markRow, stepRow } from "./ui.js"; // the arrow keys of the search box
 import { nonAdminRoute } from "./lib/admin-tabs.js";
 import { watchViewport } from "./viewport.js";
 import { moreRow, menuDialog } from "./ui.js";
@@ -140,8 +141,18 @@ window.addEventListener("admin-waiting", (e) => setWaiting(withTotal({ ...(state
 
 function renderShell() {
   const narrow = matchMedia("(max-width: 600px)").matches;
-  searchInput = h("input", { type: "search", placeholder: narrow ? "Search photos…" : "Search people, places, years, tags…", "aria-label": "Search", enterkeyhint: "search" });
-  const suggest = h("ul.suggest", { hidden: true });
+  searchInput = h("input", { type: "search", placeholder: narrow ? "Search photos…" : "Search people, places, years, tags…", "aria-label": "Search", enterkeyhint: "search",
+    role: "combobox", autocomplete: "off", "aria-autocomplete": "list", "aria-expanded": "false", "aria-controls": "top-suggest" });
+  const suggest = h("ul.suggest#top-suggest", { role: "listbox", "aria-label": "Suggestions", hidden: true });
+  const goes = new Map(); // a row -> what picking it does
+  let marked = -1, rowIds = 0;
+  const open = (on) => { suggest.hidden = !on; searchInput.setAttribute("aria-expanded", String(on)); if (!on) { marked = -1; markRow(searchInput, suggest, -1); } };
+  const row = (kind, label, go) => {
+    const li = h("li", { role: "option", id: `top-suggest-${++rowIds}`, "aria-selected": "false", onmousedown: (e) => { e.preventDefault(); take(li); } }, h("small", kind), label);
+    goes.set(li, go);
+    return li;
+  };
+  const take = (li) => { clearTimeout(t); clearTimeout(storyTimer); storySeq++; searchInput.value = ""; open(false); goes.get(li)(); };
   let t, storyTimer = 0, storySeq = 0;
   const showSuggest = () => {
     const q = searchInput.value.trim().toLowerCase();
@@ -160,15 +171,16 @@ function renderShell() {
       for (const p of state.facets.places.filter((x) => x.v.toLowerCase().includes(q)).slice(0, 3)) items.push({ label: p.v, kind: "Place", set: { place: p.v, q: null } });
       for (const x of state.facets.tags.filter((x) => x.v.toLowerCase().startsWith(q)).slice(0, 3)) items.push({ label: x.v, kind: "Tag", set: { tag: x.v, q: null } });
     }
-    clear(suggest, items.map((it) => h("li", { onmousedown: (e) => { e.preventDefault(); searchInput.value = ""; suggest.hidden = true; setParams(it.set); } }, h("small", it.kind), it.hint ? h("span", it.label, h("span.name-hint", ` · ${it.hint}`)) : it.label)));
-    suggest.hidden = !items.length;
+    goes.clear(); marked = -1; searchInput.removeAttribute("aria-activedescendant");
+    clear(suggest, items.map((it) => row(it.kind, it.hint ? h("span", it.label, h("span.name-hint", ` · ${it.hint}`)) : it.label, () => setParams(it.set))));
+    open(!!items.length);
     // Stories match by their words too (asked of the server, so a little later than the rest).
     clearTimeout(storyTimer);
     const mine = ++storySeq;
     if (q.length >= 2) storyTimer = setTimeout(() => api(`/api/stories?q=${encodeURIComponent(q)}`).then((r) => {
       if (mine !== storySeq || searchInput.value.trim().toLowerCase() !== q) return;
-      for (const s of r.stories.slice(0, 3)) suggest.append(h("li", { onmousedown: (e) => { e.preventDefault(); searchInput.value = ""; suggest.hidden = true; location.hash = `#/story/${s.id}`; } }, h("small", "Story"), s.title));
-      suggest.hidden = !suggest.children.length;
+      for (const s of r.stories.slice(0, 3)) suggest.append(row("Story", s.title, () => { location.hash = `#/story/${s.id}`; }));
+      if (suggest.hidden && suggest.children.length) open(true);
     }).catch(() => {}), 250);
   };
   searchInput.addEventListener("input", () => {
@@ -177,8 +189,15 @@ function renderShell() {
     t = setTimeout(() => { if (route().path === "/") setParams({ q: searchInput.value.trim() || null }, { replace: true }); }, 450);
   });
   searchInput.addEventListener("keydown", (e) => {
+    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !suggest.hidden) {
+      e.preventDefault();
+      marked = stepRow(marked, suggest.children.length, e.key);
+      markRow(searchInput, suggest, marked);
+      return;
+    }
+    if (e.key === "Enter" && marked >= 0) { e.preventDefault(); take(suggest.children[marked]); searchInput.blur(); return; }
     if (e.key === "Enter") {
-      clearTimeout(t); clearTimeout(storyTimer); storySeq++; suggest.hidden = true; searchInput.blur();
+      clearTimeout(t); clearTimeout(storyTimer); storySeq++; open(false); searchInput.blur();
       const text = searchInput.value.trim();
       // Months, seasons and holidays (any year), or a month of a year: filter by date. Plain years and decades stay
       // a word search, which also finds them in captions and tags.
@@ -187,9 +206,9 @@ function renderShell() {
       if (set.when) searchInput.value = "";
       if (route().path !== "/") location.hash = `#/?${new URLSearchParams(Object.entries(set).filter(([, v]) => v)).toString()}`; else setParams(set);
     }
-    if (e.key === "Escape") suggest.hidden = true;
+    if (e.key === "Escape") open(false);
   });
-  searchInput.addEventListener("blur", () => setTimeout(() => (suggest.hidden = true), 150));
+  searchInput.addEventListener("blur", () => setTimeout(() => open(false), 150));
 
   const mobileUpload = !state.me.viewer && (state.me.can_upload || state.me.is_admin)
     ? h("a.icon-btn.mobile-upload-btn", { href: "#/upload", title: "Upload photos", "aria-label": "Upload photos" }, icon("upload"))
