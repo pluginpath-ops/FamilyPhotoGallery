@@ -44,3 +44,10 @@ test("no chip input sits in a <label>: tapping the label would take the first pe
     for (const line of src.split("\n")) for (const b of boxes) assert.ok(!new RegExp(`h\\("label[^"]*",.*h\\("span\\.lbl",[^)]*\\), ${b}\\)`).test(line), `${f}: ${b} is in a <label>; use pickerField`);
   }
 });
+
+test("the family editor, groups and the import use the shared pickers, not a search box with buttons under it", () => {
+  const src = Object.fromEntries(pages);
+  assert.match(src["family-edit.js"], /export function personPicker[\s\S]*chipInput\(\{ values: \[\]/);
+  assert.match(src["family-import.js"], /const who = combobox\(/);
+  for (const f of ["family-edit.js", "circle-edit.js", "family-import.js"]) assert.doesNotMatch(src[f], /fe-results|find-list/, f);
+});

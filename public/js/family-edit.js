@@ -4,7 +4,7 @@
 // one group in the edit log, undone together. A new person is made by that save too, never before it. Used by the Family page and the Edit person dialog.
 import { api, state, loadPeople, loadFamily, personSuggestions, personName as nameOf } from "./api.js";
 import { matchedName, foldName } from "./lib/pnames.js";
-import { h, clear, toast, dialog, confirmDialog, icon, combobox } from "./ui.js";
+import { h, clear, toast, dialog, confirmDialog, icon, combobox, chipInput } from "./ui.js";
 import { indexLinks, SUBTYPES, parentLinkProblem, orderPair } from "./lib/family.js";
 import { partnersInOrder } from "./lib/tree.js";
 import { indexCircles, circlesFor, circleTitle } from "./lib/circles.js";
@@ -233,18 +233,13 @@ export function newPeople() {
   };
 }
 
-/** A search box: someone already here, or a new person with this name (no photo yet), whom `add(name)` gives a stand-in id until Save. */
+/**
+ * Adding someone to the family or a group: the same box and list as everywhere else, for one person at a time. `taken`: ids not to
+ * offer. `onpick(id)` gets the person; someone new gets a stand-in id from `add(name)` until Save.
+ */
 export function personPicker(placeholder, taken, onpick, add) {
-  const list = h("div.fe-results");
-  const input = h("input", { type: "search", placeholder, autocomplete: "off", "aria-label": placeholder });
-  const pick = async (pid) => { input.value = ""; clear(list); await onpick(pid); };
-  input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); list.querySelector("button")?.click(); } });
-  input.addEventListener("input", () => {
-    const q = input.value.trim();
-    if (!q) { clear(list); return; }
-    const found = personSuggestions(q, { without: taken, create: true, hint: (p) => `${p.n} photo${p.n === 1 ? "" : "s"}${matchedName(p, q) ? ` · ${matchedName(p, q)}` : ""}` });
-    clear(list,
-      found.map((it) => !it.create ? h("button", { type: "button", onclick: () => pick(it.id) }, it.label, h("small.muted", ` ${it.hint}`)) : h("button.new", { type: "button", onclick: () => pick(add(it.create)) }, `+ Add “${it.create}” as a new person (no photo yet)`)));
-  });
-  return h("div.fe-add", input, list);
+  const box = chipInput({ values: [], placeholder, onRemove() {}, onAdd: (it) => onpick(it.create ? add(it.create) : it.id),
+    suggest: (q) => personSuggestions(q, { without: taken, create: true, hint: (p) => `${p.n} photo${p.n === 1 ? "" : "s"}${matchedName(p, q) ? ` · ${matchedName(p, q)}` : ""}` }) });
+  box.querySelector("input").setAttribute("aria-label", placeholder);
+  return h("div.fe-add", box);
 }

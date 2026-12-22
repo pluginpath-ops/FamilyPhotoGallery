@@ -177,7 +177,7 @@ let fieldErrors = 0;
  */
 export function fieldError(box, text) {
   const tick = box.type === "checkbox" || box.type === "radio";
-  const at = tick ? box.closest("label").parentElement : box.closest(".chip-input") || (box.closest(".field") ? box : box.closest("label") || box);
+  const at = tick ? box.closest("label").parentElement : box.closest(".chip-input, .combobox") || (box.closest(".field") ? box : box.closest("label") || box);
   const root = at.parentElement;
   root.querySelector(":scope > .field-error")?.remove();
   const err = h("span.field-error", { role: "alert", id: `field-error-${++fieldErrors}` }, icon("info"), h("span", text));
@@ -268,7 +268,7 @@ export function dialog(title, content, buttons = [{ label: "Close", value: true 
       const v = e.submitter?.value ?? "";
       const half = e.submitter?.classList.contains("primary") ? form.querySelector(".chip-input[data-left]") : null; // a name typed and not chosen
       const lack = half ? [`“${half.dataset.left}” isn't added yet. Tap it to choose, or clear it.`, half.querySelector("input")] : missing(check, buttons.find((x) => String(x.value) === v)?.value);
-      if (lack) { e.preventDefault(); fieldError(lack[1], lack[0]); if (!half) lack[1].focus(); return; } // (going back to a half-typed name opens its list, over the message)
+      if (lack) { e.preventDefault(); fieldError(lack[1], lack[0]); if (!half && !lack[1].closest(".combobox")) lack[1].focus(); return; } // (going back to a half-typed name or a drop-down opens its list, over the message)
       if (beforeClose) { e.preventDefault(); attempt(v); }
     });
     form.addEventListener("keydown", (e) => {

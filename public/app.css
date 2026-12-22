@@ -1126,8 +1126,6 @@ a.button { display: inline-flex; text-decoration: none; color: inherit; } /* inl
 .import-table tr.guess td:first-child strong::after { content: " ?"; }
 .import-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
 .import-list li { display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; }
-.find-list { display: grid; gap: 0.25rem; margin-top: 0.5rem; max-height: 50vh; overflow: auto; }
-.find-list button { text-align: left; }
 .family-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
 .family-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 0.25rem; font-size: 0.875rem; }
 .family-list b { color: var(--fg-2); font-weight: 600; margin-right: 0.25rem; }
@@ -1389,7 +1387,6 @@ dialog.dlg:has(.family-edit) { width: min(42rem, calc(100% - 1.5rem)); }
 .fe-add input { width: 100%; }
 .fe-results { display: grid; gap: 2px; }
 .fe-results button { text-align: left; border-radius: 6px; }
-.fe-results button.new { color: var(--action-text); }
 /* Groups of friends and neighbours (circle-edit.js): the same rows as the family editor, friend green for the group. */
 .ce-chips { display: flex; flex-wrap: wrap; gap: var(--s1); margin-top: var(--s2); }
 .ce-chips .fchip.mode-chip[aria-pressed="true"] { background: var(--action-tint); color: var(--action-on-tint); box-shadow: inset 0 0 0 1px var(--action-line); }
