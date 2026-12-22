@@ -127,8 +127,10 @@ export class Grid {
     this.sort = sort;
     this.rows = [...rows].sort(compareRows(sort, this.askedFirst)); // the server's order may not match exactly (and changes merge in at the end)
     this.byId = new Map(rows.map((r) => [r[R.id], r]));
+    const were = this.selected.size;
     for (const id of [...this.selected]) if (!this.byId.has(id)) this.selected.delete(id);
     this.render(false);
+    if (this.selected.size !== were) this.showSelected(); // the bar's count follows
   }
 
   /** The batches' start times and uploaders have arrived: relabel the upload headings. */
@@ -290,7 +292,7 @@ export class Grid {
     if (eager) imgProps.fetchPriority = "high";
     else imgProps.loading = "lazy";
     const t = h(`button.tile${this.selected.has(id) ? ".selected" : ""}${flags & 2 ? ".flagged" : ""}${id === this.mark ? ".marked" : ""}`, {
-      type: "button", style: { width: `${width}px` }, "data-id": id, "aria-label": `Photo ${id}`,
+      type: "button", style: { width: `${width}px` }, "data-id": id, "aria-label": `Photo ${id}`, "aria-pressed": this.selecting ? String(this.selected.has(id)) : null,
     },
       h("img", imgProps),
       flags & 1 ? h("span.badge.prov", { title: "Has suggested (unconfirmed) info" }) : null,
@@ -423,8 +425,7 @@ export class Grid {
     this.selected.clear();
     for (const id of base) this.selected.add(id);
     for (let i = Math.min(a, b); i <= Math.max(a, b); i++) on ? this.selected.add(this.rows[i][R.id]) : this.selected.delete(this.rows[i][R.id]);
-    this.el.querySelectorAll(".tile").forEach((t) => t.classList.toggle("selected", this.selected.has(Number(t.dataset.id))));
-    this.onSelect(this.selected);
+    this.showSelected();
   }
 
   setSelecting(on) {
@@ -439,25 +440,40 @@ export class Grid {
   toggle(id) {
     this.anchor = id;
     this.selected.has(id) ? this.selected.delete(id) : this.selected.add(id);
-    this.el.querySelector(`.tile[data-id="${id}"]`)?.classList.toggle("selected", this.selected.has(id));
+    this.showSelected();
+  }
+
+  /** Take the ticks off, and stay in Select. */
+  clearSelection() {
+    this.selected.clear();
+    this.anchor = null;
+    this.showSelected();
+  }
+
+  /** Make the ticks on the photos and the bar's count say what is selected. Whatever changes `selected` ends here or in render(). */
+  showSelected() {
+    for (const t of this.el.querySelectorAll(".tile")) {
+      const on = this.selected.has(Number(t.dataset.id));
+      t.classList.toggle("selected", on);
+      if (this.selecting) t.setAttribute("aria-pressed", String(on));
+    }
     this.onSelect(this.selected);
   }
 
   selectAll(rows) {
     const all = rows.every((r) => this.selected.has(r[R.id]));
     for (const r of rows) all ? this.selected.delete(r[R.id]) : this.selected.add(r[R.id]);
-    this.el.querySelectorAll(".tile").forEach((t) => t.classList.toggle("selected", this.selected.has(Number(t.dataset.id))));
-    this.onSelect(this.selected);
+    this.showSelected();
   }
 
   /** Apply live changes (compact rows). Returns true if anything visible changed. */
   patch(changed, { keepDeleted = false } = {}) {
-    let touched = false;
+    let touched = false, dropped = false; // dropped: a selected photo is gone, so nothing may be done to it from the bar
     for (const c of changed) {
       const id = c[R.id];
       const removed = !keepDeleted && c[R.flags] & 4;
       const i = this.rows.findIndex((r) => r[R.id] === id);
-      if (removed) { if (i >= 0) { this.rows.splice(i, 1); touched = true; } continue; }
+      if (removed) { if (i >= 0) { this.rows.splice(i, 1); touched = true; } dropped = this.selected.delete(id) || dropped; continue; }
       if (i >= 0) {
         if (JSON.stringify(this.rows[i]) !== JSON.stringify(c)) { this.rows[i] = c; touched = true; }
       } else { this.rows.push(c); touched = true; }
@@ -467,6 +483,7 @@ export class Grid {
       this.byId = new Map(this.rows.map((r) => [r[R.id], r]));
       this.render(true);
     }
+    if (dropped) this.showSelected();
     return touched;
   }
 
