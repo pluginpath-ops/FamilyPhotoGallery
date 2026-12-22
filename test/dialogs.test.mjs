@@ -1,0 +1,46 @@
+// Dialogs (public/js/ui.js, lib/dialogs.js): Enter presses the main button and never Cancel or Delete; something missing keeps the
+// dialog open; what removes something is confirmed in red. docs/design.md, "Patterns".
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import { enterIn, missing } from "../public/js/lib/dialogs.js";
+
+const js = new URL("../public/js/", import.meta.url);
+const read = (f) => readFileSync(new URL(f, js), "utf8");
+const pages = readdirSync(js).filter((f) => f.endsWith(".js") && f !== "changelog.js").map((f) => [f, read(f)]);
+
+test("Enter in a one-line box is the main button", () => {
+  for (const type of ["text", "number", "email", "password", "checkbox", "radio"]) assert.equal(enterIn(type, { key: "Enter" }), "main", type);
+});
+
+test("Enter in a search box does nothing: it has already searched", () => assert.equal(enterIn("search", { key: "Enter" }), "nothing"));
+
+test("Enter is left alone where it already means something", () => {
+  assert.equal(enterIn(null, { key: "Enter" }), null, "a textarea or a button");
+  assert.equal(enterIn("file", { key: "Enter" }), null, "opens the file chooser");
+  assert.equal(enterIn("text", { key: "Enter", handled: true }), null, "a suggestion was picked");
+  assert.equal(enterIn("text", { key: "Enter", composing: true }), null, "an input method is choosing a character");
+  assert.equal(enterIn("text", { key: "a" }), null);
+});
+
+test("something missing holds up the main button, never Cancel or Escape", () => {
+  const check = () => ["Type a name", null];
+  assert.deepEqual(missing(check, true), ["Type a name", null]);
+  assert.deepEqual(missing(check, "save"), ["Type a name", null]);
+  for (const v of [false, null, undefined]) assert.equal(missing(check, v), null, String(v));
+  assert.equal(missing(() => null, true), null);
+  assert.equal(missing(undefined, true), null);
+});
+
+test("dialog() uses those rules, and only the main button is held up by the browser's own checks", () => {
+  const ui = read("ui.js");
+  assert.match(ui, /enterIn\(/);
+  assert.match(ui, /missing\(check,/);
+  assert.match(ui, /formnovalidate: !b\.primary/, "Cancel works whatever is in the boxes");
+});
+
+test("no page closes a dialog and opens it again to say something is missing", () => {
+  const src = read("collections.js");
+  assert.doesNotMatch(src, /return pickAlbumDialog\(title/);
+  assert.doesNotMatch(src, /return groupDialog\(group/);
+});

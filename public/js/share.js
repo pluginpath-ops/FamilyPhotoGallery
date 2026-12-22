@@ -36,7 +36,8 @@ function linkRow(link, photoId, onChange) {
 
 /** The Share dialog. With photoId, new and copied links open straight to that photo. */
 export async function shareDialog(photoId = null) {
-  const label = h("input", { type: "text", maxlength: 80, placeholder: "Who is it for? (optional, e.g. “Aunt Sue”)" });
+  const label = h("input", { type: "text", maxlength: 80, placeholder: "Who is it for? (optional, e.g. “Aunt Sue”)",
+    onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); make.click(); } } }); // the button beside it, not Done
   const fresh = h("div.share-new");
   const list = h("ul.share-list", h("li.muted", "Loading…"));
   const load = async () => {

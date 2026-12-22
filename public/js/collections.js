@@ -37,10 +37,9 @@ export async function pickAlbumDialog(title, { except = null, action = "Make alb
   const r = await dialog(title, h("div.album-dialog",
     albums.length ? [filterIn, list] : h("p.muted", "No albums yet. Make the first one:"),
     h("label.field", h("span.lbl", "Or a new album"), name)),
-  [{ label: "Cancel", value: false }, { label: action, value: "new", primary: true }], { onOpen: (d) => { dlg = d; if (!albums.length) name.focus(); } });
+  [{ label: "Cancel", value: false }, { label: action, value: "new", primary: true }], { onOpen: (d) => { dlg = d; if (!albums.length) name.focus(); }, check: () => (name.value.trim() ? null : ["Type a name for the new album", name]) });
   if (picked) return { id: picked.id, name: picked.name, made: false };
   if (r !== "new") return null;
-  if (!name.value.trim()) { toast("Type a name for the new album", { error: true }); return pickAlbumDialog(title, { except, action }); }
   try {
     const a = await api("/api/albums", { method: "POST", body: { name: name.value } });
     await loadCollections().catch(() => {});
@@ -85,7 +84,7 @@ export async function editAlbumDialog(album) {
     h("label.field", h("span.lbl", "Name"), name),
     bounty ? h("label.tree-check", bounty, " Bounty album ", h("small.muted", "(2× points for edits, names and answers)")) : null);
   const r = await dialog("Album", body,
-    [{ label: "Delete album", value: "delete", danger: true }, { label: "Cancel", value: false }, { label: "Save", value: "save", primary: true }], { onOpen: () => name.select(), backdropClose: true });
+    [{ label: "Delete album", value: "delete", danger: true }, { label: "Cancel", value: false }, { label: "Save", value: "save", primary: true }], { onOpen: () => name.select(), backdropClose: true, check: (v) => (v === "save" && !name.value.trim() ? ["An album needs a name", name] : null) });
   try {
     if (r === "save") {
       const patch = {};
@@ -113,8 +112,8 @@ export async function renderAlbumsPage(root) {
     const input = h("input", { type: "text", placeholder: "e.g. Summer 1984", maxlength: 80 });
     const ok = await dialog("New album", h("label.field", h("span.lbl", "Album name"), input),
       [{ label: "Cancel", value: false }, { label: "Create", value: true, primary: true }],
-      { onOpen: () => input.focus() });
-    if (!ok || !input.value.trim()) return;
+      { onOpen: () => input.focus(), check: () => (input.value.trim() ? null : ["Type a name for the new album", input]) });
+    if (!ok) return;
     try {
       await api("/api/albums", { method: "POST", body: { name: input.value.trim() } });
       await loadCollections();
@@ -166,10 +165,10 @@ export async function groupDialog(group = null, preset = [], presetRule = null) 
     h("label.field", h("span.lbl", "Who's in it"), wrap),
     branches.length || partners ? h("div.field", h("span.lbl", "Family branches (kept up to date)"), ruleWrap) : null,
     h("p.muted", "Filtering by a group shows photos with any of these people in them.")),
-  buttons, { onOpen: () => name.focus() });
+  buttons, { onOpen: () => name.focus(), check: (v) => (v !== "save" || (name.value.trim() && (members.length || branches.length)) ? null
+    : ["A group needs a name and at least one person or branch", name.value.trim() ? wrap.querySelector("input") : name]) });
   try {
     if (r === "save") {
-      if (!name.value.trim() || !(members.length || branches.length)) { toast("A group needs a name and at least one person or branch", { error: true }); return groupDialog(group, members.map((m) => m.id), { branches, partners }); }
       await api(group ? `/api/groups/${group.id}` : "/api/groups", { method: "POST", body: { name: name.value, members: members.map((m) => m.id), rule: { branches, partners } } });
       await loadCollections();
       return true;

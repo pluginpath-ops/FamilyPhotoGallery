@@ -85,12 +85,12 @@ function renderLogin(message, { back = false } = {}) {
 
 async function askName(force = false) {
   if (state.me.name && !force) return;
-  const input = h("input", { type: "text", value: state.me.name || "", placeholder: "e.g. Aunt Mary", autocomplete: "name", required: true });
+  const input = h("input", { type: "text", value: state.me.name || "", placeholder: "e.g. Aunt Mary", autocomplete: "name" });
   for (;;) {
     const ok = await dialog(force ? "Change your name" : "Welcome! What's your name?", h("div",
       h("p.muted", "It's shown next to the information you add, so everyone knows who to ask."), input),
       force ? [{ label: "Cancel", value: false }, { label: "Save", value: true, primary: true }] : [{ label: "Continue", value: true, primary: true }],
-      { onOpen: () => input.focus() });
+      { onOpen: () => input.focus(), check: () => (input.value.trim() ? null : ["Type your name first", input]) });
     if (!ok && force) return;
     const name = input.value.trim();
     if (!name) continue;

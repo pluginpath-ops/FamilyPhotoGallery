@@ -1,5 +1,6 @@
 // Tiny DOM helpers: h() element builder, toasts, dialogs, chip inputs with autocomplete, searchable comboboxes.
 import { filterOptions, normalizeOption, placeOverlay, isAnchorVisible, personOption } from "./lib/combobox.js";
+import { enterIn, missing } from "./lib/dialogs.js";
 export { personOption };
 
 /** h("div.cls#id", { attrs, onclick }, ...children) */
@@ -169,14 +170,17 @@ function moreBubble(box) {
   return btn;
 }
 
-/** Modal dialog. content: Node or array; buttons: [{ label, value, primary, danger }]. Resolves with the button value or null. */
 /**
- * A modal dialog; resolves with the value of the button that closed it (null for Escape). `beforeClose(value)`, if
- * given, runs first for every way of closing it (a button, Escape) and keeps it open by resolving false.
+ * A modal dialog; resolves with the value of the button that closed it (null for Escape). content: Node or array;
+ * buttons: [{ label, value, primary, danger }].
+ *  - Enter in a one-line box presses the main (primary) button, never Cancel or Delete; with no main button it does nothing.
+ *  - `check(value)`: something is missing? Give [message, box]: the message is shown, the box gets the focus and the dialog stays
+ *    open with everything typed in it. Never close a dialog to complain about what is in it.
+ *  - `beforeClose(value)` runs for every way of closing it (a button, Escape) and keeps it open by resolving false.
  */
 /** The buttons at the foot of a dialog: one line, or (when some have `row: n`) one line per row; a row holding a `start` button puts it at the left and the rest at the right, a row with a `center` button is centered; `icon` adds an icon name before the label. */
 function actions(buttons) {
-  const make = (b) => h(`button${b.primary ? ".primary" : ""}${b.danger ? ".danger" : ""}`, { value: String(b.value), type: b.submit === false ? "button" : "submit" }, b.icon ? icon(b.icon) : null, b.icon ? h("span", b.label) : b.label);
+  const make = (b) => h(`button${b.primary ? ".primary" : ""}${b.danger ? ".danger" : ""}`, { value: String(b.value), type: b.submit === false ? "button" : "submit", formnovalidate: !b.primary }, b.icon ? icon(b.icon) : null, b.icon ? h("span", b.label) : b.label);
   if (!buttons.some((b) => b.row !== undefined)) return h("div.dlg-actions", buttons.map(make));
   const rows = [...new Set(buttons.map((b) => b.row ?? 0))].sort((a, b) => a - b);
   return h("div.dlg-actions.dlg-rows", rows.map((n) => {
@@ -185,7 +189,7 @@ function actions(buttons) {
   }));
 }
 
-export function dialog(title, content, buttons = [{ label: "OK", value: true, primary: true }], { onOpen, beforeClose, backdropClose = false, label = null } = {}) {
+export function dialog(title, content, buttons = [{ label: "OK", value: true, primary: true }], { onOpen, check, beforeClose, backdropClose = false, label = null } = {}) {
   return new Promise((resolve) => {
     const dlg = h("dialog.dlg", { "aria-label": title ? null : label }); // no title on the screen: `label` is read out instead
     const body = h("div.dlg-body", content);
@@ -228,7 +232,18 @@ export function dialog(title, content, buttons = [{ label: "OK", value: true, pr
       form.querySelectorAll(".dlg-actions button").forEach((x) => { x.disabled = false; });
       if (ok !== false) dlg.close(v);
     };
-    if (beforeClose) form.addEventListener("submit", (e) => { e.preventDefault(); attempt(e.submitter?.value ?? ""); });
+    if (beforeClose || check) form.addEventListener("submit", (e) => {
+      const v = e.submitter?.value ?? "";
+      const lack = missing(check, buttons.find((x) => String(x.value) === v)?.value);
+      if (lack) { e.preventDefault(); toast(lack[0], { error: true }); lack[1]?.focus(); return; }
+      if (beforeClose) { e.preventDefault(); attempt(v); }
+    });
+    form.addEventListener("keydown", (e) => {
+      const does = enterIn(e.target.matches("input") ? e.target.type : null, { key: e.key, handled: e.defaultPrevented, composing: e.isComposing });
+      if (!does) return;
+      e.preventDefault();
+      if (does === "main") form.querySelector(".dlg-actions button.primary")?.click();
+    });
     dlg.showModal();
     window.dispatchEvent(new Event("dialog-opened"));
     onOpen?.(dlg);

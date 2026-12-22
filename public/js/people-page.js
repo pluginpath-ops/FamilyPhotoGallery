@@ -238,7 +238,8 @@ export async function editPerson(p) {
     h("label.field", h("span.lbl", "Sex"), sex),
     h("label.tree-check", inTree, " Part of the family tree ", h("small.muted", "(untick for pets, animals or places tagged like people)")),
     tree ? familyList(p.id, () => dlg?.close("family")) : null, mergeNote), [...buttons, { label: "Picture", value: "picture", hidden: true }, { label: "Family", value: "family", hidden: true }],
-    { onOpen: (d) => { dlg = d; for (const v of ["picture", "family"]) d.querySelector(`.dlg-actions button[value="${v}"]`).hidden = true; } });
+    { check: (v) => (v === true && !name.value.trim() ? ["A person needs a name", name] : null),
+      onOpen: (d) => { dlg = d; for (const v of ["picture", "family"]) d.querySelector(`.dlg-actions button[value="${v}"]`).hidden = true; } });
   if (r === "picture") return choosePicture(p);
   if (r === "family") return editFamilyDialog(p.id);
   if (r === "merge") return mergePerson(p);

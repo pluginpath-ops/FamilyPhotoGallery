@@ -2,6 +2,13 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 65, date: "2026-12-22", title: "Pressing Enter does what you'd expect",
+    items: [
+      "Pressing Enter in a box like New album, Edit person or Filters now presses the main button (Create, Save, Show photos). It used to press Cancel, Delete or Clear all.",
+      "If you forget something, such as a group's name, the box stays open and says what is missing. What you typed is kept.",
+    ],
+  },
+  {
     id: 64, date: "2026-12-21", title: "Dots that take you there, and a circle for you",
     items: [
       "A yellow dot now takes you to what it is about, and goes away once you've seen it. When Photos has one, tapping it shows only the photos other people added since you last looked; All photos goes back to everything. Look on your phone and the dot goes on your joined computer too.",
