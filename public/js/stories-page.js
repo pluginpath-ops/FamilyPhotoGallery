@@ -11,6 +11,7 @@ import { viewersToggle } from "./viewers-toggle.js";
 import { attempt } from "./ui.js";
 import { POINTS } from "./lib/scoring.js";
 import { awardPoints } from "./provisional.js";
+import { liveSearch } from "./ui.js";
 
 // A stored UTC time ("2026-12-16 09:30:00") as a short date in the reader's language.
 export const when = (iso) => {
@@ -23,17 +24,13 @@ const byline = (s) => [s.author ? `by ${s.author}` : null, s.published ? `first 
 const storyHref = (id) => `#/story/${id}`;
 
 // ---------- the list ----------
+const findStories = (q) => api(`/api/stories${q ? `?q=${encodeURIComponent(q)}` : ""}`);
 export async function renderStoriesPage(root) {
   const list = h("div.story-list", h("p.muted", "Loading…"));
   const search = h("input", { type: "search", placeholder: "Search stories", "aria-label": "Search stories", autocomplete: "off" });
   const newBtn = h("a.button.primary", { href: "#/story/new", hidden: true }, icon("edit"), "Write a story");
   clear(root, h("div.page.wide", h("div.page-head", h("h1", "Library"), newBtn), libraryTabs("stories"), h("label.field.story-search", h("span.sr-only", "Search stories"), search), list));
-  let timer = 0, seq = 0;
-  const load = async () => {
-    const mine = ++seq;
-    try {
-      const r = await api(`/api/stories${search.value.trim() ? `?q=${encodeURIComponent(search.value.trim())}` : ""}`);
-      if (mine !== seq || !root.isConnected) return;
+  liveSearch(search, { list, ask: findStories, show: (r, q) => {
       newBtn.hidden = !r.can_write;
       clear(list, r.stories.length ? h("ul.rows", r.stories.map((s) => h("li.story-row",
         h("a", { href: storyHref(s.id) },
@@ -43,11 +40,8 @@ export async function renderStoriesPage(root) {
             s.snippet ? h("span.story-snippet", s.snippet) : null),
           s.draft ? h("span.status-chip.attention", "Draft") : null,
           s.flagged ? h("span.status-chip.attention", "Delete waiting for the admin") : s.provisional ? h("span.status-chip.attention", "Waiting for review") : null))))
-        : h("p.muted", search.value.trim() ? "No stories match." : r.can_write ? "No stories yet. Write the first one: an anecdote the family should keep." : "No stories yet."));
-    } catch (e) { if (mine === seq) clear(list, h("p.muted", e.message)); }
-  };
-  search.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(load, 300); });
-  load();
+        : h("p.muted", q ? "No stories match." : r.can_write ? "No stories yet. Write the first one: an anecdote the family should keep." : "No stories yet."));
+  } })();
 }
 
 // ---------- adding photos to a story from the gallery ----------
@@ -60,17 +54,11 @@ export async function addToStoryDialog(ids) {
   if (ids.length > MAX_PHOTOS_AT_ONCE) { toast(`A story takes up to ${MAX_PHOTOS_AT_ONCE} photos at a time. Choose fewer.`, { error: true }); return null; }
   const q = h("input", { type: "search", placeholder: "Search stories", "aria-label": "Search stories", autocomplete: "off" });
   const list = h("div.album-pick.story-pick", h("p.muted", "Loading…"));
-  let picked = null, dlg = null, timer = 0, seq = 0;
-  const load = async () => {
-    const mine = ++seq;
-    try {
-      const r = await api(`/api/stories${q.value.trim() ? `?q=${encodeURIComponent(q.value.trim())}` : ""}`);
-      if (mine !== seq) return;
+  let picked = null, dlg = null;
+  const load = liveSearch(q, { list, ask: findStories, show: (r, text) => {
       clear(list, r.stories.length ? r.stories.slice(0, 30).map((s) => h("button", { type: "button", onclick: () => { picked = s; dlg.close(""); } },
-        s.cover ? h("img", { src: thumbUrl(s.cover), alt: "" }) : h("span.ph", icon("edit")), h("span", s.title), h("small", s.draft ? "Draft" : s.when || ""))) : h("p.muted", q.value.trim() ? "No stories match." : "No stories yet. Start the first one:"));
-    } catch (e) { if (mine === seq) clear(list, h("p.muted", e.message)); }
-  };
-  q.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(load, 300); });
+        s.cover ? h("img", { src: thumbUrl(s.cover), alt: "" }) : h("span.ph", icon("edit")), h("span", s.title), h("small", s.draft ? "Draft" : s.when || ""))) : h("p.muted", text ? "No stories match." : "No stories yet. Start the first one:"));
+  } });
   const r = await dialog(`Add ${ids.length === 1 ? "this photo" : `${ids.length} photos`} to a story`, h("div.album-dialog", h("label.field", h("span.lbl", "Find a story"), q), list),
     [{ label: "Cancel", value: false }, { label: "New story with these", value: "new", primary: true }], { onOpen: (d) => { dlg = d; load(); } });
   if (picked) {
@@ -138,12 +126,7 @@ export async function pickPhotosDialog(already = [], title = "Link photos to thi
   const grid = h("div.pick-grid", { role: "group", "aria-label": "Photos" });
   const q = h("input", { type: "search", placeholder: "Search photos (a name, place, year…)", "aria-label": "Search photos", autocomplete: "off" });
   const count = h("p.muted", "Tap photos to choose them.");
-  let timer = 0, seq = 0;
-  const load = async () => {
-    const mine = ++seq;
-    try {
-      const r = await api(`/api/photos?sort=date_desc${q.value.trim() ? `&q=${encodeURIComponent(q.value.trim())}` : ""}`);
-      if (mine !== seq) return;
+  const load = liveSearch(q, { list: grid, ask: (text) => api(`/api/photos?sort=date_desc${text ? `&q=${encodeURIComponent(text)}` : ""}`), show: (r) => {
       clear(grid, r.photos.slice(0, 60).map((p) => {
         const id = p[0];
         const b = h("button.pick-photo", { type: "button", "aria-pressed": chosen.has(id) ? "true" : "false", disabled: already.includes(id), "aria-label": `Photo ${id}${already.includes(id) ? " (already linked)" : ""}`,
@@ -152,9 +135,7 @@ export async function pickPhotosDialog(already = [], title = "Link photos to thi
         return b;
       }));
       if (!r.photos.length) clear(grid, h("p.muted", "No photos match."));
-    } catch (e) { clear(grid, h("p.muted", e.message)); }
-  };
-  q.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(load, 350); });
+  } });
   const ok = await dialog(title, h("div", h("label.field", h("span.lbl", "Find photos"), q), count, grid), [{ label: "Cancel", value: false }, { label: "Add photos", value: true, primary: true }], { onOpen: load });
   return ok ? [...chosen] : [];
 }
