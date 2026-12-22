@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { toUpright, fromUpright, nearestCluster, addToCentroid, removeFromCentroid, f32ToHex, hexToF32, b64ToF32, nms, suggestPerson, regroup } from "../public/js/lib/faces.js";
+import { toUpright, fromUpright, nearestCluster, addToCentroid, removeFromCentroid, f32ToHex, hexToF32, b64ToF32, nms, suggestPerson, regroup, whoIsIn } from "../public/js/lib/faces.js";
 import { orientationParts } from "../public/js/lib/jpeg.js";
 
 // Where does stored pixel (px, py) of a W×H image land after drawing it upright the way imaging.js does
@@ -103,4 +103,13 @@ test("base64 descriptors decode to the same floats as hex", () => {
   const b64 = btoa(String.fromCharCode(...new Uint8Array(v.buffer)));
   assert.deepEqual([...b64ToF32(b64)], [...v]);
   assert.deepEqual([...b64ToF32(b64)], [...hexToF32(f32ToHex(v))]);
+});
+
+test("Who lists everyone: the people on the photo, and anyone only a named face says is there", () => {
+  const ann = { id: 1, name: "Ann" }, face = (person_id, name, status = "named") => ({ person_id, name, status });
+  const names = (photo, leaving) => whoIsIn(photo, leaving).map((p) => p.name).join();
+  assert.equal(names({ people: [ann], faces: [face(1, "Ann"), face(2, "Bob"), face(2, "Bob"), face(null, null, "detected")] }), "Ann,Bob", "each once");
+  assert.equal(names({ people: [ann], faces: [face(2, "Bob")] }, [2]), "Ann", "not someone being taken off");
+  assert.equal(names({ people: [ann] }), "Ann", "no faces");
+  assert.equal(names({ people: [], faces: [{ person_id: 3, name: "Cy" }] }), "Cy", "a view-only visitor's faces have no status: they are all named");
 });

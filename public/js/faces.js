@@ -328,7 +328,7 @@ export async function setAsideDialog(photoId) {
   let dlg = null;
   const grid = h("div.face-grid", rows.map(([id, crop]) => h("button.face-pick", { type: "button", title: "Tap to bring this face back", "aria-pressed": "false",
     onclick: (e) => { back.add(id); dlg.close("some"); } }, h("img", { src: imgUrl(crop), alt: "" }))));
-  const r = await dialog("Marked “Not a face”", h("div.group-dialog", h("p.muted", "Tap one to bring it back, or bring them all back."), grid),
+  const r = await dialog("Dismissed detections", h("div.group-dialog", h("p.muted", "Marked “Not a face”. Tap one to bring it back, or bring them all back."), grid),
     [{ label: "Close", value: false }, { label: `Bring all back (${rows.length})`, value: "all", primary: true }], { onOpen: (d) => { dlg = d; } });
   if (r === "all") return !!(await restoreFacesNow({ photos: [photoId] }));
   if (r === "some") return !!(await restoreFacesNow({ faces: [...back] }));
@@ -406,6 +406,18 @@ function offerFaceUndo(photoId, r, label, iconName) {
   const change = r?.people?.[photoId] || {};
   if (!photoId || !r?.changed || !r.edits?.length || change.remove?.length) return;
   offerUndo(photoId, { label, icon: iconName, edits: r.edits, people: (change.add || []).filter(Number.isInteger) });
+}
+
+/**
+ * The ✕ on someone in Who whose face is named on the photo: the name comes off the face too, or they would still be listed (as
+ * "Remove name" on the face takes them off Who). `saved`: they are on the photo itself, or waiting to be. Undo puts both back.
+ */
+export async function takeOffPhoto(photo, person, saved) {
+  const r = await post("/api/faces/name", { faces: photo.faces.filter((f) => f.status === "named" && f.person_id === person.id).map((f) => f.id), person: null, defer: true });
+  if (!r) return false;
+  if (saved) queueEdit(photo.id, "people", { remove: [person.id] });
+  offerUndo(photo.id, { label: `Took ${person.label} off`, icon: "person", edits: r.edits, run: saved ? () => queueEdit(photo.id, "people", { add: [person.id] }) : null });
+  return true;
 }
 
 /** Say yes to a face's suggestion ("Bob?") without opening the dialog. Resolves true if it was named. */
