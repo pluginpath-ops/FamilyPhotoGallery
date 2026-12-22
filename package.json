@@ -7,6 +7,8 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
+    "test-site": "node scripts/test-site.mjs",
+    "test-site:check": "node scripts/test-site-check.mjs",
     "dev:copy": "wrangler dev --config wrangler.test.jsonc --persist-to .wrangler/test-copy",
     "deploy": "wrangler deploy",
     "test": "node --test test/*.test.mjs",

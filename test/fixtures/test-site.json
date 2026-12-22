@@ -1,0 +1,23 @@
+{
+  "about": "Made-up photos and people for `npm run test-site`. The format is scripts/seed-site.mjs's, plus people, groups, stories and faces. The checks in test/browser count on this data: photos and people are numbered in this order.",
+  "files": "test-site",
+  "gedcom": "test-site.ged",
+  "people": ["Ann Example", "Anna Sample", "Bob Example", "Bobby Sample", "Clara Test", "Dennis Test"],
+  "friends": [["Edith Example", "Anna Sample", "neighbours"]],
+  "photos": [
+    { "file": "01.jpg", "date_text": "summer 1978", "place": "Lake House", "people": ["Ann Example", "Bob Example"], "tags": ["beach"], "albums": ["Summer 1984", "Lake Trip", "Holidays"], "faces": 2 },
+    { "file": "02.jpg", "date_text": "summer 1978", "place": "Lake House", "people": ["Ann Example", "Bob Example"], "tags": ["beach"], "albums": ["Summer 1984", "Lake Trip", "Holidays"], "faces": 2 },
+    { "file": "03.jpg", "date_text": "summer 1978", "place": "Lake House", "people": ["Ann Example", "Bob Example"], "tags": ["beach"], "albums": ["Summer 1984", "Lake Trip", "Holidays"] },
+    { "file": "04.jpg", "date_text": "summer 1978", "place": "Lake House", "people": ["Ann Example", "Bob Example"], "tags": ["beach"], "albums": ["Summer 1984", "Lake Trip", "Holidays"] },
+    { "file": "05.jpg", "date_text": "summer 1978", "place": "Lake House", "people": ["Ann Example", "Bob Example"], "tags": ["beach"] },
+    { "file": "06.jpg" },
+    { "file": "07.jpg" },
+    { "file": "08.jpg" },
+    { "file": "09.jpg", "date_text": "Christmas 1991", "place": "Home", "city": "Springfield", "caption": "Everyone in front of the tree, with a caption long enough to need more than one line on a phone", "people": ["Clara Test", "Dennis Test"], "tags": ["christmas"] },
+    { "file": "10.jpg", "date_text": "12 June 2004", "place": "Town Hall", "city": "Springfield", "geo": { "lat": 44.05, "lng": -123.09 }, "people": ["Gus Example"], "tags": ["wedding"] },
+    { "file": "11.jpg", "date_text": "about 1950" },
+    { "file": "12.jpg" }
+  ],
+  "groups": [{ "name": "The cousins", "members": ["Ann Example", "Bob Example", "Clara Test"] }],
+  "stories": [{ "title": "The lake", "body": "Once upon a time.", "photos": ["01.jpg"], "people": ["Ann Example"] }]
+}
