@@ -2,10 +2,11 @@
 // (a small cousin of Access requests and of the admin grouping browsers). Until approved, "this is me" stays unset.
 // With a confirmed email a person chooses for themselves (src/alertprefs.js putMe).
 // Limits, as for access requests: one pending request per sync group (a new one replaces it), 3 asks a day per browser, at most
-// LINK_MAX_WAITING waiting at once. Nothing here holds an address or free text.
+// LINK_MAX_WAITING waiting at once. Nothing here holds an address or free text. A request does note roughly where it was made and whose
+// internet connection it came over (askedFrom), for the admin to judge by, until it is answered.
 import { HttpError, json, body } from "./util.js";
 import { requireMember, requireAdmin, isTrusted } from "./auth.js";
-import { ensureGroup, membership } from "./sync.js";
+import { ensureGroup, membership, shortUa } from "./sync.js";
 
 export const LINK_MAX_WAITING = 50;
 export const LINK_PER_DAY = 3;
@@ -22,6 +23,16 @@ export const linkPersonStmt = (db, syncId, personId) => db.prepare(`UPDATE alert
 
 const hasEmail = async (env, syncId) => !!(await env.DB.prepare("SELECT 1 AS x FROM alert_email WHERE sync_id = ?").bind(syncId).first());
 
+/** Roughly where a request came from, as Cloudflare tells the Worker: { place: "Springfield, Oregon, US", network: "Example Cable" }, each null if unknown. No IP address. */
+export function askedFrom(request) {
+  const cf = request.cf || {}, clean = (s) => String(s ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
+  const place = [...new Set([cf.city, cf.region, cf.country].map(clean).filter(Boolean))].join(", ").slice(0, 120); // (some cities are their own region)
+  return { place: place || null, network: clean(cf.asOrganization).slice(0, 80) || null };
+}
+export const ASKED_FROM_DAYS = 30; // how long that is kept if nobody answers
+/** Daily: forget where old, unanswered requests came from. The request itself stays. */
+export const cleanAskedFromStmt = (db) => db.prepare(`UPDATE alert_me_requests SET place = NULL, network = NULL WHERE created_at < datetime('now', '-${ASKED_FROM_DAYS} days') AND (place IS NOT NULL OR network IS NOT NULL)`);
+
 /** POST /api/alerts/me/request { person_id } — only when this group has no confirmed address. */
 export async function requestLink(request, env, device) {
   requireMember(device);
@@ -34,10 +45,12 @@ export async function requestLink(request, env, device) {
   if (asked >= LINK_PER_DAY) throw new HttpError(429, "That's enough requests for today. Try again tomorrow.");
   const mine = await env.DB.prepare("SELECT 1 AS x FROM alert_me_requests WHERE sync_id = ?").bind(syncId).first();
   if (!mine && (await env.DB.prepare("SELECT COUNT(*) AS n FROM alert_me_requests").first()).n >= LINK_MAX_WAITING) throw new HttpError(429, "Too many requests are waiting for an admin right now. Please try again later.");
+  const { place, network } = askedFrom(request);
   await env.DB.batch([
     env.DB.prepare("INSERT INTO login_attempts (ip, at) VALUES (?, ?)").bind(key, nowSec()),
-    env.DB.prepare(`INSERT INTO alert_me_requests (sync_id, person_id, device_id) VALUES (?, ?, ?)
-        ON CONFLICT(sync_id) DO UPDATE SET person_id = excluded.person_id, device_id = excluded.device_id, created_at = datetime('now')`).bind(syncId, person_id, device.id),
+    env.DB.prepare(`INSERT INTO alert_me_requests (sync_id, person_id, device_id, place, network) VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(sync_id) DO UPDATE SET person_id = excluded.person_id, device_id = excluded.device_id, place = excluded.place, network = excluded.network,
+          created_at = datetime('now')`).bind(syncId, person_id, device.id, place, network),
   ]);
   return json({ ok: true });
 }
@@ -56,14 +69,21 @@ export async function pendingLink(env, syncId) {
   return r ? { person_id: r.person_id, name: r.name } : null;
 }
 
-/** GET /api/admin/alerts/links — [{ id, person, who, browsers, taken, created_at }] oldest first. `who` is a browser's name (as Devices shows it). */
+/**
+ * GET /api/admin/alerts/links — who asks to be who, oldest first, with what helps an admin judge it: { id, created_at, person_id, person, who (the
+ * browser's name, as Devices shows it), browser ("Chrome on Mac"), browsers (how many are joined), status, since (its first visit), edits,
+ * uploads, place, network, taken (someone else is linked to this person already) and taken_by (their name) }.
+ */
 export async function listLinks(env, device) {
   requireAdmin(device);
-  const { results } = await env.DB.prepare(`SELECT r.id, r.created_at, p.id AS person_id, p.name AS person, d.name AS who,
+  const { results } = await env.DB.prepare(`SELECT r.id, r.created_at, p.id AS person_id, p.name AS person, d.name AS who, d.ua, d.status, d.created_at AS since, r.place, r.network,
+      (SELECT COUNT(*) FROM edits e WHERE e.device_id IN (SELECT device_id FROM device_sync_members WHERE sync_id = r.sync_id) AND e.status != 'reverted') AS edits,
+      (SELECT COUNT(*) FROM photos ph WHERE ph.uploaded_by IN (SELECT device_id FROM device_sync_members WHERE sync_id = r.sync_id)) AS uploads,
+      (SELECT s.name FROM alert_prefs a JOIN device_syncs s ON s.id = a.sync_id WHERE a.me_person_id = r.person_id AND a.sync_id != r.sync_id LIMIT 1) AS taken_by,
       (SELECT COUNT(*) FROM device_sync_members m WHERE m.sync_id = r.sync_id) AS browsers,
       EXISTS (SELECT 1 FROM alert_prefs a WHERE a.me_person_id = r.person_id AND a.sync_id != r.sync_id) AS taken
     FROM alert_me_requests r JOIN people p ON p.id = r.person_id AND p.hidden = 0 LEFT JOIN devices d ON d.id = r.device_id ORDER BY r.id`).all();
-  return json({ requests: results.map((r) => ({ ...r, taken: !!r.taken })), max: LINK_MAX_WAITING });
+  return json({ requests: results.map(({ ua, ...r }) => ({ ...r, browser: shortUa(ua) || null, taken: !!r.taken })), max: LINK_MAX_WAITING }, { headers: { "cache-control": "private, no-store" } });
 }
 
 /** POST /api/admin/alerts/links/:id { action: 'approve' | 'deny' } */

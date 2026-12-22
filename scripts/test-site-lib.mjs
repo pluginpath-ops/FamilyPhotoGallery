@@ -24,8 +24,11 @@ export function newSite(dir, url = "http://127.0.0.1") {
     name: "test-site", madeBy: "scripts/test-site-lib.mjs for `npm run test-site`", root: ROOT,
     vars: { SITE_TITLE: "Test Family", SITE_SHORT_NAME: "Test", ADMIN_NAME: "the admin", UPLOAD_EXIF: "use", SITE_URL: url, ALLOW_HTTP: "1", MAIL_PROVIDER: "fake", MAIL_FROM: "alerts@mail.example.com" },
   }));
+  writeFileSync(join(dir, "cf.json"), JSON.stringify({ city: "Springfield", region: "Oregon", country: "US", asOrganization: "Example Cable" }));
   return { dir, secrets: newSecrets(dir) };
 }
+/** Where visitors seem to come from (request.cf) is made up too: left to itself, Wrangler asks Cloudflare where this computer is. */
+const siteEnv = (dir) => ({ ...localEnv(), CLOUDFLARE_CF_FETCH_PATH: join(dir, "cf.json") });
 
 /** New passwords for the site in this folder, in its .dev.vars (only this user can read it). */
 export function newSecrets(dir) {
@@ -56,14 +59,14 @@ export async function freePorts(n) {
 export function migrate({ dir }) {
   const from = join(ROOT, "migrations"), all = join(dir, "migrations.sql"), [bin, ...first] = wranglerCommand();
   writeFileSync(all, readdirSync(from).filter((f) => f.endsWith(".sql")).sort().map((f) => readFileSync(join(from, f), "utf8")).join("\n"));
-  execFileSync(bin, [...first, "d1", "execute", "DB", "--local", "--config", join(dir, "wrangler.jsonc"), "--persist-to", join(dir, "state"), "--file", all], { cwd: dir, env: localEnv(), stdio: ["ignore", "ignore", "inherit"] });
+  execFileSync(bin, [...first, "d1", "execute", "DB", "--local", "--config", join(dir, "wrangler.jsonc"), "--persist-to", join(dir, "state"), "--file", all], { cwd: dir, env: siteEnv(dir), stdio: ["ignore", "ignore", "inherit"] });
 }
 
 /** Start the site in this folder. Returns { url, stop, ended, log }: set `log` to be given what Wrangler prints from then on. */
 export async function start({ dir, secrets }, { port }) {
   const [inspector] = await freePorts(1), [bin, ...first] = wranglerCommand();
   const args = [...first, "dev", "--local", "--config", join(dir, "wrangler.jsonc"), "--persist-to", join(dir, "state"), "--ip", "127.0.0.1", "--port", String(port), "--inspector-port", String(inspector)];
-  const child = spawn(bin, args, { cwd: dir, env: localEnv(), stdio: ["ignore", "pipe", "pipe"], detached: true }); // its own group, so stopping it stops everything it started
+  const child = spawn(bin, args, { cwd: dir, env: siteEnv(dir), stdio: ["ignore", "pipe", "pipe"], detached: true }); // its own group, so stopping it stops everything it started
   const site = { url: `http://127.0.0.1:${port}`, log: null };
   let printed = "", over = false;
   for (const s of [child.stdout, child.stderr]) s.setEncoding("utf8").on("data", (t) => { t = redact(t, secrets); if (site.log) site.log(t); else printed = (printed + t).slice(-4000); });

@@ -67,7 +67,7 @@ export function meCard() {
       : post("/api/alerts/me/request", { person_id: Number(who.value) }, "Asked. An admin will answer.")) }, r.can_choose ? "This is me" : "Ask an admin to confirm");
     who.addEventListener("change", () => { go.disabled = !who.value; });
     clear(card, h("h2", "Who you are"), why,
-      r.can_choose ? null : h("p.muted", "An admin confirms who you are before it counts (trusted browsers with a confirmed email can choose directly)."),
+      r.can_choose ? null : h("p.muted", "An admin confirms who you are before it counts (trusted browsers with a confirmed email can choose directly). To check it's you, admins see this device, what you've done here, roughly where you are (the town) and your internet provider. That is deleted once they answer."),
       h("div.sync-row", who, go));
   };
   draw();
