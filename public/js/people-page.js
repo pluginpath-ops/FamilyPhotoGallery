@@ -193,7 +193,7 @@ export async function leaderboardDialog() {
 
   await render("week");
   const period = segmented({ options: [["week", "This week"], ["all", "All time"]], value: "week", label: "Points for", onChange: render });
-  await dialog("Leaderboard", h("div.leaders", period, boards), [{ label: "Close", value: true, primary: true }], { backdropClose: true });
+  await dialog("Leaderboard", h("div.leaders", period, boards), [{ label: "Close", value: true }], { backdropClose: true });
 }
 
 /**
