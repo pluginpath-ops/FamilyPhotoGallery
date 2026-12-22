@@ -129,11 +129,11 @@ export const removeX = (label, onclick, { disabled = false } = {}) => h("button.
 
 /**
  * One row of a "More" list (the photo editing pane): an icon, a label and a chevron, 40 px tall. With `onclick` it's
- * a button; without, plain text. `label` may be text or nodes.
+ * a button; without, plain text. `label` may be text or nodes. `danger`: it removes something. `extra` goes before the chevron.
  */
-export function moreRow(name, label, onclick = null) {
+export function moreRow(name, label, onclick = null, { danger = false, extra = null } = {}) {
   return onclick
-    ? h("button.more-row", { type: "button", onclick }, icon(name), h("span.more-label", label), icon("right"))
+    ? h(`button.more-row${danger ? ".danger" : ""}`, { type: "button", onclick }, icon(name), h("span.more-label", label), extra, icon("right"))
     : h("div.more-row", icon(name), h("span.more-label", label));
 }
 
@@ -293,6 +293,17 @@ export function dialog(title, content, buttons = [{ label: "Close", value: true 
 
 export const confirmDialog = (title, text, label = "OK", danger = false) =>
   dialog(title, h("p", text), [{ label: "Cancel", value: false }, { label, value: true, primary: !danger, danger }]);
+
+/**
+ * A list of things to do, in a dialog: `rows` are [icon, label, run, { danger }] (null for one that isn't offered here). Picking one
+ * closes the list first and then runs it, so what it opens is never behind it.
+ */
+export async function menuDialog(title, rows) {
+  let dlg = null, picked = null;
+  await dialog(title, h("div.more-menu-sec", rows.filter(Boolean).map(([ic, label, run, opts]) => moreRow(ic, label, () => { picked = run; dlg?.close(); }, opts))),
+    [{ label: "Cancel", value: false }], { onOpen: (d) => { dlg = d; }, backdropClose: true });
+  return picked?.();
+}
 
 /**
  * Floating top-layer overlay controller for suggestion lists (`chipInput` and `combobox`).

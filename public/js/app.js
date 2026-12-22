@@ -35,6 +35,7 @@ import { MAX_PRINT_PHOTOS } from "./lib/print-layout.js";
 import { matchedName } from "./lib/pnames.js";
 import { nonAdminRoute } from "./lib/admin-tabs.js";
 import { watchViewport } from "./viewport.js";
+import { moreRow, menuDialog } from "./ui.js";
 
 const app = $("#app");
 watchViewport(); // on-screen keyboard: keep the viewer and dialogs inside what is visible (see app.css, html.kb-up)
@@ -243,7 +244,7 @@ async function meMenu() {
   }
   // What the number or the dot was about comes first: one row per thing, each going straight to its page.
   const person = myPerson();
-  const row = (ic, label, go, extra = null) => h("button.more-row", { type: "button", onclick: pick(go) }, icon(ic), h("span.more-label", label), extra, icon("right"));
+  const row = (ic, label, go, extra = null) => moreRow(ic, label, pick(go), { extra });
   const forYou = [
     ...(me.is_admin ? waitingRows(me.admin_waiting).map(([ic, words, href]) => row(ic, words, href)) : []),
     askFace(me, person) ? row("face", `You're linked to ${person.name}. Choose your picture`, "you") : null,
@@ -881,40 +882,15 @@ function renderSelBar(selected) {
   const canStory = !state.me.viewer && (state.me.can_upload || state.me.is_admin || state.me.status === "trusted");
   const canRotate = state.me.can_upload || state.me.is_admin;
   const inAlbum = !state.me.viewer && !!route().params.get("album");
-  const doMoreSheet = async () => {
-    let dlgRef = null;
-    const row = (ic, label, val, danger = false) => h(`button.more-row${danger ? ".danger" : ""}`, { type: "button", onclick: () => dlgRef?.close(val) }, icon(ic), h("span.more-label", label), icon("right"));
-    const body = h("div.more-menu-sec",
-      canStory ? row("book", "Add to story", "story") : null,
-      !state.me.viewer ? row("down", "Mark as not needed", "down") : null,
-      canRotate ? row("rotr", "Rotate", "rotate") : null,
-      canFix(state.me) ? row("face", "Faces", "faces") : null,
-      inAlbum ? row("close", "Remove from album", "remove-album") : null,
-      inAlbum ? row("move", "Move to another album", "move-album") : null,
-      row("print", "Print / PDF", "print"),
-      !state.me.viewer ? row("trash", "Delete", "delete", true) : null);
-    let picked = null;
-    let moreDlg = null;
-    const body2 = h("div.more-menu-sec",
-      canStory ? h("button.more-row", { type: "button", onclick: () => { picked = "story"; moreDlg?.close(); } }, icon("book"), h("span.more-label", "Add to story"), icon("right")) : null,
-      !state.me.viewer ? h("button.more-row", { type: "button", onclick: () => { picked = "down"; moreDlg?.close(); } }, icon("down"), h("span.more-label", "Mark as not needed"), icon("right")) : null,
-      canRotate ? h("button.more-row", { type: "button", onclick: () => { picked = "rotate"; moreDlg?.close(); } }, icon("rotr"), h("span.more-label", "Rotate"), icon("right")) : null,
-      canFix(state.me) ? h("button.more-row", { type: "button", onclick: () => { picked = "faces"; moreDlg?.close(); } }, icon("face"), h("span.more-label", "Faces"), icon("right")) : null,
-      inAlbum ? h("button.more-row", { type: "button", onclick: () => { picked = "remove-album"; moreDlg?.close(); } }, icon("close"), h("span.more-label", "Remove from album"), icon("right")) : null,
-      inAlbum ? h("button.more-row", { type: "button", onclick: () => { picked = "move-album"; moreDlg?.close(); } }, icon("move"), h("span.more-label", "Move to another album"), icon("right")) : null,
-      h("button.more-row", { type: "button", onclick: () => { picked = "print"; moreDlg?.close(); } }, icon("print"), h("span.more-label", "Print / PDF"), icon("right")),
-      !state.me.viewer ? h("button.more-row.danger", { type: "button", onclick: () => { picked = "delete"; moreDlg?.close(); } }, icon("trash"), h("span.more-label", "Delete"), icon("right")) : null);
-    void body; void row;
-    await dialog(`${selected.size} selected`, body2, [{ label: "Cancel", value: false }], { onOpen: (d) => { moreDlg = d; }, backdropClose: true });
-    if (picked === "story") doStory();
-    if (picked === "down") doNotNeeded();
-    if (picked === "rotate") doRotate();
-    if (picked === "faces") doFaces();
-    if (picked === "remove-album") doRemoveAlbum();
-    if (picked === "move-album") doMoveAlbum();
-    if (picked === "print") doPrint();
-    if (picked === "delete") doDelete();
-  };
+  const doMoreSheet = () => menuDialog(`${selected.size} selected`, [
+    canStory ? ["book", "Add to story", doStory] : null,
+    !state.me.viewer ? ["down", "Mark as not needed", doNotNeeded] : null,
+    canRotate ? ["rotr", "Rotate", doRotate] : null,
+    canFix(state.me) ? ["face", "Faces", doFaces] : null,
+    inAlbum ? ["close", "Remove from album", doRemoveAlbum] : null,
+    inAlbum ? ["move", "Move to another album", doMoveAlbum] : null,
+    ["print", "Print / PDF", doPrint],
+    !state.me.viewer ? ["trash", "Delete", doDelete, { danger: true }] : null]);
   const allSelected = listRows.length > 0 && selected.size >= listRows.length;
   clear(selBar,
     h("div.sel-top",
