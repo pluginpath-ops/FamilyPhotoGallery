@@ -311,24 +311,24 @@ export async function recheckAll() {
   }, { total: n }));
 }
 
-/** Bring back dismissed faces: `{ photos: [ids] }` or `{ faces: [ids] }`. Resolves how many came back (or null). */
+/** Bring back faces marked “Not a face”: `{ photos: [ids] }` or `{ faces: [ids] }`. Resolves how many came back (or null). */
 export async function restoreFacesNow(body) {
   const r = await post("/api/faces/restore", body);
   if (!r) return null;
-  toast(r.changed ? `Brought back ${r.changed} face${r.changed === 1 ? "" : "s"}` : "No faces were dismissed");
+  toast(r.changed ? `Brought back ${r.changed} face${r.changed === 1 ? "" : "s"}` : "Nothing was marked “Not a face”");
   return r.changed;
 }
 
-/** "See dismissed faces": the faces dismissed on a photo, with a button to bring each (or all) back. Resolves true if any came back. */
+/** The faces marked “Not a face” on a photo, with a button to bring each (or all) back. Resolves true if any came back. */
 export async function setAsideDialog(photoId) {
   let rows;
   try { rows = await api(`/api/photos/${photoId}/set-aside`); } catch (e) { toast(e.message, { error: true }); return false; }
-  if (!rows.length) { toast("No faces have been dismissed on this photo"); return false; }
+  if (!rows.length) { toast("Nothing on this photo is marked “Not a face”"); return false; }
   const back = new Set();
   let dlg = null;
   const grid = h("div.face-grid", rows.map(([id, crop]) => h("button.face-pick", { type: "button", title: "Tap to bring this face back", "aria-pressed": "false",
     onclick: (e) => { back.add(id); dlg.close("some"); } }, h("img", { src: imgUrl(crop), alt: "" }))));
-  const r = await dialog("Dismissed faces", h("div.group-dialog", h("p.muted", "These faces were dismissed. Tap one to bring it back, or bring them all back."), grid),
+  const r = await dialog("Marked “Not a face”", h("div.group-dialog", h("p.muted", "Tap one to bring it back, or bring them all back."), grid),
     [{ label: "Close", value: false }, { label: `Bring all back (${rows.length})`, value: "all", primary: true }], { onOpen: (d) => { dlg = d; } });
   if (r === "all") return !!(await restoreFacesNow({ photos: [photoId] }));
   if (r === "some") return !!(await restoreFacesNow({ faces: [...back] }));
@@ -420,10 +420,10 @@ export async function acceptSuggestion(face, photoId = null) {
   return !!r;
 }
 
-/** "Dismiss" (not a face, or nobody to name) without opening the dialog. Resolves true if it was dismissed. */
+/** “Not a face” (or nobody to name) without opening the dialog. Resolves true if it was marked. */
 export async function rejectFace(face, photoId = null) {
   const r = await nameOnPhoto("/api/faces/reject", { faces: [face.id] });
-  offerFaceUndo(photoId, r, "Face dismissed", "close");
+  offerFaceUndo(photoId, r, "Marked “Not a face”", "close");
   if (r?.changed) awardPoints(r.changed * POINTS.confirm);
   return !!r;
 }
@@ -444,7 +444,7 @@ export async function nameFace(face, photoId = null) {
     if (face.person_id && !state.me.viewer) buttons.push({ label: `Edit ${face.name}…`, value: "edit", row: 0 });
     buttons.push({ label: "Remove name", value: "clear", row: 0 });
   }
-  buttons.push({ label: "Remove Face", value: "reject", danger: true, row: 1, start: true });
+  buttons.push({ label: "Not a face", value: "reject", danger: true, row: 1, start: true });
   if (suggest) buttons.push({ label: "Someone else", value: "not", row: 1 });
   if (suggest) buttons.push({ label: `Yes, ${face.suggest_name}`, value: "yes", primary: true, row: 1 });
   buttons.push({ label: "Cancel", value: false, row: 1 });
@@ -501,6 +501,8 @@ export async function reviewGroup([clusterId, personId]) {
     const n = shown.length - off.size;
     count.textContent = `${n} of ${shown.length} selected`;
     if (yesBtn) { yesBtn.textContent = person ? `Yes, ${person.name}${off.size ? ` (${n})` : ""}` : yesBtn.textContent; yesBtn.disabled = !n; }
+    const noFace = grid.closest("dialog")?.querySelector('.dlg-actions button[value="reject"]');
+    if (noFace) { noFace.textContent = notWords(n); noFace.disabled = !n; }
     if (notBtn) { notBtn.textContent = `Someone else${off.size ? ` (${n})` : ""}`; notBtn.disabled = !n; }
   };
   // Each face, with "Photo" under it to see the whole picture (handy for blurry faces and children).
@@ -514,7 +516,8 @@ export async function reviewGroup([clusterId, personId]) {
   let picked = null, dlg = null;
   const picker = chipInput({ values: [], placeholder: person ? `Someone other than ${person.name}?` : "Type a name", suggest: personSuggest,
     onAdd: (it) => { picked = it; dlg?.close("name"); }, onRemove: () => {} });
-  const buttons = [{ label: "Remove Face", value: "reject", danger: true }, { label: "Cancel", value: false }];
+  const notWords = (n) => (n === 1 ? "Not a face" : "Not faces");
+  const buttons = [{ label: notWords(shown.length), value: "reject", danger: true }, { label: "Cancel", value: false }];
   // "Someone else": the selected faces leave this group and are never suggested as this person again (they stay unnamed).
   if (person) buttons.push({ label: "Someone else", value: "not" }, { label: `Yes, ${person.name}`, value: "yes", primary: true });
   const heading = person

@@ -362,13 +362,13 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
     : !photo.faces_scanned && canScan
       ? h("p.hint", h("button.link", { type: "button", onclick: () => facesMod().then((m) => m.scanAll()) }, "Find faces"), " in this and other new photos")
       : null;
-  // Look again (after turning the photo, or when faces were missed) and bring back dismissed faces.
+  // Look again (after turning the photo, or when faces were missed) and bring back faces marked “Not a face”.
   const turned = needsRecheck(photo);
   const facesAgain = canFix(me) ? h("p.hint",
     turned ? h("span", "Turned since faces were found, so checking again is a good idea. ") : null,
     h("button.link", { type: "button", title: "Adds faces that were missed and refreshes the rest. Names stay as they are.", onclick: async () => { if (await (await facesMod()).redetect([id])) onChange(); } }, turned ? "Re-check faces" : "Look for faces again"),
     turned ? h("small.muted", " (about a minute the first time)") : null,
-    " · ", h("button.link", { type: "button", onclick: async () => { if (await (await facesMod()).setAsideDialog(id)) onChange(); } }, "See dismissed faces")) : null;
+    " · ", h("button.link", { type: "button", onclick: async () => { if (await (await facesMod()).setAsideDialog(id)) onChange(); } }, "See faces marked “Not a face”")) : null;
 
   // Coordinates are only saved once they look like coordinates.
   const geoHint = h("small.hint", { hidden: true }, "Not saved until it looks like 39.0968, -120.0324");

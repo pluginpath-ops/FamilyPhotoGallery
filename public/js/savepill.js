@@ -5,7 +5,7 @@
 //   counting  "Saving 2 changes in 7 · Undo · Save now", with a ring draining over the countdown
 //   saving    "Saving…"
 //   saved     "✓ Saved · Undo" for about 10 s, then gone
-//   offer     after a one-tap action that saved at once: "Named Clover · Undo", "Face dismissed · Undo"…
+//   offer     after a one-tap action that saved at once: "Named Clover · Undo", "Marked “Not a face” · Undo"…
 //   error     "Not saved · Retry", in the danger colour
 //   undone    "Undone", for a moment
 // What it shows and what Undo does come from saving.js (pillState, undo). Screen readers hear each state once
