@@ -41,8 +41,8 @@ async function draw(body) {
     return;
   }
   clear(body, intro,
-    g.forced ? h("section.card.sync-forced", h("h2", "Linked by the admin"),
-      h("p", `${state.site.admin ? cap(state.site.admin) : "The admin"} linked this device with ${g.members.length - 1} other${g.members.length === 2 ? "" : "s"} under “${g.name}”.`),
+    g.forced ? h("section.card.sync-forced", h("h2", "Linked by an admin"),
+      h("p", `An admin linked this device with ${g.members.length - 1} other${g.members.length === 2 ? "" : "s"} under “${g.name}”.`),
       h("p.muted", "You can leave any time with the button at the bottom.")) : null,
     nameCard(g),
     h("section.card", h("h2", `Linked devices (${g.members.length})`),
@@ -56,7 +56,6 @@ async function draw(body) {
       } }, "Leave")));
 }
 
-const cap = (s) => s[0].toUpperCase() + s.slice(1);
 
 function nameCard(g) {
   const input = h("input", { type: "text", maxlength: "60", value: g.name, required: true, "aria-label": "Your name" });

@@ -723,7 +723,7 @@ function renderSummary() {
 
 export function renderUploadPage(root) {
   if (!state.me.can_upload && !state.me.is_admin) {
-    return clear(root, h("div.page", h("h1", "Upload"), h("p", `This browser isn't set up for uploading. Ask ${state.site.admin} to allow uploads for you on the admin page.`),
+    return clear(root, h("div.page", h("h1", "Upload"), h("p", "This browser isn't set up for uploading. Ask an admin to allow uploads for you."),
       /[?&](shared|claim)=/.test(location.hash) ? h("p.muted", "Photos you shared from your phone wait here for a day or two, until uploads are allowed.") : null));
   }
   const stopped = COPY_FIRST && !inFlight() ? stoppedNote() : null; // before renderSummary, which clears the note

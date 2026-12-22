@@ -135,7 +135,7 @@ function iosSteps() {
   const codeEl = h("div.share-code-box");
   const available = h("p.muted.small");
   api("/api/share/shortcut", { method: "HEAD", raw: true }).then((r) => {
-    if (r.status === 404) clear(available, `The Shortcut for this site hasn't been made yet. Ask ${state.site.admin}.`);
+    if (r.status === 404) clear(available, `The Shortcut for this site hasn't been made yet. Ask an admin.`);
   }).catch(() => {});
   return h("div",
     h("ol.share-steps",

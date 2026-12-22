@@ -20,7 +20,7 @@ export async function requestDialog(photo) {
     h("span", h("strong", icon(v.icon), v.label), h("small.muted", v.hint))));
   const note = h("textarea", { rows: 3, maxlength: 1000, placeholder: "Anything that helps? (\"It's blurry\", \"Mum wants a print of this\"…)" });
   const r = await dialog("Ask for…", h("div.req-dialog", radios, h("label.field", h("span.lbl", "Note (optional)"), note),
-    h("p.muted", `${cap(state.site.admin)} and whoever uploads photos will see it on the Requests page.`)),
+    h("p.muted", "Admins and whoever uploads photos will see it on the Requests page.")),
   [{ label: "Cancel", value: false }, { label: "Ask", value: true, primary: true }]);
   if (!r) return false;
   try {
@@ -75,7 +75,7 @@ export async function replaceFlow(photo, { onStatus } = {}) {
       h("figure", h("img", { src: imgUrl(photo.display_key), alt: "" }), h("figcaption", h("strong", "Now"), ` ${photo.width} × ${photo.height} · ${fmtBytes(photo.bytes)}`)),
       h("figure", h("img", { src: url, alt: "" }), h("figcaption", h("strong", "New"), ` ${size} · ${fmtBytes(file.size)}`, h("br"), h("small.muted", file.name))),
       h("p.muted", "It stays the same photo: its date, place, people, captions, albums and stars all stay. Faces are looked for again in the new picture. " +
-        `The old picture is kept, so ${state.me.is_admin ? "you" : state.site.admin} can undo this from the edit log.`)),
+        `The old picture is kept, so ${state.me.is_admin ? "you" : "an admin"} can undo this from the edit log.`)),
     [{ label: "Cancel", value: false }, { label: "Replace", value: true, primary: true }]);
     if (!ok) return false;
   } finally { URL.revokeObjectURL(url); }
@@ -88,7 +88,6 @@ export async function replaceFlow(photo, { onStatus } = {}) {
   } catch (e) { toast(e.message, { error: true }); return false; }
 }
 
-const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const fmtDay = (s) => (s ? new Date(`${s.replace(" ", "T")}${/Z|[+-]\d\d:?\d\d$/.test(s) ? "" : "Z"}`).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "");
 
 /** The Requests page (an admin tab, or a page of its own for uploaders who aren't the admin). */

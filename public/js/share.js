@@ -71,7 +71,7 @@ export async function shareDialog(photoId = null) {
     : null;
   await dialog(photoId ? "Share this photo" : "Share the photos", h("div.share",
     h("p.muted", `A view-only link lets someone see ${photoId ? "this photo and the rest of the archive" : "the archive"} without the family password. ` +
-      `It's tied to you, and you or ${state.site.admin} can turn it off at any time.`),
+      "It's tied to you, and you or an admin can turn it off at any time."),
     viewMode,
     h("div.share-make", label, make), fresh,
     h("h3", "Your links"), list),

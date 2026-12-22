@@ -11,7 +11,8 @@ export default async function (t) {
       const before = page.errors.length;
       await page.go(at);
       const says = await page.eval(`(document.querySelector(".lb") || document.querySelector("#view")).textContent.trim()`), out = await page.sticksOut();
-      const wrong = page.errors[before] || (!says ? "it is empty" : /^Not found/.test(says) ? "not found" : await page.text("#view .error") || out.join(", "));
+      const named = at !== "#/about" && says.includes("Sam Keeper"); // the test site's ADMIN_NAME: only About says who runs the site
+      const wrong = page.errors[before] || (named ? "it names the admin" : "") || (!says ? "it is empty" : /^Not found/.test(says) ? "not found" : await page.text("#view .error") || out.join(", "));
       t.ok(`${at} on a ${on}`, !wrong, wrong);
       await t.shot(page, `${on} ${at}`);
     });

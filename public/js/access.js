@@ -35,7 +35,7 @@ export function requestAccessScreen(app, site, { onApproved, onBack, back = "Bac
 
   function waiting() {
     card(h("h2.waiting-title", "Waiting for approval"),
-      h("p", `Your request has been sent to ${site.admin}. ${onPassword ? "You can go on looking at the photos meanwhile; this page lets you do more as soon as it's approved."
+      h("p", `Your request has been sent to an admin. ${onPassword ? "You can go on looking at the photos meanwhile; this page lets you do more as soon as it's approved."
         : "This page checks now and then and lets you in as soon as it's approved, so you can leave it open or come back later on this same phone or computer."}`),
       h("p.muted", "You don't need to do anything else."),
       h("button", { type: "button", onclick: check }, "Check now"));
@@ -43,7 +43,7 @@ export function requestAccessScreen(app, site, { onApproved, onBack, back = "Bac
     timer = setTimeout(check, CHECK_MS);
   }
   function denied() {
-    card(h("h2.waiting-title", "Not this time"), h("p", `${site.admin} hasn't given this device ${looking || onPassword ? "more access" : "access"}. If you think that's a mistake, ask them directly.`));
+    card(h("h2.waiting-title", "Not this time"), h("p", `An admin hasn't given this device ${looking || onPassword ? "more access" : "access"}. If you think that's a mistake, ask someone in the family.`));
   }
   function form() {
     const name = h("input", { type: "text", placeholder: "Your name (optional)", autocomplete: "name", maxlength: 60 });
@@ -61,8 +61,8 @@ export function requestAccessScreen(app, site, { onApproved, onBack, back = "Bac
       } catch (ex) { err.textContent = ex.message; send.disabled = false; }
     } }, name, note, send, err);
     card(h("h2.waiting-title", looking ? "You can look at everything" : "Request access"),
-      h("p.muted", looking ? `This device can see the photos but not change anything. To add names, dates and places too, ask ${site.admin}.`
-        : `No password? Tell ${site.admin} who you are. They'll decide what you can see and do. No email needed.`), site.request_access ? f : null);
+      h("p.muted", looking ? "This device can see the photos but not change anything. To add names, dates and places too, ask an admin."
+        : "No password? Tell us who you are. An admin decides what you can see and do. No email needed."), site.request_access ? f : null);
     if (site.request_access) name.focus();
   }
 
