@@ -1,4 +1,4 @@
-// Admin's pages, in the groups More's sidebar (desktop) and list (phone) show them in (lib/more-tabs.js), and where an address goes.
+// Admin's pages, in the groups the sidebar (desktop) and list (phone) show them in (lib/more-tabs.js), and where an address goes.
 // Pure, so the tests can run it. Each page has its own address, #/admin/<page>; #/admin on its own is More. Older addresses (the tab strip's ?open= sections, "My
 // settings", and the tools that moved to Manage, lib/manage-tabs.js) still work: adminRoute() says where they went.
 import { movedFromAdmin, canManage } from "./manage-tabs.js";

@@ -8,6 +8,8 @@ import { rawJson, cacheTag, computeCached, placeholders } from "./util.js";
 import { uploadExif, viewMode, midSpec, requestAccess } from "./auth.js";
 import { adminWaiting } from "./nudge.js";
 import { answeredStatement } from "./questions.js";
+import { seenStatement, seenFields } from "./seen.js";
+import { linkedStatement } from "./alertme.js";
 import { computePeople, peopleForViewers, viewerPeopleTag, PEOPLE_MS } from "./people.js";
 import { computeFacets, FACETS_MS, LIST_FORMAT } from "./photos.js";
 import { computeCollections, COLLECTIONS_MS, collectionsLimited, limitedCollectionsTag } from "./collections.js";
@@ -30,10 +32,16 @@ async function waitingFields(env) {
   return { admin_waiting: w, access_waiting: w.access };
 }
 
-/** GET /api/me: who this browser is. `trustMode` and `answered` are looked up by the caller (see bootAnswer). */
-export async function meInfo(env, device, trustMode, answered) {
+/** What only the database knows about a signed-in browser, as statements to send with others in one batch; personalFields() reads their results. */
+const personalStatements = (db, device) => [db.prepare("SELECT value FROM settings WHERE key = 'trust_mode'"), answeredStatement(db, device), seenStatement(db, device), linkedStatement(db, device)];
+const personalFields = ([mode, answered, seen, linked]) => ({ trust_mode: mode.results[0]?.value, answered: answered.results[0]?.n || 0, ...seenFields(seen.results[0]), ...linked.results[0] });
+
+/** GET /api/me: who this browser is, with everything personal looked up. */
+export const whoAmI = async (env, device) => meInfo(env, device, device.viewer ? null : personalFields(await env.DB.batch(personalStatements(env.DB, device))));
+/** The answer itself. `personal`: personalFields(), looked up by the caller. */
+export async function meInfo(env, device, personal = {}) {
   if (device.viewer) return { viewer: true, via: device.via, shared_by: device.shared_by, status: "viewer", can_upload: false, is_admin: false, view_mode: await viewMode(env) };
-  return { id: device.id, name: device.name, status: device.status, can_upload: !!device.can_upload, is_admin: !!device.is_admin, points_muted: !!device.points_muted, warmup: !!device.warmup, trust_mode: trustMode, view_mode: await viewMode(env), upload_exif: await uploadExif(env), mid: await midSpec(env), answered, ...(device.is_admin ? await waitingFields(env) : {}) };
+  return { id: device.id, name: device.name, status: device.status, can_upload: !!device.can_upload, is_admin: !!device.is_admin, points_muted: !!device.points_muted, warmup: !!device.warmup, view_mode: await viewMode(env), upload_exif: await uploadExif(env), mid: await midSpec(env), ...personal, ...(device.is_admin ? await waitingFields(env) : {}) };
 }
 
 /** The body of the answer: { site, me, tags: { name: tag }, <name>: the list, or null if the browser has this version }. */
@@ -48,14 +56,13 @@ export const staleLists = (have, current) => Object.keys(current).filter((name) 
 export async function boot(env, device, url) {
   const db = env.DB;
   const names = LISTS.map((l) => l.name);
-  const mine = device.viewer ? [] : [db.prepare("SELECT value FROM settings WHERE key = 'trust_mode'"), answeredStatement(db, device)];
+  const mine = device.viewer ? [] : personalStatements(db, device);
   const [site, [cached, ...rest]] = await Promise.all([
     siteInfo(env),
-    // One round trip: the three cached lists, and (for a signed-in browser) the two things only the database knows about this browser.
+    // One round trip: the three cached lists, and (for a signed-in browser) the things only the database knows about this browser.
     db.batch([db.prepare(`SELECT key, at, value FROM cached WHERE key IN (${placeholders(names.length)})`).bind(...names), ...mine, db.prepare("SELECT value FROM settings WHERE key = 'rev'")]),
   ]);
   const held = new Map(cached.results.map((r) => [r.key, r]));
-  const [mode, answered] = device.viewer ? [null, 0] : [rest[0].results[0]?.value, rest[1].results[0]?.n || 0];
   const rev = Number(rest[rest.length - 1].results[0]?.value) || 0; // what the browser's photo list can be checked against (no separate /api/rev)
   const lists = await Promise.all(LISTS.map(async ({ name, max, compute }) => {
     let row = held.get(name);
@@ -68,6 +75,6 @@ export async function boot(env, device, url) {
   }));
   const have = Object.fromEntries(names.map((n) => [n, url.searchParams.get(n)]));
   const send = new Set(staleLists(have, Object.fromEntries(lists.map((l) => [l.name, l.tag]))));
-  const me = await meInfo(env, device, mode, answered);
+  const me = await meInfo(env, device, device.viewer ? null : personalFields(rest));
   return rawJson(bootBody(site, me, lists.map((l) => ({ ...l, value: send.has(l.name) ? l.value : null })), rev));
 }

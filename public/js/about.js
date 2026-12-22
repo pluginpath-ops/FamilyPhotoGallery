@@ -3,7 +3,7 @@
 import { state } from "./api.js";
 import { h, clear, dialog, icon } from "./ui.js";
 import { CHANGELOG } from "./changelog.js";
-import { seenChange, markChangesSeen } from "./news.js";
+import { seenChange, hasNewChange, markChangesSeen } from "./news.js";
 
 export const SOURCE_CODE_URL = "https://github.com/pluginpath-ops/FamilyPhotoGallery";
 
@@ -15,7 +15,7 @@ function whatsNew() {
   const entry = (c) => h("div.change", h("div.change-head", h("strong", c.title), c.id > seen ? h("span.new-badge", "New") : null,
     h("small.muted", new Date(`${c.date}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }))),
     h("ul", c.items.map((t) => h("li", t))));
-  return h("section.about-sec.whats-new", h("h3", "What's new"),
+  return h("section.about-sec.whats-new", h("h3", { tabindex: "-1" }, "What's new"),
     CHANGELOG.slice(0, 2).map(entry),
     CHANGELOG.length > 2 ? h("details", h("summary", "Earlier changes"), CHANGELOG.slice(2).map(entry)) : null);
 }
@@ -37,15 +37,15 @@ export async function aboutDialog() {
 
 /** Full About page (#/about): privacy details, how uploads/faces work, and the What's new changelog. */
 export function renderAboutSitePage(root) {
+  const isNew = hasNewChange(); // came for the dot: What's new is first, and read out first
   const news = whatsNew();
-  markChangesSeen();
-  window.dispatchEvent(new CustomEvent("news-changed"));
   const admin = state.site?.admin || "the admin";
   const me = state.me || {};
   const isPublic = me.view_mode === "public";
   const cameraOn = (me.upload_exif || state.site?.upload_exif) === "use";
   clear(root, h("div.page.about",
     h("div.page-head", h("a.back", { href: "#/" }, icon("left"), "Back to photos"), h("h1", "About this site")),
+    isNew ? news : null,
     h("p.about-lead", "This is a private family website, not Google Photos, Facebook or iCloud. It's run by ", h("strong", admin),
       ", and no company looks through the photos or uses them for anything."),
     section("The short version",
@@ -76,7 +76,9 @@ export function renderAboutSitePage(root) {
     section("Removing things",
       "Deleted photos go to a trash bin, and only the admin can delete them for good.",
       `To have a photo, a name or a face taken off, ask ${admin}.`),
-    news,
+    isNew ? null : news,
     h("p.muted.about-foot", "The site's code is public: ",
       h("a", { href: SOURCE_CODE_URL, target: "_blank", rel: "noopener noreferrer" }, "FamilyPhotoGallery on GitHub"), ".")));
+  if (isNew) news.querySelector("h3").focus({ preventScroll: true });
+  markChangesSeen(); // it is on the screen now
 }

@@ -11,6 +11,15 @@ export const LINK_MAX_WAITING = 50;
 export const LINK_PER_DAY = 3;
 const nowSec = () => Math.floor(Date.now() / 1000);
 
+/**
+ * The one way a group's "this is me" is set (or cleared, with null): by the person, by an admin's yes, or by an admin. The answer
+ * about the face belongs to that person, so it is forgotten when the link changes to someone else or to nobody, and kept when
+ * the same person is linked again. (A merge moves the link itself, moveAlertPerson in alertprefs.js, and keeps the answer.)
+ */
+export const linkPersonStmt = (db, syncId, personId) => db.prepare(`UPDATE alert_prefs SET show_face = CASE WHEN me_person_id IS ?1 THEN show_face ELSE NULL END,
+    a_me_tagged = CASE WHEN ?1 IS NULL THEN 0 ELSE a_me_tagged END, a_about_me = CASE WHEN ?1 IS NULL THEN 0 ELSE a_about_me END,
+    me_person_id = ?1, updated_at = datetime('now') WHERE sync_id = ?2`).bind(personId, syncId);
+
 const hasEmail = async (env, syncId) => !!(await env.DB.prepare("SELECT 1 AS x FROM alert_email WHERE sync_id = ?").bind(syncId).first());
 
 /** POST /api/alerts/me/request { person_id } — only when this group has no confirmed address. */
@@ -67,7 +76,7 @@ export async function decideLink(request, env, device, id) {
     if (!(await env.DB.prepare("SELECT 1 AS x FROM people WHERE id = ? AND hidden = 0").bind(r.person_id).first())) throw new HttpError(409, "That person is no longer in the family list.");
     await env.DB.batch([
       env.DB.prepare("INSERT OR IGNORE INTO alert_prefs (sync_id) VALUES (?)").bind(r.sync_id),
-      env.DB.prepare("UPDATE alert_prefs SET me_person_id = ?, updated_at = datetime('now') WHERE sync_id = ?").bind(r.person_id, r.sync_id),
+      linkPersonStmt(env.DB, r.sync_id, r.person_id),
       env.DB.prepare("DELETE FROM alert_me_requests WHERE id = ?").bind(r.id),
     ]);
   } else if (action === "deny") {
@@ -77,15 +86,31 @@ export async function decideLink(request, env, device, id) {
 }
 
 /**
- * GET /api/me/person — who this browser's group says it is, for More → You: { me: { id, name } | null, request: { person_id, name } | null,
+ * GET /api/me/person — who this browser's group says it is, for Profile & Theme: { me: { id, name } | null, show_face: null (not answered) | 0 | 1, request: { person_id, name } | null,
  * can_choose } (can_choose: a confirmed email, so the person picks for themselves; otherwise they ask an admin). Works whether or not email alerts are on.
  */
 export async function myPerson(env, device) {
   requireMember(device);
   const syncId = await ensureGroup(env, device.id);
-  const row = await env.DB.prepare("SELECT p.id, p.name FROM alert_prefs a JOIN people p ON p.id = a.me_person_id AND p.hidden = 0 WHERE a.sync_id = ?").bind(syncId).first();
-  return json({ me: row ? { id: row.id, name: row.name } : null, request: await pendingLink(env, syncId), can_choose: isTrusted(device) && (await hasEmail(env, syncId)) });
+  const row = await env.DB.prepare("SELECT p.id, p.name, a.show_face FROM alert_prefs a JOIN people p ON p.id = a.me_person_id AND p.hidden = 0 WHERE a.sync_id = ?").bind(syncId).first();
+  return json({ me: row ? { id: row.id, name: row.name } : null, show_face: row ? row.show_face : null, request: await pendingLink(env, syncId), can_choose: isTrusted(device) && (await hasEmail(env, syncId)) });
 }
+
+/** POST /api/me/face { on }: show the linked person's face on your own circle, or your initial. Only for your own group: an admin can't answer for someone. */
+export async function setFace(request, env, device) {
+  requireMember(device);
+  const { on } = await body(request);
+  if (typeof on !== "boolean") throw new HttpError(400, "On or off.");
+  const m = await membership(env, device.id);
+  const saved = m && (await env.DB.prepare(`UPDATE alert_prefs SET show_face = ?, updated_at = datetime('now')
+    WHERE sync_id = ? AND me_person_id IN (SELECT id FROM people WHERE hidden = 0) RETURNING show_face`).bind(on ? 1 : 0, m.sync_id).first());
+  if (!saved) throw new HttpError(409, "Choose who you are first.");
+  return json({ ok: true, show_face: saved.show_face });
+}
+
+/** Who this browser's group says it is, and how many browsers are in it, for `me` in the boot answer: { person_id | null, show_face, devices }. One row, always. */
+export const linkedStatement = (db, device) => db.prepare(`SELECT p.id AS person_id, CASE WHEN p.id IS NULL THEN NULL ELSE a.show_face END AS show_face, (SELECT COUNT(*) FROM device_sync_members WHERE sync_id = g.id) AS devices
+  FROM (SELECT ? AS id) g LEFT JOIN alert_prefs a ON a.sync_id = g.id LEFT JOIN people p ON p.id = a.me_person_id AND p.hidden = 0`).bind(device.sync_id || null);
 
 /**
  * Admin helper: proactively link a browser (its sync group) to a person in the family list, or clear the link when
@@ -95,7 +120,7 @@ export async function linkDevicePerson(env, deviceId, personId) {
   if (personId === null || personId === "") {
     const m = await membership(env, deviceId);
     if (!m) return;
-    await env.DB.prepare("UPDATE alert_prefs SET me_person_id = NULL, a_me_tagged = 0, a_about_me = 0, updated_at = datetime('now') WHERE sync_id = ?").bind(m.sync_id).run();
+    await linkPersonStmt(env.DB, m.sync_id, null).run();
     return;
   }
   const pid = Number(personId);
@@ -103,7 +128,7 @@ export async function linkDevicePerson(env, deviceId, personId) {
   const syncId = await ensureGroup(env, deviceId);
   await env.DB.batch([
     env.DB.prepare("INSERT OR IGNORE INTO alert_prefs (sync_id) VALUES (?)").bind(syncId),
-    env.DB.prepare("UPDATE alert_prefs SET me_person_id = ?, updated_at = datetime('now') WHERE sync_id = ?").bind(pid, syncId),
+    linkPersonStmt(env.DB, syncId, pid),
     env.DB.prepare("DELETE FROM alert_me_requests WHERE sync_id = ?").bind(syncId),
   ]);
 }

@@ -30,7 +30,7 @@ export function safeBorn(p, level, exempt = false) {
 }
 
 /**
- * Person ids whose full dates an untrusted member may still see: the person they said "this is me" for (More → You), and
+ * Person ids whose full dates an untrusted member may still see: the person they said "this is me" for (Profile & Theme), and
  * anyone whose birth date their own browser set provisionally (the latest edit not reverted is theirs, and it is what is stored).
  */
 export async function ownDates(env, device) {

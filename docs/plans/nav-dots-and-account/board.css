@@ -1,0 +1,8 @@
+body { margin: 0; padding: 24px; background: #dfe2e8; color: #1d1f24; font: 15px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+section { width: max-content; margin-bottom: 40px; }
+h2 { margin: 0 0 14px; font-size: 20px; }
+.items { display: grid; gap: 22px 26px; align-items: start; }
+figure { margin: 0; }
+.scr { overflow: hidden; border-radius: 10px; background: #fff; box-shadow: 0 1px 6px rgb(0 0 0 / .25); }
+iframe { border: 0; display: block; }
+figcaption { margin-top: 8px; }

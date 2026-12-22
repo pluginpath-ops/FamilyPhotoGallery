@@ -21,7 +21,7 @@ const edited = (b) => (b.updated ? `last edited ${when(b.updated)}${b.updated_by
 const bioStatus = (name, sh) => (!sh.on ? "Not shown on view-only links: biographies are off for the site (Admin → General)."
   : !sh.living ? "Shown on view-only links."
   : sh.optin ? `${name} is living and has agreed, so it is shown on view-only links.`
-  : `${name} is living, so it is shown on view-only links only once they agree (they choose who they are under More → You, then “Make my bio public” here).`);
+  : `${name} is living, so it is shown on view-only links only once they agree (they choose who they are under Profile → Profile & Theme, then “Make my bio public” here).`);
 
 export async function renderAboutPage(root, id) {
   clear(root, h("div.page", h("p.muted", "Loading…")));

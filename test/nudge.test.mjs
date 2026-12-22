@@ -125,13 +125,13 @@ test("link-me requests are counted, open Access requests, and ignore hidden peop
   assert.deepEqual(summarize({ links: 2 }), { access: 0, untrusted: 0, links: 2, review: 0, flagged: 0, total: 2, tab: "access" });
 });
 
-test("More → You: who this browser says it is, whether it can choose itself or must ask an admin", async () => {
+test("Profile & Theme: who this browser says it is, whether it can choose itself or must ask an admin", async () => {
   const { myPerson } = await import("../src/alertme.js");
   const env = setup();
   const d = env.DB.raw;
   const ann = d.prepare("INSERT INTO people (name) VALUES ('Ann') RETURNING id").get().id;
   const me = dev(env, "adm");
-  assert.deepEqual(await (await myPerson(env, me)).json(), { me: null, request: null, can_choose: false });
+  assert.deepEqual(await (await myPerson(env, me)).json(), { me: null, show_face: null, request: null, can_choose: false });
   const syncId = d.prepare("SELECT sync_id FROM device_sync_members WHERE device_id = 'adm'").get()?.sync_id;
   assert.ok(syncId, "asking made the group");
   d.prepare("INSERT INTO alert_me_requests (sync_id, person_id) VALUES (?, ?)").run(syncId, ann);

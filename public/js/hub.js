@@ -1,11 +1,12 @@
-// The frame of More: a grouped sidebar (wide screen) or a list you tap into (phone), with the page beside or under it. Every
-// page of More is drawn in it: yours (You, Alerts, My devices, Share links), Manage, the admin's pages and "Admin sign-in".
+// The frame of the page behind the circle (called Profile, or Admin on an admin's browser; "More" in the code and in the addresses): a grouped sidebar (wide screen) or a list you tap into (phone), with the page beside or under it. Every
+// page of it is drawn in it: yours (Profile & Theme, Alerts, My devices, Share links), Manage, the admin's pages and "Admin sign-in".
 // Which pages are there for this browser: lib/more-tabs.js. Each page says what it draws (more-page.js, manage-page.js, admin-page.js).
 import { api, state } from "./api.js";
 import { h, clear, icon } from "./ui.js";
+import { circleName } from "./lib/marks.js";
 import { moreGroups, pageLabel, LEADS, FIRST_PAGE } from "./lib/more-tabs.js";
 
-/** Wide enough for the sidebar beside the page; narrower, #/more is the list and each page has "‹ More" (as the bottom nav, app.css). */
+/** Wide enough for the sidebar beside the page; narrower, #/more is the list and each page has "‹ Profile" (as the bottom nav, app.css). */
 export const wideQuery = typeof matchMedia === "function" ? matchMedia("(min-width: 861px)") : null;
 export const wide = () => !!wideQuery?.matches;
 
@@ -14,7 +15,7 @@ let lastRoot = null, redraw = null;
  * Draw the frame into `root` and return { body, page }: `page` is the page to draw into `body` (null on a phone's list, which
  * has nothing beside it). `active` is the page the address names; with none (#/more) a wide screen opens the first page.
  * `again` redraws the whole thing when a phone is turned sideways on the list. A page inside a page (Manage's Duplicates) gives
- * its own `title`, `lead` ("" for none, when the page explains itself) and `back` ({ href, label }, shown on every width), else the page's own title and "‹ More" (phones only).
+ * its own `title`, `lead` ("" for none, when the page explains itself) and `back` ({ href, label }, shown on every width), else the page's own title and "‹ Profile" (phones only).
  */
 export function drawHub(root, { active = null, again = null, bodyClass = "", title = null, lead = null, back = null } = {}) {
   const me = state.me;
@@ -22,7 +23,7 @@ export function drawHub(root, { active = null, again = null, bodyClass = "", tit
   const page = active || (wide() ? FIRST_PAGE : null);
   const body = h(`div.admin-body${bodyClass}`, h("p.muted", "Loading…"));
   const main = h("div.admin-main", page ? [
-    back ? h("a.admin-back.always", { href: back.href }, icon("left"), back.label) : h("a.admin-back", { href: "#/more" }, icon("left"), "More"),
+    back ? h("a.admin-back.always", { href: back.href }, icon("left"), back.label) : h("a.admin-back", { href: "#/more" }, icon("left"), circleName(me)),
     h("h1", title || pageLabel(me, page)),
     (lead ?? LEADS[page]) ? h("p.admin-lead", lead ?? LEADS[page]) : null,
     body] : null);
@@ -63,8 +64,8 @@ async function navStatuses() {
   if (alerts.status === "fulfilled") setNavStatus("alerts", alerts.value.enabled ? "On" : "Off");
 }
 function hubNav(me, page) {
-  return h("nav.admin-nav", { "aria-label": "More" },
-    h("h2.admin-nav-title", "More"),
+  return h("nav.admin-nav", { "aria-label": circleName(me) },
+    h("h2.admin-nav-title", circleName(me)),
     moreGroups(me).map(([group, items]) => h("div.admin-group",
       h("h3.admin-group-name", group),
       h("ul", items.map(([k, label, ic, href]) => h("li", h("a", { href, "data-page": k, "aria-current": k === page ? "page" : null },
@@ -78,7 +79,7 @@ window.addEventListener("admin-waiting-changed", () => {
     if (badge) end.lastElementChild.before(badge);
   });
 });
-/** Ask the server what is waiting for the admin now, and let the More button and the sidebar's counts follow. */
+/** Ask the server what is waiting for the admin now, and let the circle's number and the sidebar's counts follow. */
 export async function fetchWaiting() {
   try { const { waiting } = await api("/api/admin/access/count", { quiet: true }); window.dispatchEvent(new CustomEvent("admin-waiting", { detail: { access: waiting.access, untrusted: waiting.untrusted, flagged: waiting.flagged, links: waiting.links } })); } catch {}
 }

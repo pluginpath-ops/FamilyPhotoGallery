@@ -1,8 +1,8 @@
-// More → My devices: put your own browsers together (Device sync, see src/sync.js).
+// Profile → My devices: put your own browsers together (Device sync, see src/sync.js).
 // A group counts as ONE person, with ONE name, on the leaderboard and in "added since my last edit". It shares nothing
 // else: every browser keeps its own permissions.
 import { api, state } from "./api.js";
-import { h, clear, toast, confirmDialog, dialog, timeAgo, $ } from "./ui.js";
+import { h, clear, toast, confirmDialog, dialog, timeAgo } from "./ui.js";
 import { nameTakenNotice } from "./alerts-page.js";
 
 /** Choose one of the names in play (the first is pre-selected) or type a new one. Resolves to the name, or null if cancelled. */
@@ -69,7 +69,7 @@ function nameCard(g) {
       try {
         const saved = await api("/api/me", { method: "POST", body: { name } });
         state.me.name = name;
-        const btn = $(".me"); if (btn) btn.textContent = name[0].toUpperCase();
+        window.dispatchEvent(new CustomEvent("news-changed")); // the circle shows the name's first letter
         toast("Renamed on all of them");
         if (saved?.taken) nameTakenNotice(name);
       } catch (ex) { toast(ex.message, { error: true }); }
@@ -84,7 +84,7 @@ function addDeviceCard(body, data, run, g) {
       const r = await api("/api/sync/pair/start", { method: "POST" });
       const note = h("p.muted", `Works for ${r.minutes} minutes, and once.`);
       clear(out, h("div.sync-code", { "aria-label": `Code ${r.code}` }, r.code),
-        h("p", "On your other device, sign in, then open ", h("strong", "More → My devices → I have a code"), " and type it."), note);
+        h("p", "On your other device, sign in, then open ", h("strong", "Profile → My devices → I have a code"), " and type it."), note);
       // When it has run out, say so instead of leaving a dead code on the screen.
       setTimeout(() => { if (out.isConnected) clear(out, h("p.muted", "That code has run out. Make a new one if you still need it.")); }, r.minutes * 60_000);
     } catch (e) { toast(e.message, { error: true }); }
@@ -117,7 +117,7 @@ function codeCard(run) {
         }
         await api("/api/sync/pair/join", { method: "POST", body: { code: input.value, name } });
         state.me.name = name;
-        const btn = $(".me"); if (btn) btn.textContent = name[0].toUpperCase();
+        window.dispatchEvent(new CustomEvent("news-changed")); // the circle shows the name's first letter
         toast("Together now");
         run(async () => {});
       } catch (ex) { err.textContent = ex.message; input.select(); }
