@@ -10,6 +10,7 @@ import { canFix, canManage, canSeeTree, TRUSTED_ONLY } from "./lib/manage-tabs.j
 import { reviewGroup, scanAll, onScanProgress, regroupNow, canRegroup, choosePicture, recheckAll } from "./faces.js";
 import { groupsSection, groupDialog } from "./collections.js";
 import { syncFromBoard } from "./provisional.js";
+import { segmented } from "./lib/rows.js";
 
 export async function renderPeoplePage(root) {
   const grid = h("div.people-grid", h("p.muted", "Loading…"));
@@ -116,8 +117,7 @@ export async function drawFaces(el, onNamed, { batch = null } = {}) {
 
 /** Who has helped most (a "Treat as one person" group counts as one; the server marks your own rows `you`). */
 export async function leaderboardDialog() {
-  const wrap = h("div.leaders");
-  let activeRange = "week";
+  const boards = h("div.leaders");
 
   const board = (title, hint, rows, valKey = "n", opts = {}) => {
     const top = Math.max(1, ...rows.map((r) => r[valKey] || 0));
@@ -154,18 +154,14 @@ export async function leaderboardDialog() {
   };
 
   const render = async (range) => {
-    activeRange = range;
     let data;
-    try { data = await api(`/api/leaderboard?range=${range}`); } catch (e) { toast(e.message, { error: true }); return; }
+    try { data = await api(`/api/leaderboard?range=${range}`); } catch (e) { toast(e.message, { error: true }); return false; } // the choice goes back
     syncFromBoard(data);
     const rules = data.rules || {};
     const threshold = data.streak_threshold || 100;
     const mine = data.me;
     const myWeek = mine?.week_points || 0;
     const remaining = Math.max(0, threshold - myWeek);
-    const toggle = h("div.leader-toggle",
-      h("button", { type: "button", class: range === "week" ? "active" : "", onclick: () => { if (activeRange !== "week") render("week"); } }, "This week"),
-      h("button", { type: "button", class: range === "all" ? "active" : "", onclick: () => { if (activeRange !== "all") render("all"); } }, "All time"));
     const progress = range === "week"
       ? h("p.muted.leader-progress", remaining > 0
           ? `Your week: ${myWeek.toLocaleString()} / ${threshold} pts (${remaining} more for a streak week).`
@@ -184,8 +180,7 @@ export async function leaderboardDialog() {
         h("li", `Weekly streak (${threshold}+ pts/wk): +${rules.streakStep ?? 20} per consecutive week, capped at +${rules.streakCap ?? 60}`),
         h("li", "Past weeks stay open for 1 week so reverts and new dates still count before freezing.")));
 
-    wrap.replaceChildren(...[
-      toggle,
+    boards.replaceChildren(...[
       progress,
       board("Points", range === "week" ? `this week (since ${data.week_start})` : "all time (incl. streak bonuses)", data.scores || [], "points", { streaks: true, threshold }),
       board("Faces", "named or pinned", data.faces || []),
@@ -197,7 +192,8 @@ export async function leaderboardDialog() {
   };
 
   await render("week");
-  await dialog("Leaderboard", wrap, [{ label: "Close", value: true, primary: true }], { backdropClose: true });
+  const period = segmented({ options: [["week", "This week"], ["all", "All time"]], value: "week", label: "Points for", onChange: render });
+  await dialog("Leaderboard", h("div.leaders", period, boards), [{ label: "Close", value: true, primary: true }], { backdropClose: true });
 }
 
 /**
