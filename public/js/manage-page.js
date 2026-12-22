@@ -188,7 +188,7 @@ async function deletedPhotos(body) {
     gone.length ? h("div.trash", gone.map((r) => {
       const id = r[0];
       return h("div.trash-item",
-        h("a", { href: `#/?photo=${id}&trash=1` }, h("img", { src: thumbUrl(r[1]), alt: "", loading: "lazy" })),
+        h("a", { href: `#/?photo=${id}&trash=1`, "aria-label": `Photo ${id}` }, h("img", { src: thumbUrl(r[1]), alt: "", loading: "lazy" })),
         h("div", h("button", { type: "button", onclick: async () => {
           try { await api(`/api/photos/${id}/restore`, { method: "POST" }); toast("Restored"); again(); } catch (e) { toast(e.message, { error: true }); }
         } }, "Restore")));
@@ -218,7 +218,7 @@ async function myEdits(body) {
   clear(body,
     h("p.muted", `Changes made in this browser today. Undo takes one back for ${minutes} minutes after it was made, if nobody has changed the same thing since. After that, or for other kinds of change, the admin can take it back from the Edit log.`),
     edits.length ? h("ul.edit-log.my-edits", edits.map((e) => h(`li.${e.status}`,
-      e.thumb_key ? h("a", { href: `#/?photo=${e.photo_id}` }, h("img", { src: imgUrl(e.thumb_key), alt: "", loading: "lazy" })) : h("span.ph", icon("edit")),
+      e.thumb_key ? h("a", { href: `#/?photo=${e.photo_id}`, "aria-label": `Photo ${e.photo_id}` }, h("img", { src: imgUrl(e.thumb_key), alt: "", loading: "lazy" })) : h("span.ph", icon("edit")),
       h("div", h("span.new", what(e)), h("br"), h("small", `${timeAgo(e.created_at.replace(" ", "T") + "Z")}${e.status === "reverted" ? " · undone" : e.status === "provisional" ? " · waiting for the admin" : ""}`)),
       e.undo ? h("button", { type: "button", onclick: (ev) => undo(e, ev.currentTarget) }, "Undo") : null))) : h("p.muted", "No edits from this browser today."));
 }

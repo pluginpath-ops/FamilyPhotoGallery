@@ -444,7 +444,7 @@ async function edits(body) {
     qs ? h("p", params.get("person") ? `Showing ${list[0]?.author_name || list[0]?.device_name || "one person"}'s edits, from all their browsers. ` : "Showing one browser's edits. ", h("a", { href: "#/admin/edits" }, "Show everyone")) : null,
     acceptAll,
     list.length ? h("ul.edit-log", list.flatMap((e, i) => [saveHead(e, i), h(`li.${e.status}${savedTogether(e) ? ".in-save" : ""}`,
-      e.thumb_key ? h("a", { href: `#/?photo=${e.photo_id}` }, h("img", { src: `/img/${e.thumb_key}`, alt: "", loading: "lazy" })) : h("span.ph", "👤"),
+      e.thumb_key ? h("a", { href: `#/?photo=${e.photo_id}`, "aria-label": `Photo ${e.photo_id}` }, h("img", { src: `/img/${e.thumb_key}`, alt: "", loading: "lazy" })) : h("span.ph", "👤"),
       h("div",
         whoLink(e), ...(e.entity === "relation" ? relationText(e) : /^circle/.test(e.entity) ? circleText(e) : e.entity === "dismissal" ? dismissalText(e) : e.entity === "file_link" ? fileLinkText(e) : e.entity === "text_link" ? textLinkText(e) : e.entity === "person" && e.field === "create" ? [` added “${val(e.new_value, e.field)}” as a person`] : e.entity === "person" && e.field === "merged" ? mergeText(e) : [e.entity === "point" ? ` changed where ${e.person_name || "someone"} is: ` : ` changed ${e.entity === "person" ? `person “${e.person_name}” ` : e.entity === "face" ? "a face" : ""}${e.entity === "face" ? "" : e.field}: `,
         h("span.old", val(e.old_value, e.field)), " → ", h("span.new", val(e.new_value, e.field))]),
@@ -506,7 +506,7 @@ async function trash(body) {
     photos.length ? h("div.trash", photos.map((r) => {
       const [id, hash, , , , , , flags] = r;
       return h("div.trash-item",
-        h("a", { href: `#/?photo=${id}&trash=1` }, h("img", { src: thumbUrl(hash), alt: "", loading: "lazy" })),
+        h("a", { href: `#/?photo=${id}&trash=1`, "aria-label": `Photo ${id}` }, h("img", { src: thumbUrl(hash), alt: "", loading: "lazy" })),
         h("small", flags & 4 ? "In trash" : "Flagged"),
         h("div",
           h("button", { onclick: (e) => act(e.currentTarget, () => api(`/api/photos/${id}/restore`, { method: "POST" }), "Restored") }, flags & 4 ? "Restore" : "Keep"),

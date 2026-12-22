@@ -132,6 +132,13 @@ async function connect(address, { shots }) {
       for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x: 5, y: 5, button: "left", clickCount: 1 });
       await sleep(200);
     },
+    /** Pull the plug: nothing reaches the site until offline(false). `only`: just addresses matching this pattern ("*people-page.js*"). */
+    offline: (on = true, only = null) => (only ? send("Network.setBlockedURLs", { urls: on ? [only] : [] }) : send("Network.emulateNetworkConditions", { offline: on, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })),
+    /** What a screen reader is given: [{ role, name, ... }] of everything on the page that it announces. */
+    async spoken() {
+      const { nodes } = await send("Accessibility.getFullAXTree");
+      return nodes.filter((n) => !n.ignored).map((n) => ({ role: n.role?.value, name: (n.name?.value || "").trim(), ...Object.fromEntries((n.properties || []).map((p) => [p.name, p.value?.value])) }));
+    },
     /** Make the page's requests to addresses containing `part` fail: with this message from the server, or as if offline. `mend` ends it. */
     breakRequests: (part, { method = "", message = "" } = {}) => page.eval(`window.__fetch ||= window.fetch; window.__broken = 0; window.fetch = (u, o) => { if (!String(u).includes(${JSON.stringify(part)}) || (${JSON.stringify(method)} && o?.method !== ${JSON.stringify(method)})) return window.__fetch(u, o); window.__broken++; return ${JSON.stringify(message)} ? new Promise((r) => setTimeout(() => r(new Response(JSON.stringify({ error: ${JSON.stringify(message)} }), { status: 500 })), 150)) : Promise.reject(new TypeError("No connection")); }; return 1;`),
     mend: () => page.eval("void (window.fetch = window.__fetch)"),
