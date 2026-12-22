@@ -364,7 +364,7 @@ async function edits(body) {
     if (field === "ext_ref") return v ? `the imported tree's ${String(v).split(":").pop()}` : "—";
     if (field === "in_tree") return v === false ? "not in the tree" : "in the tree";
     if (field === "bio_optin") return v ? "public biography on" : "public biography off";
-    if (field === "person" && v && "s" in v) return v.s === "rejected" ? "dismissed" : v.p ? state.people.find((p) => p.id === v.p)?.name || `#${v.p}` : "unnamed";
+    if (field === "person" && v && "s" in v) return v.s === "rejected" ? "not a face" : v.p ? state.people.find((p) => p.id === v.p)?.name || `#${v.p}` : "unnamed";
     return typeof v === "object" ? JSON.stringify(v).slice(0, 80) : String(v).slice(0, 80);
   };
   // "linked Arthur as parent of Clara: birth", "unlinked Clara & Dennis (partner)", "changed … : married → former".

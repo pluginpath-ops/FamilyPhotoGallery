@@ -822,12 +822,12 @@ async function rotateSelected(list) {
   } finally { rotating = false; poll(); }
 }
 
-/** Faces for the selected photos: look again (adds missed faces, keeps names) or bring back dismissed faces. */
+/** Faces for the selected photos: look again (adds missed faces, keeps names) or bring back faces marked “Not a face”. */
 async function facesSelected(list) {
   const n = list.length;
   const how = await dialog(`Faces in ${n} photo${n === 1 ? "" : "s"}`,
-    h("p.muted", "Looking again only adds faces that were missed (for example in a photo that was sideways). Names, confirmed faces and dismissed faces stay as they are."),
-    [{ label: "Cancel", value: false }, { label: "Bring back dismissed faces", value: "restore" }, { label: "Look for faces again", value: "again", primary: true }]);
+    h("p.muted", "Looking again only adds faces that were missed (for example in a photo that was sideways). Names, confirmed faces and anything marked “Not a face” stay as they are."),
+    [{ label: "Cancel", value: false }, { label: "Bring back “Not a face”", value: "restore" }, { label: "Look for faces again", value: "again", primary: true }]);
   if (how === "again") { if (await (await later.faces()).redetect(list)) poll(); }
   if (how === "restore") { if (await (await later.faces()).restoreFacesNow({ photos: list })) poll(); }
 }
@@ -926,7 +926,7 @@ function renderSelBar(selected) {
       state.me.viewer ? null : h("button.sel-extra", { type: "button", disabled: none, title: "Mark as not needed", onclick: doNotNeeded }, icon("down"), h("span", "Not needed")),
       canStory ? h("button.sel-extra", { type: "button", disabled: none, title: "Add these to a story, or start one", onclick: doStory }, icon("book"), h("span", "Story")) : null,
       canRotate ? h("button.sel-extra", { type: "button", disabled: none, title: "Rotate these", onclick: doRotate }, icon("rotr"), h("span", "Rotate")) : null,
-      canFix(state.me) ? h("button.sel-extra", { type: "button", disabled: none, title: "Look for faces again, or bring back dismissed faces", onclick: doFaces }, icon("face"), h("span", "Faces")) : null,
+      canFix(state.me) ? h("button.sel-extra", { type: "button", disabled: none, title: "Look for faces again, or bring back faces marked “Not a face”", onclick: doFaces }, icon("face"), h("span", "Faces")) : null,
       inAlbum ? h("button.sel-extra", { type: "button", disabled: none, onclick: doRemoveAlbum, title: "Take these out of the album" }, icon("close"), h("span", "Remove from album")) : null,
       inAlbum ? h("button.sel-extra", { type: "button", disabled: none, title: "Move these to another album", onclick: doMoveAlbum }, icon("move"), h("span", "Move")) : null,
       h("button.sel-extra", { type: "button", disabled: none, title: "Print or save these photos as PDF", onclick: doPrint }, icon("print"), h("span", "Print")),

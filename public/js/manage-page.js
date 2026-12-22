@@ -61,7 +61,7 @@ async function tools(body, row) {
   const start = h("button", { type: "button", onclick: async () => { await recheckAll(); redraw(); } });
   const facesStatus = h("span");
   const facesRow = statusRow({ key: "faces", name: "Re-check faces in turned photos", hint: "Runs in this browser; the face finder loads once (about 13 MB).",
-    more: [h("p", "These photos were turned after their faces were found, which can miss faces and weaken matching. Re-checking adds missed faces and refreshes how each face is matched. Names and dismissed faces stay as they are."),
+    more: [h("p", "These photos were turned after their faces were found, which can miss faces and weaken matching. Re-checking adds missed faces and refreshes how each face is matched. Names, and faces marked “Not a face”, stay as they are."),
       h("p", "It runs a few photos at a time, and only while this page is open; the first photo takes about a minute. Stop any time with Stop on the pill at the bottom, and start again later: it carries on with the photos still flagged.")],
     status: facesStatus, actions: fix ? [start] : [] });
   const redraw = async (sc = null) => {
@@ -202,7 +202,7 @@ const DESCRIBE = { caption: "caption", date_text: "date", place: "place", city: 
 async function myEdits(body) {
   const { edits, minutes } = await api("/api/edits/mine");
   const short = (v) => { try { v = JSON.parse(v); } catch {} if (v == null || v === "") return "—"; if (Array.isArray(v)) return `${v.length} item${v.length === 1 ? "" : "s"}`; return typeof v === "object" ? "changed" : String(v).slice(0, 60); };
-  const what = (e) => e.entity === "face" ? (e.field === "person" ? "Named or dismissed a face" : `Face: ${e.field}`)
+  const what = (e) => e.entity === "face" ? (e.field === "person" ? "Named a face, or marked it “Not a face”" : `Face: ${e.field}`)
     : e.entity === "photo" ? (e.field === "people" ? "Changed who is in a photo" : `Photo ${DESCRIBE[e.field] || e.field}: ${short(e.new_value)}`)
     : e.entity === "file_link" ? (() => { let v = null; try { v = JSON.parse(e.new_value); } catch {} const on = !!v && typeof v === "object";
       const to = e.file_target_kind === "photo" ? "a photo" : e.file_target_kind === "story" ? `the story “${e.file_target_name || "untitled"}”` : `${e.file_target_name || "someone"}'s page`;
