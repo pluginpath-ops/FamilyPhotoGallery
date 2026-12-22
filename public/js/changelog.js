@@ -4,7 +4,7 @@ export const CHANGELOG = [
   {
     id: 67, date: "2026-12-22", title: "A question before many photos are overwritten",
     items: [
-      "When you edit several photos at once and some already say something else for When, Where or Caption, it now asks first: go through them one by one, only fill the blank ones, replace them all, or cancel. Nothing changes until you choose, and one by one asks you to Use new or Keep existing, saving each answer as you give it.",
+      "When you edit several photos at once and some already say something else for When, Where or Caption, it now asks first: compare each conflict, only fill the blank ones, replace them all, or cancel. Nothing changes until you choose, and comparing asks you to Use new or Keep existing, saving each answer as you give it.",
       "Use file dates asks the same question, in place of its old tick box. People and tags are only ever added, so they don't ask.",
     ],
   },

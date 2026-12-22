@@ -1,4 +1,4 @@
-// "Go one by one" saves each answer as it is given: stopping part-way keeps them, and a save that fails can be tried again.
+// "Compare each conflict" saves each answer as it is given: stopping part-way keeps them, and a save that fails can be tried again.
 import { D, helpers } from "./bulk.mjs";
 
 export default async function (t) {
@@ -10,7 +10,7 @@ export default async function (t) {
   const oneByOne = async () => {
     await fill("1984", "Alaska");
     await apply();
-    await page.click("=Go one by one");
+    await page.click("=Compare each conflict");
   };
   const stop = async () => {
     await page.click("=Stop", { within: D });
@@ -67,7 +67,7 @@ export default async function (t) {
     await fill("1984", "Alaska");
     await apply();
     await page.breakRequests("/api/edit", { method: "POST" });
-    await page.click("=Go one by one");
+    await page.click("=Compare each conflict");
     // (the question about conflicts is asked first: only saving is broken)
     await page.until(`document.querySelector("dialog[open] h2")?.textContent === "Not saved yet"`);
     t.ok("says so, nothing saved", (await both()) === "1970|1971|- Rome|-|-", await both());

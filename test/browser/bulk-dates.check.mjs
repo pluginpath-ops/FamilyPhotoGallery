@@ -16,7 +16,7 @@ export default async function (t) {
   await step("Use file dates, one by one", async () => {
     await page.click("=Use file dates…");
     await page.click("=Set When");
-    await page.click("=Go one by one");
+    await page.click("=Compare each conflict");
     await page.click("=Use new", { within: D });
     await page.click("=Keep existing");
     await done();

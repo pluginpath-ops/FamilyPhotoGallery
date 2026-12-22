@@ -44,7 +44,7 @@ export default async function (t) {
   await step("One by one", async () => {
     await fill("1984", "Alaska");
     await apply();
-    await page.click("=Go one by one");
+    await page.click("=Compare each conflict");
     t.ok("the first conflict", (await page.dialog()) === "When: 1 of 3", await page.dialog());
     t.ok("with its picture and both values", (await page.count(`${D} img.conflict-photo`)) === 1 && (await page.texts(`${D} dd`)).join() === "1970,1984", (await page.texts(`${D} dd`)).join());
     const words = [...(await page.texts(`${D} dt`)), ...(await page.texts(`${D} .dlg-actions button`))].join();
@@ -63,7 +63,7 @@ export default async function (t) {
   await step("the same for the rest", async () => {
     await fill("1984", "Alaska");
     await apply();
-    await page.click("=Go one by one");
+    await page.click("=Compare each conflict");
     await page.click(`${D} label.opt-check`);
     await page.click("=Use new", { within: D });
     t.ok("it covers that field only", (await page.dialog()) === "Where: 3 of 3", await page.dialog());

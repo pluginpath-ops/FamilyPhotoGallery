@@ -18,7 +18,7 @@ export async function askConflicts(conflicts, { total, note = null }) {
     h("ul.conflict-list", fields.map(([f, k]) => h("li", h("strong", REPLACES[f]), `: ${photos(k)}`))),
     note ? h("p.muted", note) : null),
   [{ label: "Only fill blanks", value: "blank", primary: true, row: 0, center: true }, { label: "Replace all", value: "all", danger: true, row: 0 },
-    { label: "Go one by one", value: "each", row: 1, center: true }, { label: "Cancel all", value: false, row: 1 }],
+    { label: "Compare each conflict", value: "each", row: 1, center: true }, { label: "Cancel all", value: false, row: 2, center: true }],
   { enter: false, onOpen: atRest });
   if (how === "all") return new Set();
   if (how === "blank") return new Set(conflicts.map(conflictKey));

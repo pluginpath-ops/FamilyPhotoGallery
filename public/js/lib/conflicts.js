@@ -43,7 +43,7 @@ export function planEdits(ids, changes, keep = new Set()) {
 }
 
 /**
- * What "Go one by one" says when it is stopped with questions unanswered. It counts values, as the questions do
+ * What "Compare each conflict" says when it is stopped with questions unanswered. It counts values, as the questions do
  * ("3 of 3"): of `total`, how many were `changed` and how many are still `open`; the rest were kept, by their answer.
  * `also`: what was saved without asking, on `alsoPhotos` photos ("blank fields and tags"). `saved` false: not even that
  * got there, so no question was asked yet.

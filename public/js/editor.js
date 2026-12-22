@@ -708,11 +708,11 @@ async function sendPlan(plan, { onChunk = null, onSaved = null, options = () => 
   }
 }
 
-// One answer of "Go one by one": not the page's refresh (that waits for the end), and a lost connection gives up in time to retry.
+// One answer of "Compare each conflict": not the page's refresh (that waits for the end), and a lost connection gives up in time to retry.
 const oneAnswer = () => ({ quiet: true, signal: AbortSignal.timeout(30000) });
 
 /**
- * "Go one by one" stopped with questions unanswered: says how far it got (stoppedMessage). { left } is what to leave
+ * "Compare each conflict" stopped with questions unanswered: says how far it got (stoppedMessage). { left } is what to leave
  * selected: the photos still to be answered, or all of them (`all`) where even what didn't conflict isn't saved.
  */
 function stopped(unanswered, counts, all = null) {
@@ -729,7 +729,7 @@ async function currentValues(ids, fields) {
 /**
  * Bulk edit for a selection. It can replace what many photos already say, so only the Apply button applies it, not Enter, and
  * where some already say something else it asks first (conflicts.js). Cancelling that first question changes nothing, new
- * people included; "Go one by one" saves as it goes, and stopping it returns { left: [ids still to answer] }.
+ * people included; "Compare each conflict" saves as it goes, and stopping it returns { left: [ids still to answer] }.
  */
 export async function bulkEdit(ids) {
   const canFile = !!(state.me.is_admin || state.me.can_upload);
@@ -755,7 +755,7 @@ export async function bulkEdit(ids) {
   return applyPlan(plan);
 }
 
-/** "Go one by one" for a bulk edit: everything that doesn't conflict at once, then each new value as it is chosen. */
+/** "Compare each conflict" for a bulk edit: everything that doesn't conflict at once, then each new value as it is chosen. */
 async function editOneByOne(ids, r, conflicts, current) {
   const saved = new Set(), sent = new Set(); // photos changed, and conflictKey()s whose new value is in
   const save = (plan) => sendPlan(plan, { options: oneAnswer, onChunk: (sent, total) => total > 100 && toast(`Saving ${sent} of ${total}…`), onSaved: (chunk, changes) => chunk.forEach((id) => {

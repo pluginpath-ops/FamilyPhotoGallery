@@ -1,4 +1,4 @@
-// What "Go one by one" says when stopped, after each mix of answers: changed, kept and still to answer add up to the
+// What "Compare each conflict" says when stopped, after each mix of answers: changed, kept and still to answer add up to the
 // number of questions ("3 of 3"), and it never says nothing was saved once a question was answered.
 import { D, USE, KEEP, SAME, TAIL, helpers } from "./bulk.mjs";
 
@@ -19,7 +19,7 @@ export default async function (t) {
   for (const [what, clicks, parts] of cases) await step(what, async () => {
     await fill("1984", "Alaska");
     await apply();
-    await page.click("=Go one by one");
+    await page.click("=Compare each conflict");
     await stopAfter("says so", clicks, `Stopped. Of 3 values: ${parts}${ALSO}${TAIL}`);
   });
 }
