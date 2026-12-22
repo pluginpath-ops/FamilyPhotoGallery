@@ -77,9 +77,9 @@ async function connect(address, { shots }) {
   const page = {
     errors, send,
 
-    /** The value of an expression in the page, or of statements that end in `return`. Promises are waited for. */
+    /** The value of an expression in the page, or what statements `return` (they start with const, let or return, or end in a semicolon). Promises are waited for. */
     async eval(js) {
-      const body = /^\s*(return|const|let)\b/.test(js) ? js : `return (${js})`;
+      const body = /^\s*(return|const|let)\b|;\s*$/.test(js) ? js : `return (${js})`;
       const r = await send("Runtime.evaluate", { expression: `(async () => { ${body} })()`, awaitPromise: true, returnByValue: true });
       if (r.exceptionDetails) throw new Error((r.exceptionDetails.exception?.description || r.exceptionDetails.text).split("\n")[0]);
       return r.result.value;
