@@ -614,7 +614,7 @@ function renderReadOnly(photo, onHover = () => {}) {
  * The details form used for a selection and for an upload batch: set date/place/caption, add people/tags.
  * `values` prefills it (from a previous call). Returns { changes, values } with new people already created, or null.
  */
-export async function detailsDialog(title, values = {}, { intro = null, applyLabel = "Apply", fileDates = false } = {}) {
+export async function detailsDialog(title, values = {}, { intro = null, applyLabel = "Apply", fileDates = false, enter = true } = {}) {
   const people = [...(values.people || [])], tags = (values.tags || []).map((t) => ({ id: t, label: t }));
   const date = h("input", { type: "text", value: values.date || "", placeholder: "Leave empty to keep each photo's date" });
   const dateHint = h("small.hint", values.date ? datePreview(values.date) : "");
@@ -632,7 +632,7 @@ export async function detailsDialog(title, values = {}, { intro = null, applyLab
     pickerField("Add tags", tagsBox),
     h("label.field", h("span.lbl", "Caption"), caption)),
     [{ label: "Cancel", value: false }, ...(fileDates ? [{ label: "Use file dates…", value: "filedates" }] : []), { label: applyLabel, value: true, primary: true }],
-    { onOpen: () => (values.date || values.place ? null : date.focus()) });
+    { enter, onOpen: () => (values.date || values.place ? null : date.focus()) });
   if (ok === "filedates") return { fileDates: true };
   if (!ok) return null;
   // Create new people once, then reuse their ids everywhere.
@@ -674,10 +674,10 @@ export async function applyDetails(ids, changes, { quiet = false } = {}) {
   }
 }
 
-/** Bulk edit for a selection. */
+/** Bulk edit for a selection. It can replace what many photos already say, so only the Apply button applies it, not Enter. */
 export async function bulkEdit(ids) {
   const canFile = !!(state.me.is_admin || state.me.can_upload);
-  const r = await detailsDialog(`Edit ${ids.length} photo${ids.length === 1 ? "" : "s"}`, {}, { fileDates: canFile });
+  const r = await detailsDialog(`Edit ${ids.length} photo${ids.length === 1 ? "" : "s"}`, {}, { fileDates: canFile, enter: false });
   if (r?.fileDates) return useFileDates(ids);
   if (!r || !Object.keys(r.changes).length) return false;
   return applyDetails(ids, r.changes);
@@ -715,7 +715,7 @@ export async function useFileDates(ids) {
     h("p.muted", "That's the date the camera recorded or, if the file doesn't say, when the file was last changed. For scans it's the scan date, so check the years look right."),
     withWhen ? h("label.opt-check", replace, ` Also replace the When on the ${withWhen} that already have one`) : null,
     h("p.muted", "Each change shows in the photo's history and can be undone.")),
-  [{ label: "Cancel", value: false }, { label: "Set When", value: true, primary: true }]);
+  [{ label: "Cancel", value: false }, { label: "Set When", value: true, primary: true }], { enter: false });
   if (!ok) return false;
   let changed = 0;
   try {

@@ -13,6 +13,11 @@ test("Enter in a one-line box is the main button", () => {
   for (const type of ["text", "number", "email", "password", "checkbox", "radio"]) assert.equal(enterIn(type, { key: "Enter" }), "main", type);
 });
 
+test("Enter does nothing in a dialog that says so: editing many photos at once needs the button", () => {
+  assert.equal(enterIn("text", { key: "Enter", main: false }), "nothing");
+  assert.equal(enterIn("checkbox", { key: "Enter", main: false }), "nothing");
+  assert.equal(enterIn(null, { key: "Enter", main: false }), null, "a button keeps its own Enter");
+});
 test("Enter in a search box does nothing: it has already searched", () => assert.equal(enterIn("search", { key: "Enter" }), "nothing"));
 
 test("Enter is left alone where it already means something", () => {

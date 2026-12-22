@@ -26,8 +26,22 @@ export default async function (t) {
     await page.click(tile(3));
     await is("a second tap takes it off", 1);
   });
+  await t.step(page, "Edit many at once", async () => {
+    const when = async (id) => (await page.api(`/api/photos/${id}`)).date_text;
+    await page.click(tile(6)); await page.click(tile(7));
+    const n = (await state()).ticked.length;
+    await page.click(".sel-acts button");
+    t.ok("Edit opens for all of them", (await page.dialog()) === `Edit ${n} photos`, await page.dialog());
+    await page.type("1984");
+    await page.key("Enter");
+    t.ok("Enter leaves it open and changes nothing", (await page.dialog()) === `Edit ${n} photos` && (await when(6)) === null, `${await page.dialog()}, ${await when(6)}`);
+    await page.click("=Apply");
+    await page.until(`/^Updated/.test(document.querySelector("#toast")?.textContent)`);
+    t.ok("Apply does it", (await when(6)) === "1984" && (await when(7)) === "1984", await when(6));
+  });
   await t.step(page, "a selected photo goes away", async () => {
     await page.api("/api/edit", { ids: [4], changes: { deleted: { value: true } } }); // somewhere else
+    for (const id of (await state()).ticked.filter((id) => id !== 4)) await page.click(tile(id));
     await page.click(tile(5));
     await page.eval(`void window.dispatchEvent(new Event("changed-here"))`);
     await page.until(`!document.querySelector('${tile(4)}')`);
