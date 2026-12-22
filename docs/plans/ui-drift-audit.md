@@ -15,6 +15,7 @@
 | **Tapping the words "Who's in it" in a people group takes the first person out of it** (seen) | `collections.js:166` | OBVIOUS |
 | **Saving a group with no name throws away the people you added**, and a group you were editing goes back to how it was saved (seen) | `collections.js:172` | OBVIOUS |
 | **Back in the story or biography editor, within the 10 seconds before it saves, shows the old text** and the new text isn't saved yet (seen, both editors) | `stories-page.js:394`, `bio-page.js:205` | OBVIOUS |
+| **Save, Create and Done turn into white text on light grey** when the pointer is on them, in the light theme (seen) | `app.css:119`, `:122` | OBVIOUS |
 | **Restore in Admin → Trash fails without a word** when the server says no (seen) | `admin-page.js:511`, `:519`, `share-sheet.js:176` | OBVIOUS |
 | **A half-typed name becomes a new person** when you leave the box (seen: "Zed") | `ui.js:373-381` | [Question 1](#q1) |
 
@@ -32,7 +33,7 @@
 | 1d | `setTimeout(…, 50)` in `app.js:562`, `faces.js:455`, `people-page.js:321`; `onOpen` focus in 9 others; none in the rest | Which box has the focus when it opens | Sometimes you can type at once, sometimes not | A `focus` option on `dialog()` | Low | OBVIOUS, not done yet |
 | 1e | Tap outside closes: `app.js:276`, `:802`, `:915`, `collections.js:88`, `faces.js:455`, `:530`, `people-page.js:200`. All others: no | Two of the seven hold a text box | A stray tap can throw away typing | | Medium | [Question 2](#q2) |
 | 1f | "Close" blue: `about.js:27`, `app.js:276`, `people-page.js:200`. "Close" grey: `faces.js:332`, `circle-edit.js:139`. "Done": `share.js:66`. "OK": `editor.js:703` | Four words and two colours for the same button | | | Low | [Question 3](#q3) |
-| 1g | `download.js:64` closes "the first open dialog", not its own | If another dialog is open under it, the wrong one closes (read) | Keep the dialog from `onOpen` and close that | Low | OBVIOUS, not done yet |
+| 1g | `download.js:64` closes "the first open dialog", not its own | If another dialog is open under it, the wrong one closes (read) | Keep the dialog from `onOpen` and close that | Low | OBVIOUS |
 
 ### 2. Text boxes and people pickers
 
@@ -44,7 +45,7 @@
 | 2d | `personPicker` `family-edit.js:214`, `findPerson` `family-import.js:245`, Find `family-page.js:173` | A search box with buttons under it instead of the floating list. No arrow keys, no Escape | Different list, different keys | | Medium | [Question 10](#q10) |
 | 2e | `family-edit.js:228` | "+ Add … as a new person" saves the person at once, even if the family dialog is then cancelled. Everywhere else it waits for Save | Stray people with no photos | | Medium | [Question 9](#q9) |
 | 2f | Base style covers `text`, `search`, `password` only (`app.css:97`). `email` and `number` are styled only inside the admin frame (`app.css:1585`); two boxes have no type at all (`share-sheet.js:152`, `:159`) | In a dialog they get the browser's own look: 28 px tall with an inset border, against 42 px (seen: Points…, Make a Share code) | Boxes from another decade | One base rule for every kind of text box | Low | OBVIOUS |
-| 2g | Top search `app.js:142-191` against `suggestText` | Its own list: no arrow keys, no roles for a screen reader (seen) | Arrow down does nothing | One keyboard helper for a box with a list under it | Medium | OBVIOUS, not done yet |
+| 2g | Top search `app.js:142-191` against `suggestText` | Its own list: no arrow keys, no roles for a screen reader (seen) | Arrow down does nothing | `markRow` and `stepRow`, shared with the Place field | Medium | OBVIOUS |
 
 ### 3. Text that saves by itself
 
@@ -60,6 +61,7 @@
 |---|---|---|---|---|---|---|
 | 4a | About 100 `try { await api… } catch → toast` blocks. No catch at all: `admin-page.js:511`, `:519`, `share-sheet.js:176` | A failed request does nothing | You think it worked, or tap again | `attempt(fn, { done, button })` in `ui.js`: says why it failed, and holds the button meanwhile | Low | OBVIOUS |
 | 4b | Button held while working: `share.js`, `editor.js:93`, `album-about.js:12`, `manage-page.js:214` and others. Not held: Approve and Deny `admin-page.js:330`, Accept and Revert `:454`, Publish `stories-page.js:125` | A double tap sends it twice | "Already answered" errors after a success | As 4a | Low | OBVIOUS |
+| 4d | `<button class="primary">` against `<a class="button primary">`: `app.css:119`, `:122` | The grey hover for ordinary buttons wins over the first, not the second | The main button can't be read under the pointer | One rule for both | Low | OBVIOUS |
 | 4c | ✕ to take something off: grey in chips `ui.js:350`; red outline in the family editor `app.css:1378`; a full grey button in More names `people-page.js:272` | | Three looks for one action | | Low | [Question 5](#q5) |
 
 ### 5. Menus and sheets
@@ -126,7 +128,7 @@ Each has a recommended answer. "As recommended" is enough of a reply.
  - **Recommended:** offer it for both, in the same pill.
 
 <a id="q8"></a>**8. Where a dialog says what's missing.** In a toast at the bottom, or under the box.
- - **Recommended:** under the box, in red. The dialogs PR keeps the toast, so this is a small change in one place.
+ - **Recommended:** under the box, in red. On a phone the toast covers the dialog's own buttons for a few seconds. The dialogs PR keeps the toast, so this is a small change in one place.
 
 <a id="q9"></a>**9. A new person added in the family editor.** Saved at once, even if you then press Cancel.
  - **Recommended:** make them only when you press Save. This needs a small server change, so all of it is saved or none.
@@ -195,6 +197,20 @@ A check in `npm run check` could refuse the ways round them: `h("dialog"`, `.sho
 
 ## Status
 
+Each PR has its own branch from `main`. All nine were also merged together locally, in more than one order, without conflicts, and the merged code passes `npm run check`.
+
 | PR | Covers |
 |---|---|
-| (links are added as the PRs open) | |
+| [#140](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/140) Dialogs: Enter, and mistakes keep them open | 1a, 1b, 1c, 1g |
+| [#141](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/141) People pickers | 2b, 2c |
+| [#142](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/142) Story and biography editors | 3a |
+| [#143](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/143) Buttons say when something fails | 4a, 4b |
+| [#139](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/139) Main button under the pointer | 4d |
+| [#144](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/144) Text boxes look the same | 2f |
+| [#145](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/145) Searched lists | 7a |
+| [#146](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/146) Menus and choices | 5a, 6a |
+| [#147](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/147) Arrow keys in the top search | 2g |
+
+**Obvious, not done yet:** 1d (which box has the focus), 6d (one tick-box row), 8a and 8b (back links and "not found" pages), 8e (name tip in the leaderboard) and section 9 (small helpers). They touch the same lines as the PRs above, so they are easier once those are merged.
+
+**Not checked:** a real phone (only phone-sized windows in Chrome), Safari and Firefox, and naming faces (the test photos have none).
