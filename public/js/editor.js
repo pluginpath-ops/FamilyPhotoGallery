@@ -6,7 +6,7 @@ import { parseDate, formatRange } from "./lib/dates.js";
 import { applyPending, parseGeo } from "./lib/pending.js";
 import { queueEdit, dropField, flush, pendingFor, fieldStatus, isSending, onSaved, onStatus, offerUndo } from "./saving.js";
 import { rawField } from "./files.js";
-import { faceLabel, needsRecheck } from "./lib/faces.js";
+import { faceLabel, needsRecheck, whoIsIn } from "./lib/faces.js";
 import { addToAlbumDialog } from "./collections.js";
 import { requestRows } from "./requests.js";
 import { canFix } from "./lib/manage-tabs.js";
@@ -323,15 +323,19 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
       onclick: (e) => { e.stopPropagation(); onHover(null); onMark({ id: v.id, name: v.label }, pt); } }, icon("pin"));
   };
   const peopleInputId = `f-${id}-people`;
+  const who = whoIsIn(view, pendingFor(id).people?.remove); // everyone, also those with a face circle below
   const peopleField = h(`div.field${photo.provisional.people ? ".provisional" : ""}`, labelRow("Who", peopleDot, peopleInputId, vouchPill(photo, "people")),
     chipInput({
       id: peopleInputId,
       draft: draftOf(`${id}:people`),
-      values: view.people.map((p) => ({ id: p.id, label: p.name })),
-      placeholder: view.people.length ? "Add someone" : "Who's in this photo?",
+      values: who.map((p) => ({ id: p.id, label: p.name })),
+      placeholder: who.length ? "Add someone" : "Who's in this photo?",
       suggest: (q) => personSuggestions(q, { without: view.people.map((p) => p.id), create: true }),
       onAdd: (it) => chipChange("people", { add: [it.create ? { name: it.create } : it.id] }),
-      onRemove: (it) => chipChange("people", { remove: [it.id] }),
+      onRemove: async (it) => {
+        if (!namedFace(photo, it.id)) chipChange("people", { remove: [it.id] });
+        else if (await (await facesMod()).takeOffPhoto(photo, it, view.people.some((p) => p.id === it.id))) onChange();
+      },
       onEnterEmpty: (inp) => focusNextField(inp, id),
       extra: pinFor,
     }), provNote(photo, "people"));
@@ -341,7 +345,7 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
   const hoverPerson = (e) => {
     const chip = e.target.closest?.(".chip");
     const i = chip ? [...chip.parentElement.querySelectorAll(":scope > .chip")].indexOf(chip) : -1;
-    onHover(personMarks(photo, view.people[i]?.id));
+    onHover(personMarks(photo, who[i]?.id));
   };
   peopleField.addEventListener("mouseover", hoverPerson);
   peopleField.addEventListener("mouseleave", () => onHover(null));
@@ -368,7 +372,7 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
     turned ? h("span", "Turned since faces were found, so checking again is a good idea. ") : null,
     h("button.link", { type: "button", title: "Adds faces that were missed and refreshes the rest. Names stay as they are.", onclick: async () => { if (await (await facesMod()).redetect([id])) onChange(); } }, turned ? "Re-check faces" : "Look for faces again"),
     turned ? h("small.muted", " (about a minute the first time)") : null,
-    " · ", h("button.link", { type: "button", onclick: async () => { if (await (await facesMod()).setAsideDialog(id)) onChange(); } }, "See faces marked “Not a face”")) : null;
+    " · ", h("button.link", { type: "button", onclick: async () => { if (await (await facesMod()).setAsideDialog(id)) onChange(); } }, "See dismissed detections")) : null;
 
   // Coordinates are only saved once they look like coordinates.
   const geoHint = h("small.hint", { hidden: true }, "Not saved until it looks like 39.0968, -120.0324");
@@ -596,15 +600,16 @@ function renderReadOnly(photo, onHover = () => {}) {
   const row = (label, ...value) => value.some(Boolean) ? h("div.field.ro", h("span.lbl", label), h("div.ro-val", ...value)) : null;
   const when = photo.date_text ? [photo.date_text, photo.date_from && formatRange(photo.date_from, photo.date_to) !== photo.date_text ? h("small.muted", ` (${formatRange(photo.date_from, photo.date_to)})`) : null] : [];
   const where = [photo.place, [photo.city, photo.state, photo.country].filter(Boolean).join(", ")].filter(Boolean);
+  const who = whoIsIn(photo);
   return h("div.info.read-only",
     row("When", ...when),
-    row("Who", photo.people.length ? h("div.ro-chips", photo.people.map((p) => h("a.chip", { href: `#/?person=${p.id}`,
+    row("Who", who.length ? h("div.ro-chips", who.map((p) => h("a.chip", { href: `#/?person=${p.id}`,
       onmouseenter: () => onHover(personMarks(photo, p.id)), onmouseleave: () => onHover(null) }, p.name))) : null),
     row("Where", where.length ? where.join(" · ") : null),
     row("Caption", photo.caption ? h("p.ro-caption", photo.caption) : null),
     row("Tags", photo.tags.length ? h("div.ro-chips", photo.tags.map((t) => h("a.chip", { href: `#/?tag=${encodeURIComponent(t)}` }, t))) : null),
     row("Albums", photo.albums?.length ? h("div.ro-chips", photo.albums.map((a) => h("a.chip", { href: `#/?album=${a.id}` }, a.name))) : null),
-    !photo.date_text && !photo.people.length && !photo.place && !photo.caption ? h("p.muted", "Nothing is known about this photo yet.") : null,
+    !photo.date_text && !who.length && !photo.place && !photo.caption ? h("p.muted", "Nothing is known about this photo yet.") : null,
     nearbyStrip(photo),
     h("div.info-actions", otherSizes(photo, { primary: true }), rawField(photo, { canAttach: false, canRemove: false, onChange() {} })),
     h("p.meta", `${photo.width} × ${photo.height} · ${fmtBytes(photo.bytes)} · #${photo.id}`));

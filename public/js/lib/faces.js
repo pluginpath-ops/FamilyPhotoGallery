@@ -285,3 +285,17 @@ export const needsRecheck = (photo) => !!(photo.faces_scanned && photo.faces_sca
 
 /** Label for a face chip: its name, a suggested name with "?", or "?". */
 export const faceLabel = (f) => (f.status === "named" ? f.name : f.suggest_name ? `${f.suggest_name}?` : "?");
+
+/**
+ * Everyone to list as being in a photo: the people saved on it, then anyone only a named face says is there (someone can be
+ * taken off a photo and their face keep its name). `leaving`: ids on their way off it.
+ */
+export function whoIsIn(photo, leaving = []) {
+  const seen = new Set([...photo.people.map((p) => p.id), ...leaving]), out = [...photo.people];
+  for (const f of photo.faces || []) {
+    if ((f.status ?? "named") !== "named" || !f.person_id || seen.has(f.person_id)) continue;
+    seen.add(f.person_id);
+    out.push({ id: f.person_id, name: f.name });
+  }
+  return out;
+}

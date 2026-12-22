@@ -10,7 +10,7 @@ import { applyPending } from "./lib/pending.js";
 import { showAsked } from "./questions.js";
 import { parseAsked } from "./lib/questions.js";
 import { formatRange } from "./lib/dates.js";
-import { toUpright, pointToUpright, pointFromUpright, viewerToPoint } from "./lib/faces.js";
+import { toUpright, pointToUpright, pointFromUpright, viewerToPoint, whoIsIn } from "./lib/faces.js";
 import { shareDialog } from "./share.js";
 import { setVote } from "./collections.js";
 
@@ -462,7 +462,7 @@ export class Lightbox {
       h("div.lb-caption-row",
         h("div.lb-facts",
           fact("date_text", when, "When?"),
-          fact("people", p.people.map((x) => x.name).join(", "), "Who?"),
+          fact("people", whoIsIn(p, pendingFor(p.id).people?.remove).map((x) => x.name).join(", "), "Who?"),
           fact("place", p.place || [p.city, p.state, p.country].filter(Boolean).join(", "), "Place?")),
         h(`button.lb-edit.lb-edit-cap${this.infoOpen ? ".on" : ""}`, { type: "button", title: this.infoBtn.title, onclick: () => this.toggleInfo() },
           icon(state.me?.viewer ? "info" : "edit"), h("span", state.me?.viewer ? "Info" : "Edit"))));
