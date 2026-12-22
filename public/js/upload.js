@@ -18,6 +18,7 @@ import { drawFaces } from "./people-page.js";
 import { detailsDialog, describeDetails, applyDetails } from "./editor.js";
 import { pickAlbumDialog } from "./collections.js";
 import { pickUpShared, shareCard } from "./share-sheet.js";
+import { switchRow } from "./lib/rows.js";
 
 // The open Upload page's way to take photos shared while it's open (app.js sends "share-arrived").
 let pickUp = null;
@@ -82,7 +83,7 @@ function prepareFile(raw, onStatus, allowOther = !jpegOnly()) {
       finish: async (sha) => { await putBlob("o", sha, s.bytes); return { sha, width: s.width, height: s.height }; } };
   }
   if (!format) throw Object.assign(new Error(WRONG_FILE), { final: true });
-  if (!allowOther) throw Object.assign(new Error(`${LABEL[format]} photos are switched off ("Only JPEG" is ticked on the Upload page).`), { final: true });
+  if (!allowOther) throw Object.assign(new Error(`${LABEL[format]} photos are switched off ("Only JPEG" is on, on the Upload page).`), { final: true });
   onStatus("Stripping metadata");
   // A file in one of these formats is rotated by its own container, so what the browser decodes is already upright.
   const s = { ...stripPhoto(raw, format), type: format, ext: EXT[format], orientation: 1, width: 0, height: 0 };
@@ -735,8 +736,8 @@ export function renderUploadPage(root) {
     COPY_FIRST ? h("p.big", "Tap to choose photos") : h("p.big", "Drop photos here"),
     COPY_FIRST ? h("p", `Up to ${PHONE_MAX} at a time`) : h("p", "or click to choose files"),
     input);
-  const onlyJpeg = h("input", { type: "checkbox", checked: jpegOnly(), onchange: () => { setJpegOnly(onlyJpeg.checked); input.accept = acceptTypes(); renderLeftOut(); } });
-  const jpegOnlyRow = h("label.jpeg-only", onlyJpeg, h("span", " Only JPEG: leave out HEIC, PNG and every other format when I choose or drop files"));
+  const jpegOnlyRow = switchRow({ name: "Only JPEG", hint: "Leave out HEIC, PNG and every other format when I choose or drop files. Remembered on this device.", checked: jpegOnly(),
+    onChange: (on) => { setJpegOnly(on); input.accept = acceptTypes(); renderLeftOut(); } });
   leftOutEl = h("p.muted.up-left-out", { hidden: true, role: "status" });
   rawEl = h("p.muted.up-left-out", { hidden: true, role: "status" });
   renderLeftOut(); renderRaw();
