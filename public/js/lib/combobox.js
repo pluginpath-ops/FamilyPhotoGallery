@@ -91,6 +91,9 @@ export function placeOverlay(anchorRect, viewport, { contentHeight = 240, maxCap
   return { left, top: Math.round(top), width, maxHeight, placement: below ? "below" : "above" };
 }
 
+/** The next marked row of a list of `n` after `key` (ArrowDown or ArrowUp) from row `i`; -1 is the typed text, between the last row and the first. */
+export const stepRow = (i, n, key) => ((i + 1 + (key === "ArrowDown" ? 1 : -1) + n + 1) % (n + 1)) - 1;
+
 /** Build a combobox option for a person, including aliases, birth name and other names as searchable keywords. */
 export function personOption(p) {
   const keywords = [p.aliases, p.birth_name, ...(p.others || []).map((o) => o?.v)].filter(Boolean).join(" ");
