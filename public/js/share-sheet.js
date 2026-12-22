@@ -149,14 +149,14 @@ function iosSteps() {
 }
 
 async function makeCode(box) {
-  const labelInput = h("input#share-code-label", { placeholder: "Mum's iPhone", maxLength: 60 });
+  const labelInput = h("input#share-code-label", { type: "text", placeholder: "Mum's iPhone", maxLength: 60 });
   const r = await dialog("Make a Share code", h("div", h("p", "Name it after the phone, so you know which one to turn off later."), labelInput),
     [{ label: "Cancel", value: false }, { label: "Make code", value: true, primary: true }],
     { onOpen: () => labelInput.focus() });
   if (!r) return;
   try {
     const { code } = await api("/api/share/codes", { method: "POST", body: { label: labelInput.value.trim() } });
-    const input = h("input.share-code", { value: code, readOnly: true, onclick: (e) => e.target.select() });
+    const input = h("input.share-code", { type: "text", value: code, readOnly: true, onclick: (e) => e.target.select() });
     clear(box, input, h("button", { type: "button", onclick: async () => {
       try { await navigator.clipboard.writeText(code); toast("Copied"); } catch { input.select(); toast("Select it and copy"); }
     } }, "Copy"), h("p.muted.small", "This is shown only once. Anyone with it can send photos to this site's Upload page, so keep it on your phone."));
