@@ -112,6 +112,7 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline-offs
 .chips:focus-within { outline: 2px solid var(--action-line); outline-offset: 1px; border-color: var(--action-line); }
 .chips input:focus-visible { outline: 0; }
 textarea { resize: vertical; min-height: 2.75rem; }
+input[type="file"] { min-width: 0; max-width: 100%; } /* left alone, a file box is wider than a card on a phone */
 button, .button {
   display: inline-flex; align-items: center; gap: 0.375rem; padding: 0.5rem 0.875rem; border-radius: 8px; border: 1px solid var(--line);
   background: var(--bg-2); cursor: pointer; text-decoration: none; color: var(--fg); white-space: nowrap; min-height: 2.375rem;
@@ -1799,7 +1800,7 @@ button.switch:hover:not(:disabled) { background: none; }
 .strip-item { position: relative; }
 .strip-item button { position: absolute; top: 2px; right: 2px; min-height: 0; padding: 2px; border-radius: var(--r-pill); background: var(--bg); color: var(--fg); border: 1px solid var(--line-strong); }
 .strip-item button .icon { width: 1rem; height: 1rem; }
-.head-acts { display: flex; align-items: center; gap: var(--s2); margin-left: auto; }
+.head-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-left: auto; }
 .head-acts .del-btn { border-color: var(--danger-line); background: var(--bg); color: var(--danger-text); }
 .head-acts .del-btn:hover:not(:disabled) { background: var(--danger-tint); }
 .story-edit { display: grid; gap: var(--s3); margin: var(--s3) 0; }
