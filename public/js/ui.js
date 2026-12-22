@@ -171,7 +171,7 @@ function moreBubble(box) {
 }
 
 /**
- * A modal dialog; resolves with the value of the button that closed it (null for Escape). content: Node or array;
+ * A modal dialog; resolves with the value of the button that closed it, or what `dlg.close(value)` was given (null for Escape). content: Node or array;
  * buttons: [{ label, value, primary, danger }].
  *  - Enter in a one-line box presses the main (primary) button, never Cancel or Delete; with no main button it does nothing.
  *  - `check(value)`: something is missing? Give [message, box]: the message is shown, the box gets the focus and the dialog stays
@@ -207,7 +207,7 @@ export function dialog(title, content, buttons = [{ label: "Close", value: true 
       dlg.remove();
       window.dispatchEvent(new Event("dialog-closed"));
       const btn = buttons.find((b) => String(b.value) === v);
-      resolve(btn ? btn.value : null);
+      resolve(btn ? btn.value : v || null); // something in the dialog may close it with an answer of its own: dlg.close("full")
     });
     dlg.addEventListener("cancel", (e) => {
       dlg.returnValue = "";

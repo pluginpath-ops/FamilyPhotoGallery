@@ -41,6 +41,10 @@ test("a tap outside closes what you only read or pick from, never something to f
   assert.match(read("download.js"), /backdropClose: false/, "a tap must not hide a download that goes on");
 });
 
+test("an answer given by something inside the dialog is not thrown away", () => {
+  assert.match(read("ui.js"), /resolve\(btn \? btn\.value : v \|\| null\)/, "About's link to the guide, and tapping a face to bring it back");
+});
+
 test("the button that only closes is a grey Close", () => {
   for (const [f, src] of pages) {
     if (f === "people-page.js") continue; // the leaderboard's is in the menus PR
