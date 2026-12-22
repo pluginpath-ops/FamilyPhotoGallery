@@ -1433,6 +1433,10 @@ dialog.dlg:has(.family-edit) { width: min(42rem, calc(100% - 1.5rem)); }
 .access-card { display: grid; gap: 0.375rem; padding: 0.75rem; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
 .access-head { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; align-items: baseline; justify-content: space-between; }
 .access-note { margin: 0; overflow-wrap: anywhere; }
+/* What helps an admin tell who is asking: the same on every request. */
+.ask-facts { margin: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s1) var(--s3); font-size: var(--text-md); }
+.ask-facts dt { color: var(--fg-2); }
+.ask-facts dd { margin: 0; overflow-wrap: anywhere; }
 /* "Which person are they?": the claim in large type beside that person's picture, then what helps to judge it. */
 .ask-who { grid-template-columns: auto minmax(0, 1fr); gap: var(--s3) var(--s4); padding: var(--s4); align-items: start; }
 .ask-who .avatar { grid-row: 1 / span 2; width: 5.5rem; height: 5.5rem; text-decoration: none; }
@@ -1441,14 +1445,12 @@ dialog.dlg:has(.family-edit) { width: min(42rem, calc(100% - 1.5rem)); }
 .ask-line strong { white-space: normal; }
 .ask-taken { margin: 0; display: flex; gap: var(--s2); align-items: center; color: var(--attention-text); font-weight: 600; }
 .ask-taken .icon { flex: none; width: 1.125rem; height: 1.125rem; }
-.ask-facts { grid-column: 2; margin: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s1) var(--s3); font-size: var(--text-md); }
-.ask-facts dt { color: var(--fg-2); }
-.ask-facts dd { margin: 0; overflow-wrap: anywhere; }
+.ask-who .ask-facts { grid-column: 2; }
 .ask-who .access-actions { grid-column: 1 / -1; margin-top: 0; }
 @media (max-width: 600px) {
   .ask-who { padding: var(--s3); }
   .ask-who .avatar { grid-row: auto; width: 4rem; height: 4rem; }
-  .ask-facts { grid-column: 1 / -1; }
+  .ask-who .ask-facts { grid-column: 1 / -1; }
 }
 .access-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.25rem; }
 .access-actions select, .access-actions .combobox { flex: 1 1 12rem; min-width: 0; }

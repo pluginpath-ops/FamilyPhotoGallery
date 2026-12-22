@@ -6,12 +6,14 @@
 // one ({ d }), and carries on. A request the admin denies stays as status 'denied', so the same browser can't ask again.
 // A browser approved as View only can ask once more, to add and edit too: it stays 'viewonly' and keeps looking, and
 // devices.more_access says where that request stands ('requested', 'denied'; NULL = hasn't asked).
-// Off by default (setting request_access); no email or password is collected here.
+// Off by default (setting request_access); no email or password is collected here. Where the browser asked from is noted for the admin
+// until the request is answered (asking.js), so every way a request ends forgets it: here, the family password (auth.js), the Devices page (admin.js).
 import { HttpError, json, body, randomId } from "./util.js";
 import { adminWaiting, ASKING_SQL } from "./nudge.js";
 import { readSession, sign, cookieHeader, requireAdmin, requestAccess, siteSetting, forgetDevice } from "./auth.js";
 import { signal } from "./urgent.js";
 import { linkDevicePerson } from "./alertme.js";
+import { keepAskedFromStmt, forgetAskedFromStmt, detailsSql, withBrowser } from "./asking.js";
 
 /** The levels an admin can approve a request at. Admin is deliberately not one of them. */
 export const LEVELS = {
@@ -75,6 +77,7 @@ export async function requestAccessRoute(request, env, ctx) {
   if (stands === "view") { // approved to look, and asking to do more: the same row, so it keeps looking meanwhile
     await env.DB.batch([
       env.DB.prepare("UPDATE devices SET more_access = 'requested', more_at = datetime('now'), name = COALESCE(?, name), note = ? WHERE id = ?").bind(name, note, mine.id),
+      keepAskedFromStmt(env.DB, request, mine.id),
       env.DB.prepare("INSERT INTO login_attempts (ip, at) VALUES (?, ?)").bind(ip, now),
     ]);
     await signal(env, ctx, request, "access", { deviceId: mine.id });
@@ -84,6 +87,7 @@ export async function requestAccessRoute(request, env, ctx) {
   const ua = (request.headers.get("user-agent") || "").slice(0, 200);
   await env.DB.batch([
     env.DB.prepare("INSERT INTO devices (id, status, can_upload, is_admin, ua, name, note) VALUES (?, 'requested', 0, 0, ?, ?, ?)").bind(id, ua, name, note),
+    keepAskedFromStmt(env.DB, request, id),
     env.DB.prepare("INSERT INTO login_attempts (ip, at) VALUES (?, ?)").bind(ip, now),
   ]);
   await signal(env, ctx, request, "access", { deviceId: id }); // the admin's quick alert, after the response
@@ -117,13 +121,17 @@ export async function accessCount(env, device) {
 /** How many requests are waiting (for the admin's badge). */
 export const waitingCount = async (env) => (await env.DB.prepare(`SELECT COUNT(*) AS n FROM devices WHERE ${ASKING_SQL}`).first()).n;
 
-/** GET /api/admin/access: waiting requests, oldest first, then the denied ones. `looking`: it is approved as View only already, and asks for more. */
+/**
+ * GET /api/admin/access: waiting requests, oldest first, then the denied ones, each with what helps an admin judge it (asking.js).
+ * `looking`: it is approved as View only already, and asks for more.
+ */
 export async function listAccess(env, device) {
   requireAdmin(device);
-  const { results: rows } = await env.DB.prepare(`SELECT id, name, note, CASE WHEN status = 'viewonly' THEN more_access ELSE status END AS status, status = 'viewonly' AS looking, ua,
-      CASE WHEN status = 'viewonly' THEN more_at ELSE created_at END AS created_at
-    FROM devices WHERE ${ASKING_SQL} OR status = 'denied' OR (status = 'viewonly' AND more_access = 'denied') ORDER BY 7, rowid`).all();
-  const results = rows.map((r) => ({ ...r, looking: !!r.looking }));
+  const { results: rows } = await env.DB.prepare(`SELECT d.id, d.name, d.note, CASE WHEN d.status = 'viewonly' THEN d.more_access ELSE d.status END AS standing, d.status = 'viewonly' AS looking,
+      CASE WHEN d.status = 'viewonly' THEN d.more_at ELSE d.created_at END AS asked_at, a.place, a.network, ${detailsSql("d.id")}
+    FROM devices d LEFT JOIN asked_from a ON a.device_id = d.id
+    WHERE ${ASKING_SQL} OR d.status = 'denied' OR (d.status = 'viewonly' AND d.more_access = 'denied') ORDER BY asked_at, d.rowid`).all();
+  const results = rows.map(({ standing: status, asked_at: created_at, ...r }) => ({ ...withBrowser(r), status, created_at, looking: !!r.looking }));
   return json({ requests: results.filter((r) => r.status === "requested"), denied: results.filter((r) => r.status === "denied"), levels: Object.entries(LEVELS).map(([k, v]) => ({ level: k, label: v.label })),
     limits: Object.fromEntries(await Promise.all(Object.entries(LIMITS).map(async ([n, L]) => [n, { value: await limit(env, n), min: L.min, max: L.max }]))) });
 }
@@ -148,6 +156,7 @@ export async function decideAccess(request, env, device, id) {
     if (standing(row) !== "denied") throw new HttpError(400, "Deny a request before removing it");
     await env.DB.prepare(looking ? "UPDATE devices SET more_access = NULL, more_at = NULL WHERE id = ?" : "DELETE FROM devices WHERE id = ?").bind(id).run();
   } else throw new HttpError(400, "Unknown action");
+  await forgetAskedFromStmt(env.DB, id).run();
   forgetDevice(id);
   return json({ ok: true });
 }

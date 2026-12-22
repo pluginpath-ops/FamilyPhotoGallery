@@ -7,9 +7,10 @@ import { h, clear, toast, attempt, confirmDialog, dialog, timeAgo, fmtBytes, ico
 import { renderFilesPage, trashFiles } from "./files.js";
 import { pickName } from "./devices-page.js";
 import { renderFamilyAdmin } from "./family-import.js";
-import { renderAlertsAdmin, linkRequests } from "./alerts-admin.js";
+import { renderAlertsAdmin, linkRequests, requestFacts, requestFactsNote } from "./alerts-admin.js";
 import { renderAppearance } from "./appearance.js";
 import { adminRoute } from "./lib/admin-tabs.js";
+import { shortUa } from "./lib/useragent.js";
 import { turnOffText } from "./share.js";
 import { drawHub, setNavStatus, fetchWaiting, wide, wideQuery } from "./hub.js";
 import { rowsCard, settingRow, segmented, toggleSwitch, statusRow, statusChip } from "./lib/rows.js";
@@ -323,7 +324,7 @@ async function accessRequests(body) {
     return h("li.access-card",
       h("div.access-head", h("strong", who(r)), r.looking ? h("span.tag", "View only now, asks for more") : null, h("small.muted", timeAgo(r.created_at))),
       r.note ? h("p.access-note", `“${r.note}”`) : null,
-      h("small.muted", shortUa(r.ua) || "Unknown browser"),
+      requestFacts({ ...r, status: r.looking ? "viewonly" : "new" }),
       h("div.access-actions",
         level,
         person,
@@ -336,16 +337,11 @@ async function accessRequests(body) {
     names,
     h("h2", `Waiting for you (${requests.length})`),
     requests.length ? h("ul.access-list", requests.map((r) => card(r, false))) : h("p.muted", "No one is waiting."),
+    names || requests.length ? requestFactsNote() : null,
     h("p.muted", "View only: look at the photos, change nothing. Family member: also tag and edit. Contributor: also upload. Admin access can't be given from here."),
     denied.length ? h("details.access-denied", h("summary", `Denied (${denied.length})`), h("ul.access-list", denied.map((r) => card(r, true)))) : null,
     h("p.muted", s.request_access === "on" ? "“Request access” is on: the sign-in page offers it. " : "“Request access” is off: the sign-in page only offers the password. ",
       h("a", { href: "#/admin/settings?open=access" }, "Change it in General")));
-}
-
-function shortUa(ua = "") {
-  const os = /iPhone|iPad|Android|Mac OS X|Windows|Linux/.exec(ua)?.[0]?.replace("Mac OS X", "Mac") || "";
-  const br = /Edg|Firefox|CriOS|Chrome|Safari/.exec(ua)?.[0]?.replace("Edg", "Edge").replace("CriOS", "Chrome") || "";
-  return [br, os].filter(Boolean).join(" on ");
 }
 
 /** A name in the Edit log: it opens the log for that person (all their browsers). */
