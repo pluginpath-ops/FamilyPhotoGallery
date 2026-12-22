@@ -1,6 +1,6 @@
 // App shell: sign-in, routing, the photo grid view, search and filters, live updates.
 import { getScore, setUser, syncFromBoard, onScoreChange, needsSync } from "./provisional.js";
-import { noteNewest, newSince, lastLooked, caughtUp, refreshSeen, settleSeen, hasNewChange, seenPointsWeek, markPointsSeen, reshuffle } from "./news.js";
+import { noteNewest, newSince, lastLooked, caughtUp, caughtUpOnQuestions, refreshSeen, settleSeen, hasNewChange, seenPointsWeek, markPointsSeen, reshuffle } from "./news.js";
 import { navMarks, streakAtRisk, newPhotosHref, freshLabel, circleName, askFace } from "./lib/marks.js";
 import { circle, drawCircles, myPerson } from "./circle.js";
 import { weekStart } from "./lib/scoring.js";
@@ -30,7 +30,7 @@ import { shareDialog } from "./share.js";
 import { clearShared } from "./lib/sharing.js";
 import { savedSort, saveSort } from "./lib/sortpref.js";
 import { NONE, withTotal, waitingHref, waitingRows } from "./lib/waiting.js";
-import { shouldPing } from "./lib/visits.js";
+import { shouldPing, recheckIn } from "./lib/visits.js";
 import { canManage, canFix, canSeeTree } from "./lib/manage-tabs.js";
 import { MAX_PRINT_PHOTOS } from "./lib/print-layout.js";
 import { matchedName } from "./lib/pnames.js";
@@ -331,6 +331,8 @@ function listQuery(params) {
 }
 /** The new photos and nothing else (Photos with its dot on, or the "3 new" chip): seeing this list clears the dot. */
 const isNewView = (params) => !!params.get("newer") && params.get("uploaded") !== "me" && LIST_PARAMS.every((k) => k === "newer" || k === "uploaded" || k === "sort" || !params.get(k));
+/** Needs info, or its questions, and nothing else: every open question is in it, so seeing this list clears their dot. */
+const isQuestionsView = (params) => (params.get("needs") === "1" || params.get("asked") === "open") && LIST_PARAMS.every((k) => ["needs", "asked", "sort"].includes(k) || !params.get(k));
 /** How many photos others added since you last looked. A view-only visitor's are counted from the whole list; until that is here, `true` for "some". */
 function freshCount() {
   if (!state.me.viewer) return state.me.fresh || 0;
@@ -789,6 +791,7 @@ async function loadList(params) {
       // They're on the screen: seen, as far as this answer goes (an address that starts after the mark would skip some, so it doesn't count).
       if (isNewView(params) && Number(params.get("newer")) <= newSince()) caughtUp(data.newest);
     }
+    if (isQuestionsView(params)) caughtUpOnQuestions(data.newest_question);
     focusNew = false;
     const centre = params.get("near") || params.get("dnear");
     if (centre) grid.scrollToPhoto(Number(params.get("photo") || centre), Number(centre));
@@ -947,8 +950,8 @@ function visitPing() {
 document.addEventListener("visibilitychange", visitPing);
 
 // ---------- updates ----------
-// No background polling: a tab picks up changes when the page loads, and right after it changes something itself
-// (saving, rotating, deleting, uploading, naming faces...). Changes made elsewhere show on the next page load.
+// No background polling: a tab picks up changes when the page loads, when someone comes back to it (checkOnReturn), and right after
+// it changes something itself (saving, rotating, deleting, uploading, naming faces...). A tab left open and in view asks nothing.
 let pollWaits = 0;
 async function poll({ knownRev = null, fromBoot = false } = {}) {
   clearTimeout(pollTimer);
@@ -1010,6 +1013,22 @@ function ownSave(id, r, changes, before) {
   if (r.others !== false) poll();
   if (changes.people) loadPeople().catch(() => {}); // new people, and everyone's photo counts
 }
+
+let lastReturn = Date.now(), returnTimer = 0;
+/** Someone is back on this page: what changed meanwhile, and is there something new for them? At most every 15 seconds; sooner than that, once it has been that long. */
+async function checkOnReturn() {
+  clearTimeout(returnTimer);
+  if (!state.me || !bootDone || document.visibilityState !== "visible") return;
+  const wait = recheckIn(Date.now(), lastReturn);
+  if (wait) { returnTimer = setTimeout(checkOnReturn, wait); return; }
+  lastReturn = Date.now();
+  await poll(); // the photos, people, albums and counts, and the admin's number
+  refreshSeen();
+  checkStreak();
+}
+document.addEventListener("visibilitychange", checkOnReturn);
+window.addEventListener("focus", checkOnReturn);
+window.addEventListener("pageshow", (e) => { if (e.persisted) checkOnReturn(); }); // Back to a page the browser had kept
 
 // After this tab changes something (any successful POST/PUT that isn't background work), check once, shortly after.
 window.addEventListener("changed-here", () => { clearTimeout(pollTimer); pollTimer = setTimeout(poll, 1500); });

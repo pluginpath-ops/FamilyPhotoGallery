@@ -7,6 +7,11 @@ export const VISIT_GAP_MS = 300_000; // the server writes at most once in 5 minu
 /** Is this route a place an alert is about? `path` is the route path ("/", "/alerts", "/admin/access"...). */
 export const newsPath = (path) => path === "/" || path === "/alerts" || path === "/albums" || path.startsWith("/people") || path.startsWith("/admin");
 
+// Coming back to the page (another tab or app, the phone unlocked) asks what changed meanwhile, so the dots don't wait for a reload.
+export const RETURN_GAP_MS = 15_000; // at most this often, however often someone switches back and forth
+/** Back on the page at `now`: how long to wait before asking (0: ask now). `last`: when it last asked, or was opened. */
+export const recheckIn = (now, last) => Math.max(0, last + RETURN_GAP_MS - now);
+
 /** Should the page tell the server about a visit right now? */
 export function shouldPing({ visible, viewer, path, now, last }) {
   return !!visible && !viewer && newsPath(path || "/") && now - last >= VISIT_GAP_MS;

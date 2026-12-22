@@ -125,6 +125,8 @@ async function connect(address, { shots }) {
       await sleep(60);
       await page.idle();
     },
+    /** Come back to the page after `seconds` somewhere else (its clock moves on by as much). */
+    async comeBack(seconds = 60) { await page.eval(`window.__now ||= Date.now.bind(Date); window.__away = (window.__away || 0) + ${seconds * 1000}; Date.now = () => window.__now() + window.__away; window.dispatchEvent(new Event("focus"));`); await page.idle(); },
     /** Tap the corner of the screen, which is outside any open dialog. */
     async tapOutside() {
       for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x: 5, y: 5, button: "left", clickCount: 1 });

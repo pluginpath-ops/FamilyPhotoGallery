@@ -125,7 +125,8 @@ export class Grid {
 
   setData(rows, sort) {
     this.sort = sort;
-    this.rows = [...rows].sort(compareRows(sort, this.askedFirst)); // the server's order may not match exactly (and changes merge in at the end)
+    this.order = compareRows(sort, this.askedFirst); // kept: a shuffled page isn't dealt again when a change comes in after a long break
+    this.rows = [...rows].sort(this.order); // the server's order may not match exactly (and changes merge in at the end)
     this.byId = new Map(rows.map((r) => [r[R.id], r]));
     const were = this.selected.size;
     for (const id of [...this.selected]) if (!this.byId.has(id)) this.selected.delete(id);
@@ -479,7 +480,7 @@ export class Grid {
       } else { this.rows.push(c); touched = true; }
     }
     if (touched) {
-      this.rows.sort(compareRows(this.sort, this.askedFirst));
+      this.rows.sort(this.order);
       this.byId = new Map(this.rows.map((r) => [r[R.id], r]));
       this.render(true);
     }

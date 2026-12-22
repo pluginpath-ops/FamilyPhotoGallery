@@ -33,12 +33,14 @@ export const freshLabel = (n) => (n > 999 ? "999+" : String(n));
  * points: streakAtRisk(). Returns { photos, needs, about, circle }, each with { dot, href, label } (the label is the spoken one).
  */
 export function navMarks({ me, fresh = 0, since = 0, change = false, points = false }) {
-  const answered = me?.viewer ? 0 : me?.answered || 0;
+  const answered = me?.viewer ? 0 : me?.answered || 0, asked = me?.viewer ? 0 : me?.new_questions || 0;
   const waiting = me?.is_admin ? me.admin_waiting?.total || 0 : 0;
   const news = !!(change || points);
   return {
     photos: { dot: !!fresh, href: fresh ? newPhotosHref(since) : "#/", label: !fresh ? "Photos" : fresh === true ? "Photos, new photos" : `Photos, ${freshLabel(fresh)} new` },
-    needs: { dot: answered > 0, href: answered ? "#/?asked=answered" : "#/?needs=1", label: answered ? `Needs info, ${count(answered, "answer")} to your questions` : "Needs info" },
+    // Answers to your own questions first; new questions are at the top of the usual list, and the dot stays for them until it is opened.
+    needs: { dot: answered + asked > 0, href: answered ? "#/?asked=answered" : "#/?needs=1",
+      label: ["Needs info", answered ? `${count(answered, "answer")} to your questions` : null, asked ? count(asked, "new question") : null].filter(Boolean).join(", ") },
     about: { dot: !!change, href: change ? "#/about" : null, label: change ? "About this site, something new" : "About this site" },
     // One mark at a time: work (the admin's number) wins over news (the dot). The menu shows both.
     circle: {

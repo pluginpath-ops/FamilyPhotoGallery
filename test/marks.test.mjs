@@ -26,6 +26,9 @@ test("Needs info: with an answer waiting it opens your answered questions, other
   assert.deepEqual(navMarks({ me: member }).needs, { dot: false, href: "#/?needs=1", label: "Needs info" });
   assert.deepEqual(navMarks({ me: { ...member, answered: 1 } }).needs, { dot: true, href: "#/?asked=answered", label: "Needs info, 1 answer to your questions" });
   assert.equal(navMarks({ me: { ...member, answered: 3 } }).needs.label, "Needs info, 3 answers to your questions");
+  assert.deepEqual(navMarks({ me: { ...member, new_questions: 1 } }).needs, { dot: true, href: "#/?needs=1", label: "Needs info, 1 new question" });
+  assert.deepEqual(navMarks({ me: { ...member, answered: 1, new_questions: 2 } }).needs, { dot: true, href: "#/?asked=answered", label: "Needs info, 1 answer to your questions, 2 new questions" });
+  assert.ok(!navMarks({ me: { viewer: true, new_questions: 2 } }).needs.dot);
 });
 
 test("ⓘ: with a new entry it opens the About page, otherwise the short box", () => {
