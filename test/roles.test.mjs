@@ -187,6 +187,8 @@ const ROUTES = [
   R("export: everything (GET)", "GET", "/api/export", undefined, uploaders, "uploader"),
   // A selection export is open to everyone, view-only visitors too (it is a VIEW route and has no role check).
   R("export: a selection (POST)", "POST", "/api/export", { ids: [1] }, everyone, null),
+  // What a selection already says, asked before editing many at once: for those who can edit.
+  R("edit: what a selection says", "POST", "/api/edit/current", { ids: [1], fields: ["caption"] }, members, "viewer"),
 
   // --- 12. search index (admin) ---
   R("reindex: rebuild the search index", "POST", "/api/admin/reindex", { after: 0 }, adminOnly, "admin"),

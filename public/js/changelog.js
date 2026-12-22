@@ -2,6 +2,13 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 68, date: "2026-12-22", title: "A question before many photos are overwritten",
+    items: [
+      "When you edit several photos at once and some already say something else for When, Where or Caption, it now asks first: compare each conflict, only fill the blank ones, replace them all, or cancel. Nothing changes until you choose, and comparing asks you to Use new or Keep existing, saving each answer as you give it.",
+      "Use file dates asks the same question, in place of its old tick box. People and tags are only ever added, so they don't ask.",
+    ],
+  },
+  {
     id: 67, date: "2026-12-22", title: "Share links, right on the page",
     items: [
       "The Share links page now has the box to make a link and the list of your links on it, with no extra step. Sharing from the menu or from a photo works as before.",

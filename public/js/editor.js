@@ -13,6 +13,8 @@ import { canFix } from "./lib/manage-tabs.js";
 import { askable, noteAnswersSeen } from "./questions.js";
 import { POINTS } from "./lib/scoring.js";
 import { awardPoints } from "./provisional.js";
+import { conflictKey, stoppedMessage, replacing, findConflicts, planEdits } from "./lib/conflicts.js";
+import { askConflicts, oneByOne } from "./conflicts.js";
 
 /** Whether the edit pane's Downloads fold is open: kept while the viewer moves between photos and the pane is rebuilt. */
 let downloadsOpen = false;
@@ -618,8 +620,10 @@ function renderReadOnly(photo, onHover = () => {}) {
 /**
  * The details form used for a selection and for an upload batch: set date/place/caption, add people/tags.
  * `values` prefills it (from a previous call). Returns { changes, values } with new people already created, or null.
+ * `later: true`: they aren't created yet, for a caller that may still be cancelled; it gets `create()` to do it, and
+ * `changes.people` only once that has run.
  */
-export async function detailsDialog(title, values = {}, { intro = null, applyLabel = "Apply", fileDates = false, enter = true } = {}) {
+export async function detailsDialog(title, values = {}, { intro = null, applyLabel = "Apply", fileDates = false, enter = true, later = false } = {}) {
   const people = [...(values.people || [])], tags = (values.tags || []).map((t) => ({ id: t, label: t }));
   const date = h("input", { type: "text", value: values.date || "", placeholder: "Leave empty to keep each photo's date" });
   const dateHint = h("small.hint", values.date ? datePreview(values.date) : "");
@@ -640,19 +644,23 @@ export async function detailsDialog(title, values = {}, { intro = null, applyLab
     { enter, onOpen: () => (values.date || values.place ? null : date.focus()) });
   if (ok === "filedates") return { fileDates: true };
   if (!ok) return null;
-  // Create new people once, then reuse their ids everywhere.
-  try {
-    for (const p of people) if (p.create && !p.id) { p.id = (await api("/api/people", { method: "POST", body: { name: p.create } })).id; p.label = p.create; delete p.create; }
-    if (people.length) await loadPeople();
-  } catch (e) { toast(e.message, { error: true }); return null; }
   const changes = {};
   if (date.value.trim()) changes.date_text = { value: date.value.trim() };
   if (place.value.trim()) changes.place = { value: place.value.trim() };
   if (caption.value.trim()) changes.caption = { value: caption.value.trim() };
-  if (people.length) changes.people = { add: people.map((p) => p.id) };
   const tagNames = tags.map((t) => t.id);
   if (tags.length) changes.tags = { add: tagNames };
-  return { changes, values: { date: date.value.trim(), place: place.value.trim(), caption: caption.value.trim(), people, tags: tagNames } };
+  // Create new people once, then reuse their ids everywhere.
+  const create = async () => {
+    try {
+      for (const p of people) if (p.create && !p.id) { p.id = (await api("/api/people", { method: "POST", body: { name: p.create } })).id; p.label = p.create; delete p.create; }
+      if (people.length) await loadPeople();
+    } catch (e) { toast(e.message, { error: true }); return false; }
+    if (people.length) changes.people = { add: people.map((p) => p.id) };
+    return true;
+  };
+  if (!later && !(await create())) return null;
+  return { changes, create, people: people.length, values: { date: date.value.trim(), place: place.value.trim(), caption: caption.value.trim(), people, tags: tagNames } };
 }
 
 /** One line describing a set of details, e.g. "summer 1985 · Alaska · Bob, Sue · #roll 12". */
@@ -662,16 +670,17 @@ export function describeDetails(v) {
 }
 
 /** Apply details to photos in chunks of 100. Returns true if all went through. */
-export async function applyDetails(ids, changes, { quiet = false } = {}) {
-  if (!ids.length || !Object.keys(changes).length) return true;
+export function applyDetails(ids, changes, { quiet = false } = {}) {
+  return applyPlan(ids.length && Object.keys(changes).length ? [{ ids, changes }] : [], { quiet });
+}
+
+/** The same where photos get different changes: [{ ids, changes }] (planEdits). */
+async function applyPlan(plan, { quiet = false } = {}) {
+  const total = plan.reduce((n, g) => n + g.ids.length, 0);
+  if (!total) return true;
   try {
-    for (let i = 0; i < ids.length; i += 100) {
-      if (!quiet) toast(`Saving ${Math.min(i + 100, ids.length)} of ${ids.length}…`);
-      await api("/api/edit", { method: "POST", body: { ids: ids.slice(i, i + 100), changes } });
-    }
-    if (!quiet) toast(`Updated ${ids.length} photo${ids.length === 1 ? "" : "s"}`);
-    for (const t of changes.tags?.add || []) noteFacet("tags", t); // so they're suggested at once (the server's counts catch up within minutes)
-    if (changes.place?.value) noteFacet("places", changes.place.value);
+    await sendPlan(plan, { onChunk: quiet ? null : (sent) => toast(`Saving ${sent} of ${total}…`) });
+    if (!quiet) toast(`Updated ${total} photo${total === 1 ? "" : "s"}`);
     return true;
   } catch (e) {
     toast(e.message, { error: true });
@@ -679,13 +688,104 @@ export async function applyDetails(ids, changes, { quiet = false } = {}) {
   }
 }
 
-/** Bulk edit for a selection. It can replace what many photos already say, so only the Apply button applies it, not Enter. */
+/**
+ * Send a plan in chunks of 100, throwing at the first that doesn't go through. `onSaved(ids, changes)` after each that does.
+ * `options()` go to api(), asked for afresh for each request.
+ */
+async function sendPlan(plan, { onChunk = null, onSaved = null, options = () => ({}) } = {}) {
+  const total = plan.reduce((n, g) => n + g.ids.length, 0);
+  let sent = 0;
+  for (const { ids, changes } of plan) {
+    for (let i = 0; i < ids.length; i += 100) {
+      const chunk = ids.slice(i, i + 100);
+      sent += chunk.length;
+      onChunk?.(sent, total);
+      await api("/api/edit", { method: "POST", body: { ids: chunk, changes }, ...options() });
+      onSaved?.(chunk, changes);
+    }
+    for (const t of changes.tags?.add || []) noteFacet("tags", t); // so they're suggested at once (the server's counts catch up within minutes)
+    if (changes.place?.value) noteFacet("places", changes.place.value);
+  }
+}
+
+// One answer of "Compare each conflict": not the page's refresh (that waits for the end), and a lost connection gives up in time to retry.
+const oneAnswer = () => ({ quiet: true, signal: AbortSignal.timeout(30000) });
+
+/**
+ * "Compare each conflict" stopped with questions unanswered: says how far it got (stoppedMessage). { left } is what to leave
+ * selected: the photos still to be answered, or all of them (`all`) where even what didn't conflict isn't saved.
+ */
+function stopped(unanswered, counts, all = null) {
+  toast(stoppedMessage({ ...counts, open: unanswered.length, saved: !all }), { ms: 10000 });
+  return { left: all || [...new Set(unanswered.map((c) => c.id))] };
+}
+
+/** What these photos already say in the fields about to be set, all in one request: Map of id → { date_text, place, caption, thumb }. */
+async function currentValues(ids, fields) {
+  const { photos, gone } = await api("/api/edit/current", { method: "POST", body: { ids, fields }, quiet: true });
+  return { current: new Map(photos.map((p) => [p.id, p])), gone: new Set(gone) };
+}
+
+/**
+ * Bulk edit for a selection. It can replace what many photos already say, so only the Apply button applies it, not Enter, and
+ * where some already say something else it asks first (conflicts.js). Cancelling that first question changes nothing, new
+ * people included; "Compare each conflict" saves as it goes, and stopping it returns { left: [ids still to answer] }.
+ */
 export async function bulkEdit(ids) {
   const canFile = !!(state.me.is_admin || state.me.can_upload);
-  const r = await detailsDialog(`Edit ${ids.length} photo${ids.length === 1 ? "" : "s"}`, {}, { fileDates: canFile, enter: false });
+  const r = await detailsDialog(`Edit ${ids.length} photo${ids.length === 1 ? "" : "s"}`, {}, { fileDates: canFile, enter: false, later: true });
   if (r?.fileDates) return useFileDates(ids);
-  if (!r || !Object.keys(r.changes).length) return false;
-  return applyDetails(ids, r.changes);
+  if (!r || (!Object.keys(r.changes).length && !r.people)) return false;
+  let keep = new Set(), edit = ids, conflicts = [], now = null;
+  const fields = replacing(r.changes);
+  if (fields.length) {
+    try { now = await currentValues(ids, fields); } catch (e) { toast(e.message, { error: true }); return false; }
+    conflicts = findConflicts(ids, r.changes, now.current);
+    if (conflicts.length) {
+      const adds = [r.people && "people", r.changes.tags && "tags"].filter(Boolean).join(" and ");
+      keep = await askConflicts(conflicts, { total: ids.length, note: adds ? `The ${adds} you added go on every photo whichever you choose.` : null });
+      if (!keep) return false;
+      edit = ids.filter((id) => !now.gone.has(id)); // in the trash since they were ticked, and not ours to see: left alone
+    }
+  }
+  if (keep === "each") return editOneByOne(edit, r, conflicts, now.current);
+  if (!(await r.create())) return false;
+  const plan = planEdits(edit, r.changes, keep);
+  if (!plan.length) { toast("Nothing was changed"); return false; }
+  return applyPlan(plan);
+}
+
+/** "Compare each conflict" for a bulk edit: everything that doesn't conflict at once, then each new value as it is chosen. */
+async function editOneByOne(ids, r, conflicts, current) {
+  const saved = new Set(), sent = new Set(); // photos changed, and conflictKey()s whose new value is in
+  const save = (plan) => sendPlan(plan, { options: oneAnswer, onChunk: (sent, total) => total > 100 && toast(`Saving ${sent} of ${total}…`), onSaved: (chunk, changes) => chunk.forEach((id) => {
+    saved.add(id);
+    for (const field of Object.keys(changes)) sent.add(conflictKey({ field, id }));
+  }) });
+  let filled = false; // what doesn't conflict is in
+  toast("Saving…");
+  const left = await oneByOne(conflicts, {
+    first: async () => {
+      if (!(await r.create())) throw new Error("New people couldn’t be added");
+      await save(planEdits(ids, r.changes, new Set(conflicts.map(conflictKey))));
+      filled = true;
+    },
+    replace: (same) => save([{ ids: same.map((c) => c.id), changes: { [same[0].field]: r.changes[same[0].field] } }]),
+  });
+  const unanswered = left.filter((c) => !sent.has(conflictKey(c)));
+  if (unanswered.length) {
+    // What went in without a question: blanks in the fields being set, and people and tags, which go on every photo.
+    const blank = (id) => replacing(r.changes).some((f) => !current.get(id)?.[f]);
+    const also = [ids.some(blank) && "blank fields", r.people && "people", r.changes.tags && "tags"].filter(Boolean);
+    return stopped(unanswered, {
+      total: conflicts.length, changed: conflicts.filter((c) => sent.has(conflictKey(c))).length,
+      also: also.length > 1 ? `${also.slice(0, -1).join(", ")} and ${also.at(-1)}` : also[0],
+      alsoPhotos: r.people || r.changes.tags ? ids.length : ids.filter(blank).length,
+    }, filled ? null : ids);
+  }
+  if (!saved.size) { toast("Nothing was changed"); return false; }
+  toast(`Updated ${saved.size} photo${saved.size === 1 ? "" : "s"}`);
+  return true;
 }
 
 const fmtDay = (d) => new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
@@ -701,34 +801,65 @@ export async function useFileDates(ids) {
   try {
     const parts = await Promise.all(chunks.map((c) => api("/api/photos/file-dates", { method: "POST", body: { ids: c } })));
     sum = parts.reduce((a, p) => ({
-      usable: a.usable + p.usable, without: a.without + p.without_when,
+      usable: a.usable + p.usable, conflicts: [...a.conflicts, ...p.conflicts],
       from: [a.from, p.from].filter(Boolean).sort()[0] || null, to: [a.to, p.to].filter(Boolean).sort().at(-1) || null,
+      without_when: a.without_when + p.without_when,
       years: Object.entries(p.years).reduce((y, [k, n]) => ({ ...y, [k]: (y[k] || 0) + n }), a.years),
-    }), { usable: 0, without: 0, from: null, to: null, years: {} });
+    }), { usable: 0, without_when: 0, conflicts: [], from: null, to: null, years: {} });
   } catch (e) { toast(e.message, { error: true }); return false; }
   const n = ids.length;
   if (!sum.usable) {
     await dialog("No file dates", h("p", state.me.is_admin ? "None of these photos has a file date." : "None of these photos has a file date you can use (only the photos you uploaded yourself)."));
     return false;
   }
-  const replace = h("input", { type: "checkbox" });
-  const withWhen = sum.usable - sum.without;
   const years = Object.entries(sum.years).sort(([a], [b]) => a.localeCompare(b));
   const ok = await dialog("Use the files' dates?", h("div.bulk",
     h("p", `${sum.usable === n ? (n === 1 ? "This photo's file" : `All ${n} files`) : `${sum.usable} of these ${n} files`} ${sum.from === sum.to ? `say ${fmtDay(sum.from)}` : `range from ${fmtDay(sum.from)} to ${fmtDay(sum.to)}`}.`),
     years.length > 1 ? h("p.muted", years.map(([y, k]) => `${y}: ${k}`).join(" · ")) : null,
     h("p.muted", "That's the date the camera recorded or, if the file doesn't say, when the file was last changed. For scans it's the scan date, so check the years look right."),
-    withWhen ? h("label.opt-check", replace, ` Also replace the When on the ${withWhen} that already have one`) : null,
     h("p.muted", "Each change shows in the photo's history and can be undone.")),
   [{ label: "Cancel", value: false }, { label: "Set When", value: true, primary: true }], { enter: false });
   if (!ok) return false;
+  // Every blank one is filled; a When that says something else is replaced only where the answer was "replace".
+  const conflicts = sum.conflicts.map((c) => ({ id: c.id, field: "date_text", old: c.old, next: c.value, thumb: c.thumb }));
+  let keep = new Set();
+  if (conflicts.length) {
+    keep = await askConflicts(conflicts, { total: n });
+    if (!keep) return false;
+  }
   let changed = 0;
-  try {
+  const date = async (list, replace, options = () => ({})) => { changed += (await api("/api/photos/file-dates", { method: "POST", body: { ids: list, apply: true, replace }, ...options() })).changed; };
+  const fillBlanks = async (options) => {
     for (const [i, c] of chunks.entries()) {
       if (chunks.length > 1) toast(`Setting dates… ${i * 100} of ${n}`, { ms: 60000 });
-      changed += (await api("/api/photos/file-dates", { method: "POST", body: { ids: c, apply: true, replace: replace.checked } })).changed;
+      await date(c, false, options);
     }
-  } catch (e) { toast(e.message, { error: true }); }
+  };
+  if (keep === "each") {
+    // Counted by photo, not by the server's answers: a retry is told 0 for what had already got there.
+    let blanks = 0, filled = false;
+    const replaced = new Set();
+    toast("Saving…");
+    const left = await oneByOne(conflicts, {
+      first: async () => { await fillBlanks(oneAnswer); blanks = sum.without_when; filled = true; },
+      replace: async (same) => {
+        for (let i = 0; i < same.length; i += 100) {
+          const list = same.slice(i, i + 100).map((c) => c.id);
+          await date(list, true, oneAnswer);
+          list.forEach((id) => replaced.add(id));
+        }
+      },
+    });
+    const unanswered = left.filter((c) => !replaced.has(c.id));
+    if (unanswered.length) return stopped(unanswered, { total: conflicts.length, changed: replaced.size, also: "blank dates", alsoPhotos: blanks }, filled ? null : ids);
+    changed = blanks + replaced.size;
+  } else {
+    const replaced = conflicts.filter((c) => !keep.has(conflictKey(c))).map((c) => c.id);
+    try {
+      await fillBlanks();
+      for (let i = 0; i < replaced.length; i += 100) await date(replaced.slice(i, i + 100), true);
+    } catch (e) { toast(e.message, { error: true }); }
+  }
   toast(`Set the When on ${changed} photo${changed === 1 ? "" : "s"}`);
   return changed > 0;
 }

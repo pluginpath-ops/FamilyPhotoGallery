@@ -871,7 +871,11 @@ function renderSelBar(selected) {
   document.body.classList.add("has-selbar");
   const ids = () => [...selected];
   const none = !selected.size;
-  const doEdit = async () => { if (await bulkEdit(ids())) poll(); };
+  const doEdit = async () => {
+    const done = await bulkEdit(ids());
+    if (done.left) { selected.clear(); done.left.forEach((id) => selected.add(id)); grid.showSelected(); } // stopped part-way: the unanswered ones
+    if (done) poll();
+  };
   const doStar = async () => {
     const r = await setStars(ids(), true);
     if (r) { toast(`Starred ${selected.size} photo${selected.size === 1 ? "" : "s"}`); poll(); }

@@ -62,6 +62,7 @@ const routes = [
   ["GET", /^\/api\/photos\/(\d+)\/history$/, ({ env, device }, id) => photos.getPhotoHistory(env, device, Number(id)), VIEW],
   ["POST", /^\/api\/photos\/(\d+)\/edit$/, ({ request, env, device, url }, id) => photos.editPhotos(request, env, device, Number(id), url)],
   ["POST", /^\/api\/edit$/, ({ request, env, device }) => photos.editPhotos(request, env, device, null)],
+  ["POST", /^\/api\/edit\/current$/, ({ request, env, device }) => photos.currentValues(request, env, device)],
   // The save pill's Undo: this browser takes back its own edits from the last few minutes (see admin.undoOwnEdits).
   ["POST", /^\/api\/edits\/undo$/, ({ request, env, device }) => admin.undoOwnEdits(request, env, device)],
   // Manage → My edits: the same browser's own edits from the last day, each marked whether that Undo would take it.
