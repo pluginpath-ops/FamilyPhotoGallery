@@ -404,6 +404,77 @@ export function chipInput({ values, suggest, onAdd, onRemove, placeholder, provi
   return el;
 }
 
+let suggestLists = 0;
+/**
+ * Suggestions under a free-text input, in the site's own list instead of the browser's (<datalist>). `suggest(query)` gives
+ * [{ label, n }]. What's typed is kept as typed: nothing is chosen until it is tapped, or picked with the arrows and Enter.
+ * Attach it before the input's other key handlers, so Enter and Escape in an open list are only about the list. The list is
+ * in the page only while it is open, and not beside the input, so a panel may be rebuilt around the input meanwhile (lightbox.js).
+ */
+export function suggestText(input, suggest) {
+  const list = h("ul.suggest", { role: "listbox", id: `suggest-${++suggestLists}`, "aria-label": "Suggestions", hidden: true });
+  let items = [], active = -1, interacting = false, picking = false, blurTimer = 0;
+  const overlay = floatingList(input, list, { onClose: () => {
+    items = []; active = -1;
+    list.remove();
+    input.setAttribute("aria-expanded", "false");
+    input.removeAttribute("aria-activedescendant");
+  } });
+  for (const [k, v] of Object.entries({ role: "combobox", autocomplete: "off", "aria-autocomplete": "list", "aria-expanded": "false", "aria-controls": list.id })) input.setAttribute(k, v);
+  const pick = (it) => {
+    input.value = it.label;
+    overlay.hide();
+    picking = true;
+    try { input.dispatchEvent(new Event("input", { bubbles: true })); } finally { picking = false; } // whoever saves the field hears about it
+  };
+  const highlight = () => {
+    [...list.children].forEach((li, i) => {
+      li.classList.toggle("active", i === active);
+      li.setAttribute("aria-selected", String(i === active));
+      if (i === active) li.scrollIntoView?.({ block: "nearest" });
+    });
+    if (active >= 0) input.setAttribute("aria-activedescendant", `${list.id}-${active}`);
+    else input.removeAttribute("aria-activedescendant");
+  };
+  const show = () => {
+    clearTimeout(blurTimer);
+    const found = suggest(input.value);
+    if (!found.length) { overlay.hide(); return; }
+    items = found; active = -1;
+    clear(list, items.map((it, i) => h("li", {
+      role: "option", id: `${list.id}-${i}`, "aria-selected": "false",
+      onmousedown: (e) => e.preventDefault(),
+      onclick: (e) => { e.preventDefault(); e.stopPropagation(); pick(it); },
+    }, h("span.opt-label", it.label), it.n ? h("small", String(it.n)) : null)));
+    if (!list.isConnected) (input.closest("dialog") || document.body).append(list); // in the open dialog: outside it nothing can be tapped
+    input.setAttribute("aria-expanded", "true");
+    input.removeAttribute("aria-activedescendant");
+    overlay.show();
+  };
+  list.addEventListener("pointerdown", () => {
+    interacting = true;
+    clearTimeout(blurTimer);
+    const done = () => { interacting = false; };
+    window.addEventListener("pointerup", done, { once: true });
+    window.addEventListener("pointercancel", done, { once: true });
+  });
+  input.addEventListener("input", () => { if (!picking) show(); });
+  input.addEventListener("blur", () => { if (!interacting) blurTimer = setTimeout(overlay.hide, 150); });
+  input.addEventListener("keydown", (e) => {
+    const mine = () => { e.preventDefault(); e.stopImmediatePropagation(); };
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      if (!overlay.isOpen()) { if (e.key === "ArrowDown") show(); if (!overlay.isOpen()) return; }
+      mine();
+      const n = items.length + 1; // one stop is the typed text itself
+      active = ((active + 1 + (e.key === "ArrowDown" ? 1 : -1) + n) % n) - 1;
+      highlight();
+    } else if (e.key === "Enter" && overlay.isOpen()) {
+      if (active >= 0) { mine(); pick(items[active]); } else overlay.hide();
+    } else if (e.key === "Escape" && overlay.isOpen()) { mine(); overlay.hide(); }
+  });
+  return input;
+}
+
 /**
  * Single-select searchable combobox with a floating top-layer suggestion list.
  * Drop-in replacement for long `<select>` dropdowns: exposes `.value`, `.disabled`, and dispatches `"change"`.

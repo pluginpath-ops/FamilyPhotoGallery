@@ -1,8 +1,8 @@
 // Combobox filtering, ranking, floating overlay geometry, and CSS invariants.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { foldText, normalizeOption, filterOptions, placeOverlay, isAnchorVisible, personOption } from "../public/js/lib/combobox.js";
+import { readFileSync, readdirSync } from "node:fs";
+import { foldText, normalizeOption, filterOptions, textSuggestions, placeOverlay, isAnchorVisible, personOption } from "../public/js/lib/combobox.js";
 
 test("foldText strips accents and lowercases", () => {
   assert.equal(foldText("José García"), "jose garcia");
@@ -87,4 +87,21 @@ test("CSS: floating top-layer overlay replaces static dialog suggestions", () =>
   const css = readFileSync(new URL("../public/app.css", import.meta.url), "utf8");
   assert.doesNotMatch(css, /\.dlg-body\s+\.suggest\s*\{[^}]*position:\s*static/);
   assert.match(css, /\.suggest-float\s*\{[^}]*position:\s*fixed;[^}]*inset:\s*auto;[^}]*margin:\s*0;/);
+});
+
+test("textSuggestions offers known places for what is typed, best first, and never the text itself", () => {
+  const known = [{ v: "Home", n: 9 }, { v: "Metazoa", n: 4 }, { v: "Old Mérida", n: 2 }, { v: "Lake 9", n: 1 }];
+  const labels = (q) => textSuggestions(known, q).map((o) => o.label);
+  assert.deepEqual(labels("me"), ["Metazoa", "Old Mérida", "Home"]);
+  assert.deepEqual(labels(""), []);
+  assert.deepEqual(labels("  "), []);
+  assert.deepEqual(labels("Metazoa"), []);
+  assert.deepEqual(labels("metazoa"), ["Metazoa"], "offers the usual spelling");
+  assert.deepEqual(labels("9"), ["Lake 9"], "the photo count isn't searched");
+  assert.equal(textSuggestions(known, "o", 1).length, 1);
+});
+
+test("no field uses the browser's own suggestion list", () => {
+  const dir = new URL("../public/js/", import.meta.url);
+  for (const f of readdirSync(dir, { recursive: true }).filter((f) => f.endsWith(".js"))) assert.doesNotMatch(readFileSync(new URL(f, dir), "utf8"), /h\("datalist"/, f);
 });
