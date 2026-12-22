@@ -102,7 +102,23 @@
 
 ## Questions for the owner
 
-Each has a recommended answer. "As recommended" is enough of a reply.
+**All answered on 2026-12-22.** As recommended, except 11 ("Not a face", not "Dismiss"); 8 and 10 from mock-ups. What was built:
+
+| Question | Answer | PR |
+|---|---|---|
+| 1. Leaving a half-typed name | B: only an exact name or tag is taken | [#150](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/150) |
+| 2. Tapping outside a dialog | A: closes it unless there is something to fill in | [#149](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/149) |
+| 3. The button that only closes | A grey "Close" | [#149](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/149) |
+| 4. Choices and switches | The white pill; a switch for what saves at once | [#161](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/161) |
+| 5. The ✕ that takes something off | Grey everywhere | [#154](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/154) |
+| 6. How saving looks | The pill for stories and biographies too | [#156](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/156) |
+| 7. Undo when taking a photo out | Offered, for albums and stories | [#160](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/160) |
+| 8. Where a dialog says what's missing | Under the box, in red | [#151](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/151) |
+| 9. A new person in the family editor | Made by Save | [#152](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/152) |
+| 10. One people picker | The chip box and the drop-down | [#153](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/153) |
+| 11. The word for what isn't a face | "Not a face" everywhere | [#159](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/159) |
+
+The questions as they were asked:
 
 <a id="q1"></a>**1. Typing a name or tag and leaving the box without choosing.** Today the top suggestion is taken: "Ann" can become Anna, "bea" becomes "beach", and an unknown name makes a new person. This was added on purpose on 2026-12-19 (`ea5e9c8`) so that typing a name and tapping Done isn't lost.
  - A. Keep it. B. Take it only if it is exactly someone's name (or, for a tag, exactly what you typed). Otherwise leave the text in the box with "Tap a name, or press Enter to add". C. Never take anything.
@@ -197,20 +213,41 @@ A check in `npm run check` could refuse the ways round them: `h("dialog"`, `.sho
 
 ## Status
 
-Each PR has its own branch from `main`. All nine were also merged together locally, in more than one order, without conflicts, and the merged code passes `npm run check`.
+Two stacks (`gh stack`) and single PRs from `main`. All of it was also merged together locally: no conflicts, `npm run check` passes, and so do 243 checks in Chrome.
 
 | PR | Covers |
 |---|---|
-| [#140](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/140) Dialogs: Enter, and mistakes keep them open | 1a, 1b, 1c, 1g |
+| **Merge first:** [#158](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/158) a test that fails when the clock ticks | Can turn any PR red |
+| **Dialogs and pickers, stack #155, bottom to top** | |
+| [#140](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/140) Enter, and mistakes keep a dialog open | 1a, 1b, 1c, 1g |
 | [#141](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/141) People pickers | 2b, 2c |
+| [#149](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/149) Closing a dialog | 1e, 1f, questions 2 and 3 |
+| [#150](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/150) Half-typed names | 2a, question 1 |
+| [#151](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/151) What's missing, under the box | 8d, question 8 |
+| [#152](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/152) New people are made by Save | 2e, question 9 |
+| [#153](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/153) One people picker | 2d, question 10 |
+| [#154](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/154) The grey ✕ | 4c, question 5 |
+| **Editors, stack #157, bottom to top** | |
 | [#142](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/142) Story and biography editors | 3a |
-| [#143](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/143) Buttons say when something fails | 4a, 4b |
+| [#156](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/156) The save pill | 3b, question 6 |
+| **On their own** | |
 | [#139](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/139) Main button under the pointer | 4d |
+| [#143](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/143) Buttons say when something fails | 4a, 4b |
 | [#144](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/144) Text boxes look the same | 2f |
 | [#145](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/145) Searched lists | 7a |
 | [#146](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/146) Menus and choices | 5a, 6a |
 | [#147](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/147) Arrow keys in the top search | 2g |
+| [#159](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/159) "Not a face" | Question 11 |
+| [#160](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/160) Undo when taking a photo out | 8c, question 7 |
+| [#161](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/161) One look for choices, and switches | 6b, 6c, question 4 |
 
-**Obvious, not done yet:** 1d (which box has the focus), 6d (one tick-box row), 8a and 8b (back links and "not found" pages), 8e (name tip in the leaderboard) and section 9 (small helpers). They touch the same lines as the PRs above, so they are easier once those are merged.
+**Found and fixed on the way:** "Read the full guide" in About and tapping a face to bring it back did nothing (#149); the family editor was cut off on the right on a phone (#153); printing had its own choice buttons without arrow keys (#161).
 
-**Not checked:** a real phone (only phone-sized windows in Chrome), Safari and Firefox, and naming faces (the test photos have none).
+**After these merge** (they touch the same lines, so not before):
+
+- Obvious, not done yet: 1d (which box has the focus), 6d (one tick-box row), 8a and 8b (back links and "not found" pages), 8e (name tip in the leaderboard), section 9 (small helpers).
+- `docs/design.md`, "Undo": say "marking “Not a face”" and "adding to or taking out of an album or a story".
+- What's New has an entry for #140 only. Worth adding: half-typed names, the family editor, Undo, the switches.
+- `backdropClose: true` in a few calls to `dialog()` no longer does anything and can go.
+
+**Not checked:** a real phone (only phone-sized windows in Chrome), Safari and Firefox, finding faces (the test photos have made-up ones), approving an access request, and Alerts with a real email.
