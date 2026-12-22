@@ -14,6 +14,7 @@ import { computePeople, peopleForViewers, viewerPeopleTag, PEOPLE_MS } from "./p
 import { computeFacets, FACETS_MS, LIST_FORMAT } from "./photos.js";
 import { computeCollections, COLLECTIONS_MS, collectionsLimited, limitedCollectionsTag } from "./collections.js";
 import { isTrusted } from "./auth.js";
+import { standing } from "./access.js";
 
 const LISTS = [
   { name: "people", max: PEOPLE_MS, compute: computePeople },
@@ -40,7 +41,8 @@ const personalFields = ([mode, answered, seen, linked]) => ({ trust_mode: mode.r
 export const whoAmI = async (env, device) => meInfo(env, device, device.viewer ? null : personalFields(await env.DB.batch(personalStatements(env.DB, device))));
 /** The answer itself. `personal`: personalFields(), looked up by the caller. */
 export async function meInfo(env, device, personal = {}) {
-  if (device.viewer) return { viewer: true, via: device.via, shared_by: device.shared_by, status: "viewer", can_upload: false, is_admin: false, view_mode: await viewMode(env) };
+  // access: where this browser's own request to be let in (or, once let in to look, to do more) stands; see standing() in access.js.
+  if (device.viewer) return { viewer: true, via: device.via, shared_by: device.shared_by, access: device.asked ? standing(await env.DB.prepare("SELECT status, more_access FROM devices WHERE id = ?").bind(device.asked).first()) : null, status: "viewer", can_upload: false, is_admin: false, view_mode: await viewMode(env) };
   return { id: device.id, name: device.name, status: device.status, can_upload: !!device.can_upload, is_admin: !!device.is_admin, points_muted: !!device.points_muted, warmup: !!device.warmup, view_mode: await viewMode(env), upload_exif: await uploadExif(env), mid: await midSpec(env), ...personal, ...(device.is_admin ? await waitingFields(env) : {}) };
 }
 

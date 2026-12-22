@@ -204,8 +204,8 @@ export const deviceCanView = (env, id) => cached(`dev:${id}`, 20_000, async () =
 export const forgetDevice = (id) => forgetCached(`dev:${id}`);
 export const forgetLinks = () => { for (const k of cache.keys()) if (k.startsWith("link:")) cache.delete(k); };
 
-/** A view-only pseudo-device: can read, never write. */
-const viewer = (link) => ({ id: null, viewer: true, via: link ? "link" : "public", link_id: link?.id ?? null, shared_by: link?.author_name ?? null, name: null, status: "viewer", can_upload: 0, is_admin: 0 });
+/** A view-only pseudo-device: can read, never write. `asked`: the device row of this browser's own access request, for telling it where that stands. */
+const viewer = (link, asked = null) => ({ id: null, viewer: true, asked, via: link ? "link" : "public", link_id: link?.id ?? null, shared_by: link?.author_name ?? null, name: null, status: "viewer", can_upload: 0, is_admin: 0 });
 
 /** Can this request see images? Active signed-in browsers, active unblocked share links, or anyone when the site is public. */
 export async function canView(request, env) {
@@ -233,10 +233,10 @@ export async function requireDevice(request, env) {
           await env.DB.prepare("UPDATE share_links SET last_used = datetime('now') WHERE id = ?").bind(link.id).run();
           link.last_used = new Date().toISOString().slice(0, 19).replace("T", " ");
         }
-        return viewer(link);
+        return viewer(link, session.r);
       }
     }
-    if ((await viewMode(env)) === "public") return viewer(null);
+    if ((await viewMode(env)) === "public") return viewer(null, session?.r);
     throw new HttpError(401, session?.v ? "This share link has been turned off. Ask whoever sent it for a new one." : "Sign in required");
   }
   return loadDevice(env, session.d);
@@ -256,7 +256,7 @@ export async function loadDevice(env, id) {
     await env.DB.prepare("UPDATE devices SET last_seen = datetime('now') WHERE id = ?").bind(device.id).run();
   }
   // Approved to look but not to change anything (Request access → "View only"): the same read-only visitor as a share link.
-  if (device.status === "viewonly") return { ...viewer(null), via: "approved", name: device.name };
+  if (device.status === "viewonly") return { ...viewer(null, device.id), via: "approved", name: device.name };
   if (device.status === "requested" || device.status === "denied") throw new HttpError(401, "Sign in required");
   // "Stop uploads" (can_upload = UPLOADS_STOPPED) is an explicit decision about this browser: it wins over "Everyone signed in" and warm-up.
   if (device.can_upload === UPLOADS_STOPPED) { device.can_upload = 0; device.uploads_stopped = 1; return device; }

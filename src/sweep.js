@@ -17,6 +17,7 @@ import { digestMessage } from "./messages.js";
 import { linkTokens, sampleTokens } from "./alertunsub.js";
 import { sqlTime } from "./alertevents.js";
 import { sendQuick } from "./urgent.js";
+import { ASKING_SQL } from "./nudge.js";
 import { tagNews, askNews, idFloor } from "./alertnews.js";
 import { enabled, dryRun, debounceDays, intSetting, digestRecipients, addressOf, noteSent, sentToday, readSetting, writeSetting, siteOf } from "./alertsend.js";
 
@@ -59,7 +60,7 @@ async function newsFor(env, g, st, lastSeen, now, ctx) {
         AND (device_id IS NULL OR device_id NOT IN (SELECT device_id FROM device_sync_members WHERE sync_id = ?))`).bind(st.event_cursor, lastSeen, g.sync_id).first()).n;
     const flagged = (await env.DB.prepare("SELECT COUNT(*) AS n FROM photos WHERE delete_flagged_by IS NOT NULL AND deleted_at IS NULL AND updated_at > ?").bind(floor || "0").first()).n;
     // "Waiting more than 7 days" counts the requests that crossed that line since the floor, so it is said once, not every week.
-    const overdue = (await env.DB.prepare("SELECT COUNT(*) AS n FROM devices WHERE status = 'requested' AND created_at <= ? AND created_at > ?").bind(sqlTime(now - OVERDUE_DAYS * DAY), sqlTime(Date.parse((floor || "1970-01-01 00:00:00").replace(" ", "T") + "Z") - OVERDUE_DAYS * DAY)).first()).n;
+    const overdue = (await env.DB.prepare(`SELECT COUNT(*) AS n FROM (SELECT CASE WHEN status = 'viewonly' THEN more_at ELSE created_at END AS at FROM devices WHERE ${ASKING_SQL}) WHERE at <= ? AND at > ?`).bind(sqlTime(now - OVERDUE_DAYS * DAY), sqlTime(Date.parse((floor || "1970-01-01 00:00:00").replace(" ", "T") + "Z") - OVERDUE_DAYS * DAY)).first()).n;
     if (overdue) reasons.push({ key: "overdue", n: overdue });
     if (flagged) reasons.push({ key: "flagged", n: flagged });
     if (nb) reasons.push({ key: "newbrowsers", n: nb });
