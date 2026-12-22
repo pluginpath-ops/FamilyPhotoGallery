@@ -103,5 +103,7 @@ test("both editors use it, and wait for each other's last save before showing th
     assert.doesNotMatch(src, /story-status|story-conflict|\/api\/edits\/undo|visibilitychange/, `${f} has no copy of its own`);
   }
   const ed = read("text-editor.js");
+  assert.match(ed, /pillView\(\{/, "the same pill as a photo's details");
+  assert.match(read("savepill.js"), /export function savePill[\s\S]*pillView\(\{/);
   assert.match(ed, /"popstate", "hashchange"\]\) window\.addEventListener\(ev, onAddress, true\)/, "before the router moves on");
 });

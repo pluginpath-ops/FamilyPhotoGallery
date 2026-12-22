@@ -1,5 +1,5 @@
 // The markdown editor a story and a person's biography share: the formatting buttons, the text beside its preview, saving by itself
-// (lib/autosave.js), Undo, and what happens when someone else saved first. The pages (stories-page.js, bio-page.js) add their own
+// (lib/autosave.js) with the same pill as a photo's details (savepill.js), Undo, and what happens when someone else saved first. The pages (stories-page.js, bio-page.js) add their own
 // boxes and say how to load and store.
 import { api } from "./api.js";
 import { h, clear, toast } from "./ui.js";
@@ -7,6 +7,7 @@ import { renderMarkdown } from "./lib/markdown-dom.js";
 import { MAX_LEN } from "./lib/markdown.js";
 import { wrapText, prefixText, linkText } from "./lib/mdedit.js";
 import { createAutosave } from "./lib/autosave.js";
+import { pillView } from "./savepill.js";
 
 /** Put a mdedit result into the textarea, caret where typing carries on; fires "input" so autosave and the preview follow. */
 function applyEdit(ta, r) {
@@ -43,26 +44,28 @@ export const editorSaved = () => Promise.race([Promise.resolve(lastSave), new Pr
  * Make the editor. `thing`: what is being written, in words ("this story"). `changed`, `ready`, `send`: see lib/autosave.js; `send`
  * resolves with the edit ids Undo takes back. `reload()` puts what the server has into every box. `latest()` asks for the version
  * someone else saved and resolves a function that adopts it, so saving again replaces theirs. `here()`: this editor's own address.
- * Returns the parts to place on the page ({ pane, saveLine, conflictBox, ta }) and what the page needs: touch(), save(), dirty(),
+ * Returns the parts to place on the page ({ pane, pill, conflictBox, ta }) and what the page needs: touch(), save(), dirty(),
  * saved(edits) after a change of the page's own, canUndo(edits), conflict(), redraw(), and leave(href), which saves before it goes.
  */
 export function textEditor({ value, rows, label, placeholder, thing, changed, ready, send, reload, latest, here }) {
   const ta = h("textarea.story-text", { rows, "aria-label": label, placeholder, value });
   const preview = h("div.story-preview", { "aria-label": "Preview", role: "region" });
   const count = h("small.muted");
-  const stat = h("p.story-status", { role: "status", "aria-live": "polite" });
-  const undoBtn = h("button.link", { type: "button", hidden: true, onclick: undo }, "Undo");
-  const nowBtn = h("button.link", { type: "button", hidden: true, onclick: () => auto.save() }, "Save now");
+  const DELAY = 10_000, pill = pillView({ delay: DELAY, onUndo: undo, onNow: () => auto.save() });
   const conflictBox = h("div.callout.story-conflict", { role: "alert", hidden: true });
-  let edits = [];
+  let edits = [], ticking = 0, until = 0;
 
-  const auto = createAutosave({ changed, ready, onConflict: conflict, onError: (e) => toast(e.message, { error: true }),
+  const auto = createAutosave({ changed, ready, delay: DELAY, onConflict: conflict, onError: (e) => toast(e.message, { error: true }),
     send: async (change, opts) => { edits = (await send(change, opts)) || []; },
     show: (kind, text) => {
-      stat.className = `story-status ${kind}`;
-      stat.textContent = text;
-      undoBtn.hidden = kind !== "saved" || !edits.length;
-      nowBtn.hidden = kind !== "counting";
+      clearInterval(ticking);
+      if (kind === "counting") {
+        const tick = () => pill.paint({ state: "counting", left: Math.max(1, Math.ceil((until - Date.now()) / 1000)) });
+        until = Date.now() + DELAY;
+        tick(); ticking = setInterval(tick, 1000);
+      } else if (kind === "saved") pill.paint({ state: "saved", undo: edits.length > 0 });
+      else if (kind === "error") pill.paint({ state: "error", message: text });
+      else pill.paint(kind === "saving" ? { state: "saving" } : text ? { state: "note", label: text } : null);
     } });
 
   const redraw = () => {
@@ -77,14 +80,16 @@ export function textEditor({ value, rows, label, placeholder, thing, changed, re
       await api("/api/edits/undo", { method: "POST", body: { ids: edits } });
       edits = [];
       await reload(); redraw();
-      auto.say("idle", "Undone");
+      auto.say("idle");
+      pill.paint({ state: "undone" });
     } catch (e) { toast(e.message, { error: true }); }
   }
 
   /** Someone else saved since this page last loaded or saved: nothing is overwritten. Both ways out keep the history. */
   async function conflict() {
     auto.hold();
-    auto.say("error", `Not saved: someone else changed ${thing}`);
+    auto.say("error");
+    pill.paint({ state: "error", label: "Not saved: someone else changed it", retry: false }); // what to do about it is in the box under it
     if (!pane.isConnected) { toast(`Not saved: someone else changed ${thing}`, { error: true, ms: 8000 }); return; } // already left
     const done = () => { auto.release(); conflictBox.hidden = true; };
     let adopt;
@@ -117,14 +122,14 @@ export function textEditor({ value, rows, label, placeholder, thing, changed, re
     window.removeEventListener("pagehide", onHide);
     document.removeEventListener("visibilitychange", onHidden);
     for (const ev of ["popstate", "hashchange"]) window.removeEventListener(ev, onAddress, true);
-    auto.stop();
+    auto.stop(); clearInterval(ticking);
   }
   window.addEventListener("pagehide", onHide);
   document.addEventListener("visibilitychange", onHidden);
   for (const ev of ["popstate", "hashchange"]) window.addEventListener(ev, onAddress, true);
 
   return {
-    ta, pane, conflictBox, saveLine: h("div.save-line", stat, undoBtn, nowBtn),
+    ta, pane, conflictBox, pill: pill.el,
     touch: auto.touch, save: auto.save, dirty: auto.dirty, conflict, redraw,
     saved: (ids) => { edits = ids || []; auto.say("saved", "✓ Saved"); },
     canUndo: (ids) => { edits = ids || []; },

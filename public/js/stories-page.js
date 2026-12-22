@@ -282,7 +282,7 @@ export async function renderStoryEditor(root, id, { photos: startWith = [] } = {
   };
   clear(root, h("div.page.story-editor",
     h("div.page-head", h("a.back", { href: backHref, onclick: onBack }, icon("left"), "Back"), h("h1", isNew ? "Write a story" : "Edit story"), h("a.button.primary", { href: "#/stories", onclick: async (e) => { e.preventDefault(); if (title.value.trim()) await editor.save(); editor.leave(sid ? storyHref(sid) : "#/stories"); } }, "Done")),
-    editor.saveLine, editor.conflictBox, metaLine,
+    editor.pill, editor.conflictBox, metaLine,
     h("label.field", h("span.lbl", "Headline"), title),
     h("label.field", h("span.lbl", "When did it happen?"), whenIn),
     editor.pane, linkBox, filesBox,

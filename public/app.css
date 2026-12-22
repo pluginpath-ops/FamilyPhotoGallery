@@ -561,6 +561,7 @@ html.kb-up dialog.dlg .face-big { width: 4rem; height: 4rem; }
 .save-pill .sp-undo { text-decoration: underline; text-underline-offset: 2px; }
 .save-pill .sp-now { padding: 0 var(--s3); border: 1px solid currentColor; }
 .save-pill button:hover:not(:disabled) { background: color-mix(in srgb, currentColor 14%, transparent); }
+@media (max-width: 600px) { .save-pill { font-size: var(--text-sm); } .save-pill .sp-now { padding: 0 var(--s2); } } /* "Saving automatically", Undo and Save now fit side by side on a phone */
 @media (pointer: coarse) { .save-pill button::after { content: ""; position: absolute; inset: calc((var(--sp-btn-h) - 44px) / 2) 0; } } /* a 44 px tall tap area */
 .save-pill.saved, .save-pill.offer, .save-pill.undone { background: var(--success-tint); border-color: var(--success-line); color: var(--success-on-tint); }
 .save-pill.error { background: var(--danger-tint); border-color: var(--danger-line); color: var(--danger-on-tint); }
@@ -1812,11 +1813,10 @@ button.switch:hover:not(:disabled) { background: none; }
 .story-edit .story-read { display: none; }
 .story-edit.show-preview .story-read { display: block; }
 .story-edit.show-preview .story-write textarea, .story-edit.show-preview .story-write .story-tools { display: none; }
-.save-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); min-height: 2rem; }
-.story-status { margin: 0; font-size: var(--text-sm); color: var(--fg-2); }
-.story-status.counting { color: var(--action-text); }
-.story-status.saved { color: var(--success-text); }
-.story-status.error { color: var(--danger-text); }
+/* The save pill over a story or a biography: under the top bar while you write, as wide as the text, no wider than in a photo's details. */
+.story-editor .save-dock { top: var(--top-h); justify-content: flex-start; padding: 0; border-bottom: 0; }
+.story-editor .save-pill { max-width: 28rem; }
+.save-pill.note { background: var(--bg-2); border-color: var(--line); color: var(--fg-2); }
 .story-links-edit { display: grid; gap: var(--s4); margin: var(--s4) 0; }
 .pick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(5rem, 1fr)); gap: var(--s2); margin-top: var(--s2); max-height: 50vh; overflow-y: auto; }
 .pick-photo { padding: 0; border: 2px solid transparent; border-radius: var(--r-sm); overflow: hidden; min-height: 0; background: var(--bg-3); }

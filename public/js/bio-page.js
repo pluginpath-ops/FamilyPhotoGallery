@@ -126,7 +126,7 @@ export async function renderBioEditor(root, id) {
   clear(root, h("div.page.story-editor",
     h("div.page-head", h("a.back", { href: aboutHref(id), onclick: go }, icon("left"), "Back"), h("h1", `About ${name}`),
       h("a.button.primary", { href: aboutHref(id), onclick: go }, "Done")),
-    editor.saveLine, editor.conflictBox, metaLine,
+    editor.pill, editor.conflictBox, metaLine,
     editor.pane,
     h("div.story-links-edit",
       h("div.field", h("span.lbl", `Other people in ${name}'s story`), peopleBox),
