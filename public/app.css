@@ -94,7 +94,8 @@ html.lb-lock { overflow: hidden; }
 body { margin: 0; background: var(--bg); color: var(--fg); font: 0.9375rem/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; padding-bottom: calc(var(--bottom-h) + env(safe-area-inset-bottom)); }
 a { color: var(--action-text); }
 button, input, select, textarea { font: inherit; color: inherit; }
-input[type="text"], input[type="search"], input[type="password"], textarea, select {
+/* Every kind of text box, wherever it is. A new type is added here, not styled on its page (test/fields.test.mjs). */
+input:is([type="text"], [type="search"], [type="password"], [type="email"], [type="number"]), textarea, select {
   width: 100%; padding: 0.5625rem 0.6875rem; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--bg);
 }
 /* Every dropdown: our own arrow, with room to its right, and text a touch smaller than the page's. */

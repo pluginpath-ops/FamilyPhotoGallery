@@ -45,6 +45,7 @@ A site sets its **action** and **attention** colours (Admin → Site → Appeara
 - **Six text sizes:** `--text-xs` 12 (field labels, meta, badges), `--text-sm` 13 (hints, secondary lines), `--text-md` 15 (body, buttons, inputs), `--text-lg` 17 (section heads, dialog titles), `--text-xl` 20, `--text-2xl` 24 (page titles). Nothing smaller than 12 px.
 - **Spacing** in steps of 4: `--s1`–`--s6` = 4, 8, 12, 16, 24, 32 px. Fields 16 px apart, groups separated by a rule.
 - **Radius:** `--r-sm` 6 (buttons, fields), `--r` 10 (cards), `--r-pill` (chips, pills).
+- **Text boxes** look the same everywhere: one rule at the top of `app.css` covers every type (text, search, password, email, number). Always give an `<input>` its `type`; one without it gets the browser's own look.
 - **Control height:** `--control-h` 38 px and `--control-h-sm` 30 px with a mouse; **44 / 40 px on touch screens**. A text link on a phone gets a 44 px tall tap area even if it looks small.
 - On touch screens the whole interface scales to about 1.19× (rem), and inputs stay at least 16 px so iPhones don't zoom.
 - **Focus** is always visible: one `:focus-visible` rule gives every control a 2 px `--action-line` outline (≥ 3:1), and text fields always show it (a field's own border can't carry it: the search field's is transparent). Don't write a second ring.
