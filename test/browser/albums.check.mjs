@@ -26,7 +26,7 @@ export default async function (t) {
     const rows = await page.texts("dialog[open] .more-row");
     t.ok("More offers what a phone has no room for", rows.join("|") === "Add to story|Mark as not needed|Rotate|Faces|Remove from album|Move to another album|Print / PDF|Delete", rows.join("|"));
     await page.click("=Remove from album");
-    await page.until(`/^Took 1 photo out of/.test(document.querySelector("#toast")?.textContent)`);
+    await page.until(`/^Took 1 photo out of/.test(document.querySelector(".over-page .sp-text")?.textContent)`);
     t.ok("a photo is taken out of the album", (await page.api("/api/collections")).albums.find((a) => a.id === 1).n === 3 || (await page.api("/api/photos?album=1")).photos.length === 3);
   });
 }

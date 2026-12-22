@@ -121,3 +121,24 @@ export function savePill({ onUndone }) {
   onStatus((pid) => { if (pid === id) paint(); });
   return { el: view.el, show(pid) { view.el.hidden = pid === null; if (pid !== id) { id = pid; paint(); } } };
 }
+
+let page = null; // the pill over a page, made on first use
+/**
+ * The same pill over the foot of a page, for something done to several photos at once (there is no pane to put it in): `label`
+ * says what happened, and for 10 seconds Undo runs `run`. If that fails it says so, with Retry. A newer one takes its place.
+ */
+export function offerPagePill({ label, icon: name = null, run, ms = 10_000 }) {
+  let timer = 0;
+  page?.end();
+  const say = (s, hideIn = 0) => { clearTimeout(timer); view.paint(s, label); if (hideIn) timer = setTimeout(end, hideIn); };
+  const undoIt = async () => {
+    say({ state: "undoing" });
+    try { await run(); say({ state: "undone" }, 2000); } catch (e) { say({ state: "error", label: "Couldn't undo", message: e.message }, 3 * ms); }
+  };
+  const view = pillView({ delay: ms, onUndo: undoIt, onNow: undoIt });
+  const end = () => { clearTimeout(timer); view.el.remove(); if (page?.end === end) page = null; };
+  view.el.classList.add("over-page");
+  document.body.append(view.el);
+  page = { end };
+  requestAnimationFrame(() => say({ state: "offer", label, icon: name }, ms)); // on the page first, so a screen reader hears it
+}

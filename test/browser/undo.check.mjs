@@ -16,6 +16,25 @@ export default async function (t) {
     await undo();
     t.ok("and back", (await photo(1)).stories.length === 1);
   });
+  await t.step(page, "several out of an album", async () => {
+    await page.go("#/albums");
+    await page.click("=Lake Trip4 photos");
+    const photos = async () => (await page.api("/api/photos?album=" + new URLSearchParams((await page.hash()).split("?")[1]).get("album"))).photos.map((p) => p[0]).sort().join();
+    const before = await photos();
+    await page.click("=Select");
+    await page.click('.tile[data-id="1"]'); await page.click('.tile[data-id="3"]');
+    await page.click("=Remove from album");
+    const pill = () => page.text(".over-page .sp-text");
+    t.ok("they come out, and the pill offers Undo", (await pill()) === "Took 2 photos out of Lake Trip" && (await photos()) === "2,4", `${await pill()}: ${await photos()}`);
+    await page.until(`document.querySelectorAll(".tile").length === 2`);
+    await page.click(".over-page .sp-undo");
+    await page.until(`document.querySelector(".over-page .sp-text")?.textContent === "Undone"`);
+    t.ok("Undo puts them back", (await photos()) === before, await photos());
+    await page.until(`document.querySelectorAll(".tile").length === 4`);
+    t.ok("on the page too", true);
+    await page.until(`!document.querySelector(".over-page")`);
+    t.ok("and the pill goes away", true);
+  });
   await t.step(page, "adding", async () => {
     await page.go("#/?photo=8");
     await page.click("=+ Add to story");
