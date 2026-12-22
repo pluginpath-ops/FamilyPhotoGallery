@@ -430,7 +430,8 @@ function renderPhotosView(params) {
   })();
   const container = h("div.grid-wrap");
   // The selection bar takes the place of the count/sort/select row while selecting, so it's right where you tapped Select.
-  clear(view, h("div.photos-head", contextBar, chipsBar, tools, selBar, jumpBar), matchesBox, aboutBox, needs, container);
+  // What a search found besides photos comes first, so the count, the order and the decades stand right over the photos they are about.
+  clear(view, matchesBox, h("div.photos-head", contextBar, chipsBar, tools, selBar, jumpBar), aboutBox, needs, container);
   grid?.destroy();
   const filteredEmpty = !isUnfiltered(params)
     ? [h("span", "No photos match your search or filters. "), h("button.link", { type: "button", onclick: () => { location.hash = "#/"; } }, "Clear filters")]
@@ -563,7 +564,7 @@ function renderChips(params) {
   renderMatches(params);
 }
 
-/** Under a search: the stories, albums and people whose names or words match, above the photos. Each opens its own page or list. */
+/** After a search: the stories, albums and people whose names or words match, above the photos and their count. Each opens its own page or list. */
 function renderMatches(params) {
   if (!matchesBox) return;
   const q = (params.get("q") || "").trim();

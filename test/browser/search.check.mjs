@@ -9,6 +9,10 @@ export default async function (t) {
     t.ok("choosing a person shows their photos", /person=3$/.test(await page.hash()), await page.hash());
     await page.go("#/?q=beach");
     t.ok("words search the photos", (await page.count(".tile")) === 5, await page.count(".tile"));
+    await page.go("#/?q=example");
+    await page.until(`document.querySelector(".search-matches:not([hidden])")`);
+    const order = await page.eval(`return [".search-matches", ".tools .count", ".jump-bar", ".tile"].map((s) => Math.round(document.querySelector(s).getBoundingClientRect().top))`);
+    t.ok("stories, albums and people come first, then the count, the decades and the photos", order.every((y, i) => !i || y > order[i - 1]), order.join());
   });
   await t.step(page, "stories", async () => {
     await page.go("#/stories");

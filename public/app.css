@@ -1199,7 +1199,7 @@ body.fam-open { overflow: hidden; padding-bottom: 0; overscroll-behavior: none; 
   .family-bar.finding .family-find { display: block; order: -1; }
   .family-bar.finding .find-toggle { order: 1; }
   .family-find-results { min-width: 0; max-height: 60dvh; overflow: auto; }
-  .family-zoom { right: 0.5rem; bottom: 5.25rem; }
+  .family-zoom { right: 0.5rem; bottom: calc(var(--peek, 4.75rem) + var(--s2)); } /* --peek: how much of the collapsed panel shows (family-page.js) */
   .family-zoom .btn-t { display: none; }
   .family-stage { display: block; position: relative; }
   .family-side { position: absolute; z-index: 3; left: 0; right: 0; bottom: 0; max-height: 65%; display: flex; flex-direction: column; padding: 0;
