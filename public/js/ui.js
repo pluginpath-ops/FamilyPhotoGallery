@@ -209,7 +209,8 @@ export function fieldError(box, text) {
 /**
  * A modal dialog; resolves with the value of the button that closed it, or what `dlg.close(value)` was given (null for Escape). content: Node or array;
  * buttons: [{ label, value, primary, danger }].
- *  - Enter in a one-line box presses the main (primary) button, never Cancel or Delete; with no main button it does nothing.
+ *  - Enter in a one-line box presses the main (primary) button, never Cancel or Delete; with no main button it does nothing. `enter: false`:
+ *    it does nothing here either (editing many photos at once).
  *  - `check(value)`: something is missing? Give [message, box]: the message is shown under the box in red, the box gets the focus and the dialog stays
  *    open with everything typed in it. Never close a dialog to complain about what is in it.
  *  - A tap outside closes it (as Cancel), unless there is something to fill in. `backdropClose: false`: never (a download going on).
@@ -227,7 +228,7 @@ function actions(buttons) {
   }));
 }
 
-export function dialog(title, content, buttons = [{ label: "Close", value: true }], { onOpen, check, beforeClose, backdropClose = true, label = null } = {}) {
+export function dialog(title, content, buttons = [{ label: "Close", value: true }], { onOpen, check, beforeClose, backdropClose = true, enter = true, label = null } = {}) {
   return new Promise((resolve) => {
     const dlg = h("dialog.dlg", { "aria-label": title ? null : label }); // no title on the screen: `label` is read out instead
     const body = h("div.dlg-body", content);
@@ -280,7 +281,7 @@ export function dialog(title, content, buttons = [{ label: "Close", value: true 
       if (beforeClose) { e.preventDefault(); attempt(v); }
     });
     form.addEventListener("keydown", (e) => {
-      const does = enterIn(e.target.matches("input") ? e.target.type : null, { key: e.key, handled: e.defaultPrevented, composing: e.isComposing });
+      const does = enterIn(e.target.matches("input") ? e.target.type : null, { key: e.key, handled: e.defaultPrevented, composing: e.isComposing, main: enter });
       if (!does) return;
       e.preventDefault();
       if (does === "main") form.querySelector(".dlg-actions button.primary")?.click();
