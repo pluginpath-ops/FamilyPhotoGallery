@@ -1037,7 +1037,8 @@ export function fileDay(s) {
 /**
  * POST /api/photos/file-dates { ids (≤ 100), apply: bool, replace: bool } — set When from each photo's file date.
  * Only the admin's photos, or the uploader's own (the file dates are theirs; nobody else sees them).
- * Without `apply`: { asked, usable, without_when, from, to, years: { "2023": n } } to show first. With it: { changed }.
+ * Without `apply`: { asked, usable, without_when, from, to, years: { "2023": n }, conflicts: [{ id, old, value, thumb }] (a When
+ * that says something else) } to show first. With it: { changed }.
  * `replace` also overwrites a When that's already set. Each change is an ordinary edit, so it can be undone.
  */
 export async function useFileDates(request, env, device) {
@@ -1045,20 +1046,43 @@ export async function useFileDates(request, env, device) {
   const b = await body(request);
   const ids = [...new Set((Array.isArray(b.ids) ? b.ids : []).map(Number).filter(Number.isInteger))].slice(0, 100);
   if (!ids.length) throw new HttpError(400, "No photos");
-  const { results } = await env.DB.prepare(`SELECT id, scanned_at, date_text, uploaded_by, replaced_by FROM photos WHERE deleted_at IS NULL AND id IN (${placeholders(ids.length)})`).bind(...ids).all();
+  const { results } = await env.DB.prepare(`SELECT id, scanned_at, date_text, thumb_key, uploaded_by, replaced_by FROM photos WHERE deleted_at IS NULL AND id IN (${placeholders(ids.length)})`).bind(...ids).all();
   const usable = results.filter((p) => (device.is_admin || (p.replaced_by || p.uploaded_by) === device.id) && fileDay(p.scanned_at));
   const todo = usable.filter((p) => b.replace || !p.date_text);
   if (!b.apply) {
     const days = usable.map((p) => p.scanned_at.slice(0, 10)).sort();
     const years = {};
     for (const d of days) years[d.slice(0, 4)] = (years[d.slice(0, 4)] || 0) + 1;
-    return json({ asked: ids.length, usable: usable.length, without_when: usable.filter((p) => !p.date_text).length, from: days[0] || null, to: days.at(-1) || null, years });
+    const conflicts = usable.filter((p) => p.date_text && p.date_text !== fileDay(p.scanned_at)).map((p) => ({ id: p.id, old: p.date_text, value: fileDay(p.scanned_at), thumb: p.thumb_key }));
+    return json({ asked: ids.length, usable: usable.length, without_when: usable.filter((p) => !p.date_text).length, from: days[0] || null, to: days.at(-1) || null, years, conflicts });
   }
   const byDay = new Map();
   for (const p of todo) { const d = fileDay(p.scanned_at); (byDay.get(d) || byDay.set(d, []).get(d)).push(p.id); }
   let changed = 0;
   for (const [day, list] of byDay) changed += await applyPhotoEdits(env, device, list, { date_text: { value: day } });
   return json({ changed });
+}
+
+const CURRENT = ["date_text", "place", "caption"];
+
+/**
+ * POST /api/edit/current { ids, fields } — before editing many photos at once: what the selected ones already say in the
+ * fields about to be replaced, however many are selected. { photos: [{ id, thumb, ...fields }] } (only those saying something),
+ * and `gone`: ids in the trash that this browser may not see.
+ */
+export async function currentValues(request, env, device) {
+  const b = await body(request);
+  const ids = [...new Set((Array.isArray(b.ids) ? b.ids : []).map(Number).filter(Number.isInteger))];
+  const fields = CURRENT.filter((f) => Array.isArray(b.fields) && b.fields.includes(f));
+  if (!ids.length || !fields.length) throw new HttpError(400, "No photos");
+  // One bound parameter however many ids (D1 allows 100 per statement).
+  const { results } = await env.DB.prepare(`SELECT id, thumb_key, deleted_at, ${fields.join(", ")} FROM photos WHERE id IN (SELECT value FROM json_each(?))
+    AND (deleted_at IS NOT NULL OR ${fields.map((f) => `COALESCE(${f}, '') != ''`).join(" OR ")})`).bind(JSON.stringify(ids)).all();
+  const hidden = (p) => p.deleted_at && !canSeeDeleted(device);
+  return json({
+    photos: results.filter((p) => !hidden(p)).map((p) => ({ id: p.id, thumb: p.thumb_key, ...Object.fromEntries(fields.map((f) => [f, p[f]])) })),
+    gone: results.filter(hidden).map((p) => p.id),
+  });
 }
 
 export const newBatchId = () => `${new Date().toISOString().slice(0, 10)}-${randomId(3)}`;

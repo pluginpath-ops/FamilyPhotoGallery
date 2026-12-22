@@ -676,6 +676,11 @@ dialog.dlg:has(.family-edit) .dlg-body { max-height: min(75vh, 46rem); }
 .dlg-body progress { width: 100%; }
 .dlg-actions { display: flex; gap: 0.5rem; justify-content: flex-end; flex-wrap: wrap; }
 .bulk { display: grid; gap: 0.75rem; }
+.conflict-list { margin: 0; padding-left: 1.25rem; }
+.conflict-photo { justify-self: center; max-width: 100%; max-height: 35vh; border-radius: var(--r-sm); }
+.conflict-values { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s1) var(--s3); margin: 0; }
+.conflict-values dt { color: var(--fg-2); }
+.conflict-values dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 #toast { position: fixed; z-index: 100; inset: auto; margin: 0; border: 0; left: 50%; bottom: calc(var(--bottom-h) + 5rem + env(safe-area-inset-bottom)); transform: translate(-50%, 1.25rem); opacity: 0; pointer-events: none;
   padding: 0.625rem 1rem; border-radius: 10px; background: var(--fg); color: var(--bg); transition: all .2s ease; max-width: calc(100% - 2rem); }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }

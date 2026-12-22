@@ -36,6 +36,7 @@ export default async function (t) {
     await page.key("Enter");
     t.ok("Enter leaves it open and changes nothing", (await page.dialog()) === `Edit ${n} photos` && (await when(6)) === null, `${await page.dialog()}, ${await when(6)}`);
     await page.click("=Apply");
+    if ((await page.dialog()) === "Replace what’s already there?") await page.click("=Replace all"); // one of them may have a date already
     await page.until(`/^Updated/.test(document.querySelector("#toast")?.textContent)`);
     t.ok("Apply does it", (await when(6)) === "1984" && (await when(7)) === "1984", await when(6));
   });

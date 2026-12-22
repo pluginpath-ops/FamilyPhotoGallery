@@ -2,6 +2,13 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 67, date: "2026-12-22", title: "A question before many photos are overwritten",
+    items: [
+      "When you edit several photos at once and some already say something else for When, Where or Caption, it now asks first: go through them one by one, only fill the blank ones, replace them all, or cancel. Nothing changes until you choose.",
+      "Use file dates asks the same question, in place of its old tick box. People and tags are only ever added, so they don't ask.",
+    ],
+  },
+  {
     id: 66, date: "2026-12-22", title: "News when you come back, and a search for albums",
     items: [
       "When someone asks for help with a photo, Needs info gets a dot for everyone else. Dots and new photos now show up when you come back to the page; you don't have to reload it.",

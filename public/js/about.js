@@ -69,6 +69,10 @@ export function renderAboutSitePage(root) {
         ? h("span", h("strong", "Except the date and place: "), "this site normally keeps when each photo was taken and where. Anyone signed in can change or remove them later.")
         : "This site normally doesn't keep the camera's date or location unless you choose to keep them when uploading.",
       "A small preview and a short fingerprint (used to spot duplicates) are made on your device and stored with the photo."),
+    section("Changing many photos at once",
+      "Select photos, then Edit, to give them all the same date, place or caption, or to add people and tags.",
+      "If some already say something else, you are asked first: go through them one by one, only fill the blank ones, replace them all, or cancel.",
+      "Each change shows in the photo's history."),
     section("Faces",
       "Faces are found on your own device. Photos aren't sent anywhere else for this.",
       "A face only gets a name when someone in the family types it in."),
