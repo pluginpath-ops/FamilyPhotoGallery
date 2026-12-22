@@ -1,5 +1,5 @@
-// What this person has already seen, for the dots (lib/marks.js): the new photos, What's new, and the week's points. For someone
-// signed in it is kept on the server (state.me.seen and .fresh, src/seen.js), so looking on one device clears the dot on the others.
+// What this person has already seen, for the dots (lib/marks.js): the new photos, the questions, What's new, and the week's points. For
+// someone signed in it is kept on the server (state.me.seen, .fresh and .new_questions, src/seen.js), so looking on one device clears the dot on the others.
 // A view-only visitor has no record there: theirs is in this browser, which also keeps the shuffle for the visit.
 import { api, state, remember } from "./api.js";
 import { LATEST_CHANGE, CHANGELOG_START } from "./lib/changelog-meta.js";
@@ -32,7 +32,7 @@ export function lastLooked() {
   return at ? new Date(at) : null;
 }
 
-let lookedTo = 0; // how far this tab has looked, so an answer the server worked out earlier can't bring the dot back
+let lookedTo = 0, askedTo = 0; // how far this tab has looked (photos, questions), so an answer the server worked out earlier can't bring the dot back
 /** The new photos up to `newest` are on the screen: they've been looked at. */
 export function caughtUp(newest) {
   if (!Number.isInteger(newest)) return;
@@ -46,17 +46,27 @@ export function caughtUp(newest) {
   changed();
 }
 
+/** The questions up to `newest` are on the screen, at the top of Needs info: they've been seen. */
+export function caughtUpOnQuestions(newest) {
+  if (!member() || !Number.isInteger(newest) || newest <= Math.max(askedTo, state.me.seen?.question_id ?? -1)) return;
+  askedTo = newest;
+  state.me.new_questions = 0;
+  state.me.seen = { ...state.me.seen, question_id: newest };
+  tell({ question_id: newest });
+  changed();
+}
+
 /** Tell the server something was seen; its answer (the marks, and how many photos are new now) is what the dots then show. */
 async function tell(marks) {
   try { take(await api("/api/seen", { method: "POST", body: marks, quiet: true })); } catch { /* the dot comes back on the next visit, and can be cleared then */ }
 }
 function take(r) {
-  if (!member() || !r || (r.seen?.photo_id || 0) < lookedTo) return; // (an answer from before this tab looked)
-  state.me.seen = r.seen; state.me.fresh = r.fresh;
+  if (!member() || !r || (r.seen?.photo_id || 0) < lookedTo || (r.seen?.question_id || 0) < askedTo) return; // (an answer from before this tab looked)
+  state.me.seen = r.seen; state.me.fresh = r.fresh; state.me.new_questions = r.new_questions; state.me.answered = r.answered;
   remember();
   changed();
 }
-/** Ask again: another device may have looked, or photos have arrived. */
+/** Ask again: another device may have looked, or photos, questions or answers have arrived. */
 export async function refreshSeen() {
   if (!member()) return;
   try { take(await api("/api/seen", { quiet: true })); } catch { /* what's shown stays */ }

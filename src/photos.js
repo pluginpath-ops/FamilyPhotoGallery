@@ -243,8 +243,10 @@ export async function listPhotos(request, env, device, url) {
   const order = ORDER[sp.get("sort")] || ORDER.date;
   // newer=: also say how far this answer goes, read before the list, so a photo that arrives in between isn't marked as seen.
   const newest = sp.get("newer") ? (await env.DB.prepare("SELECT MAX(id) AS id FROM photos").first())?.id || 0 : null;
+  // The lists of questions say the newest question the same way, for the dot on Needs info (seen.js).
+  const question = !device.viewer && (sp.get("needs") === "1" || sp.get("asked") === "open") ? (await env.DB.prepare("SELECT COALESCE(MAX(id), 0) AS id FROM photo_questions").first()).id : null;
   const row = await env.DB.prepare(`SELECT json_group_array(json(r)) AS j FROM (SELECT ${ROW} AS r FROM photos p WHERE ${where} ${order})`).bind(...binds).first();
-  return rawJson(`{"rev":${rev},"since":${JSON.stringify(since)},${newest === null ? "" : `"newest":${newest},`}"photos":${row.j}}`, { etag, "cache-control": "private, no-cache" });
+  return rawJson(`{"rev":${rev},"since":${JSON.stringify(since)},${newest === null ? "" : `"newest":${newest},`}${question === null ? "" : `"newest_question":${question},`}"photos":${row.j}}`, { etag, "cache-control": "private, no-cache" });
 }
 
 /** GET /api/photos/count?<the same filters as the list> — { n, people }: how many photos match, and how many people a group rule stands for. */

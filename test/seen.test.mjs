@@ -7,6 +7,9 @@ import { HttpError } from "../src/util.js";
 import { getSeen, putSeen, FRESH_MAX } from "../src/seen.js";
 import { boot, whoAmI } from "../src/boot.js";
 import * as sync from "../src/sync.js";
+import * as questions from "../src/questions.js";
+import { applyPhotoEdits } from "../src/edits.js";
+import { listPhotos } from "../src/photos.js";
 import { weekStart, addWeeks } from "../public/js/lib/scoring.js";
 import { LATEST_CHANGE } from "../public/js/lib/changelog-meta.js";
 
@@ -31,7 +34,7 @@ const join = async (env, id, c) => sync.joinWithCode(post({ code: c }), env, awa
 test("a browser that has never looked has no marks and nothing new", async () => {
   const { env, add } = setup();
   add("ben", 3);
-  assert.deepEqual(await seen(env, "phone"), { seen: null, fresh: 0 });
+  assert.deepEqual(await seen(env, "phone"), { seen: null, fresh: 0, new_questions: 0, answered: 0 });
 });
 
 test("new: others' photos after the mark; not your own, not deleted ones; no known uploader counts", async () => {
@@ -127,6 +130,61 @@ test("the admin puts devices together: a new group keeps the older mark; an exis
   assert.equal((await seen(env, "tablet")).seen.photo_id, 3);
   await sync.adminSeparate(post({ device_id: "tablet" }), env, await dev(env, "adm"));
   assert.equal((await seen(env, "tablet")).seen.photo_id, 3);
+});
+
+const ask = async (env, id, photo, fields) => (await questions.ask(post({ fields }), env, await dev(env, id), photo)).json();
+const asked = async (env, id) => { const { new_questions, answered } = await seen(env, id); return [new_questions, answered]; };
+
+test("questions: others' open ones asked since you looked, one for each photo; never your own, from any of your devices", async () => {
+  const { env, raw, add } = setup();
+  add("ben", 4);
+  await ask(env, "ben", 1, ["date"]);
+  await mark(env, "phone", { photo_id: 4, kept: true }); // the first time here
+  await mark(env, "ben", { photo_id: 4, kept: true });
+  assert.deepEqual(await asked(env, "phone"), [0, 0], "one asked before you came isn't new");
+  await ask(env, "ben", 2, ["date", "people"]);
+  await ask(env, "ben", 3, ["place"]);
+  assert.deepEqual(await asked(env, "phone"), [2, 0]);
+  assert.deepEqual(await asked(env, "ben"), [0, 0], "not the one who asked");
+  raw.prepare("UPDATE photos SET deleted_at = '2026-12-01' WHERE id = 3").run();
+  assert.deepEqual(await asked(env, "phone"), [1, 0], "nor on a photo in the trash");
+  await join(env, "laptop", await code(env, "phone"));
+  assert.deepEqual(await asked(env, "laptop"), [1, 0]);
+  const newest = raw.prepare("SELECT MAX(id) AS id FROM photo_questions").get().id;
+  assert.equal((await mark(env, "laptop", { question_id: newest })).new_questions, 0);
+  assert.deepEqual(await asked(env, "phone"), [0, 0], "seen on one joined device is seen on the other");
+  await ask(env, "laptop", 4, ["tags"]);
+  assert.deepEqual(await asked(env, "phone"), [0, 0], "asked on your other device");
+  assert.deepEqual(await asked(env, "ben"), [1, 0]);
+  await mark(env, "phone", { question_id: 1 }); // an old tab
+  assert.equal((await seen(env, "phone")).seen.question_id, newest);
+  assert.equal((await mark(env, "phone", { question_id: 1e6 })).seen.question_id, newest + 1, "no further than there are questions");
+  await refused(mark(env, "phone", { question_id: "2" }), 400);
+});
+
+test("questions: one that is answered or taken back is no longer new, and the asker hears of the answer", async () => {
+  const { env, raw, add } = setup();
+  add("ben", 2);
+  await mark(env, "phone", { photo_id: 2, kept: true });
+  await mark(env, "ben", { photo_id: 2, kept: true });
+  await ask(env, "ben", 1, ["date"]);
+  const { questions: [q] } = await ask(env, "ben", 2, ["people"]);
+  assert.deepEqual(await asked(env, "phone"), [2, 0]);
+  await questions.withdraw(env, await dev(env, "ben"), q.id);
+  assert.deepEqual(await asked(env, "phone"), [1, 0]);
+  await applyPhotoEdits(env, await dev(env, "phone"), [1], { date_text: { value: "1984" } });
+  assert.deepEqual(await asked(env, "phone"), [0, 0]);
+  assert.deepEqual(await asked(env, "ben"), [0, 1]);
+});
+
+test("the lists of questions say how far they go, and no other list does", async () => {
+  const { env, add } = setup();
+  add("ben", 2);
+  await ask(env, "ben", 1, ["date"]);
+  const list = async (id, q) => { const url = new URL(`https://x/api/photos?${q}`); return (await listPhotos(new Request(url), env, id === "viewer" ? { viewer: true } : await dev(env, id), url)).json(); };
+  for (const q of ["needs=1", "asked=open"]) assert.equal((await list("phone", q)).newest_question, 1, q);
+  assert.ok(!("newest_question" in (await list("phone", "sort=date"))));
+  assert.ok(!("newest_question" in (await list("viewer", "needs=1"))));
 });
 
 test("the daily job forgets the marks of browsers and groups that are gone", async () => {
