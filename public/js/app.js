@@ -916,7 +916,7 @@ function renderSelBar(selected) {
       iconButton("close", "Done selecting", () => grid.setSelecting(false)),
       h("strong", `${selected.size} selected`),
       h("span.spacer"),
-      listRows.length ? h("button.sel-all", { type: "button", onclick: () => (allSelected ? grid.clearSelection?.() || (grid.selected.clear(), grid.setSelecting(true)) : grid.selectAll(listRows)) }, allSelected ? "Clear all" : "Select all") : null),
+      listRows.length ? h("button.sel-all", { type: "button", onclick: () => (allSelected ? grid.clearSelection() : grid.selectAll(listRows)) }, allSelected ? "Clear all" : "Select all") : null),
     h("div.sel-acts",
       state.me.viewer ? null : h("button", { type: "button", disabled: none, onclick: doEdit }, icon("edit"), h("span", "Edit")),
       state.me.viewer ? null : h("button", { type: "button", disabled: none, onclick: doAlbum }, icon("album"), h("span", "Album")),

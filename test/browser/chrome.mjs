@@ -112,8 +112,15 @@ async function connect(address, { shots }) {
       const find = what[0] === "="
         ? `[...root.querySelectorAll("button, a, summary, label, span.lbl")].filter((e) => e.textContent.trim() === ${JSON.stringify(what.slice(1))} && e.getClientRects().length).at(-1)`
         : `[...root.querySelectorAll(${JSON.stringify(what)})].find((e) => e.getClientRects().length)`;
-      const at = await page.until(`const root = ${within ? `document.querySelector(${JSON.stringify(within)})` : "document"}; const el = root && ${find}; if (!el) return null; el.scrollIntoView({ block: el.closest(".lb") ? "nearest" : "center" }); const r = el.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2];`)
+      const where = () => page.until(`const root = ${within ? `document.querySelector(${JSON.stringify(within)})` : "document"}; const el = root && ${find}; if (!el) return null; el.scrollIntoView({ block: el.closest(".lb") ? "nearest" : "center" }); const r = el.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2];`)
         .catch(() => { throw new Error(`Nothing to click: ${what}`); });
+      let at = await where();
+      for (let i = 0, still = 0; i < 60 && still < 2; i++) { // until it stands still and nothing is on its way: a picture arriving above it moves it just as it is pressed
+        await sleep(25);
+        const now = await where();
+        still = !asked.size && Math.abs(now[0] - at[0]) < 1 && Math.abs(now[1] - at[1]) < 1 ? still + 1 : 0;
+        at = now;
+      }
       for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x: at[0], y: at[1], button: "left", clickCount: 1 });
       await sleep(60);
       await page.idle();
