@@ -1,4 +1,5 @@
 // Tiny DOM helpers: h() element builder, toasts, dialogs, chip inputs with autocomplete, searchable comboboxes.
+import { createAttempt } from "./lib/attempt.js";
 import { filterOptions, normalizeOption, placeOverlay, isAnchorVisible, personOption } from "./lib/combobox.js";
 import { enterIn, missing, tapOutCloses } from "./lib/dialogs.js";
 export { personOption };
@@ -149,6 +150,9 @@ export function toast(msg, { error = false, ms = 3500 } = {}) {
     setTimeout(() => { if (!el.classList.contains("show")) try { el.hidePopover?.(); } catch {} }, 220);
   }, ms);
 }
+
+/** Ask the server for something from a button: says how it went, and holds the button meanwhile (lib/attempt.js). */
+export const attempt = createAttempt(toast);
 
 /** A small "More ↓" bubble over the bottom of a scrolling box while there's more below; tapping it scrolls down. */
 function moreBubble(box) {

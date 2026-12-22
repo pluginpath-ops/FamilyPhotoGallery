@@ -1,7 +1,7 @@
 // Files that aren't photos, in the browser (src/files.js is the other half): uploading one, a row for it, attaching files to a story
 // (or person), replacing one, and the small editor for a file's name and note. The Manage → Files page is in manage-page.js.
 import { api, state } from "./api.js";
-import { h, clear, toast, dialog, confirmDialog, icon, fmtBytes } from "./ui.js";
+import { h, clear, toast, attempt, dialog, confirmDialog, icon, fmtBytes } from "./ui.js";
 import { viewersToggle } from "./viewers-toggle.js";
 import { FILE_TYPES, MAX_FILE_BYTES, KIND_LABEL, fileExt } from "./lib/filetypes.js";
 
@@ -226,13 +226,14 @@ export async function filesSection(target, { canWrite, heading = "Files" } = {})
 // ---------- the admin's views of every file ----------
 /** The buttons for a file in the trash (the admin's): bring it back, or delete it for good (a flag is approved by moving it to the trash first). */
 function trashActions(f, reload) {
-  const act = async (action, done) => { try { await api(`/api/files/${f.id}/admin`, { method: "POST", body: { action } }); toast(done); reload(); } catch (e) { toast(e.message, { error: true }); } };
+  const run = async (button, path, body, done) => { if (await attempt(() => api(path, { method: "POST", body }), { done, button })) reload(); };
+  const act = (button, action, done) => run(button, `/api/files/${f.id}/admin`, { action }, done);
   const flagOnly = f.flagged && !f.trashed && !f.marked;
   return [
-    h("button", { type: "button", onclick: () => act("keep", flagOnly ? "Kept" : "Restored") }, flagOnly ? "Keep" : "Restore"),
+    h("button", { type: "button", onclick: (e) => act(e.currentTarget, "keep", flagOnly ? "Kept" : "Restored") }, flagOnly ? "Keep" : "Restore"),
     flagOnly
-      ? h("button.danger", { type: "button", onclick: async () => { try { await api(`/api/files/${f.id}`, { method: "POST", body: { delete: true } }); toast("Moved to trash"); reload(); } catch (e) { toast(e.message, { error: true }); } } }, "Move to trash")
-      : h("button.danger", { type: "button", onclick: async () => { if (await confirmDialog("Delete this file for good?", `“${f.name}” is erased from storage. This can't be undone.`, "Delete forever", true)) act("purge", "Deleted"); } }, "Delete forever")];
+      ? h("button.danger", { type: "button", onclick: (e) => run(e.currentTarget, `/api/files/${f.id}`, { delete: true }, "Moved to trash") }, "Move to trash")
+      : h("button.danger", { type: "button", onclick: async ({ currentTarget: button }) => { if (await confirmDialog("Delete this file for good?", `“${f.name}” is erased from storage. This can't be undone.`, "Delete forever", true)) act(button, "purge", "Deleted"); } }, "Delete forever")];
 }
 
 /** The files in the trash, with Empty the trash (deleted and replaced files; a flag is still the admin's to decide). Used by Admin → Trash and the Files page. */

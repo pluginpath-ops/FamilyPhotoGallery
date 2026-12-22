@@ -5,7 +5,7 @@
 // Shared photos join the current batch, so the album choice, details, duplicate checks and the 50-at-a-time limit on a
 // phone work as for photos chosen on the page.
 import { api, state } from "./api.js";
-import { h, clear, toast, dialog, confirmDialog } from "./ui.js";
+import { h, clear, toast, attempt, dialog, confirmDialog } from "./ui.js";
 import { countShared, takeShared, clearShared, shortName } from "./lib/sharing.js";
 
 const ua = navigator.userAgent;
@@ -171,9 +171,9 @@ function codesList() {
       const { codes } = await api("/api/share/codes");
       clear(el, codes.length ? [h("strong", "Share codes made on this device"), h("ul", codes.map((c) => h("li",
         `${c.label || "Share code"}, made ${c.created_at.slice(0, 10)}${c.last_used ? `, last used ${c.last_used.slice(0, 10)}` : ", not used yet"} `,
-        h("button.link", { type: "button", onclick: async () => {
+        h("button.link", { type: "button", onclick: async ({ currentTarget: button }) => {
           if (!(await confirmDialog("Turn off this Share code?", "The Shortcut using it will stop working until it's given a new code.", "Turn off", true))) return;
-          await api(`/api/share/codes/${c.id}/revoke`, { method: "POST" }); load();
+          if (await attempt(() => api(`/api/share/codes/${c.id}/revoke`, { method: "POST" }), { button })) load();
         } }, "Turn off"))))] : []);
     } catch { clear(el); }
   };

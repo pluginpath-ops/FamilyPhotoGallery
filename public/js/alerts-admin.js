@@ -1,6 +1,6 @@
 // Admin → Site → Alerts & email: the site-wide switch, the mail status in plain words, and "Send a test". No family member is emailed from here.
 import { api } from "./api.js";
-import { h, clear, toast, timeAgo } from "./ui.js";
+import { h, clear, toast, attempt, timeAgo } from "./ui.js";
 import { rowsCard, settingRow, toggleSwitch, statusRow } from "./lib/rows.js";
 
 // For the preview line "who would hear what": a plain name per kind of line (numbers are people, never names).
@@ -117,11 +117,11 @@ export async function linkRequests(again) {
   const { requests } = await api("/api/admin/alerts/links");
   window.dispatchEvent(new CustomEvent("admin-waiting", { detail: { links: requests.length } })); // the Admin button's count and Alerts & email's follow this list
   if (!requests.length) return null;
-  const decide = async (r, action) => { try { await api(`/api/admin/alerts/links/${r.id}`, { method: "POST", body: { action } }); toast(action === "approve" ? "Linked" : "Denied"); again(); } catch (e) { toast(e.message, { error: true }); } };
+  const decide = async (e, r, action) => { if (await attempt(() => api(`/api/admin/alerts/links/${r.id}`, { method: "POST", body: { action } }), { done: action === "approve" ? "Linked" : "Denied", button: e.currentTarget })) again(); };
   return h("section.card", h("h2", `Waiting to be linked to a person (${requests.length})`),
     h("p.muted", "These people have no confirmed email, so they can't choose who they are themselves. Approving sets “This is me” for all their browsers, which lets them be told when that person is tagged or asked about."),
     h("ul.access-list", requests.map((r) => h("li.access-card",
       h("div.access-head", h("strong", r.who || "A browser"), h("small.muted", ` asks to be ${r.person}`), h("small.muted", ` · ${timeAgo(r.created_at.replace(" ", "T") + "Z")}`)),
       r.taken ? h("p.muted", "Someone else is already linked to this person.") : null,
-      h("div.access-actions", h("button.primary", { type: "button", onclick: () => decide(r, "approve") }, "Link them"), h("button", { type: "button", onclick: () => decide(r, "deny") }, "Deny"))))));
+      h("div.access-actions", h("button.primary", { type: "button", onclick: (e) => decide(e, r, "approve") }, "Link them"), h("button", { type: "button", onclick: (e) => decide(e, r, "deny") }, "Deny"))))));
 }
