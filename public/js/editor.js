@@ -14,7 +14,7 @@ import { askable, noteAnswersSeen } from "./questions.js";
 import { POINTS } from "./lib/scoring.js";
 import { awardPoints } from "./provisional.js";
 import { conflictKey, replacing, findConflicts, planEdits } from "./lib/conflicts.js";
-import { askConflicts } from "./conflicts.js";
+import { askConflicts, oneByOne } from "./conflicts.js";
 
 /** Whether the edit pane's Downloads fold is open: kept while the viewer moves between photos and the pane is rebuilt. */
 let downloadsOpen = false;
@@ -679,23 +679,47 @@ async function applyPlan(plan, { quiet = false } = {}) {
   const total = plan.reduce((n, g) => n + g.ids.length, 0);
   if (!total) return true;
   try {
-    let sent = 0;
-    for (const { ids, changes } of plan) {
-      for (let i = 0; i < ids.length; i += 100) {
-        const chunk = ids.slice(i, i + 100);
-        sent += chunk.length;
-        if (!quiet) toast(`Saving ${sent} of ${total}…`);
-        await api("/api/edit", { method: "POST", body: { ids: chunk, changes } });
-      }
-      for (const t of changes.tags?.add || []) noteFacet("tags", t); // so they're suggested at once (the server's counts catch up within minutes)
-      if (changes.place?.value) noteFacet("places", changes.place.value);
-    }
+    await sendPlan(plan, { onChunk: quiet ? null : (sent) => toast(`Saving ${sent} of ${total}…`) });
     if (!quiet) toast(`Updated ${total} photo${total === 1 ? "" : "s"}`);
     return true;
   } catch (e) {
     toast(e.message, { error: true });
     return false;
   }
+}
+
+/**
+ * Send a plan in chunks of 100, throwing at the first that doesn't go through. `onSaved(ids, changes)` after each that does.
+ * `options()` go to api(), asked for afresh for each request.
+ */
+async function sendPlan(plan, { onChunk = null, onSaved = null, options = () => ({}) } = {}) {
+  const total = plan.reduce((n, g) => n + g.ids.length, 0);
+  let sent = 0;
+  for (const { ids, changes } of plan) {
+    for (let i = 0; i < ids.length; i += 100) {
+      const chunk = ids.slice(i, i + 100);
+      sent += chunk.length;
+      onChunk?.(sent, total);
+      await api("/api/edit", { method: "POST", body: { ids: chunk, changes }, ...options() });
+      onSaved?.(chunk, changes);
+    }
+    for (const t of changes.tags?.add || []) noteFacet("tags", t); // so they're suggested at once (the server's counts catch up within minutes)
+    if (changes.place?.value) noteFacet("places", changes.place.value);
+  }
+}
+
+// One answer of "Go one by one": not the page's refresh (that waits for the end), and a lost connection gives up in time to retry.
+const oneAnswer = () => ({ quiet: true, signal: AbortSignal.timeout(30000) });
+
+/**
+ * "Go one by one" stopped with questions unanswered: says how far it got. { left } is what to leave selected: the photos
+ * still to be answered, or all of them (`all`) where even what didn't conflict isn't saved.
+ */
+function stopped(unanswered, saved, all = null) {
+  const open = [...new Set(unanswered.map((c) => c.id))];
+  const done = saved ? `${saved} photo${saved === 1 ? "" : "s"} saved` : "nothing was saved";
+  toast(`Stopped: ${done}. ${open.length} still to answer, ${all ? "selection kept" : "left selected"}.`, { ms: 8000 });
+  return { left: all || open };
 }
 
 /** What these photos already say in the fields about to be set, all in one request: Map of id → { date_text, place, caption, thumb }. */
@@ -706,19 +730,20 @@ async function currentValues(ids, fields) {
 
 /**
  * Bulk edit for a selection. It can replace what many photos already say, so only the Apply button applies it, not Enter, and
- * where some already say something else it asks first (conflicts.js). Cancelling there changes nothing, new people included.
+ * where some already say something else it asks first (conflicts.js). Cancelling that first question changes nothing, new
+ * people included; "Go one by one" saves as it goes, and stopping it returns { left: [ids still to answer] }.
  */
 export async function bulkEdit(ids) {
   const canFile = !!(state.me.is_admin || state.me.can_upload);
   const r = await detailsDialog(`Edit ${ids.length} photo${ids.length === 1 ? "" : "s"}`, {}, { fileDates: canFile, enter: false, later: true });
   if (r?.fileDates) return useFileDates(ids);
   if (!r || (!Object.keys(r.changes).length && !r.people)) return false;
-  let keep = new Set(), edit = ids;
+  let keep = new Set(), edit = ids, conflicts = [];
   const fields = replacing(r.changes);
   if (fields.length) {
     let now;
     try { now = await currentValues(ids, fields); } catch (e) { toast(e.message, { error: true }); return false; }
-    const conflicts = findConflicts(ids, r.changes, now.current);
+    conflicts = findConflicts(ids, r.changes, now.current);
     if (conflicts.length) {
       const adds = [r.people && "people", r.changes.tags && "tags"].filter(Boolean).join(" and ");
       keep = await askConflicts(conflicts, { total: ids.length, note: adds ? `The ${adds} you added go on every photo whichever you choose.` : null });
@@ -726,10 +751,35 @@ export async function bulkEdit(ids) {
       edit = ids.filter((id) => !now.gone.has(id)); // in the trash since they were ticked, and not ours to see: left alone
     }
   }
+  if (keep === "each") return editOneByOne(edit, r, conflicts);
   if (!(await r.create())) return false;
   const plan = planEdits(edit, r.changes, keep);
   if (!plan.length) { toast("Nothing was changed"); return false; }
   return applyPlan(plan);
+}
+
+/** "Go one by one" for a bulk edit: everything that doesn't conflict at once, then each new value as it is chosen. */
+async function editOneByOne(ids, r, conflicts) {
+  const saved = new Set(), sent = new Set(); // photos changed, and conflictKey()s whose new value is in
+  const save = (plan) => sendPlan(plan, { options: oneAnswer, onChunk: (sent, total) => total > 100 && toast(`Saving ${sent} of ${total}…`), onSaved: (chunk, changes) => chunk.forEach((id) => {
+    saved.add(id);
+    for (const field of Object.keys(changes)) sent.add(conflictKey({ field, id }));
+  }) });
+  let filled = false; // what doesn't conflict is in
+  toast("Saving…");
+  const left = await oneByOne(conflicts, {
+    first: async () => {
+      if (!(await r.create())) throw new Error("New people couldn’t be added");
+      await save(planEdits(ids, r.changes, new Set(conflicts.map(conflictKey))));
+      filled = true;
+    },
+    replace: (same) => save([{ ids: same.map((c) => c.id), changes: { [same[0].field]: r.changes[same[0].field] } }]),
+  });
+  const unanswered = left.filter((c) => !sent.has(conflictKey(c)));
+  if (unanswered.length) return stopped(unanswered, saved.size, filled ? null : ids);
+  if (!saved.size) { toast("Nothing was changed"); return false; }
+  toast(`Updated ${saved.size} photo${saved.size === 1 ? "" : "s"}`);
+  return true;
 }
 
 const fmtDay = (d) => new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
@@ -747,8 +797,9 @@ export async function useFileDates(ids) {
     sum = parts.reduce((a, p) => ({
       usable: a.usable + p.usable, conflicts: [...a.conflicts, ...p.conflicts],
       from: [a.from, p.from].filter(Boolean).sort()[0] || null, to: [a.to, p.to].filter(Boolean).sort().at(-1) || null,
+      without_when: a.without_when + p.without_when,
       years: Object.entries(p.years).reduce((y, [k, n]) => ({ ...y, [k]: (y[k] || 0) + n }), a.years),
-    }), { usable: 0, conflicts: [], from: null, to: null, years: {} });
+    }), { usable: 0, without_when: 0, conflicts: [], from: null, to: null, years: {} });
   } catch (e) { toast(e.message, { error: true }); return false; }
   const n = ids.length;
   if (!sum.usable) {
@@ -765,20 +816,44 @@ export async function useFileDates(ids) {
   if (!ok) return false;
   // Every blank one is filled; a When that says something else is replaced only where the answer was "replace".
   const conflicts = sum.conflicts.map((c) => ({ id: c.id, field: "date_text", old: c.old, next: c.value, thumb: c.thumb }));
-  let replaced = [];
+  let keep = new Set();
   if (conflicts.length) {
-    const keep = await askConflicts(conflicts, { total: n });
+    keep = await askConflicts(conflicts, { total: n });
     if (!keep) return false;
-    replaced = conflicts.filter((c) => !keep.has(conflictKey(c))).map((c) => c.id);
   }
   let changed = 0;
-  try {
+  const date = async (list, replace, options = () => ({})) => { changed += (await api("/api/photos/file-dates", { method: "POST", body: { ids: list, apply: true, replace }, ...options() })).changed; };
+  const fillBlanks = async (options) => {
     for (const [i, c] of chunks.entries()) {
       if (chunks.length > 1) toast(`Setting dates… ${i * 100} of ${n}`, { ms: 60000 });
-      changed += (await api("/api/photos/file-dates", { method: "POST", body: { ids: c, apply: true, replace: false } })).changed;
+      await date(c, false, options);
     }
-    for (let i = 0; i < replaced.length; i += 100) changed += (await api("/api/photos/file-dates", { method: "POST", body: { ids: replaced.slice(i, i + 100), apply: true, replace: true } })).changed;
-  } catch (e) { toast(e.message, { error: true }); }
+  };
+  if (keep === "each") {
+    // Counted by photo, not by the server's answers: a retry is told 0 for what had already got there.
+    let blanks = 0, filled = false;
+    const replaced = new Set();
+    toast("Saving…");
+    const left = await oneByOne(conflicts, {
+      first: async () => { await fillBlanks(oneAnswer); blanks = sum.without_when; filled = true; },
+      replace: async (same) => {
+        for (let i = 0; i < same.length; i += 100) {
+          const list = same.slice(i, i + 100).map((c) => c.id);
+          await date(list, true, oneAnswer);
+          list.forEach((id) => replaced.add(id));
+        }
+      },
+    });
+    const unanswered = left.filter((c) => !replaced.has(c.id));
+    if (unanswered.length) return stopped(unanswered, blanks + replaced.size, filled ? null : ids);
+    changed = blanks + replaced.size;
+  } else {
+    const replaced = conflicts.filter((c) => !keep.has(conflictKey(c))).map((c) => c.id);
+    try {
+      await fillBlanks();
+      for (let i = 0; i < replaced.length; i += 100) await date(replaced.slice(i, i + 100), true);
+    } catch (e) { toast(e.message, { error: true }); }
+  }
   toast(`Set the When on ${changed} photo${changed === 1 ? "" : "s"}`);
   return changed > 0;
 }

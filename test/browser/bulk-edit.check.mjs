@@ -53,7 +53,7 @@ export default async function (t) {
     await page.click("=Keep");
     await page.click("=Replace", { within: D });
     t.ok("then the other field", (await page.dialog()) === "Where: 3 of 3", await page.dialog());
-    t.ok("nothing is changed until the last answer", (await field("date_text")) === "1970|1971|-", await field("date_text"));
+    t.ok("each answer is saved as it is given, blanks at once", (await field("date_text")) === "1970|1984|1984" && (await field("place")) === "Rome|Alaska|Alaska", `${await field("date_text")} ${await field("place")}`);
     await page.click("=Keep");
     await done();
     t.ok("each answer is followed", (await field("date_text")) === "1970|1984|1984" && (await field("place")) === "Rome|Alaska|Alaska", `${await field("date_text")} ${await field("place")}`);
@@ -65,9 +65,9 @@ export default async function (t) {
     await page.click(`${D} label.opt-check`);
     await page.click("=Replace", { within: D });
     t.ok("it covers that field only", (await page.dialog()) === "Where: 3 of 3", await page.dialog());
-    await page.click("=Cancel all");
-    await closed();
-    t.ok("Cancel all partway changes nothing", (await field("date_text")) === "1970|1971|-", await field("date_text"));
+    await page.click("=Keep");
+    await done();
+    t.ok("both Whens are replaced", (await field("date_text")) === "1984|1984|1984" && (await field("place")) === "Rome|Alaska|Alaska", `${await field("date_text")} ${await field("place")}`);
   });
   await step("no conflicts", async () => {
     await page.click(`${D} textarea`);
