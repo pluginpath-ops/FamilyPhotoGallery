@@ -11,6 +11,7 @@ import { HttpError, json, body, placeholders, parseJson, forgetCachedJson, runBa
 import { bumpRev, editStatus, checkRate } from "./edits.js";
 import { applyLinks, cleanLink } from "./family.js";
 import { requireTrusted } from "./auth.js";
+import { cleanNewPeople, makePeople } from "./newpeople.js";
 
 export const MAX_CIRCLE_SET = 60;
 const text = (v, max) => { const s = String(v ?? "").trim().replace(/\s+/g, " ").slice(0, max); return s || null; };
@@ -73,9 +74,10 @@ const tieKey = (member, person) => `${member ?? 0}:${person}`;
 /**
  * Make one group's set (cleanCircleSet's shape) what it says, all or none, as edits sharing `batch`.
  * A group that's still live keeps at least one person; a member's own tie needs them in the group.
+ * `fresh` (newpeople.js): people named for the first time in this save, made once everything has been checked.
  * Returns { id, changed }.
  */
-export async function applyCircleSet(env, device, set, { batch = null, rateLimit = true } = {}) {
+export async function applyCircleSet(env, device, set, { batch = null, rateLimit = true, fresh = new Map() } = {}) {
   const db = env.DB;
   let row = set.id !== null ? await db.prepare("SELECT * FROM circles WHERE id = ?").bind(set.id).first() : null;
   if (set.id !== null && !row) throw new HttpError(404, "No such group");
@@ -83,7 +85,7 @@ export async function applyCircleSet(env, device, set, { batch = null, rateLimit
   const pids = [...new Set([...set.members.map((m) => m.person), ...set.ties.flatMap((t) => [t.person, t.member]).filter((x) => x !== null)])];
   const { results: found } = pids.length
     ? await db.prepare(`SELECT id, name FROM people WHERE hidden = 0 AND id IN (${placeholders(pids.length)})`).bind(...pids).all() : { results: [] };
-  const visible = new Map(found.map((r) => [r.id, r.name]));
+  const visible = new Map([...found.map((r) => [r.id, r.name]), ...fresh]);
   if (pids.some((p) => !visible.has(p))) throw new HttpError(404, "No such person");
   const [{ results: memberRows }, { results: tieRows }] = row ? await Promise.all([
     db.prepare(`SELECT m.*, p.hidden FROM circle_members m JOIN people p ON p.id = m.person_id WHERE m.circle_id = ?`).bind(row.id).all(),
@@ -110,7 +112,12 @@ export async function applyCircleSet(env, device, set, { batch = null, rateLimit
     if (!same(old, t.value)) changes.push({ entity: "circle_tie", field: "tie", old, next: t.value, t });
   }
   if (!changes.length) return { id: row?.id ?? null, changed: 0 };
-  if (rateLimit) await checkRate(env, device, changes.length);
+  const refs = [...new Set(changes.flatMap((c) => (c.m ? [c.m.person] : c.t ? [c.t.member, c.t.person] : [])).filter((x) => fresh.has(x)))];
+  if (rateLimit) await checkRate(env, device, changes.length + refs.length);
+  if (refs.length) {
+    const made = await makePeople(env, device, fresh, refs, batch), at = (x) => made.get(x) ?? x;
+    for (const c of changes) { if (c.m) c.m = { ...c.m, person: at(c.m.person) }; if (c.t) c.t = { ...c.t, member: at(c.t.member), person: at(c.t.person) }; }
+  }
 
   // Rows to hang the edits on: made not live, and set live by the same batch as their edit.
   if (!row) row = await db.prepare("INSERT INTO circles (live, created_by) VALUES (0, ?) RETURNING *").bind(device.id).first();
@@ -146,7 +153,7 @@ const UPDATES = { circle: circleUpdate, circle_member: memberUpdate, circle_tie:
 export const CIRCLE_ENTITIES = Object.keys(UPDATES);
 
 /**
- * POST /api/family/circle — one group's changes (cleanCircleSet), saved together as one batch in the edit log; with
+ * POST /api/family/circle — one group's changes (cleanCircleSet), with anyone it names for the first time (people: newpeople.js), saved together as one batch in the edit log; with
  * unfriend: [[a, b]], the friend links the group replaces ("Make a group…" from someone's friends) are removed in the
  * same batch, so "Undo this save" takes back both. The group goes first: if it is refused, no link is touched.
  */
@@ -156,7 +163,7 @@ export async function saveCircle(request, env, device) {
   const set = cleanCircleSet(b);
   const unfriend = (Array.isArray(b.unfriend) ? b.unfriend : []).slice(0, MAX_CIRCLE_SET).map((pair) => cleanLink({ kind: "friend", a: pair?.[0], b: pair?.[1], remove: true }));
   const batch = `fam-${crypto.randomUUID()}`;
-  const r = await applyCircleSet(env, device, set, { batch });
+  const r = await applyCircleSet(env, device, set, { batch, fresh: cleanNewPeople(b.people) });
   const l = unfriend.length ? await applyLinks(env, device, unfriend, { batch, skipBad: true }) : { changed: 0 };
   const changed = r.changed + l.changed;
   return json({ ok: true, id: r.id, changed, batch: changed ? batch : null });

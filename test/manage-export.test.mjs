@@ -16,6 +16,7 @@ async function get(role, path = "/api/export") {
   const db = env.DB.raw;
   db.prepare("INSERT INTO devices (id, name, status, can_upload) VALUES ('maker', 'maker', 'trusted', 1)").run();
   db.prepare("INSERT INTO photos (sha256, orig_key, display_key, thumb_key, width, height, thumb_w, thumb_h, bytes, uploaded_by, original_filename) VALUES (?, 'o/1', 'd/1', 't/1', 10, 10, 1, 1, 1, 'maker', 'IMG_0001.CR2')").run("1".repeat(64));
+  db.prepare("UPDATE photos SET uploaded_at = '2026-01-02 03:04:05', updated_at = '2026-01-02 03:04:05'").run(); // each call has its own database: made a second apart, the two exports would differ
   db.prepare("INSERT INTO share_links (token, device_id, author_name) VALUES ('tok', 'maker', 'maker')").run();
   let cookie;
   if (role === "viewer") cookie = await sign(env, { v: 1, t: 1 });

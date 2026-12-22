@@ -94,7 +94,8 @@ html.lb-lock { overflow: hidden; }
 body { margin: 0; background: var(--bg); color: var(--fg); font: 0.9375rem/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; padding-bottom: calc(var(--bottom-h) + env(safe-area-inset-bottom)); }
 a { color: var(--action-text); }
 button, input, select, textarea { font: inherit; color: inherit; }
-input[type="text"], input[type="search"], input[type="password"], textarea, select {
+/* Every kind of text box, wherever it is. A new type is added here, not styled on its page (test/fields.test.mjs). */
+input:is([type="text"], [type="search"], [type="password"], [type="email"], [type="number"]), textarea, select {
   width: 100%; padding: 0.5625rem 0.6875rem; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--bg);
 }
 /* Every dropdown: our own arrow, with room to its right, and text a touch smaller than the page's. */
@@ -112,13 +113,14 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline-offs
 .chips:focus-within { outline: 2px solid var(--action-line); outline-offset: 1px; border-color: var(--action-line); }
 .chips input:focus-visible { outline: 0; }
 textarea { resize: vertical; min-height: 2.75rem; }
+input[type="file"] { min-width: 0; max-width: 100%; } /* left alone, a file box is wider than a card on a phone */
 button, .button {
   display: inline-flex; align-items: center; gap: 0.375rem; padding: 0.5rem 0.875rem; border-radius: 8px; border: 1px solid var(--line);
   background: var(--bg-2); cursor: pointer; text-decoration: none; color: var(--fg); white-space: nowrap; min-height: 2.375rem;
 }
 button:hover:not(:disabled), .button:hover { background: var(--bg-3); }
 button:disabled { opacity: var(--faded); cursor: default; }
-button.primary, .button.primary { background: var(--action-fill); color: var(--action-on); border-color: transparent; }
+button.primary, .button.primary, button.primary:hover:not(:disabled) { background: var(--action-fill); color: var(--action-on); border-color: transparent; } /* the last one: or the grey hover above wins, and white text on light grey can't be read */
 button.danger { color: var(--danger-text); }
 button.link { background: none; border: 0; padding: 0; min-height: 0; color: var(--action-text); text-decoration: underline; } /* a text-only action reads as a link, like an <a> */
 .icon { width: 1.375rem; height: 1.375rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
@@ -180,7 +182,7 @@ button.link { background: none; border: 0; padding: 0; min-height: 0; color: var
 .name-row { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s2); align-items: center; }
 .name-row input { flex: 1 1 100%; min-width: 0; }
 .name-row select { flex: 1 1 0; min-width: 0; }
-.name-row .name-x { flex: 0 0 auto; min-width: var(--control-h); }
+.name-row .x-btn { min-width: var(--control-h); height: var(--control-h); }
 @media (min-width: 560px) { .name-row input { flex: 1 1 10rem; } .name-row select { flex: 0 0 11rem; } }
 .name-hint { color: var(--fg-2); font-size: 0.8em; font-weight: 400; }
 nav.side { display: flex; gap: 2px; }
@@ -561,6 +563,7 @@ html.kb-up dialog.dlg .face-big { width: 4rem; height: 4rem; }
 .save-pill .sp-undo { text-decoration: underline; text-underline-offset: 2px; }
 .save-pill .sp-now { padding: 0 var(--s3); border: 1px solid currentColor; }
 .save-pill button:hover:not(:disabled) { background: color-mix(in srgb, currentColor 14%, transparent); }
+@media (max-width: 600px) { .save-pill { font-size: var(--text-sm); } .save-pill .sp-now { padding: 0 var(--s2); } } /* "Saving automatically", Undo and Save now fit side by side on a phone */
 @media (pointer: coarse) { .save-pill button::after { content: ""; position: absolute; inset: calc((var(--sp-btn-h) - 44px) / 2) 0; } } /* a 44 px tall tap area */
 .save-pill.saved, .save-pill.offer, .save-pill.undone { background: var(--success-tint); border-color: var(--success-line); color: var(--success-on-tint); }
 .save-pill.error { background: var(--danger-tint); border-color: var(--danger-line); color: var(--danger-on-tint); }
@@ -586,6 +589,12 @@ html.kb-up dialog.dlg .face-big { width: 4rem; height: 4rem; }
 .place-details[open] summary { margin-bottom: var(--s1); }
 .chip-input { position: relative; }
 .chips { display: flex; flex-wrap: wrap; gap: 0.375rem; align-items: center; padding: 0.375rem; border: 1px solid var(--line-strong); border-radius: 8px; min-height: 2.625rem; }
+/* What a box needs, said under it (ui.js, fieldError): the box, its label and the words in the danger colour. */
+.field-error { display: flex; gap: 0.3em; align-items: baseline; color: var(--danger-text); font-size: var(--text-sm); }
+.field-error .icon { width: 1em; height: 1em; translate: 0 0.12em; }
+input[aria-invalid="true"], textarea[aria-invalid="true"], .chips:has([aria-invalid="true"]) { border-color: var(--danger-line); }
+.field:has([aria-invalid="true"]) > .lbl { color: var(--danger-text); }
+.chip-note { display: block; margin-top: var(--s1); }
 .chips input { flex: 1; min-width: 7.5rem; border: 0; padding: 0.25rem; box-shadow: none !important; background: transparent; }
 .chip { display: inline-flex; align-items: center; gap: 2px; padding: 0.1875rem 0.25rem 0.1875rem 0.625rem; border-radius: 999px; background: var(--bg-3); font-size: 0.875rem; }
 .chip button { border: 0; background: none; min-height: 0; padding: 0 0.3125rem; font-size: 1rem; line-height: 1; color: var(--fg-2); }
@@ -915,9 +924,7 @@ a[data-nav="upload"][data-badge]::after { content: attr(data-badge); position: a
 .leader .who-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .name-tip { position: absolute; z-index: 10; padding: 0.25rem 0.625rem; border-radius: 8px; background: var(--fg); color: var(--bg); font-size: 0.8125rem; pointer-events: none; max-width: calc(100% - 1rem); }
 .leader .bar { display: block; min-width: 0; }
-.leader-toggle { display: inline-flex; gap: 0.25rem; background: var(--bg-2); padding: 0.1875rem; border-radius: 999px; justify-self: start; }
-.leader-toggle button { border: 0; background: transparent; padding: 0.25rem 0.75rem; border-radius: 999px; font-size: 0.8125rem; cursor: pointer; }
-.leader-toggle button.active { background: var(--bg); font-weight: 600; outline: 1px solid var(--line); }
+.leaders > .seg { justify-self: start; }
 .leader-progress { margin: -0.5rem 0 0; font-size: 0.8125rem; }
 .streak-badge { display: inline-block; flex-shrink: 0; font-size: 0.75rem; padding: 0 0.3rem; border-radius: 999px; background: var(--bg-2); }
 .points-dlg { display: grid; gap: 0.625rem; }
@@ -1087,7 +1094,6 @@ dialog.dlg:has(.replace-compare) { width: min(47.5rem, calc(100% - 1.5rem)); }
 .fchip.answered-chip { background: var(--success-tint); box-shadow: inset 0 0 0 1px var(--success-line); font-weight: 600; }
 
 /* Upload: "Only JPEG" and the note about files that were left out of a drop */
-.jpeg-only { display: flex; gap: 0.5rem; align-items: center; margin: 0.5rem 0; font-size: 0.9rem; }
 .up-left-out { margin: 0.25rem 0; font-size: 0.9rem; }
 
 /* Sharing from the phone's Share Sheet (share-sheet.js) */
@@ -1120,8 +1126,6 @@ a.button { display: inline-flex; text-decoration: none; color: inherit; } /* inl
 .import-table tr.guess td:first-child strong::after { content: " ?"; }
 .import-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
 .import-list li { display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; }
-.find-list { display: grid; gap: 0.25rem; margin-top: 0.5rem; max-height: 50vh; overflow: auto; }
-.find-list button { text-align: left; }
 .family-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
 .family-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 0.25rem; font-size: 0.875rem; }
 .family-list b { color: var(--fg-2); font-weight: 600; margin-right: 0.25rem; }
@@ -1141,7 +1145,7 @@ body.fam-open { overflow: hidden; padding-bottom: 0; overscroll-behavior: none; 
 .people-views { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; padding: 2px; gap: 2px; background: var(--bg-2); }
 .people-views a { padding: 0.3rem 0.8rem; border-radius: 999px; color: var(--fg-2); text-decoration: none; font-size: 0.875rem; white-space: nowrap; }
 .people-views a:hover { color: var(--fg); }
-.people-views a.on { background: var(--bg); color: var(--action-text); box-shadow: 0 0 0 1px var(--action-line) inset; }
+.people-views a[aria-current="page"] { background: var(--bg); color: var(--fg); font-weight: 600; box-shadow: 0 0 0 1px var(--line-strong); }
 .family-find { position: relative; flex: 1 1 auto; min-width: 0; }
 .family-find input { width: 100%; }
 .family-find-results { position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; right: 0; min-width: 16rem; background: var(--bg); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow); }
@@ -1341,8 +1345,6 @@ body.fam-open { overflow: hidden; padding-bottom: 0; overscroll-behavior: none; 
 .shortcuts li { display: flex; flex-wrap: wrap; gap: 0 0.25rem; align-items: baseline; padding: 0.125rem 0; }
 .shortcuts { margin: 0.5rem 0; }
 .family-side .select-panel select { width: 100%; }
-.pk-mode { display: inline-flex; width: fit-content; }
-.pk-mode .seg-btn[aria-pressed="true"] { background: var(--action-fill); color: var(--action-on); border-color: var(--action-fill); }
 .pk-actions { gap: 0.375rem; }
 .pk-actions > * { white-space: nowrap; }
 @media (max-width: 40rem) {
@@ -1375,15 +1377,14 @@ dialog.dlg:has(.family-edit) { width: min(42rem, calc(100% - 1.5rem)); }
   .fe-row > a { grid-column: 1 / -1; }
   .fe-dates { grid-column: 1 / 2; justify-self: stretch; justify-content: flex-start; }
 }
-.x-btn { width: 1.875rem; height: 1.875rem; flex: none; display: inline-grid; place-items: center; padding: 0; border: 1px solid color-mix(in srgb, var(--danger-line) 55%, transparent); border-radius: 7px; background: none; color: var(--danger-text); font-size: 1.125rem; line-height: 1; cursor: pointer; }
-.x-btn:hover, .x-btn:focus-visible { background: var(--danger-tint); border-color: var(--danger-line); }
+.x-btn { width: 1.875rem; height: 1.875rem; flex: none; display: inline-grid; place-items: center; padding: 0; border: 0; border-radius: var(--r-pill); background: none; color: var(--fg-2); font-size: 1.125rem; line-height: 1; cursor: pointer; }
+.x-btn:hover:not(:disabled), .x-btn:focus-visible { background: var(--bg-3); color: var(--fg); }
 .family-edit label.inline { display: inline-flex; align-items: center; gap: 0.25rem; font-size: 0.8125rem; color: var(--fg-2); }
 .family-edit label.inline input { width: 7rem; padding-top: 0.375rem; padding-bottom: 0.375rem; }
 .fe-add { margin-top: 0.375rem; position: relative; }
 .fe-add input { width: 100%; }
 .fe-results { display: grid; gap: 2px; }
 .fe-results button { text-align: left; border-radius: 6px; }
-.fe-results button.new { color: var(--action-text); }
 /* Groups of friends and neighbours (circle-edit.js): the same rows as the family editor, friend green for the group. */
 .ce-chips { display: flex; flex-wrap: wrap; gap: var(--s1); margin-top: var(--s2); }
 .ce-chips .fchip.mode-chip[aria-pressed="true"] { background: var(--action-tint); color: var(--action-on-tint); box-shadow: inset 0 0 0 1px var(--action-line); }
@@ -1391,11 +1392,6 @@ dialog.dlg:has(.family-edit) { width: min(42rem, calc(100% - 1.5rem)); }
 .circle-edit .field input { width: 100%; }
 .ce-who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ce-tie { grid-template-columns: minmax(0, 1fr) auto 1.875rem; }
-.ce-seg { display: inline-flex; }
-.ce-seg .seg-btn { min-height: var(--control-h-sm); padding: 0 var(--s3); border: 1px solid var(--line-strong); background: var(--bg); color: var(--fg); margin-left: -1px; border-radius: 0; font-size: var(--text-sm); cursor: pointer; }
-.ce-seg .seg-btn:first-child { margin-left: 0; border-radius: var(--r-sm) 0 0 var(--r-sm); }
-.ce-seg .seg-btn:last-child { border-radius: 0 var(--r-sm) var(--r-sm) 0; }
-.ce-seg .seg-btn[aria-pressed="true"] { background: var(--action-fill); color: var(--action-on); border-color: var(--action-fill); position: relative; }
 .circle-edit label.inline.partners-opt input { width: 1.125rem; }
 .ce-end { display: grid; justify-items: start; gap: var(--s1); }
 .ce-end p { margin: 0; }
@@ -1550,9 +1546,8 @@ table.dev-table tr.untrusted td.status, .dev-card.untrusted .dev-status { color:
 .waiting { margin: 0 0 0.25rem; }
 .emaillink { max-width: 36rem; margin: 0 auto; }
 .alerts-body .sync-row + .error, .alerts-body .error { margin: 0.5rem 0 0; }
-.switch-row { display: flex; gap: 0.75rem; align-items: flex-start; padding: 0.5rem 0; }
-.switch-row input { width: 1.4rem; height: 1.4rem; flex: none; margin-top: 0.1rem; }
-.switch-row span { display: flex; flex-direction: column; gap: 0.15rem; }
+.select-panel > .seg { width: fit-content; }
+.set-row.switch-row { padding: var(--s2) 0; border-top: 0; } /* outside the admin cards: no lines, and the card's own edges */
 .alert-preview pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.85rem; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 0.6rem; }
 /* Alerts: who you follow */
 ul.chips { list-style: none; display: flex; flex-wrap: wrap; gap: 0.375rem; margin: 0.5rem 0; padding: 0; }
@@ -1637,6 +1632,7 @@ button.switch:hover:not(:disabled) { background: none; }
 .switch-word { display: inline-flex; align-items: center; min-height: var(--control-h); padding: 0 var(--s1); font-size: var(--text-sm); color: var(--fg-2); cursor: pointer; user-select: none; -webkit-user-select: none; }
 .switch-group:has(.switch[aria-checked="false"]) .switch-word.is-off,
 .switch-group:has(.switch[aria-checked="true"]) .switch-word.is-on { color: var(--fg); font-weight: 600; }
+.switch-group:has(.switch:disabled) .switch-word { opacity: var(--faded); cursor: default; }
 .switch-group:has(.switch[data-busy]) .switch-word { cursor: default; }
 @media (pointer: coarse) { .switch-word { min-width: var(--control-h); justify-content: center; } }
 /* A tool's status, coloured by role: attention (waiting for you), success (done), neutral (nothing to do) */
@@ -1755,7 +1751,7 @@ button.switch:hover:not(:disabled) { background: none; }
 .library-tabs { margin: 0 0 var(--s3); }
 .seg a { display: inline-flex; align-items: center; min-height: calc(var(--control-h-sm) - 4px); padding: 0 var(--s3); border-radius: var(--r-pill); color: var(--fg-2); font-size: var(--text-sm); text-decoration: none; }
 .seg a:hover { background: var(--bg-2); color: var(--fg); }
-.seg a[aria-current="page"] { background: var(--bg); color: var(--action-text); font-weight: 600; box-shadow: 0 0 0 1px var(--action-line) inset; }
+.seg a[aria-current="page"] { background: var(--bg); color: var(--fg); font-weight: 600; box-shadow: 0 0 0 1px var(--line-strong); }
 .more-body section.card > button, .more-body section.card > a.button { width: auto; justify-self: start; }
 .upload-formats { margin: var(--s2) 0; }
 .upload-formats summary { cursor: pointer; font-size: var(--text-sm); color: var(--fg-2); padding: 0.25rem 0; }
@@ -1799,7 +1795,7 @@ button.switch:hover:not(:disabled) { background: none; }
 .strip-item { position: relative; }
 .strip-item button { position: absolute; top: 2px; right: 2px; min-height: 0; padding: 2px; border-radius: var(--r-pill); background: var(--bg); color: var(--fg); border: 1px solid var(--line-strong); }
 .strip-item button .icon { width: 1rem; height: 1rem; }
-.head-acts { display: flex; align-items: center; gap: var(--s2); margin-left: auto; }
+.head-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-left: auto; }
 .head-acts .del-btn { border-color: var(--danger-line); background: var(--bg); color: var(--danger-text); }
 .head-acts .del-btn:hover:not(:disabled) { background: var(--danger-tint); }
 .story-edit { display: grid; gap: var(--s3); margin: var(--s3) 0; }
@@ -1812,11 +1808,10 @@ button.switch:hover:not(:disabled) { background: none; }
 .story-edit .story-read { display: none; }
 .story-edit.show-preview .story-read { display: block; }
 .story-edit.show-preview .story-write textarea, .story-edit.show-preview .story-write .story-tools { display: none; }
-.save-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); min-height: 2rem; }
-.story-status { margin: 0; font-size: var(--text-sm); color: var(--fg-2); }
-.story-status.counting { color: var(--action-text); }
-.story-status.saved { color: var(--success-text); }
-.story-status.error { color: var(--danger-text); }
+/* The save pill over a story or a biography: under the top bar while you write, as wide as the text, no wider than in a photo's details. */
+.story-editor .save-dock { top: var(--top-h); justify-content: flex-start; padding: 0; border-bottom: 0; }
+.story-editor .save-pill { max-width: 28rem; }
+.save-pill.note { background: var(--bg-2); border-color: var(--line); color: var(--fg-2); }
 .story-links-edit { display: grid; gap: var(--s4); margin: var(--s4) 0; }
 .pick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(5rem, 1fr)); gap: var(--s2); margin-top: var(--s2); max-height: 50vh; overflow-y: auto; }
 .pick-photo { padding: 0; border: 2px solid transparent; border-radius: var(--r-sm); overflow: hidden; min-height: 0; background: var(--bg-3); }

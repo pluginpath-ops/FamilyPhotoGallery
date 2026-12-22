@@ -31,7 +31,7 @@ export async function aboutDialog() {
       "Photos are private — only people with the family password or a view-only link can see them.",
       "Faces are found on your own device and only named when someone in the family types a name."),
     h("p.about-foot", h("button.link", { type: "button", onclick: () => dlgRef?.close("full") }, "Read the full guide & What's new →"))),
-  [{ label: "Close", value: false, primary: true }], { onOpen: (d) => { dlgRef = d; } });
+  [{ label: "Close", value: false }], { onOpen: (d) => { dlgRef = d; } });
   if (r === "full") location.hash = "#/about";
 }
 

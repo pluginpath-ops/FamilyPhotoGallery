@@ -79,10 +79,10 @@ export async function askDialog(photo, fields = [], note = "") {
   const r = await dialog("Ask for help", h("div.q-dialog",
     h("p.muted", "Ask the family about this photo. It goes to the top of Needs info, and you'll be told when someone answers."),
     h("div.q-picks", boxes), h("label.field", h("span.lbl", "Note (optional)"), text)),
-  [{ label: "Cancel", value: false }, { label: "Ask", value: true, primary: true }]);
+  [{ label: "Cancel", value: false }, { label: "Ask", value: true, primary: true }],
+  { check: () => (boxes.some((b) => b.querySelector("input").checked) ? null : ["Tick what you'd like to ask about", boxes[0].querySelector("input")]) });
   if (!r) return false;
   const picked = boxes.map((b) => b.querySelector("input")).filter((i) => i.checked).map((i) => i.value);
-  if (!picked.length) { toast("Tick what you'd like to ask about"); return false; }
   try {
     // Details still counting down go first: saved after the question, a guess typed in before asking would answer it.
     await flush(photo.id);

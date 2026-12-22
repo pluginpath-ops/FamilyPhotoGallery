@@ -28,7 +28,7 @@
 import { readFileSync, writeFileSync, existsSync, rmSync } from "node:fs";
 import { resolve, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { parseGedcom, decodeGedcom, sourceTag } from "../public/js/lib/gedcom.js";
+import { apiClient, listPeople, seedDetails, seedFamily } from "./seed-lib.mjs";
 import { scriptLogin, forgetLoginAndSay } from "./script-login.mjs";
 import { SCRIPT_DEVICE_NAMES } from "../src/script-devices.js";
 
@@ -44,21 +44,13 @@ if (!["seed", "reset"].includes(cmd) || !/^https?:\/\//.test(url)) die("Usage: n
 const password = () => process.env.ADMIN_PASSWORD || die("Set ADMIN_PASSWORD in the environment (the site's admin password).");
 
 // ---------- the API, signed in as admin ----------
-let cookie = "";
-async function api(path, { method = "GET", body } = {}) {
-  const res = await fetch(url + path, { method, headers: { "x-requested-with": "photos", cookie, ...(body !== undefined ? { "content-type": "application/json" } : {}) }, body: body !== undefined ? JSON.stringify(body) : undefined });
-  const set = res.headers.getSetCookie?.() || [];
-  if (set.length) cookie = set.map((c) => c.split(";")[0]).join("; ");
-  if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${(await res.text()).slice(0, 200)}`);
-  return res.status === 204 ? null : res.json();
-}
+const api = apiClient(url);
 async function signIn() {
-  if (cookie) return;
+  if (api.cookie) return;
   const r = await scriptLogin({ url, name: LOGIN_NAME, admin: true, password });
   if (!r.me?.is_admin) die("Signed in, but not as admin: is ADMIN_PASSWORD the admin password?");
-  cookie = r.cookie;
+  api.cookie = r.cookie;
 }
-const listPeople = async () => { const r = await api("/api/people"); return r.people || r; };
 const photoIds = async () => (await api("/api/photos?sort=added")).photos.map((r) => r[0]);
 
 // ---------- reset ----------
@@ -76,7 +68,7 @@ async function reset() {
   const col = await api("/api/collections");
   for (const a of col.albums) await api(`/api/albums/${a.id}/delete`, { method: "POST" });
   for (const g of col.groups || []) await api(`/api/groups/${g.id}/delete`, { method: "POST" });
-  for (const p of await listPeople()) await api(`/api/people/${p.id}/delete`, { method: "POST" }).catch((e) => console.log("person", p.id, e.message));
+  for (const p of await listPeople(api)) await api(`/api/people/${p.id}/delete`, { method: "POST" }).catch((e) => console.log("person", p.id, e.message));
   const left = (await photoIds()).length;
   rmSync(`${resolve(opt("manifest") || "seed")}.state.json`, { force: true });
   console.log(`Done. ${left} photos left.`);
@@ -97,7 +89,7 @@ async function upload() {
   page.on("pageerror", (e) => console.log("  page error:", e.message));
   // The browser uses the script's own (saved) sign-in, so it is the same device as the API calls, not a new one each run.
   await signIn();
-  await context.addCookies(cookie.split("; ").map((c) => { const i = c.indexOf("="); return { name: c.slice(0, i), value: c.slice(i + 1), url }; }));
+  await context.addCookies(api.cookie.split("; ").map((c) => { const i = c.indexOf("="); return { name: c.slice(0, i), value: c.slice(i + 1), url }; }));
   await page.goto(url + "/");
   let todo = manifest.photos.filter((p) => !state.ids[p.file]);
   if (opt("limit")) todo = todo.slice(0, Number(opt("limit")));
@@ -131,48 +123,13 @@ async function upload() {
 }
 
 async function details() {
-  const albums = new Map((await api("/api/collections")).albums.map((a) => [a.name, a.id]));
-  const members = new Map();
-  for (const p of manifest.photos) {
-    const id = state.ids[p.file];
-    if (!id) continue;
-    const e = {};
-    for (const f of ["date_text", "place", "city", "state", "country", "caption"]) if (p[f]) e[f] = { value: p[f] };
-    if (p.geo) e.geo = { value: p.geo };
-    if (p.people?.length) e.people = { add: p.people.map((name) => ({ name })) };
-    if (p.tags?.length) e.tags = { add: p.tags };
-    if (Object.keys(e).length) await api(`/api/photos/${id}/edit`, { method: "POST", body: e });
-    for (const a of p.albums || []) members.set(a, [...(members.get(a) || []), id]);
-  }
-  for (const [name, ids] of members) {
-    if (!albums.has(name)) albums.set(name, (await api("/api/albums", { method: "POST", body: { name } })).id);
-    await api(`/api/albums/${albums.get(name)}/photos`, { method: "POST", body: { add: ids } });
-  }
-  console.log(`Details set on ${Object.keys(state.ids).length} photos, ${members.size} albums.`);
+  const n = await seedDetails(api, manifest, state.ids);
+  console.log(`Details set on ${n.photos} photos, ${n.albums} albums.`);
 }
 
 async function family() {
-  if (!manifest.gedcom) return;
-  const { text } = decodeGedcom(new Uint8Array(readFileSync(join(base, manifest.gedcom))));
-  const g = parseGedcom(text), tag = sourceTag(g);
-  const existing = new Map((await listPeople()).map((p) => [p.name.toLowerCase(), p.id]));
-  const people = g.people.map((p) => ({ ref: p.ref, ...(existing.has(p.name.toLowerCase()) ? { id: existing.get(p.name.toLowerCase()) } : { name: p.name, aliases: p.aliases.join(", ") }), born: p.born, died: p.died, sex: p.sex }));
-  const batch = `ged-${Date.now().toString(36)}-seed`, ids = {};
-  for (let i = 0; i < people.length; i += 50) Object.assign(ids, (await api("/api/admin/family/import/people", { method: "POST", body: { batch, tag, people: people.slice(i, i + 50) } })).ids);
-  const links = g.links.map((l) => ({ ...l, a: ids[l.a], b: ids[l.b] })).filter((l) => l.a && l.b && l.a !== l.b);
-  let made = 0;
-  for (let i = 0; i < links.length; i += 50) {
-    const r = await api("/api/admin/family/import/links", { method: "POST", body: { batch, links: links.slice(i, i + 50) } });
-    made += r.changed;
-    for (const s of r.skipped) console.log("  link skipped:", s.why);
-  }
-  const byName = new Map((await listPeople()).map((p) => [p.name.toLowerCase(), p.id]));
-  for (const [a, b, label] of manifest.friends || []) {
-    const [x, y] = [byName.get(a.toLowerCase()), byName.get(b.toLowerCase())];
-    if (x && y) await api("/api/family/links", { method: "POST", body: { kind: "friend", a: x, b: y, label } });
-    else console.log(`  friend link skipped (no such person): ${a} / ${b}`);
-  }
-  console.log(`Family: ${people.length} people, ${made} links.`);
+  const n = await seedFamily(api, manifest, base);
+  if (n) console.log(`Family: ${n.people} people, ${n.links} links.`);
 }
 
 async function seed() {

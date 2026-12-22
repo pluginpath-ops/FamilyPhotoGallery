@@ -208,7 +208,7 @@ test("the biography editor builds its people box once and updates it in place, l
   assert.equal((page.match(/chipInput\(/g) || []).length, 1, "one chipInput, built once");
   const draw = page.slice(page.indexOf("function drawLinks()"), page.indexOf("const filesBox = h(\"div.field\")"));
   assert.ok(!/chipInput\(/.test(draw) && /peopleBox\.refresh\(\)/.test(draw) && /typeof peopleBox\.refresh === "function"/.test(draw));
-  assert.ok(/ver\b/.test(page) && /e\.status === 409/.test(page), "it sends the version it loaded and handles a refusal");
+  assert.ok(/body: \{ body, ver \}/.test(page) && /latest: async/.test(page), "it sends the version it loaded and handles a refusal (text-editor.js)");
 });
 
 test("the Edit log names the biography a link belongs to, not a story", async () => {

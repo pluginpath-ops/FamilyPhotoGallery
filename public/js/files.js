@@ -1,8 +1,9 @@
 // Files that aren't photos, in the browser (src/files.js is the other half): uploading one, a row for it, attaching files to a story
 // (or person), replacing one, and the small editor for a file's name and note. The Manage → Files page is in manage-page.js.
 import { api, state } from "./api.js";
-import { h, clear, toast, dialog, confirmDialog, icon, fmtBytes } from "./ui.js";
+import { h, clear, toast, attempt, dialog, confirmDialog, icon, fmtBytes } from "./ui.js";
 import { viewersToggle } from "./viewers-toggle.js";
+import { liveSearch } from "./ui.js";
 import { FILE_TYPES, MAX_FILE_BYTES, KIND_LABEL, fileExt } from "./lib/filetypes.js";
 
 /** For an <input type=file accept=…>: every allowed extension. */
@@ -148,20 +149,13 @@ export async function attachFilesDialog(target, have = []) {
   const list = h("ul.rows.file-list", h("li.muted", "Loading…"));
   const chosen = h("p.muted", { "aria-live": "polite" });
   const drawChosen = () => { chosen.textContent = picked.size ? `Chosen: ${[...picked.values()].join(", ")}` : ""; };
-  let timer = 0, seq = 0;
-  const load = async () => {
-    const mine = ++seq;
-    try {
-      const r = await api(`/api/files${q.value.trim() ? `?q=${encodeURIComponent(q.value.trim())}` : ""}`);
-      if (mine !== seq) return;
+  const load = liveSearch(q, { list, ask: (text) => api(`/api/files${text ? `?q=${encodeURIComponent(text)}` : ""}`), show: (r, text) => {
       const rows = r.files.filter((f) => !have.includes(f.id)).slice(0, 40);
       clear(list, rows.length ? rows.map((f) => fileRow(f, [h("button", { type: "button", "aria-pressed": String(picked.has(f.id)), onclick: (e) => {
         if (picked.has(f.id)) picked.delete(f.id); else picked.set(f.id, f.name);
         e.currentTarget.setAttribute("aria-pressed", String(picked.has(f.id))); e.currentTarget.textContent = picked.has(f.id) ? "Chosen" : "Choose"; drawChosen();
-      } }, picked.has(f.id) ? "Chosen" : "Choose")])) : [h("li.muted", q.value.trim() ? "No files match." : "No other files yet.")]);
-    } catch (e) { if (mine === seq) clear(list, h("li.muted", e.message)); }
-  };
-  q.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(load, 300); });
+      } }, picked.has(f.id) ? "Chosen" : "Choose")])) : [h("li.muted", text ? "No files match." : "No other files yet.")]);
+  } });
   input.addEventListener("change", async () => {
     const files = [...input.files];
     input.value = "";
@@ -175,8 +169,8 @@ export async function attachFilesDialog(target, have = []) {
   });
   const ok = await dialog("Attach files", h("div.file-dialog", state.me.can_upload || state.me.is_admin ? h("label.field", h("span.lbl", "Upload a file"), input, progress) : null,
     h("label.field", h("span.lbl", "Or one that's already here"), q), list, chosen),
-  [{ label: "Cancel", value: false }, { label: "Attach", value: true, primary: true }], { onOpen: load });
-  if (!ok || !picked.size) return false;
+  [{ label: "Cancel", value: false }, { label: "Attach", value: true, primary: true }], { onOpen: load, check: () => (picked.size ? null : ["Choose a file first", q]) });
+  if (!ok) return false;
   try { await api("/api/file-links", { method: "POST", body: { target, add: [...picked.keys()] } }); toast(`Attached ${picked.size === 1 ? "the file" : `${picked.size} files`}`); return true; }
   catch (e) { toast(e.message, { error: true }); return false; }
 }
@@ -186,10 +180,9 @@ export async function replaceFileDialog(target, f) {
   const input = h("input", { type: "file", accept: `.${f.ext}`, "aria-label": "Choose the newer file" });
   const ok = await dialog("Replace this file", h("div", h("p", `Choose the newer version of “${f.name}”. It takes its place here.`),
     h("p.muted", "The old file isn't deleted straight away: it waits in a queue for the admin to empty, and Undo brings it back until then."), h("label.field", h("span.lbl", "Newer file"), input)),
-  [{ label: "Cancel", value: false }, { label: "Replace", value: true, primary: true }]);
+  [{ label: "Cancel", value: false }, { label: "Replace", value: true, primary: true }], { check: () => (input.files[0] ? null : ["Choose the newer file first", input]) });
   if (!ok) return false;
   const file = input.files[0];
-  if (!file) { toast("Choose the newer file first", { error: true }); return false; }
   try {
     const up = await uploadOne(file);
     if (up.id === f.id) { toast("That is the same file", { error: true }); return false; }
@@ -227,13 +220,14 @@ export async function filesSection(target, { canWrite, heading = "Files" } = {})
 // ---------- the admin's views of every file ----------
 /** The buttons for a file in the trash (the admin's): bring it back, or delete it for good (a flag is approved by moving it to the trash first). */
 function trashActions(f, reload) {
-  const act = async (action, done) => { try { await api(`/api/files/${f.id}/admin`, { method: "POST", body: { action } }); toast(done); reload(); } catch (e) { toast(e.message, { error: true }); } };
+  const run = async (button, path, body, done) => { if (await attempt(() => api(path, { method: "POST", body }), { done, button })) reload(); };
+  const act = (button, action, done) => run(button, `/api/files/${f.id}/admin`, { action }, done);
   const flagOnly = f.flagged && !f.trashed && !f.marked;
   return [
-    h("button", { type: "button", onclick: () => act("keep", flagOnly ? "Kept" : "Restored") }, flagOnly ? "Keep" : "Restore"),
+    h("button", { type: "button", onclick: (e) => act(e.currentTarget, "keep", flagOnly ? "Kept" : "Restored") }, flagOnly ? "Keep" : "Restore"),
     flagOnly
-      ? h("button.danger", { type: "button", onclick: async () => { try { await api(`/api/files/${f.id}`, { method: "POST", body: { delete: true } }); toast("Moved to trash"); reload(); } catch (e) { toast(e.message, { error: true }); } } }, "Move to trash")
-      : h("button.danger", { type: "button", onclick: async () => { if (await confirmDialog("Delete this file for good?", `“${f.name}” is erased from storage. This can't be undone.`, "Delete forever", true)) act("purge", "Deleted"); } }, "Delete forever")];
+      ? h("button.danger", { type: "button", onclick: (e) => run(e.currentTarget, `/api/files/${f.id}`, { delete: true }, "Moved to trash") }, "Move to trash")
+      : h("button.danger", { type: "button", onclick: async ({ currentTarget: button }) => { if (await confirmDialog("Delete this file for good?", `“${f.name}” is erased from storage. This can't be undone.`, "Delete forever", true)) act(button, "purge", "Deleted"); } }, "Delete forever")];
 }
 
 /** The files in the trash, with Empty the trash (deleted and replaced files; a flag is still the admin's to decide). Used by Admin → Trash and the Files page. */
@@ -258,7 +252,7 @@ export async function trashFiles(box) {
  */
 export async function renderFilesPage(body) {
   const admin = state.me.is_admin;
-  let view = "all", text = "";
+  let view = "all";
   const search = h("input", { type: "search", placeholder: "Search files", "aria-label": "Search files", autocomplete: "off" });
   const tabs = h("nav.seg.seg-full", { "aria-label": "Which files" });
   const list = h("div");
@@ -266,25 +260,20 @@ export async function renderFilesPage(body) {
   const upload = h("input", { type: "file", multiple: true, accept: ACCEPT, "aria-label": "Upload files" });
   const VIEWS = [["all", "All"], ["unattached", "Not attached"], ...(admin ? [["pending", "Waiting"], ["trash", "Trash"]] : [])];
   const act = async (f, action, done) => { try { await api(`/api/files/${f.id}/admin`, { method: "POST", body: { action } }); toast(done); load(); } catch (e) { toast(e.message, { error: true }); } };
-  let seq = 0;
-  async function load() {
-    const mine = ++seq;
-    clear(tabs, VIEWS.map(([k, label]) => h("button", { type: "button", "aria-pressed": String(view === k), onclick: () => { view = k; load(); } }, label)));
-    if (view === "trash") { search.closest("label").hidden = true; await trashFiles(list); const t = await api("/api/files?view=totals").catch(() => null); if (t) sum.textContent = totalsText(t.totals); return; }
-    search.closest("label").hidden = false;
-    try {
-      const r = await api(`/api/files?view=${view}${text ? `&q=${encodeURIComponent(text)}` : ""}`);
-      if (mine !== seq) return;
+  const find = liveSearch(search, { list, ask: (text) => api(`/api/files?view=${view}${text ? `&q=${encodeURIComponent(text)}` : ""}`), show: (r) => {
       sum.textContent = totalsText(r.totals);
       clear(list, h("ul.rows.file-list", r.files.length ? r.files.map((f) => fileRow(f, [
         r.can_write ? h("button", { type: "button", onclick: async () => { if (await editFileDialog(f)) load(); } }, "Edit") : null,
         admin && f.status === "pending" ? h("button.primary", { type: "button", onclick: () => act(f, "accept", "Accepted") }, "Accept") : null,
       ].filter(Boolean))) : [h("li.muted", view === "pending" ? "Nothing is waiting." : "No files here.")]));
-    } catch (e) { if (mine === seq) clear(list, h("p.error", e.message)); }
+  } });
+  async function load() {
+    clear(tabs, VIEWS.map(([k, label]) => h("button", { type: "button", "aria-pressed": String(view === k), onclick: () => { view = k; load(); } }, label)));
+    if (view === "trash") { find.cancel(); search.closest("label").hidden = true; await trashFiles(list); const t = await api("/api/files?view=totals").catch(() => null); if (t) sum.textContent = totalsText(t.totals); return; }
+    search.closest("label").hidden = false;
+    await find();
   }
   const totalsText = (t) => `${t.count} file${t.count === 1 ? "" : "s"}, ${fmtBytes(t.bytes)}${t.cap ? ` of ${fmtBytes(t.cap)} allowed` : ""}.`;
-  let timer = 0;
-  search.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { text = search.value.trim(); load(); }, 300); });
   upload.addEventListener("change", async () => {
     const files = [...upload.files]; upload.value = "";
     for (const file of files) { try { const r = await uploadOne(file); toast(r.existed ? `${file.name} is already here` : `Added ${file.name}`); } catch (e) { toast(e.message, { error: true, ms: 7000 }); } }

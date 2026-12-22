@@ -58,6 +58,17 @@ export function textSuggestions(known, query, max = 50) {
 }
 
 /**
+ * The suggestion that is exactly what was typed, or null: someone with that very name (only if there is just one), or a tag spelled that
+ * way (a tag's id is its text). Accents and case don't matter. Never a new person: making one takes a tap or Enter.
+ */
+export function exactItem(items, typed) {
+  const t = foldText(typed).trim();
+  if (!t) return null;
+  const same = items.filter((it) => !it.create && foldText(typeof it.id === "string" ? it.id : it.label).trim() === t);
+  return same.length === 1 ? same[0] : null;
+}
+
+/**
  * Compute viewport-clamped fixed coordinates for a floating suggestion overlay anchored to a field.
  * `viewport` should come from `visualViewport` when available so the overlay stays above mobile keyboards.
  */
@@ -90,6 +101,9 @@ export function placeOverlay(anchorRect, viewport, { contentHeight = 240, maxCap
   }
   return { left, top: Math.round(top), width, maxHeight, placement: below ? "below" : "above" };
 }
+
+/** The next marked row of a list of `n` after `key` (ArrowDown or ArrowUp) from row `i`; -1 is the typed text, between the last row and the first. */
+export const stepRow = (i, n, key) => ((i + 1 + (key === "ArrowDown" ? 1 : -1) + n + 1) % (n + 1)) - 1;
 
 /** Build a combobox option for a person, including aliases, birth name and other names as searchable keywords. */
 export function personOption(p) {

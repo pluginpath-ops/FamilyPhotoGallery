@@ -193,7 +193,7 @@ The admin sees the file name and "from IMG_1234.CR2" under each photo's details,
 - **When from the files:** each upload keeps the file's own date privately (the camera's date taken, or else when the file was last changed). **Edit → Use file dates…** on a selection sets When from it, for photos without one (or, if ticked, replacing theirs). It first shows the range of dates and how many per year, since for scans it's only the scan date. Only for the uploader's own photos, or any for the admin; each change is an ordinary edit.
 - **Batch details:** **Add details…** on the Upload page sets the date, place, people, tags or caption for the whole batch, such as a trip name or roll number. You can set them before, during or after the upload. When a batch finishes, **Review this batch** opens those photos, all selected, ready to edit. **Who's in this upload?** then offers that batch's faces to name.
 - **Possible duplicates:** a file that looks like a photo already on the site (see [Duplicates by appearance](#duplicates-by-appearance)), or has the same file name (ignoring case and .jpg/.jpeg), or matches another file in the same upload in either way, steps aside while the rest of the upload carries on, and waits in a panel at the top of the Upload page (the Upload tab shows how many are waiting). There it is shown next to the photo it may be, with the reason ("same file name · looks very similar", "same file name · looks different"…) and **Skip it**, **Upload anyway, keep both** or **Replace the one here**, plus "do the same for the rest". Uploading anyway marks it as a possible duplicate for **Admin → Library tools → Duplicates**, unless the only reason was the name and the pictures plainly look different (cameras reuse names like IMG_0001). Replacing uploads the new file, copies the old photo's date, place, caption, people and tags onto it (the old values win, since they were filled in by hand), and moves the old photo to the Trash; both steps are ordinary edits, so they can be undone.
-- **Choosing files:** the Upload page takes JPEG, HEIC, PNG, GIF, WebP and AVIF (see [Photo formats](#photo-formats-heic-png-gif-webp-and-avif)). Any other file in a drop or chosen folder is **left out rather than failing the batch**, with a note saying how many and of what kind. Tick **Only JPEG** to leave out every other format too.
+- **Choosing files:** the Upload page takes JPEG, HEIC, PNG, GIF, WebP and AVIF (see [Photo formats](#photo-formats-heic-png-gif-webp-and-avif)). Any other file in a drop or chosen folder is **left out rather than failing the batch**, with a note saying how many and of what kind. Turn on **Only JPEG** to leave out every other format too.
 - **Failed uploads** (a dropped connection, say) show a **Retry** link, and **Retry the N that failed** when there are several. Retried files stay in their batch.
 - **Clear list and start a new batch** (top of the Upload page) empties the list once an upload has finished, so the next files dropped are clearly a batch of their own.
 - **Image sizes:** each upload stores the original (untouched, for downloads), a 2048 px display copy, a phone-size copy and a 480 px-tall thumbnail for the grid (JPEG quality 0.70, about 50 KB), all made in the uploading browser. The phone-size copy is 1024 px at JPEG quality 0.75 by default (about 100 KB, a quarter of the display copy). The viewer always loads it first. It switches to the display copy when the photo is zoomed, or shown more than a quarter bigger than the phone copy on a large screen (never on phones). On desktop, the viewer's **HD** button (remembered per browser) skips the small copy altogether, which is handy for a slideshow on a big screen.
@@ -310,17 +310,29 @@ The Upload page takes JPEG (as always) and, in addition, the formats phones and 
 - **Metadata:** as for JPEG, the camera's metadata never leaves the uploader's device unless *Keep photo data* is chosen. The file is stored with its Exif/XMP (and PNG text, GIF comment) blocks zeroed in place, so it is otherwise byte-identical to what was uploaded, and the Worker refuses a file that still has them (it looks at the first 256 KB, where cameras put them). Date taken, GPS and location names are read first and used as for JPEG.
 - **Upright:** HEIC, PNG, WebP and AVIF are turned by their own container, which the browser and Cloudflare apply, so these photos are stored with orientation 1.
 - **Duplicates:** a HEIC is recognised by its own hash as well as its JPEG's; the same file name in another format (`IMG_0001.HEIC` and `.JPG`) is flagged as a possible duplicate.
-- **Leaving files out:** a drop or chosen folder with other files (RAW, XMP sidecars, videos, TIFF, BMP, SVG) isn't rejected: those are left out, with a note ("Left out 37 files … (20 .cr2, 17 .xmp)"). Tick **Only JPEG** to leave out every other format too (remembered per browser).
+- **Leaving files out:** a drop or chosen folder with other files (RAW, XMP sidecars, videos, TIFF, BMP, SVG) isn't rejected: those are left out, with a note ("Left out 37 files … (20 .cr2, 17 .xmp)"). Turn on **Only JPEG** to leave out every other format too (remembered per browser).
 - **Not done yet:** videos and Live Photos (opt-in). The `source_key` column is generic on purpose, and a "motion clip" file can sit beside it later; video would need Cloudflare Stream or Media Transformations, which the Images binding doesn't do. Animated GIF/WebP play as their first frame for now (the animation is kept in the stored original). RAW attachments are issue #8.
 
 ## Development
 
 ```bash
-cp .dev.vars.example .dev.vars   # local passwords for the dev server only
-npm run db:migrate:local
-npm run dev                      # http://localhost:8787 with its own throwaway data
+npm install
+npm run test-site                # a site with made-up photos and people, on this computer only; open the address it prints
+npm run test-site:check          # clicks through that site in Chrome and says what's broken
 npm test                         # unit tests; the metadata tests use exiftool if it's installed
 ```
+
+### Check your work in a browser
+
+For anyone changing the app, and for coding agents above all: look at the change before you say it works.
+
+- **Look at it:** `npm run test-site`, or in the Claude app start `test-site` in the browser pane (`.claude/launch.json`). It takes a few seconds, runs the code of the checkout or git worktree you are in, and needs no setup, Cloudflare account or password. Open `http://localhost:8790` and you are signed in as the admin; `/?as=family` is someone who isn't the admin, and `/?as=nobody` is the password page. If 8790 is taken it uses another port and prints it, so several can run at once. Edits show on reload.
+- **Check it:** `npm run test-site:check` (about 20 seconds; needs Google Chrome) opens every page on a computer and a phone, then signs in, uploads, searches, edits a photo and undoes it, and so on. Name checks to run only those (`npm run test-site:check -- photo search`), and add `--shots` to keep pictures of every page (`-- pages --shots`). A failed step prints what never happened and where its picture is.
+- **Add to it:** a check is a short file in `test/browser/`, named `<name>.check.mjs`; `photo.check.mjs` is a good one to copy, and `chrome.mjs` lists what a page can do. Add one with any change to how something behaves on screen. Each check has a site to itself, so it can change anything.
+- **The data** is `test/fixtures/test-site.json` and the numbered pictures beside it. Checks count on its numbers, so add to the end.
+- **Worth knowing:** the site starts afresh each time and its data goes when it stops. Its passwords are made up on each run and stay in the git-ignored `.wrangler/test-site`; never print them. It can't reach Cloudflare or a real site. HEIC photos are refused, and email is only pretended. The app's own browser pane can't install the service worker (sharing from Android); Chrome can.
+
+`npm run dev` runs the site with a `wrangler.jsonc` of your own (copy `wrangler.example.jsonc`, copy `.dev.vars.example` to `.dev.vars`, then `npm run db:migrate:local`); it starts empty and keeps its data.
 
 ### How the page's JavaScript is cached
 
@@ -336,6 +348,8 @@ Every pull request and every push to `main` runs [`.github/workflows/ci.yml`](.g
 4. `npm test`.
 5. `scripts/check-migrations.mjs`: files in `migrations/` are numbered uniquely and with no gaps.
 6. Using a placeholder `wrangler.jsonc` copied from `wrangler.example.jsonc`: the migrations apply to an empty local D1, and `wrangler deploy --dry-run` builds the Worker.
+
+The checks in a browser (`npm run test-site:check`) aren't part of this job: run them yourself.
 
 Run the same locally with `npm run check` (add `--base origin/main` to `node scripts/check-repo.mjs` for the changelog warning). Dependabot opens weekly pull requests for npm (wrangler) and for the GitHub Actions versions.
 

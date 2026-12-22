@@ -1,15 +1,16 @@
 // People page: everyone with a cover photo and count; rename, aliases, merge (the admin or a trusted uploader: canFix).
-import { api, state, loadPeople, loadFamily, imgUrl, untilDone, matchPeople, personName } from "./api.js";
+import { api, state, loadPeople, loadFamily, imgUrl, untilDone, personSuggestions, personName } from "./api.js";
 import { editFamilyDialog } from "./family-edit.js";
 import { peopleViews } from "./family-page.js";
 import { indexLinks, parentsOf, childrenOf, siblingsOf } from "./lib/family.js";
-import { h, clear, dialog, toast, confirmDialog, chipInput, icon } from "./ui.js";
+import { h, clear, dialog, toast, confirmDialog, chipInput, pickerField, removeX, icon } from "./ui.js";
 import { nameHaystack, foldName, KINDS, cleanOthers, othersFromAliases, nameLine, matchedName } from "./lib/pnames.js";
 import { nameLikeness, possibleDuplicates } from "./lib/names.js";
 import { canFix, canManage, canSeeTree, TRUSTED_ONLY } from "./lib/manage-tabs.js";
 import { reviewGroup, scanAll, onScanProgress, regroupNow, canRegroup, choosePicture, recheckAll } from "./faces.js";
 import { groupsSection, groupDialog } from "./collections.js";
 import { syncFromBoard } from "./provisional.js";
+import { segmented } from "./lib/rows.js";
 
 export async function renderPeoplePage(root) {
   const grid = h("div.people-grid", h("p.muted", "Loading…"));
@@ -116,8 +117,7 @@ export async function drawFaces(el, onNamed, { batch = null } = {}) {
 
 /** Who has helped most (a "Treat as one person" group counts as one; the server marks your own rows `you`). */
 export async function leaderboardDialog() {
-  const wrap = h("div.leaders");
-  let activeRange = "week";
+  const boards = h("div.leaders");
 
   const board = (title, hint, rows, valKey = "n", opts = {}) => {
     const top = Math.max(1, ...rows.map((r) => r[valKey] || 0));
@@ -154,18 +154,14 @@ export async function leaderboardDialog() {
   };
 
   const render = async (range) => {
-    activeRange = range;
     let data;
-    try { data = await api(`/api/leaderboard?range=${range}`); } catch (e) { toast(e.message, { error: true }); return; }
+    try { data = await api(`/api/leaderboard?range=${range}`); } catch (e) { toast(e.message, { error: true }); return false; } // the choice goes back
     syncFromBoard(data);
     const rules = data.rules || {};
     const threshold = data.streak_threshold || 100;
     const mine = data.me;
     const myWeek = mine?.week_points || 0;
     const remaining = Math.max(0, threshold - myWeek);
-    const toggle = h("div.leader-toggle",
-      h("button", { type: "button", class: range === "week" ? "active" : "", onclick: () => { if (activeRange !== "week") render("week"); } }, "This week"),
-      h("button", { type: "button", class: range === "all" ? "active" : "", onclick: () => { if (activeRange !== "all") render("all"); } }, "All time"));
     const progress = range === "week"
       ? h("p.muted.leader-progress", remaining > 0
           ? `Your week: ${myWeek.toLocaleString()} / ${threshold} pts (${remaining} more for a streak week).`
@@ -184,8 +180,7 @@ export async function leaderboardDialog() {
         h("li", `Weekly streak (${threshold}+ pts/wk): +${rules.streakStep ?? 20} per consecutive week, capped at +${rules.streakCap ?? 60}`),
         h("li", "Past weeks stay open for 1 week so reverts and new dates still count before freezing.")));
 
-    wrap.replaceChildren(...[
-      toggle,
+    boards.replaceChildren(...[
       progress,
       board("Points", range === "week" ? `this week (since ${data.week_start})` : "all time (incl. streak bonuses)", data.scores || [], "points", { streaks: true, threshold }),
       board("Faces", "named or pinned", data.faces || []),
@@ -197,7 +192,8 @@ export async function leaderboardDialog() {
   };
 
   await render("week");
-  await dialog("Leaderboard", wrap, [{ label: "Close", value: true, primary: true }], { backdropClose: true });
+  const period = segmented({ options: [["week", "This week"], ["all", "All time"]], value: "week", label: "Points for", onChange: render });
+  await dialog("Leaderboard", h("div.leaders", period, boards), [{ label: "Close", value: true }], { backdropClose: true });
 }
 
 /**
@@ -238,7 +234,8 @@ export async function editPerson(p) {
     h("label.field", h("span.lbl", "Sex"), sex),
     h("label.tree-check", inTree, " Part of the family tree ", h("small.muted", "(untick for pets, animals or places tagged like people)")),
     tree ? familyList(p.id, () => dlg?.close("family")) : null, mergeNote), [...buttons, { label: "Picture", value: "picture", hidden: true }, { label: "Family", value: "family", hidden: true }],
-    { onOpen: (d) => { dlg = d; for (const v of ["picture", "family"]) d.querySelector(`.dlg-actions button[value="${v}"]`).hidden = true; } });
+    { check: (v) => (v === true && !name.value.trim() ? ["A person needs a name", name] : null),
+      onOpen: (d) => { dlg = d; for (const v of ["picture", "family"]) d.querySelector(`.dlg-actions button[value="${v}"]`).hidden = true; } });
   if (r === "picture") return choosePicture(p);
   if (r === "family") return editFamilyDialog(p.id);
   if (r === "merge") return mergePerson(p);
@@ -269,7 +266,7 @@ function namesEditor(p) {
   const add = (o = { n: "", k: "married" }, focus = false) => {
     const input = h("input", { type: "text", value: o.n, "aria-label": "Name", placeholder: "e.g. Johnson", autocomplete: "off" });
     const kind = h("select", { "aria-label": "Kind of name" }, KINDS.map(([k, label]) => h("option", { value: k, selected: k === o.k }, label)));
-    const row = h("div.name-row", input, kind, h("button.name-x", { type: "button", "aria-label": "Remove this name", onclick: () => { row.remove(); sync(); } }, icon("close")));
+    const row = h("div.name-row", input, kind, removeX("Remove this name", () => { row.remove(); sync(); }));
     rows.append(row); sync();
     if (focus) input.focus();
   };
@@ -309,13 +306,13 @@ async function mergePerson(p, preset = null) {
   };
   const pick = (x) => { into = x; show(); };
   const picker = chipInput({ values: [], placeholder: "Type a name", onRemove: () => {},
-    suggest: (q) => matchPeople(q).filter((x) => x.id !== p.id).map((x) => ({ id: x.id, label: x.name, hint: `${x.n} photo${x.n === 1 ? "" : "s"}${matchedName(x, q) ? ` · ${matchedName(x, q)}` : x.aliases ? ` · aka ${x.aliases}` : ""}` })),
+    suggest: (q) => personSuggestions(q, { without: [p.id], hint: (x) => `${x.n} photo${x.n === 1 ? "" : "s"}${matchedName(x, q) ? ` · ${matchedName(x, q)}` : x.aliases ? ` · aka ${x.aliases}` : ""}` }),
     onAdd: (it) => pick(others.find((x) => x.id === it.id)) });
   const likely = others.filter((x) => nameLikeness(p, x)).sort((a, b) => b.n - a.n).slice(0, 6);
   const ok = await dialog(`Merge ${p.name}`, h("div",
     h("p", `Move all of ${p.name}'s photos and faces to another person. “${p.name}” becomes one of their aliases, so searching for it still works.`),
     likely.length ? h("div.merge-likely", h("span.lbl", "Similar names"), likely.map((x) => h("button", { type: "button", onclick: () => pick(x) }, `${x.name} (${x.n})`))) : null,
-    h("div.field", h("span.lbl", "Merge into"), picker),
+    pickerField("Merge into", picker),
     target),
     [{ label: "Cancel", value: false }, { label: "Merge", value: true, danger: true }],
     { onOpen: (d) => { dlg = d; okBtn = d.querySelector('.dlg-actions button[value="true"]'); show(); setTimeout(() => d.querySelector(".chip-input input")?.focus(), 50); } });

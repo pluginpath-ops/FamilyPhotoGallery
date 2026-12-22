@@ -5,7 +5,7 @@
 // Shared photos join the current batch, so the album choice, details, duplicate checks and the 50-at-a-time limit on a
 // phone work as for photos chosen on the page.
 import { api, state } from "./api.js";
-import { h, clear, toast, dialog, confirmDialog } from "./ui.js";
+import { h, clear, toast, attempt, dialog, confirmDialog } from "./ui.js";
 import { countShared, takeShared, clearShared, shortName } from "./lib/sharing.js";
 
 const ua = navigator.userAgent;
@@ -61,7 +61,7 @@ export async function pickUpShared({ enqueue, room, noteEl }) {
           ? h("button", { type: "button", onclick: takeInbox }, `Add ${Math.min(left, room())} now`)
           : "Add them once the ones on their way are done."),
         h("button.link", { type: "button", onclick: async () => {
-          if (await confirmDialog("Don't upload them?", "The shared copies are removed from this device. The photos stay on your phone.", "Remove")) { await clearShared().catch(() => {}); show(); }
+          if (await confirmDialog("Don't upload them?", "The shared copies are removed from this device. The photos stay on your phone.", "Remove", true)) { await clearShared().catch(() => {}); show(); }
         } }, "Don't upload them"),
       ] : []);
       inboxEl.hidden = !left;
@@ -149,14 +149,14 @@ function iosSteps() {
 }
 
 async function makeCode(box) {
-  const labelInput = h("input#share-code-label", { placeholder: "Mum's iPhone", maxLength: 60 });
+  const labelInput = h("input#share-code-label", { type: "text", placeholder: "Mum's iPhone", maxLength: 60 });
   const r = await dialog("Make a Share code", h("div", h("p", "Name it after the phone, so you know which one to turn off later."), labelInput),
     [{ label: "Cancel", value: false }, { label: "Make code", value: true, primary: true }],
     { onOpen: () => labelInput.focus() });
   if (!r) return;
   try {
     const { code } = await api("/api/share/codes", { method: "POST", body: { label: labelInput.value.trim() } });
-    const input = h("input.share-code", { value: code, readOnly: true, onclick: (e) => e.target.select() });
+    const input = h("input.share-code", { type: "text", value: code, readOnly: true, onclick: (e) => e.target.select() });
     clear(box, input, h("button", { type: "button", onclick: async () => {
       try { await navigator.clipboard.writeText(code); toast("Copied"); } catch { input.select(); toast("Select it and copy"); }
     } }, "Copy"), h("p.muted.small", "This is shown only once. Anyone with it can send photos to this site's Upload page, so keep it on your phone."));
@@ -171,9 +171,9 @@ function codesList() {
       const { codes } = await api("/api/share/codes");
       clear(el, codes.length ? [h("strong", "Share codes made on this device"), h("ul", codes.map((c) => h("li",
         `${c.label || "Share code"}, made ${c.created_at.slice(0, 10)}${c.last_used ? `, last used ${c.last_used.slice(0, 10)}` : ", not used yet"} `,
-        h("button.link", { type: "button", onclick: async () => {
+        h("button.link", { type: "button", onclick: async ({ currentTarget: button }) => {
           if (!(await confirmDialog("Turn off this Share code?", "The Shortcut using it will stop working until it's given a new code.", "Turn off", true))) return;
-          await api(`/api/share/codes/${c.id}/revoke`, { method: "POST" }); load();
+          if (await attempt(() => api(`/api/share/codes/${c.id}/revoke`, { method: "POST" }), { button })) load();
         } }, "Turn off"))))] : []);
     } catch { clear(el); }
   };

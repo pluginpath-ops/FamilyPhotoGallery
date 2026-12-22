@@ -21,12 +21,10 @@ test("About and Edit on a person card are the same size: both take the row's fon
   assert.doesNotMatch(css, /^\.person-links a\.link \{/m, "no size on just one of the two");
 });
 
-test("a switch with a grey line puts the line under its label (the viewers toggle uses the Alerts switch row)", () => {
-  const src = readFileSync(new URL("../public/js/viewers-toggle.js", import.meta.url), "utf8");
-  assert.match(src, /label\.switch-row/, "same row as the Alerts switches");
-  assert.doesNotMatch(src, /label\.inline/, "an inline label runs its hint into the text");
-  const css = readFileSync(new URL("../public/app.css", import.meta.url), "utf8");
-  assert.match(css, /\.switch-row span \{[^}]*flex-direction: column/, "the label and its line stack");
+test("a switch with a grey line puts the line under its label, the same row in Alerts, on a story and on the Upload page", () => {
+  const read = (f) => readFileSync(new URL(`../public/js/${f}`, import.meta.url), "utf8");
+  for (const f of ["viewers-toggle.js", "alerts-page.js", "upload.js"]) assert.match(read(f), /switchRow\(\{/, f);
+  assert.match(css, /^\.set-name \{ display: block/m, "the name is a line of its own");
 });
 
 test("rows of links are dotted, and an <a> button lines up its icon like a <button>", () => {

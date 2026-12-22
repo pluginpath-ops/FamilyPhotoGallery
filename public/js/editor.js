@@ -1,6 +1,6 @@
 // Info panel: inline metadata editors for one photo, plus the bulk-edit dialog.
-import { api, state, imgUrl, thumbUrl, matchPeople, nameHint, loadPeople, loadCollections, noteFacet, personName } from "./api.js";
-import { h, clear, chipInput, suggestText, toast, dialog, confirmDialog, icon, iconButton, moreRow, timeAgo, fmtBytes } from "./ui.js";
+import { api, state, imgUrl, thumbUrl, personSuggestions, loadPeople, loadCollections, noteFacet, personName } from "./api.js";
+import { h, clear, chipInput, chipList, pickerField, suggestText, toast, dialog, confirmDialog, icon, iconButton, moreRow, timeAgo, fmtBytes } from "./ui.js";
 import { textSuggestions } from "./lib/combobox.js";
 import { parseDate, formatRange } from "./lib/dates.js";
 import { applyPending, parseGeo } from "./lib/pending.js";
@@ -189,13 +189,6 @@ function datePreview(text) {
   return d ? `→ ${d.label}` : "Not recognised as a date (kept as written; the photo stays “undated”)";
 }
 
-function peopleSuggest(q, current) {
-  const have = new Set(current.map((p) => p.id));
-  const out = matchPeople(q).filter((p) => !have.has(p.id)).map((p) => ({ id: p.id, label: p.name, hint: nameHint(p, q) }));
-  if (!state.people.some((p) => p.name.toLowerCase() === q.trim().toLowerCase())) out.push({ create: q.trim(), label: `Add “${q.trim()}” as a new person` });
-  return out;
-}
-
 function tagSuggest(q, current) {
   const t = q.trim().toLowerCase();
   const have = new Set(current.map((x) => x.toLowerCase()));
@@ -203,6 +196,12 @@ function tagSuggest(q, current) {
   if (!out.some((x) => x.label.toLowerCase() === t)) out.push({ id: q.trim(), label: `Add tag “${q.trim()}”` });
   return out;
 }
+
+// A name or tag typed in a photo's details and not chosen yet: the pane is made again after every save, and the text must survive that.
+const halfTyped = new Map();
+const draftOf = (key) => ({ get: () => halfTyped.get(key), set: (v) => { if (v) halfTyped.set(key, v); else halfTyped.delete(key); } });
+/** What is typed but not added in a photo's Who or Tags, or null (said when the pane is left; see lightbox.js). */
+export const notAdded = (photoId) => halfTyped.get(`${photoId}:people`) || halfTyped.get(`${photoId}:tags`) || null;
 
 function describeEdit(e) {
   const val = (v) => {
@@ -327,9 +326,10 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
   const peopleField = h(`div.field${photo.provisional.people ? ".provisional" : ""}`, labelRow("Who", peopleDot, peopleInputId, vouchPill(photo, "people")),
     chipInput({
       id: peopleInputId,
+      draft: draftOf(`${id}:people`),
       values: view.people.map((p) => ({ id: p.id, label: p.name })),
       placeholder: view.people.length ? "Add someone" : "Who's in this photo?",
-      suggest: (q) => peopleSuggest(q, view.people),
+      suggest: (q) => personSuggestions(q, { without: view.people.map((p) => p.id), create: true }),
       onAdd: (it) => chipChange("people", { add: [it.create ? { name: it.create } : it.id] }),
       onRemove: (it) => chipChange("people", { remove: [it.id] }),
       onEnterEmpty: (inp) => focusNextField(inp, id),
@@ -362,13 +362,13 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
     : !photo.faces_scanned && canScan
       ? h("p.hint", h("button.link", { type: "button", onclick: () => facesMod().then((m) => m.scanAll()) }, "Find faces"), " in this and other new photos")
       : null;
-  // Look again (after turning the photo, or when faces were missed) and bring back dismissed faces.
+  // Look again (after turning the photo, or when faces were missed) and bring back faces marked “Not a face”.
   const turned = needsRecheck(photo);
   const facesAgain = canFix(me) ? h("p.hint",
     turned ? h("span", "Turned since faces were found, so checking again is a good idea. ") : null,
     h("button.link", { type: "button", title: "Adds faces that were missed and refreshes the rest. Names stay as they are.", onclick: async () => { if (await (await facesMod()).redetect([id])) onChange(); } }, turned ? "Re-check faces" : "Look for faces again"),
     turned ? h("small.muted", " (about a minute the first time)") : null,
-    " · ", h("button.link", { type: "button", onclick: async () => { if (await (await facesMod()).setAsideDialog(id)) onChange(); } }, "See dismissed faces")) : null;
+    " · ", h("button.link", { type: "button", onclick: async () => { if (await (await facesMod()).setAsideDialog(id)) onChange(); } }, "See faces marked “Not a face”")) : null;
 
   // Coordinates are only saved once they look like coordinates.
   const geoHint = h("small.hint", { hidden: true }, "Not saved until it looks like 39.0968, -120.0324");
@@ -390,6 +390,7 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
   const tagsField = h(`div.field${photo.provisional.tags ? ".provisional" : ""}`, labelRow("Tags", saveDot(id, "tags"), tagsInputId, vouchPill(photo, "tags")),
     chipInput({
       id: tagsInputId,
+      draft: draftOf(`${id}:tags`),
       values: view.tags.map((t) => ({ id: t, label: t })),
       placeholder: "Add a tag…",
       suggest: (q) => tagSuggest(q, view.tags),
@@ -412,9 +413,7 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
   const albumsField = h("div.field", h("span.lbl-row", h("span.lbl", "Albums")),
     h("div.album-chips",
       (photo.albums || []).map((a) => h("span.chip", h("a", { href: `#/?album=${a.id}` }, a.name),
-        h("button", { type: "button", "aria-label": `Take out of ${a.name}`, onclick: async () => {
-          try { await api(`/api/albums/${a.id}/photos`, { method: "POST", body: { remove: [id] } }); onChange(); } catch (e) { toast(e.message, { error: true }); }
-        } }, icon("close")))),
+        h("button", { type: "button", "aria-label": `Take out of ${a.name}`, onclick: () => takeOut(id, a.name, "album", (body) => api(`/api/albums/${a.id}/photos`, { method: "POST", body: { [body]: [id] } }), onChange) }, icon("close")))),
       h("button.chip.add-album", { type: "button", onclick: () => addToAlbum(photo, onChange) }, "+ Add to album")));
 
   // Stories this photo is in: tap one to read it, × to take the photo out, or add it to a story (or start one).
@@ -422,10 +421,8 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
   const storiesField = canStory || photo.stories?.length ? h("div.field", h("span.lbl-row", h("span.lbl", "Stories")),
     h("div.album-chips",
       (photo.stories || []).map((x) => h("span.chip", h("a", { href: `#/story/${x.id}` }, x.draft ? `${x.title} (draft)` : x.title),
-        canStory ? h("button", { type: "button", "aria-label": `Take out of ${x.title}`, onclick: async () => {
-          try { await api(`/api/stories/${x.id}`, { method: "POST", body: { remove: [{ kind: "photo", id }] } }); onChange(); } catch (e) { toast(e.message, { error: true }); }
-        } }, icon("close")) : null)),
-      canStory ? h("button.chip.add-album", { type: "button", onclick: async () => { const r = await (await import("./stories-page.js")).addToStoryDialog([id]); if (r && !r.made) onChange(); } }, "+ Add to story") : null)) : null;
+        canStory ? h("button", { type: "button", "aria-label": `Take out of ${x.title}`, onclick: () => takeOut(id, x.title, "book", (body) => api(`/api/stories/${x.id}`, { method: "POST", body: { [body]: [{ kind: "photo", id }] } }), onChange) }, icon("close")) : null)),
+      canStory ? h("button.chip.add-album", { type: "button", onclick: () => addToStory(photo, onChange) }, "+ Add to story") : null)) : null;
 
   // This photo: turn it, delete it, the copies to download or open.
   const canRotate = me.can_upload || me.is_admin;
@@ -498,6 +495,23 @@ async function addToAlbum(photo, onChange) {
   const already = (photo.albums || []).some((x) => x.id === a.id);
   if (!already) offerUndo(photo.id, { label: `Added to ${a.name}`, icon: "album",
     run: async () => { await api(`/api/albums/${a.id}/photos`, { method: "POST", body: { remove: [photo.id] } }); loadCollections().catch(() => {}); } });
+  onChange();
+}
+
+/** "+ Add to story", the same way (a new story opens its editor instead, with the photo waiting in it). */
+async function addToStory(photo, onChange) {
+  const r = await (await import("./stories-page.js")).addToStoryDialog([photo.id], { quiet: true });
+  if (!r || r.made) return;
+  if (!(photo.stories || []).some((x) => x.id === r.id)) offerUndo(photo.id, { label: `Added to ${r.title}`, icon: "book",
+    run: () => api(`/api/stories/${r.id}`, { method: "POST", body: { remove: [{ kind: "photo", id: photo.id }] } }) });
+  onChange();
+}
+
+/** The ✕ on an album or a story: takes the photo out and offers Undo in the save pill, like adding does. `send("remove" | "add")` does either. */
+async function takeOut(photoId, name, iconName, send, onChange) {
+  try { await send("remove"); } catch (e) { toast(e.message, { error: true }); return; }
+  offerUndo(photoId, { label: `Taken out of ${name}`, icon: iconName, run: async () => { await send("add"); loadCollections().catch(() => {}); } });
+  loadCollections().catch(() => {}); // the album's count
   onChange();
 }
 
@@ -601,33 +615,21 @@ function renderReadOnly(photo, onHover = () => {}) {
  * `values` prefills it (from a previous call). Returns { changes, values } with new people already created, or null.
  */
 export async function detailsDialog(title, values = {}, { intro = null, applyLabel = "Apply", fileDates = false } = {}) {
-  const people = [...(values.people || [])], tags = [...(values.tags || [])];
-  let peopleBox, tagsBox;
+  const people = [...(values.people || [])], tags = (values.tags || []).map((t) => ({ id: t, label: t }));
   const date = h("input", { type: "text", value: values.date || "", placeholder: "Leave empty to keep each photo's date" });
   const dateHint = h("small.hint", values.date ? datePreview(values.date) : "");
   date.addEventListener("input", () => (dateHint.textContent = date.value ? datePreview(date.value) : ""));
   const place = suggestText(h("input", { type: "text", value: values.place || "", placeholder: "Leave empty to keep" }), placeSuggest);
   const caption = h("textarea", { rows: 2, value: values.caption || "", placeholder: "Leave empty to keep each photo's caption" });
-  const renderPeople = () => clear(peopleBox, chipInput({
-    values: people.map((p) => ({ id: p.id ?? p.create, label: p.label })), placeholder: "Add people to all",
-    suggest: (q) => peopleSuggest(q, people.filter((p) => p.id)),
-    onAdd: (it) => { people.push(it.create ? { create: it.create, label: it.create } : it); renderPeople(); peopleBox.querySelector("input").focus(); },
-    onRemove: (it) => { people.splice(people.findIndex((p) => (p.id ?? p.create) === it.id), 1); renderPeople(); },
-  }));
-  const renderTags = () => clear(tagsBox, chipInput({
-    values: tags.map((t) => ({ id: t, label: t })), placeholder: "Add tags to all",
-    suggest: (q) => tagSuggest(q, tags),
-    onAdd: (it) => { tags.push(it.id); renderTags(); tagsBox.querySelector("input").focus(); },
-    onRemove: (it) => { tags.splice(tags.indexOf(it.id), 1); renderTags(); },
-  }));
-  peopleBox = h("div"); tagsBox = h("div");
-  renderPeople(); renderTags();
+  const peopleBox = chipList(people, { placeholder: "Add people to all", toItem: (it) => (it.create ? { create: it.create, label: it.create } : it),
+    suggest: (q) => personSuggestions(q, { without: people.map((p) => p.id), create: true }) });
+  const tagsBox = chipList(tags, { placeholder: "Add tags to all", toItem: (it) => ({ id: it.id, label: it.id }), suggest: (q) => tagSuggest(q, tags.map((t) => t.id)) });
   const ok = await dialog(title, h("div.bulk",
     intro ? h("p.muted", intro) : null,
     h("label.field", h("span.lbl", "When"), date, dateHint),
     h("label.field", h("span.lbl", "Where"), place),
-    h("div.field", h("span.lbl", "Add people"), peopleBox),
-    h("div.field", h("span.lbl", "Add tags"), tagsBox),
+    pickerField("Add people", peopleBox),
+    pickerField("Add tags", tagsBox),
     h("label.field", h("span.lbl", "Caption"), caption)),
     [{ label: "Cancel", value: false }, ...(fileDates ? [{ label: "Use file dates…", value: "filedates" }] : []), { label: applyLabel, value: true, primary: true }],
     { onOpen: () => (values.date || values.place ? null : date.focus()) });
@@ -643,8 +645,9 @@ export async function detailsDialog(title, values = {}, { intro = null, applyLab
   if (place.value.trim()) changes.place = { value: place.value.trim() };
   if (caption.value.trim()) changes.caption = { value: caption.value.trim() };
   if (people.length) changes.people = { add: people.map((p) => p.id) };
-  if (tags.length) changes.tags = { add: [...tags] };
-  return { changes, values: { date: date.value.trim(), place: place.value.trim(), caption: caption.value.trim(), people, tags } };
+  const tagNames = tags.map((t) => t.id);
+  if (tags.length) changes.tags = { add: tagNames };
+  return { changes, values: { date: date.value.trim(), place: place.value.trim(), caption: caption.value.trim(), people, tags: tagNames } };
 }
 
 /** One line describing a set of details, e.g. "summer 1985 · Alaska · Bob, Sue · #roll 12". */

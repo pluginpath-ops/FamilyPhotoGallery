@@ -1,6 +1,6 @@
 // Stars (each person's own), albums (named collections of photos) and people groups (saved sets of people).
-import { api, state, loadCollections, thumbUrl, matchPeople, nameHint, personName } from "./api.js";
-import { h, clear, toast, dialog, confirmDialog, chipInput, icon } from "./ui.js";
+import { api, state, loadCollections, thumbUrl, personSuggestions, personName } from "./api.js";
+import { h, clear, toast, dialog, confirmDialog, chipList, pickerField, icon } from "./ui.js";
 import { filterOptions } from "./lib/combobox.js";
 import { branchLabel } from "./lib/group.js";
 import { libraryTabs } from "./library-tabs.js";
@@ -37,10 +37,9 @@ export async function pickAlbumDialog(title, { except = null, action = "Make alb
   const r = await dialog(title, h("div.album-dialog",
     albums.length ? [filterIn, list] : h("p.muted", "No albums yet. Make the first one:"),
     h("label.field", h("span.lbl", "Or a new album"), name)),
-  [{ label: "Cancel", value: false }, { label: action, value: "new", primary: true }], { onOpen: (d) => { dlg = d; if (!albums.length) name.focus(); } });
+  [{ label: "Cancel", value: false }, { label: action, value: "new", primary: true }], { onOpen: (d) => { dlg = d; if (!albums.length) name.focus(); }, check: () => (name.value.trim() ? null : ["Type a name for the new album", name]) });
   if (picked) return { id: picked.id, name: picked.name, made: false };
   if (r !== "new") return null;
-  if (!name.value.trim()) { toast("Type a name for the new album", { error: true }); return pickAlbumDialog(title, { except, action }); }
   try {
     const a = await api("/api/albums", { method: "POST", body: { name: name.value } });
     await loadCollections().catch(() => {});
@@ -85,7 +84,7 @@ export async function editAlbumDialog(album) {
     h("label.field", h("span.lbl", "Name"), name),
     bounty ? h("label.tree-check", bounty, " Bounty album ", h("small.muted", "(2× points for edits, names and answers)")) : null);
   const r = await dialog("Album", body,
-    [{ label: "Delete album", value: "delete", danger: true }, { label: "Cancel", value: false }, { label: "Save", value: "save", primary: true }], { onOpen: () => name.select(), backdropClose: true });
+    [{ label: "Delete album", value: "delete", danger: true }, { label: "Cancel", value: false }, { label: "Save", value: "save", primary: true }], { onOpen: () => name.select(), check: (v) => (v === "save" && !name.value.trim() ? ["An album needs a name", name] : null) });
   try {
     if (r === "save") {
       const patch = {};
@@ -113,8 +112,8 @@ export async function renderAlbumsPage(root) {
     const input = h("input", { type: "text", placeholder: "e.g. Summer 1984", maxlength: 80 });
     const ok = await dialog("New album", h("label.field", h("span.lbl", "Album name"), input),
       [{ label: "Cancel", value: false }, { label: "Create", value: true, primary: true }],
-      { onOpen: () => input.focus() });
-    if (!ok || !input.value.trim()) return;
+      { onOpen: () => input.focus(), check: () => (input.value.trim() ? null : ["Type a name for the new album", input]) });
+    if (!ok) return;
     try {
       await api("/api/albums", { method: "POST", body: { name: input.value.trim() } });
       await loadCollections();
@@ -145,7 +144,7 @@ export async function renderAlbumsPage(root) {
 /** Make or change a people group ("The dogs" = Rex, Daisy). Resolves true if anything changed. */
 export async function groupDialog(group = null, preset = [], presetRule = null) {
   const name = h("input", { type: "text", value: group?.name || "", placeholder: "e.g. The dogs, the cousins", maxlength: 80 });
-  let members = (group?.members || preset).map((id) => ({ id, label: personName(id) }));
+  const members = (group?.members || preset).map((id) => ({ id, label: personName(id) }));
   // A group can also hold a rule: whole branches of the family, worked out each time, so people added later are in it.
   const rule = group ? group.rule : presetRule;
   let branches = [...(rule?.branches || [])], partners = !!rule?.partners;
@@ -153,23 +152,18 @@ export async function groupDialog(group = null, preset = [], presetRule = null) 
   const drawRule = () => clear(ruleWrap, branches.map((b, i) => h("span.fchip", branchLabel(b, personName), h("button", { type: "button", "aria-label": `Remove ${branchLabel(b, personName)}`, onclick: () => { branches.splice(i, 1); drawRule(); } }, icon("close")))),
     h("label.inline.partners-opt", h("input", { type: "checkbox", checked: partners, onchange: (e) => { partners = e.target.checked; } }), "Include partners"));
   drawRule();
-  const wrap = h("div");
-  const redraw = () => clear(wrap, chipInput({ values: members, placeholder: members.length ? "Add someone else" : "Add a person",
-    suggest: (q) => matchPeople(q).filter((p) => !members.some((m) => m.id === p.id)).map((p) => ({ id: p.id, label: p.name, hint: nameHint(p, q) })),
-    onAdd: (it) => { members = [...members, { id: it.id, label: it.label }]; redraw(); wrap.querySelector("input")?.focus(); },
-    onRemove: (it) => { members = members.filter((m) => m.id !== it.id); redraw(); } }));
-  redraw();
+  const wrap = chipList(members, { placeholder: "Add a person", more: "Add someone else", suggest: (q) => personSuggestions(q, { without: members.map((m) => m.id) }) });
   const buttons = [{ label: "Cancel", value: false }, { label: "Save", value: "save", primary: true }];
   if (group) buttons.unshift({ label: "Delete group", value: "delete", danger: true });
   const r = await dialog(group ? "People group" : "New people group", h("div.filters-form",
     h("label.field", h("span.lbl", "Name"), name),
-    h("label.field", h("span.lbl", "Who's in it"), wrap),
+    pickerField("Who's in it", wrap),
     branches.length || partners ? h("div.field", h("span.lbl", "Family branches (kept up to date)"), ruleWrap) : null,
     h("p.muted", "Filtering by a group shows photos with any of these people in them.")),
-  buttons, { onOpen: () => name.focus() });
+  buttons, { onOpen: () => name.focus(), check: (v) => (v !== "save" ? null : !name.value.trim() ? ["Give the group a name", name]
+    : members.length || branches.length ? null : ["Add at least one person", wrap.querySelector("input")]) });
   try {
     if (r === "save") {
-      if (!name.value.trim() || !(members.length || branches.length)) { toast("A group needs a name and at least one person or branch", { error: true }); return groupDialog(group, members.map((m) => m.id), { branches, partners }); }
       await api(group ? `/api/groups/${group.id}` : "/api/groups", { method: "POST", body: { name: name.value, members: members.map((m) => m.id), rule: { branches, partners } } });
       await loadCollections();
       return true;

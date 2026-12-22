@@ -17,6 +17,7 @@ import { Gesture, MIN_K, MAX_K } from "./lib/gesture.js";
 import { nearestHit, sheetSnap, sheetResist, sheetMs } from "./lib/hit.js";
 import { resolveRule, ruleQuery, isEmptyRule, branchLabel, BRANCHES } from "./lib/group.js";
 import { suggestions as findSuggestions, reasons } from "./lib/suggest.js";
+import { segmented } from "./lib/rows.js";
 
 const NS = "http://www.w3.org/2000/svg";
 /** An SVG element: s("g", { transform: … }, ...children). */
@@ -43,7 +44,7 @@ export function peopleViews(active, pick = () => state.familyLast) {
     a("pictures", "people", "Pictures", "#/people", "Everyone, by face"),
     a("map", "pin", "Map", "#/people/map", "Everyone, as one family map"),
     a("family", "tree", "Family view", "#/people/family", "One person's family around them"));
-  el.set = (name) => el.querySelectorAll("a").forEach((x) => x.classList.toggle("on", x.dataset.view === name));
+  el.set = (name) => el.querySelectorAll("a").forEach((x) => { if (x.dataset.view === name) x.setAttribute("aria-current", "page"); else x.removeAttribute("aria-current"); });
   el.set(active);
   return el;
 }
@@ -760,9 +761,8 @@ export async function renderFamilyPage(view) {
       h("div.row-buttons.pk-opts",
         anchor ? [h("span.muted.small", `Add for ${personName(anchor).split(" ")[0]}:`), BRANCHES.map((k) => has(k) ? h("button.small", { type: "button", title: `${BRANCH_WORDS[k]} of ${personName(anchor)}`, disabled: pick.branches.some((b) => b.k === k && b.of === anchor), onclick: () => addBranch(k, anchor) }, BRANCH_WORDS[k]) : null)] : null,
         h("label.inline.partners-opt", h("input", { type: "checkbox", checked: pick.partners, onchange: (e) => { pick.partners = e.target.checked; changed(pick.partners ? "Partners included" : "Partners left out"); } }), "Include partners")),
-      pick.branches.length + pick.people.length > 1 ? h("div.seg.pk-mode", { role: "group", "aria-label": "Photos with" },
-        [[true, "Any of them"], [false, "All together"]].map(([v, label]) => h("button.seg-btn", { type: "button", "aria-pressed": String(pick.any === v), class: pick.any === v ? "on" : "", title: v ? "Photos with anyone picked" : "Photos with someone from every person and branch picked",
-          onclick: () => { pick.any = v; changed(`${label}`); } }, label))) : null,
+      pick.branches.length + pick.people.length > 1 ? segmented({ label: "Photos with", options: [["any", "Any of them"], ["all", "All together"]], value: pick.any ? "any" : "all",
+        onChange: (v) => { pick.any = v === "any"; changed(pick.any ? "Any of them" : "All together"); sideBody.querySelector('.select-panel .seg [aria-checked="true"]')?.focus(); } }) : null,
       pick.branches.length || pick.people.length ? h("div.pk-chips", pick.branches.map((b, i) => chip(branchLabel(b, personName), () => { pick.branches.splice(i, 1); changed("Branch removed"); })),
         pick.people.map((id) => chip(personName(id), () => togglePick(id)))) : null,
       groups.length ? h("label.field.small", h("span.lbl", "Start from a saved group"), combobox({

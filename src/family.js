@@ -13,6 +13,7 @@ import { akaText, othersFromAliases } from "../public/js/lib/pnames.js";
 import { safeBorn, safeNames, trustLevel, ownDates } from "./privacy.js";
 import { familyCircles, recomputeCircles, CIRCLE_ENTITIES } from "./circles.js";
 import { signal } from "./urgent.js";
+import { cleanNewPeople, makePeople } from "./newpeople.js";
 
 export const FAMILY_MS = 5 * 60_000;
 const PERSON_FIELDS = ["born", "died", "sex", "in_tree"];
@@ -88,20 +89,21 @@ export function cleanLink(l) {
  * Make each link (cleanLink's shape) what it says, as edits. A parent link that breaks the rules (a third parent, a
  * loop) fails the call when it's the only one, and is skipped with a reason in an import. With `atomic` (a set saved
  * from the family editor) any problem fails the whole call and the edits are written in one transaction: all or none.
- * Removals count first, so a set can swap one parent for another.
+ * Removals count first, so a set can swap one parent for another. `fresh` (newpeople.js): people named for the first time in this
+ * save, whose stand-in ids are in `list`; they are made once everything has been checked.
  * Returns { changed, skipped: [{ kind, a, b, why }], ids: [relation ids, in order] }.
  */
-export async function applyLinks(env, device, list, { batch = null, rateLimit = true, skipBad = false, atomic = false } = {}) {
+export async function applyLinks(env, device, list, { batch = null, rateLimit = true, skipBad = false, atomic = false, fresh = new Map() } = {}) {
   const db = env.DB;
   if (!list.length) return { changed: 0, skipped: [], ids: [] };
-  const pids = [...new Set(list.flatMap((l) => [l.a, l.b]))];
+  let pids = [...new Set(list.flatMap((l) => [l.a, l.b]))];
   const [{ results: found }, { results: parents }, { results: existing }] = await Promise.all([
     db.prepare(`SELECT id FROM people WHERE hidden = 0 AND id IN (${placeholders(pids.length)})`).bind(...pids).all(),
     db.prepare(`SELECT r.id, r.a, r.b FROM relations r JOIN people pa ON pa.id = r.a AND pa.hidden = 0 JOIN people pb ON pb.id = r.b AND pb.hidden = 0
       WHERE r.kind = 'parent' AND r.live = 1`).all(),
     db.prepare(`SELECT * FROM relations WHERE a IN (${placeholders(pids.length)}) AND b IN (${placeholders(pids.length)})`).bind(...pids, ...pids).all(),
   ]);
-  const ok = new Set(found.map((r) => r.id));
+  const ok = new Set([...found.map((r) => r.id), ...fresh.keys()]);
   const ix = indexLinks(parents.map((r) => [r.id, "parent", r.a, r.b]));
   const key = (l) => `${l.kind}:${l.a}:${l.b}`;
   const rows = new Map(existing.map((r) => [key(r), r]));
@@ -114,7 +116,7 @@ export async function applyLinks(env, device, list, { batch = null, rateLimit = 
     const why = !ok.has(l.a) || !ok.has(l.b) ? "No such person"
       : l.value && l.kind === "parent" && !(rows.get(key(l))?.live) ? parentLinkProblem(ix, l.a, l.b) : null;
     if (why) {
-      if ((list.length === 1 || atomic) && !skipBad) throw new HttpError(why === "No such person" ? 404 : 409, atomic ? `${await names(db, [l.a, l.b])}: ${why}` : why);
+      if ((list.length === 1 || atomic) && !skipBad) throw new HttpError(why === "No such person" ? 404 : 409, atomic ? `${await names(db, [l.a, l.b], fresh)}: ${why}` : why);
       skipped.push({ kind: l.kind, a: l.a, b: l.b, why });
       continue;
     }
@@ -129,7 +131,13 @@ export async function applyLinks(env, device, list, { batch = null, rateLimit = 
   }
   const changes = todo.filter((t) => !t.noop);
   if (changes.length) {
-    if (rateLimit) await checkRate(env, device, changes.length);
+    const refs = [...new Set(changes.flatMap(({ l }) => [l.a, l.b]).filter((x) => fresh.has(x)))];
+    if (rateLimit) await checkRate(env, device, changes.length + refs.length);
+    if (refs.length) {
+      const made = await makePeople(env, device, fresh, refs, batch), at = (x) => made.get(x) ?? x;
+      for (const t of changes) { const [a, b] = orderPair(t.l.kind, at(t.l.a), at(t.l.b)); t.l = { ...t.l, a, b }; }
+      pids = [...new Set(pids.map(at))];
+    }
     const missing = changes.filter((t) => !t.row);
     if (missing.length) {
       await runBatches(db, missing.map((t) => db.prepare("INSERT OR IGNORE INTO relations (kind, a, b, live, created_by) VALUES (?, ?, ?, 0, ?)").bind(t.l.kind, t.l.a, t.l.b, device.id)));
@@ -172,15 +180,16 @@ export async function moveLinks(env, device, from, into) {
   return r.skipped;
 }
 
-const names = async (db, ids) => {
+const names = async (db, ids, fresh = new Map()) => {
   const { results } = await db.prepare(`SELECT id, name FROM people WHERE id IN (${placeholders(ids.length)})`).bind(...ids).all();
-  return ids.map((id) => results.find((r) => r.id === id)?.name || `#${id}`).join(" and ");
+  return ids.map((id) => fresh.get(id) || results.find((r) => r.id === id)?.name || `#${id}`).join(" and ");
 };
 export const MAX_LINK_SET = 50;
 
 /**
  * POST /api/family/links { kind, a, b, subtype?, label?, start?, end?, remove? } — add, change or remove one link; or
- * { links: [those] } — the family editor's whole set, saved together (all or none) as one batch in the edit log.
+ * { links: [those], people?: [{ ref, name }] } — the family editor's whole set, with anyone it names for the first time (newpeople.js),
+ * saved together (all or none) as one batch in the edit log.
  */
 export async function setLink(request, env, device) {
   requireTrusted(device);
@@ -192,7 +201,7 @@ export async function setLink(request, env, device) {
   if (b.links.length > MAX_LINK_SET) throw new HttpError(400, `At most ${MAX_LINK_SET} changes at once`);
   const list = [...new Map(b.links.map(cleanLink).map((l) => [`${l.kind}:${l.a}:${l.b}`, l])).values()]; // the last word on each pair
   const batch = `fam-${crypto.randomUUID()}`;
-  const r = await applyLinks(env, device, list, { batch, atomic: true });
+  const r = await applyLinks(env, device, list, { batch, atomic: true, fresh: cleanNewPeople(b.people) });
   return json({ ok: true, changed: r.changed, batch: r.changed ? batch : null });
 }
 
