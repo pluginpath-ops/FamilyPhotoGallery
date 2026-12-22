@@ -55,9 +55,10 @@ export async function renderStoriesPage(root) {
 const MAX_PHOTOS_AT_ONCE = 200; // the server's limit on links in one save
 /**
  * Choose a story for these photos, or start a new one with them, from a selection or a photo's details. Adds them to the
- * chosen story; for a new one it opens the editor with the photos waiting. Resolves { id, title, made } or null.
+ * chosen story; for a new one it opens the editor with the photos waiting. Resolves { id, title, made } or null. `quiet`: no toast,
+ * the caller says it (the save pill, with Undo).
  */
-export async function addToStoryDialog(ids) {
+export async function addToStoryDialog(ids, { quiet = false } = {}) {
   if (ids.length > MAX_PHOTOS_AT_ONCE) { toast(`A story takes up to ${MAX_PHOTOS_AT_ONCE} photos at a time. Choose fewer.`, { error: true }); return null; }
   const q = h("input", { type: "search", placeholder: "Search stories", "aria-label": "Search stories", autocomplete: "off" });
   const list = h("div.album-pick.story-pick", h("p.muted", "Loading…"));
@@ -77,7 +78,7 @@ export async function addToStoryDialog(ids) {
   if (picked) {
     try {
       await api(`/api/stories/${picked.id}`, { method: "POST", body: { add: ids.map((id) => ({ kind: "photo", id })) } });
-      toast(`Added to ${picked.title}`);
+      if (!quiet) toast(`Added to ${picked.title}`);
       return { id: picked.id, title: picked.title, made: false };
     } catch (e) { toast(e.message, { error: true }); return null; }
   }

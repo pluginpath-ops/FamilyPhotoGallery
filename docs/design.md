@@ -111,6 +111,7 @@ Why the rules above are what they are. The audit screenshots and HTML mockups we
 - **Emoji:** keep 🏆 🥇 🥈 🥉; use 🎂 instead of 🎉; stars only where they earn their place; everything else becomes an SVG icon.
 - **The save countdown was too large, not too loud.** It became one muted pill per pane. Undo was added because some edits, such as accidentally accepting a face suggestion, are otherwise hard to reverse.
 - **Undo of a saved field** is allowed for a person's own edits from the same browser within 10 minutes (`POST /api/edits/undo`), and only if nobody has changed the field since. Viewers can't use it.
+- **Taking out is undone like adding** (2026-12-22): the ✕ on an album or a story in a photo's details, and "+ Add to story", offer Undo in the pill, as "+ Add to album" did.
 - **Rotate** is a "Rotate" label followed by ↺ and ↻ buttons, not a single button.
 - **Wording:** "See dismissed faces", not "Set-aside faces".
 - **Switches** read **Off [switch] On**, because a lone coloured switch doesn't say whether its label is the current state or the next one.

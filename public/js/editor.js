@@ -412,9 +412,7 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
   const albumsField = h("div.field", h("span.lbl-row", h("span.lbl", "Albums")),
     h("div.album-chips",
       (photo.albums || []).map((a) => h("span.chip", h("a", { href: `#/?album=${a.id}` }, a.name),
-        h("button", { type: "button", "aria-label": `Take out of ${a.name}`, onclick: async () => {
-          try { await api(`/api/albums/${a.id}/photos`, { method: "POST", body: { remove: [id] } }); onChange(); } catch (e) { toast(e.message, { error: true }); }
-        } }, icon("close")))),
+        h("button", { type: "button", "aria-label": `Take out of ${a.name}`, onclick: () => takeOut(id, a.name, "album", (body) => api(`/api/albums/${a.id}/photos`, { method: "POST", body: { [body]: [id] } }), onChange) }, icon("close")))),
       h("button.chip.add-album", { type: "button", onclick: () => addToAlbum(photo, onChange) }, "+ Add to album")));
 
   // Stories this photo is in: tap one to read it, × to take the photo out, or add it to a story (or start one).
@@ -422,10 +420,8 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
   const storiesField = canStory || photo.stories?.length ? h("div.field", h("span.lbl-row", h("span.lbl", "Stories")),
     h("div.album-chips",
       (photo.stories || []).map((x) => h("span.chip", h("a", { href: `#/story/${x.id}` }, x.draft ? `${x.title} (draft)` : x.title),
-        canStory ? h("button", { type: "button", "aria-label": `Take out of ${x.title}`, onclick: async () => {
-          try { await api(`/api/stories/${x.id}`, { method: "POST", body: { remove: [{ kind: "photo", id }] } }); onChange(); } catch (e) { toast(e.message, { error: true }); }
-        } }, icon("close")) : null)),
-      canStory ? h("button.chip.add-album", { type: "button", onclick: async () => { const r = await (await import("./stories-page.js")).addToStoryDialog([id]); if (r && !r.made) onChange(); } }, "+ Add to story") : null)) : null;
+        canStory ? h("button", { type: "button", "aria-label": `Take out of ${x.title}`, onclick: () => takeOut(id, x.title, "book", (body) => api(`/api/stories/${x.id}`, { method: "POST", body: { [body]: [{ kind: "photo", id }] } }), onChange) }, icon("close")) : null)),
+      canStory ? h("button.chip.add-album", { type: "button", onclick: () => addToStory(photo, onChange) }, "+ Add to story") : null)) : null;
 
   // This photo: turn it, delete it, the copies to download or open.
   const canRotate = me.can_upload || me.is_admin;
@@ -498,6 +494,23 @@ async function addToAlbum(photo, onChange) {
   const already = (photo.albums || []).some((x) => x.id === a.id);
   if (!already) offerUndo(photo.id, { label: `Added to ${a.name}`, icon: "album",
     run: async () => { await api(`/api/albums/${a.id}/photos`, { method: "POST", body: { remove: [photo.id] } }); loadCollections().catch(() => {}); } });
+  onChange();
+}
+
+/** "+ Add to story", the same way (a new story opens its editor instead, with the photo waiting in it). */
+async function addToStory(photo, onChange) {
+  const r = await (await import("./stories-page.js")).addToStoryDialog([photo.id], { quiet: true });
+  if (!r || r.made) return;
+  if (!(photo.stories || []).some((x) => x.id === r.id)) offerUndo(photo.id, { label: `Added to ${r.title}`, icon: "book",
+    run: () => api(`/api/stories/${r.id}`, { method: "POST", body: { remove: [{ kind: "photo", id: photo.id }] } }) });
+  onChange();
+}
+
+/** The ✕ on an album or a story: takes the photo out and offers Undo in the save pill, like adding does. `send("remove" | "add")` does either. */
+async function takeOut(photoId, name, iconName, send, onChange) {
+  try { await send("remove"); } catch (e) { toast(e.message, { error: true }); return; }
+  offerUndo(photoId, { label: `Taken out of ${name}`, icon: iconName, run: async () => { await send("add"); loadCollections().catch(() => {}); } });
+  loadCollections().catch(() => {}); // the album's count
   onChange();
 }
 
