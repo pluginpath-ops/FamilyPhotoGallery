@@ -160,8 +160,8 @@ export async function groupDialog(group = null, preset = [], presetRule = null) 
     pickerField("Who's in it", wrap),
     branches.length || partners ? h("div.field", h("span.lbl", "Family branches (kept up to date)"), ruleWrap) : null,
     h("p.muted", "Filtering by a group shows photos with any of these people in them.")),
-  buttons, { onOpen: () => name.focus(), check: (v) => (v !== "save" || (name.value.trim() && (members.length || branches.length)) ? null
-    : ["A group needs a name and at least one person or branch", name.value.trim() ? wrap.querySelector("input") : name]) });
+  buttons, { onOpen: () => name.focus(), check: (v) => (v !== "save" ? null : !name.value.trim() ? ["Give the group a name", name]
+    : members.length || branches.length ? null : ["Add at least one person", wrap.querySelector("input")]) });
   try {
     if (r === "save") {
       await api(group ? `/api/groups/${group.id}` : "/api/groups", { method: "POST", body: { name: name.value, members: members.map((m) => m.id), rule: { branches, partners } } });

@@ -170,11 +170,39 @@ function moreBubble(box) {
   return btn;
 }
 
+let fieldErrors = 0;
+/**
+ * Say what a box needs, under it and in red, until something is typed or chosen: where the person is looking, and not over the
+ * buttons as a toast is on a phone. A row of ticks has it above the first one.
+ */
+export function fieldError(box, text) {
+  const tick = box.type === "checkbox" || box.type === "radio";
+  const at = tick ? box.closest("label").parentElement : box.closest(".chip-input") || (box.closest(".field") ? box : box.closest("label") || box);
+  const root = at.parentElement;
+  root.querySelector(":scope > .field-error")?.remove();
+  const err = h("span.field-error", { role: "alert", id: `field-error-${++fieldErrors}` }, icon("info"), h("span", text));
+  const note = at.querySelector(".chip-note"); // it says the same, in grey
+  if (note) note.hidden = true;
+  if (tick) at.before(err); else at.after(err);
+  box.setAttribute("aria-invalid", "true");
+  box.setAttribute("aria-describedby", err.id);
+  const done = () => {
+    err.remove();
+    box.removeAttribute("aria-invalid"); box.removeAttribute("aria-describedby");
+    for (const ev of ["input", "change", "click"]) root.removeEventListener(ev, changed);
+  };
+  // Typing or ticking clears it; so does taking the half-typed text out of a chip box, or choosing someone.
+  const changed = (e) => { if (e.type !== "click" || e.target.closest?.(".chips button, .suggest")) done(); };
+  for (const ev of ["input", "change", "click"]) root.addEventListener(ev, changed);
+  err.scrollIntoView?.({ block: "nearest" });
+  return done;
+}
+
 /**
  * A modal dialog; resolves with the value of the button that closed it, or what `dlg.close(value)` was given (null for Escape). content: Node or array;
  * buttons: [{ label, value, primary, danger }].
  *  - Enter in a one-line box presses the main (primary) button, never Cancel or Delete; with no main button it does nothing.
- *  - `check(value)`: something is missing? Give [message, box]: the message is shown, the box gets the focus and the dialog stays
+ *  - `check(value)`: something is missing? Give [message, box]: the message is shown under the box in red, the box gets the focus and the dialog stays
  *    open with everything typed in it. Never close a dialog to complain about what is in it.
  *  - A tap outside closes it (as Cancel), unless there is something to fill in. `backdropClose: false`: never (a download going on).
  *  - The button that only closes it is "Close", grey; "Cancel" when there is something to cancel. "Done" is the photo pane's.
@@ -239,8 +267,8 @@ export function dialog(title, content, buttons = [{ label: "Close", value: true 
     form.addEventListener("submit", (e) => {
       const v = e.submitter?.value ?? "";
       const half = e.submitter?.classList.contains("primary") ? form.querySelector(".chip-input[data-left]") : null; // a name typed and not chosen
-      const lack = missing(check, buttons.find((x) => String(x.value) === v)?.value) || (half && [`“${half.dataset.left}” isn't added yet. Choose from the list, or clear it.`, half.querySelector("input")]);
-      if (lack) { e.preventDefault(); toast(lack[0], { error: true }); lack[1]?.focus(); return; }
+      const lack = half ? [`“${half.dataset.left}” isn't added yet. Tap it to choose, or clear it.`, half.querySelector("input")] : missing(check, buttons.find((x) => String(x.value) === v)?.value);
+      if (lack) { e.preventDefault(); fieldError(lack[1], lack[0]); if (!half) lack[1].focus(); return; } // (going back to a half-typed name opens its list, over the message)
       if (beforeClose) { e.preventDefault(); attempt(v); }
     });
     form.addEventListener("keydown", (e) => {
@@ -385,7 +413,7 @@ export function chipInput({ values, suggest, onAdd, onRemove, placeholder, provi
   const render = () => clear(chips, values.map((v) =>
     h("span.chip", v.label, extra(v), h("button", { type: "button", tabindex: -1, "aria-label": `Remove ${v.label}`, onclick: (e) => { e.preventDefault(); e.stopPropagation(); onRemove(v); } }, icon("close")))), input);
   const close = () => { clearTimeout(blurTimer); overlay.hide(); items = []; };
-  const pick = (it) => { if (!it) return; input.value = ""; typed(); close(); onAdd(it); };
+  const pick = (it) => { if (!it) return; input.value = ""; typed(); close(); onAdd(it); el.dispatchEvent(new Event("change", { bubbles: true })); }; // (a message under the box goes when someone is chosen)
   const highlight = () => {
     [...list.children].forEach((li, i) => {
       const on = i === active;

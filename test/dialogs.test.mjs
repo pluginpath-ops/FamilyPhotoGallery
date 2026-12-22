@@ -66,6 +66,16 @@ test("no page closes a dialog and opens it again to say something is missing", (
   assert.doesNotMatch(src, /return groupDialog\(group/);
 });
 
+test("what is missing is said under the box, not in a toast", () => {
+  const ui = read("ui.js"), submit = ui.slice(ui.indexOf('form.addEventListener("submit"'), ui.indexOf('form.addEventListener("keydown"'));
+  assert.match(submit, /fieldError\(lack\[1\], lack\[0\]\)/);
+  assert.doesNotMatch(submit, /toast\(/);
+  assert.match(ui, /onAdd\(it\); el\.dispatchEvent\(new Event\("change"/, "choosing someone, with a tap or with Enter, clears it");
+  const css = readFileSync(new URL("../public/app.css", import.meta.url), "utf8");
+  assert.match(css, /^input\[aria-invalid="true"\], textarea\[aria-invalid="true"\], \.chips:has\(\[aria-invalid="true"\]\) \{ border-color: var\(--danger-line\)/m, "as specific as the base rule and after it, or the grey border wins");
+  for (const [f, src] of pages) for (const [, box] of src.matchAll(/check: [^\n]*?\["[^"]+", ([^\]]+)\]/g)) assert.match(box, /^[a-z]/i, `${f}: a check names the box it is about`);
+});
+
 test("a question that removes something has a red button", () => {
   for (const [f, src] of pages) for (const [, label, style] of src.matchAll(/label: "((?:Remove|Delete|Sign out|Turn off|Discard|Leave)[^"]*)", value: [^,}]+(?:, (primary|danger): true)?/g)) assert.notEqual(style, "primary", `${f}: ${label}`);
   assert.match(read("app.js"), /"Sign out", true\)/);
