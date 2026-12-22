@@ -3,6 +3,7 @@
 import { api, state } from "./api.js";
 import { h, clear, toast, dialog, confirmDialog, icon, fmtBytes } from "./ui.js";
 import { viewersToggle } from "./viewers-toggle.js";
+import { liveSearch } from "./ui.js";
 import { FILE_TYPES, MAX_FILE_BYTES, KIND_LABEL, fileExt } from "./lib/filetypes.js";
 
 /** For an <input type=file accept=…>: every allowed extension. */
@@ -148,20 +149,13 @@ export async function attachFilesDialog(target, have = []) {
   const list = h("ul.rows.file-list", h("li.muted", "Loading…"));
   const chosen = h("p.muted", { "aria-live": "polite" });
   const drawChosen = () => { chosen.textContent = picked.size ? `Chosen: ${[...picked.values()].join(", ")}` : ""; };
-  let timer = 0, seq = 0;
-  const load = async () => {
-    const mine = ++seq;
-    try {
-      const r = await api(`/api/files${q.value.trim() ? `?q=${encodeURIComponent(q.value.trim())}` : ""}`);
-      if (mine !== seq) return;
+  const load = liveSearch(q, { list, ask: (text) => api(`/api/files${text ? `?q=${encodeURIComponent(text)}` : ""}`), show: (r, text) => {
       const rows = r.files.filter((f) => !have.includes(f.id)).slice(0, 40);
       clear(list, rows.length ? rows.map((f) => fileRow(f, [h("button", { type: "button", "aria-pressed": String(picked.has(f.id)), onclick: (e) => {
         if (picked.has(f.id)) picked.delete(f.id); else picked.set(f.id, f.name);
         e.currentTarget.setAttribute("aria-pressed", String(picked.has(f.id))); e.currentTarget.textContent = picked.has(f.id) ? "Chosen" : "Choose"; drawChosen();
-      } }, picked.has(f.id) ? "Chosen" : "Choose")])) : [h("li.muted", q.value.trim() ? "No files match." : "No other files yet.")]);
-    } catch (e) { if (mine === seq) clear(list, h("li.muted", e.message)); }
-  };
-  q.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(load, 300); });
+      } }, picked.has(f.id) ? "Chosen" : "Choose")])) : [h("li.muted", text ? "No files match." : "No other files yet.")]);
+  } });
   input.addEventListener("change", async () => {
     const files = [...input.files];
     input.value = "";
@@ -258,7 +252,7 @@ export async function trashFiles(box) {
  */
 export async function renderFilesPage(body) {
   const admin = state.me.is_admin;
-  let view = "all", text = "";
+  let view = "all";
   const search = h("input", { type: "search", placeholder: "Search files", "aria-label": "Search files", autocomplete: "off" });
   const tabs = h("nav.seg.seg-full", { "aria-label": "Which files" });
   const list = h("div");
@@ -266,25 +260,20 @@ export async function renderFilesPage(body) {
   const upload = h("input", { type: "file", multiple: true, accept: ACCEPT, "aria-label": "Upload files" });
   const VIEWS = [["all", "All"], ["unattached", "Not attached"], ...(admin ? [["pending", "Waiting"], ["trash", "Trash"]] : [])];
   const act = async (f, action, done) => { try { await api(`/api/files/${f.id}/admin`, { method: "POST", body: { action } }); toast(done); load(); } catch (e) { toast(e.message, { error: true }); } };
-  let seq = 0;
-  async function load() {
-    const mine = ++seq;
-    clear(tabs, VIEWS.map(([k, label]) => h("button", { type: "button", "aria-pressed": String(view === k), onclick: () => { view = k; load(); } }, label)));
-    if (view === "trash") { search.closest("label").hidden = true; await trashFiles(list); const t = await api("/api/files?view=totals").catch(() => null); if (t) sum.textContent = totalsText(t.totals); return; }
-    search.closest("label").hidden = false;
-    try {
-      const r = await api(`/api/files?view=${view}${text ? `&q=${encodeURIComponent(text)}` : ""}`);
-      if (mine !== seq) return;
+  const find = liveSearch(search, { list, ask: (text) => api(`/api/files?view=${view}${text ? `&q=${encodeURIComponent(text)}` : ""}`), show: (r) => {
       sum.textContent = totalsText(r.totals);
       clear(list, h("ul.rows.file-list", r.files.length ? r.files.map((f) => fileRow(f, [
         r.can_write ? h("button", { type: "button", onclick: async () => { if (await editFileDialog(f)) load(); } }, "Edit") : null,
         admin && f.status === "pending" ? h("button.primary", { type: "button", onclick: () => act(f, "accept", "Accepted") }, "Accept") : null,
       ].filter(Boolean))) : [h("li.muted", view === "pending" ? "Nothing is waiting." : "No files here.")]));
-    } catch (e) { if (mine === seq) clear(list, h("p.error", e.message)); }
+  } });
+  async function load() {
+    clear(tabs, VIEWS.map(([k, label]) => h("button", { type: "button", "aria-pressed": String(view === k), onclick: () => { view = k; load(); } }, label)));
+    if (view === "trash") { find.cancel(); search.closest("label").hidden = true; await trashFiles(list); const t = await api("/api/files?view=totals").catch(() => null); if (t) sum.textContent = totalsText(t.totals); return; }
+    search.closest("label").hidden = false;
+    await find();
   }
   const totalsText = (t) => `${t.count} file${t.count === 1 ? "" : "s"}, ${fmtBytes(t.bytes)}${t.cap ? ` of ${fmtBytes(t.cap)} allowed` : ""}.`;
-  let timer = 0;
-  search.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { text = search.value.trim(); load(); }, 300); });
   upload.addEventListener("change", async () => {
     const files = [...upload.files]; upload.value = "";
     for (const file of files) { try { const r = await uploadOne(file); toast(r.existed ? `${file.name} is already here` : `Added ${file.name}`); } catch (e) { toast(e.message, { error: true, ms: 7000 }); } }

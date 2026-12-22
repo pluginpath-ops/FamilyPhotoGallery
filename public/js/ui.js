@@ -1,6 +1,7 @@
 // Tiny DOM helpers: h() element builder, toasts, dialogs, chip inputs with autocomplete, searchable comboboxes.
 import { filterOptions, normalizeOption, placeOverlay, isAnchorVisible, personOption } from "./lib/combobox.js";
 export { personOption };
+import { createSearch } from "./lib/livesearch.js";
 
 /** h("div.cls#id", { attrs, onclick }, ...children) */
 export function h(tag, props, ...children) {
@@ -668,6 +669,17 @@ export function combobox({
 
   syncDisplay();
   return el;
+}
+
+/**
+ * A list that follows a search box: `ask(text)` asks the server (the text is trimmed), `show(answer, text)` draws the answer. If it
+ * fails, `list` says why, in red, so it never looks like "nothing found". Returns load() to ask again now, with load.cancel().
+ */
+export function liveSearch(input, { ask, show, list }) {
+  const words = () => input.value.trim();
+  const s = createSearch({ ask, show, fail: (e) => clear(list, h(list.tagName === "UL" ? "li.error" : "p.error", e.message)) });
+  input.addEventListener("input", () => s.typed(words()));
+  return Object.assign(() => s.now(words()), { cancel: s.cancel });
 }
 
 export function timeAgo(iso) {
