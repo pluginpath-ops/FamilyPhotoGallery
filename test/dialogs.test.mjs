@@ -44,3 +44,8 @@ test("no page closes a dialog and opens it again to say something is missing", (
   assert.doesNotMatch(src, /return pickAlbumDialog\(title/);
   assert.doesNotMatch(src, /return groupDialog\(group/);
 });
+
+test("a question that removes something has a red button", () => {
+  for (const [f, src] of pages) for (const [, label, style] of src.matchAll(/label: "((?:Remove|Delete|Sign out|Turn off|Discard|Leave)[^"]*)", value: [^,}]+(?:, (primary|danger): true)?/g)) assert.notEqual(style, "primary", `${f}: ${label}`);
+  assert.match(read("app.js"), /"Sign out", true\)/);
+});

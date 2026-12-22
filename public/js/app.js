@@ -289,7 +289,7 @@ async function meMenu() {
 }
 
 async function signOut() {
-  if (!(await confirmDialog("Sign out?", "You'll need the family password to sign back in. Your edits stay.", "Sign out"))) return;
+  if (!(await confirmDialog("Sign out?", "You'll need the family password to sign back in. Your edits stay.", "Sign out", true))) return;
   await flushAll(); // changes still counting down
   await api("/api/logout", { method: "POST" });
   await clearShared().catch(() => {}); // photos shared into the app and not uploaded yet

@@ -61,7 +61,7 @@ export async function pickUpShared({ enqueue, room, noteEl }) {
           ? h("button", { type: "button", onclick: takeInbox }, `Add ${Math.min(left, room())} now`)
           : "Add them once the ones on their way are done."),
         h("button.link", { type: "button", onclick: async () => {
-          if (await confirmDialog("Don't upload them?", "The shared copies are removed from this device. The photos stay on your phone.", "Remove")) { await clearShared().catch(() => {}); show(); }
+          if (await confirmDialog("Don't upload them?", "The shared copies are removed from this device. The photos stay on your phone.", "Remove", true)) { await clearShared().catch(() => {}); show(); }
         } }, "Don't upload them"),
       ] : []);
       inboxEl.hidden = !left;
