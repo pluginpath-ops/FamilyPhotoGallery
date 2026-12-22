@@ -118,7 +118,7 @@ button, .button {
 }
 button:hover:not(:disabled), .button:hover { background: var(--bg-3); }
 button:disabled { opacity: var(--faded); cursor: default; }
-button.primary, .button.primary { background: var(--action-fill); color: var(--action-on); border-color: transparent; }
+button.primary, .button.primary, button.primary:hover:not(:disabled) { background: var(--action-fill); color: var(--action-on); border-color: transparent; } /* the last one: or the grey hover above wins, and white text on light grey can't be read */
 button.danger { color: var(--danger-text); }
 button.link { background: none; border: 0; padding: 0; min-height: 0; color: var(--action-text); text-decoration: underline; } /* a text-only action reads as a link, like an <a> */
 .icon { width: 1.375rem; height: 1.375rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
