@@ -433,7 +433,7 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
   const turn = (delta) => async () => { await flush(id); if (await rotate(photo, delta)) { onChange(); afterRotate(photo, onChange); } }; // changes still waiting are saved first
   const del = photo.deleted_at || photo.delete_flagged_by ? null : h("button.danger.del-btn", { type: "button", onclick: async () => {
     flush(id);
-    if (!(await confirmDialog("Delete this photo?", me.status === "trusted" ? `It goes to the trash, where ${state.site.admin} can restore it.` : `It will be flagged for deletion. ${state.site.admin.charAt(0).toUpperCase() + state.site.admin.slice(1)} decides.`, "Delete", true))) return;
+    if (!(await confirmDialog("Delete this photo?", me.status === "trusted" ? "It goes to the trash, where an admin can restore it." : "It will be flagged for deletion. An admin decides.", "Delete", true))) return;
     await flush(id);
     if (await save(id, { deleted: { value: true } })) { toast(me.status === "trusted" ? "Moved to trash" : "Flagged for deletion"); onDeleted(); }
   } }, icon("trash"), "Delete");

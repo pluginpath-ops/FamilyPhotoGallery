@@ -22,7 +22,7 @@ export function newSite(dir, url = "http://127.0.0.1") {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   writeFileSync(join(dir, "wrangler.jsonc"), localConfig({
     name: "test-site", madeBy: "scripts/test-site-lib.mjs for `npm run test-site`", root: ROOT,
-    vars: { SITE_TITLE: "Test Family", SITE_SHORT_NAME: "Test", ADMIN_NAME: "the admin", UPLOAD_EXIF: "use", SITE_URL: url, ALLOW_HTTP: "1", MAIL_PROVIDER: "fake", MAIL_FROM: "alerts@mail.example.com" },
+    vars: { SITE_TITLE: "Test Family", SITE_SHORT_NAME: "Test", ADMIN_NAME: "Sam Keeper", UPLOAD_EXIF: "use", SITE_URL: url, ALLOW_HTTP: "1", MAIL_PROVIDER: "fake", MAIL_FROM: "alerts@mail.example.com" },
   }));
   writeFileSync(join(dir, "cf.json"), JSON.stringify({ city: "Springfield", region: "Oregon", country: "US", asOrganization: "Example Cable" }));
   return { dir, secrets: newSecrets(dir) };

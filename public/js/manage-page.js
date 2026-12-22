@@ -142,7 +142,7 @@ async function duplicates(body, onData) {
     try {
       const r = await api(`/api/photos/${other.id}/take-over`, { method: "POST", body: { from: p.id, prefer: "keep" } });
       // An untrusted browser's delete is only a flag for the admin to decide on.
-      const gone = state.me.is_admin || state.me.status === "trusted" ? "moved to the trash" : `flagged for deletion (${state.site.admin} decides)`;
+      const gone = state.me.is_admin || state.me.status === "trusted" ? "moved to the trash" : "flagged for deletion (an admin decides)";
       // Undo brings a trashed photo back: for the admin and trusted uploaders. An untrusted browser's flag is the admin's to review.
       const undo = () => api(`/api/photos/${p.id}/restore`, { method: "POST" });
       clear(pair, h("p", `#${p.id} ${gone}${r.edits ? `; its details were copied to #${other.id}` : ""}. `,

@@ -918,7 +918,7 @@ function renderSelBar(selected) {
   };
   const doDelete = async () => {
     const n = selected.size;
-    if (!(await confirmDialog(`Delete ${n} photo${n === 1 ? "" : "s"}?`, state.me.status === "trusted" ? `They go to the trash, where ${state.site.admin} can restore them.` : `They'll be flagged for deletion. ${cap(state.site.admin)} decides.`, "Delete", true))) return;
+    if (!(await confirmDialog(`Delete ${n} photo${n === 1 ? "" : "s"}?`, state.me.status === "trusted" ? "They go to the trash, where an admin can restore them." : "They'll be flagged for deletion. An admin decides.", "Delete", true))) return;
     const list = ids();
     try {
       for (let i = 0; i < list.length; i += 100) await api("/api/edit", { method: "POST", body: { ids: list.slice(i, i + 100), changes: { deleted: { value: true } } } });
@@ -1175,7 +1175,6 @@ window.addEventListener("signed-out", () => {
   renderLogin(wasViewer ? "This view-only link has been turned off, or the site is now private. Sign in with the family password, or ask for a new link." : "Please sign in again.");
 });
 
-const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** Draw the app for state.me (the shell, the lightbox, the page the address asks for). */
 function startApp() {

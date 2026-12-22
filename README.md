@@ -78,7 +78,7 @@ You'll need a Cloudflare account (free) and Node.js 20 or newer.
    npx wrangler d1 create family-photos-db       # prints a database_id
    npx wrangler r2 bucket create family-photos
    ```
-4. **Configure:** copy `wrangler.example.jsonc` to `wrangler.jsonc`. Paste in the `database_id`, and set your domain in `routes` (or delete `routes` to use the free `*.workers.dev` address). Set `SITE_TITLE` and `ADMIN_NAME`.
+4. **Configure:** copy `wrangler.example.jsonc` to `wrangler.jsonc`. Paste in the `database_id`, and set your domain in `routes` (or delete `routes` to use the free `*.workers.dev` address). Set `SITE_TITLE` and `ADMIN_NAME` (who runs the site: named on **About this site**; everywhere else it says “an admin”).
 5. **Create the tables, then deploy:**
    ```bash
    npm run db:migrate:remote

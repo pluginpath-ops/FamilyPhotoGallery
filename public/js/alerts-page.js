@@ -142,7 +142,7 @@ function aboutCard(a, run) {
 
 function emailCard(a, run, again) {
   const e = a.email;
-  if (!a.available) return h("section.card", h("h2", "Email"), h("p.muted", `${a.why || "Email isn't available on this site."} Ask ${state.site.admin || "the admin"} if you'd like it.`));
+  if (!a.available) return h("section.card", h("h2", "Email"), h("p.muted", `${a.why || "Email isn't available on this site."} Ask an admin if you'd like it.`));
   if (e.state === "confirmed" && !e.pending) {
     return h("section.card", h("h2", "Email"),
       h("p.confirmed", h("span.tick", { "aria-hidden": "true" }, "✓"), " ", h("strong", "Confirmed"), ` ${e.hint || "your address"}`),

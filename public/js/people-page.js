@@ -376,7 +376,7 @@ async function deletePerson(p) {
   const ok = await confirmDialog(`Delete ${p.name}?`,
     `${p.name} will be removed from ${p.n ? `all ${photos} they're tagged in` : "the People list"}${p.n ? " and from the People list" : ""}. ` +
     "The photos themselves are not deleted. If this is a duplicate of someone else, use Merge instead so their photos keep a name. " +
-    `${state.site.admin.charAt(0).toUpperCase() + state.site.admin.slice(1)} can undo this from the Admin page.`, "Delete person", true);
+    "An admin can undo this from the Admin page.", "Delete person", true);
   if (!ok) return false;
   try {
     await untilDone(`/api/people/${p.id}/delete`, {}, (r) => toast(`Removing ${p.name}… ${r.remaining} photos left`));
