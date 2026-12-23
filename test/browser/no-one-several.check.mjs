@@ -14,7 +14,7 @@ export default async function (t) {
   const mark = () => seen(page, ".check-bar button");
   const tick = async (...ids) => { for (const id of ids) await page.click(`.tile[data-id="${id}"]`); };
   await t.step(page, "check them together", async () => {
-    await page.go("#/?needs=1");
+    await page.go("#/?needs=people");
     await page.until(`document.querySelector(".no-face-line:not([hidden])")`);
     const line = await page.text(".no-face-line");
     t.ok("Needs info says how many", line === "3 have no faces found. Check them together", line);
@@ -46,7 +46,7 @@ export default async function (t) {
     await undo();
     t.ok("Undo brings the job back", (await tiles(3)) && (await page.until(`document.querySelector(".sel-top strong")?.getClientRects().length`).then(() => true, () => false)), await page.text(".grid-wrap"));
     // The count on Needs info follows what is marked from there.
-    await page.go("#/?needs=1");
+    await page.go("#/?needs=people");
     await page.until(`document.querySelector(".no-face-line:not([hidden])")`);
     await page.click("=Select"); await tick(8); await page.click("=No one");
     t.ok("the count follows", await page.until(`document.querySelector(".no-face-line")?.textContent.startsWith("2 have")`).then(() => true, () => false), await page.text(".needs-callout"));
@@ -85,7 +85,7 @@ export default async function (t) {
     };
     const needs = await look("#/?needs=1");
     t.ok("Needs info keeps Download, with No one under More", needs.bar === "Edit,Album,Star,Download,More" && needs.more.includes("No one to name") && !needs.more.includes("Download"), `${needs.bar} / ${needs.more}`);
-    await phone.go("#/?needs=1&with=noface");
+    await phone.go("#/?needs=people&with=noface");
     await phone.until(`document.querySelector(".sel-top strong")?.getClientRects().length`);
     await phone.click('.tile[data-id="7"]');
     const at = await phone.eval(`const b = document.querySelector(".check-bar button").getBoundingClientRect(); return { below: innerHeight - b.bottom, wide: b.width, screen: innerWidth, high: b.height }`);

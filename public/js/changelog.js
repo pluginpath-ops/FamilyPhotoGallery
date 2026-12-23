@@ -2,6 +2,14 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 71, date: "2026-12-24", title: "Needs info, by what’s missing",
+    items: [
+      "Needs info now has All, Who, When, Where and Caption across the top, each with how many. Tap one to see just those, and the arrows stay within them.",
+      "Where and Caption count every photo without one, so they can be more than All.",
+      "Checking the photos with no faces found together is now under Who.",
+    ],
+  },
+  {
     id: 70, date: "2026-12-23", title: "“No one to name” for several photos at once",
     items: [
       "Select photos and tap “No one” (on a phone, “No one to name” under More). Photos with a name, a name to confirm or a question about who are left as they are. It says first if it will mark faces “Not a face”, and you can Undo.",
