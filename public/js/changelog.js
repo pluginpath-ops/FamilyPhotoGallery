@@ -5,7 +5,7 @@ export const CHANGELOG = [
     id: 70, date: "2026-12-23", title: "“No one to name” for several photos at once",
     items: [
       "Select photos and tap “No one” (on a phone, “No one to name” under More). Photos with a name, a name to confirm or a question about who are left as they are. It says first if it will mark faces “Not a face”, and you can Undo.",
-      "Needs info now says how many photos have no faces found: check them together, and tick the ones with nobody to name.",
+      "Needs info now says how many photos have no faces found: check them together, tick the ones with nobody to name, and press Mark.",
     ],
   },
   {

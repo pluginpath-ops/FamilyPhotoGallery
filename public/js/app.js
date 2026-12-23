@@ -44,7 +44,7 @@ const app = $("#app");
 watchViewport(); // on-screen keyboard: keep the viewer and dialogs inside what is visible (see app.css, html.kb-up)
 const LIST_PARAMS = ["q", "newer", "near", "dnear", "when", "person", "pmode", "descendants_of", "ancestors_of", "siblings_of", "tree_of", "partners", "group", "album", "story", "has", "starred", "down", "uploaded", "requests", "asked", "with", "added", "tag", "place", "decade", "needs", "batch", "sort", "trash"];
 let listSince = null; // where the "uploaded since" filter starts, as the server worked it out
-let grid, lightbox, view, listKey = null, listRows = [], pollTimer, searchInput, selBar, chipsBar, jumpBar, countEl, toolsEl;
+let grid, lightbox, view, listKey = null, listRows = [], pollTimer, searchInput, selBar, chipsBar, jumpBar, countEl, toolsEl, checkBar;
 
 // ---------- routing ----------
 function route() {
@@ -412,15 +412,18 @@ function renderPhotosView(params) {
     h("label.tool", icon("sort"), sortSel),
     sort === "random" ? h("button.tool.icon-only", { type: "button", title: "Shuffle again", "aria-label": "Shuffle again", onclick: () => { reshuffle(); grid?.setData(listRows, "random"); window.scrollTo(0, 0); } }, icon("shuffle")) : null,
     h("button.tool", { type: "button", onclick: () => grid.setSelecting(!grid.selecting), title: "Select photos" }, icon("select"), "Select"));
-  // Needs info: photos the face finder found nothing in can be checked together for "No one to name" (select=1: selecting, nothing ticked).
+  // Needs info: photos the face finder found nothing in can be checked together for "No one to name". That screen has the one job:
+  // tick them, then press the button that sits under the grid (renderSelBar).
+  const checking = params.get("with") === "noface" && !state.me.viewer;
   const noFaceLine = params.get("needs") === "1" && !params.get("with") && !state.me.viewer ? h("p.no-face-line", { hidden: true }) : null;
+  checkBar = checking ? h("div.check-bar", { hidden: true }) : null;
   const needs = (params.get("needs") || params.get("asked") === "open") && !state.me.viewer ? h("div.callout.needs-callout",
-    h("div", h("strong", "Can you help?"), params.get("with") === "noface"
-      ? " No faces were found in these. Select the ones with nobody to name."
+    h("div", h("strong", "Can you help?"), checking
+      ? " No faces were found in these. Tick the ones with nobody to name, then press Mark."
       : params.get("needs")
         ? " These photos are missing a date or people. Even a rough guess like “early 60s” helps — tap a photo to fill it in."
         : " Family members have asked about these photos. Tap one to answer — even a guess helps.", noFaceLine),
-    h("button", { type: "button", onclick: () => later.people().then((m) => m.leaderboardDialog()) }, icon("star"), "Leaderboard")) : null;
+    checking ? null : h("button", { type: "button", onclick: () => later.people().then((m) => m.leaderboardDialog()) }, icon("star"), "Leaderboard")) : null;
   newHeading = null;
   const contextBar = (() => {
     if (isNewView(params)) {
@@ -440,13 +443,15 @@ function renderPhotosView(params) {
   const container = h("div.grid-wrap");
   // The selection bar takes the place of the count/sort/select row while selecting, so it's right where you tapped Select.
   // What a search found besides photos comes first, so the count, the order and the decades stand right over the photos they are about.
-  clear(view, matchesBox, h("div.photos-head", contextBar, chipsBar, tools, selBar, jumpBar), aboutBox, needs, container);
+  clear(view, matchesBox, h("div.photos-head", contextBar, chipsBar, tools, selBar, jumpBar), aboutBox, needs, container, checkBar);
   grid?.destroy();
   const filteredEmpty = !isUnfiltered(params)
     ? [h("span", "No photos match your search or filters. "), h("button.link", { type: "button", onclick: () => { location.hash = "#/"; } }, "Clear filters")]
     : undefined;
   grid = new Grid(container, { onOpen: (id) => setParams({ photo: id }, { histState: { lb: true } }), onSelect: renderSelBar, askedFirst: isAskedView(params),
-    empty: isNewView(params) ? h("div.new-empty", h("h2", "You're all caught up"), h("p", "There's nothing new since you last looked."),
+    keepSelecting: !!checkBar, // taking the last tick off doesn't end the job
+    empty: params.get("with") === "noface" ? [h("span", "None left to check. "), h("a", { href: "#/?needs=1" }, "Back to Needs info")]
+      : isNewView(params) ? h("div.new-empty", h("h2", "You're all caught up"), h("p", "There's nothing new since you last looked."),
         h("a.button.primary", { href: "#/" }, "See all photos"), state.me.viewer ? null : h("a", { href: "#/?added=edit" }, "New since your last edits"))
       : params.get("asked") === "open" ? "No questions right now. Use “Ask for help” in any photo's details to ask one."
       : params.get("asked") === "answered" ? "Nothing new: you've seen every answer to your questions."
@@ -833,13 +838,13 @@ async function loadList(params) {
     const centre = params.get("near") || params.get("dnear");
     if (centre) grid.scrollToPhoto(Number(params.get("photo") || centre), Number(centre));
     if (lightbox?.isOpen) lightbox.updateNav(); // the list it steps through has just arrived
-    // ?select=all (from the Upload page's "Review this batch"): start with every photo selected, ready to edit. ?select=1
-    // ("Check them together" on Needs info): selecting, with nothing ticked.
-    if (params.get("select") && listRows.length && !state.me.viewer) {
+    // ?select=all (from the Upload page's "Review this batch"): start with every photo selected, ready to edit.
+    if (params.get("select") === "all" && listRows.length && !state.me.viewer) {
       grid.setSelecting(true);
-      if (params.get("select") === "all") grid.selectAll(listRows);
+      grid.selectAll(listRows);
       setParams({ select: null }, { replace: true });
     }
+    if (checkBar) startChecking();
   } catch (e) {
     if (!current()) return; // left the gallery (or asked for another list) meanwhile: nothing to report here
     countEl.textContent = "";
@@ -864,6 +869,18 @@ async function rotateSelected(list) {
   } finally { rotating = false; poll(); }
 }
 
+/**
+ * The check screen is for ticking, so it starts that way, with nothing ticked. Once per list: ✕ still gives the photos back, to
+ * look closer. With none left there is nothing to tick.
+ */
+function startChecking() {
+  if (!listRows.length) grid.setSelecting(false);
+  else if (!grid.checkStarted) grid.setSelecting(true);
+  grid.checkStarted = listRows.length > 0; // photos brought back by Undo start it again
+  const callout = view.querySelector(".needs-callout");
+  if (callout) callout.hidden = !listRows.length;
+}
+
 /** On Needs info: how many of the photos listed had no faces found, with the way to go through them together. */
 async function countNoFace(line, params) {
   const q = new URLSearchParams(listQuery(params));
@@ -871,7 +888,7 @@ async function countNoFace(line, params) {
   const r = await api(`/api/photos/count?${q}`, { quiet: true }).catch(() => null);
   if (!r?.n) { line.hidden = true; return; }
   clear(line, r.n === 1 ? "1 has no faces found. " : `${r.n.toLocaleString()} have no faces found. `,
-    h("button.link", { type: "button", onclick: () => setParams({ with: "noface", select: "1" }) }, r.n === 1 ? "Check it" : "Check them together"));
+    h("button.link", { type: "button", onclick: () => setParams({ with: "noface" }) }, r.n === 1 ? "Check it" : "Check them together"));
   line.hidden = false;
 }
 
@@ -886,6 +903,7 @@ async function noOneSelected(list) {
   };
   const sum = (answers, f) => answers.reduce((n, r) => n + f(r), 0);
   const photos = (n) => `${n} photo${n === 1 ? "" : "s"}`;
+  const onCheckScreen = !!checkBar; // there the ticking goes on; elsewhere the selection is done with
   try {
     await flushAll(); // a change still waiting (someone added) is saved first, so those photos are left alone
     const plan = await send({});
@@ -907,7 +925,7 @@ async function noOneSelected(list) {
       toast(e.message, { error: true }); // stopped part-way: what was marked still gets its Undo
     }
     const done = sum(answers, (r) => r.done), edits = answers.flatMap((r) => r.edits);
-    grid.setSelecting(false);
+    if (onCheckScreen) grid?.clearSelection(); else grid?.setSelecting(false);
     poll();
     offerPagePill({ label: `${photos(done)}: no one to name${list.length > done ? ` · ${list.length - done} left as ${list.length - done === 1 ? "it was" : "they were"}` : ""}`, icon: "check",
       run: async () => {
@@ -928,7 +946,7 @@ async function facesSelected(list) {
 }
 
 function renderSelBar(selected) {
-  if (!grid?.selecting) { selBar.hidden = true; if (toolsEl) toolsEl.hidden = false; document.body.classList.remove("has-selbar"); return; }
+  if (!grid?.selecting) { selBar.hidden = true; if (checkBar) checkBar.hidden = true; if (toolsEl) toolsEl.hidden = false; document.body.classList.remove("has-selbar"); return; }
   selBar.hidden = false;
   if (toolsEl) toolsEl.hidden = true;
   document.body.classList.add("has-selbar");
@@ -955,8 +973,6 @@ function renderSelBar(selected) {
   const doRotate = () => rotateSelected(ids());
   const doFaces = () => facesSelected(ids());
   const doNoOne = () => noOneSelected(ids());
-  // Checking the ones with no faces found, "No one" is why you're there: a main button, and Download makes room for it on a phone.
-  const checking = !state.me.viewer && route().params.get("with") === "noface";
   const doRemoveAlbum = async () => {
     const list = ids(), n = list.length, album = route().params.get("album"), name = albumName(album);
     const send = async (how) => { await api(`/api/albums/${album}/photos`, { method: "POST", body: { [how]: list } }); loadCollections().catch(() => {}); poll(); };
@@ -1005,8 +1021,7 @@ function renderSelBar(selected) {
   const canRotate = state.me.can_upload || state.me.is_admin;
   const inAlbum = !state.me.viewer && !!route().params.get("album");
   const doMoreSheet = () => menuDialog(`${selected.size} selected`, [
-    !state.me.viewer && !checking ? ["person", "No one to name", doNoOne] : null,
-    checking ? ["download", "Download", doDownload] : null,
+    !state.me.viewer ? ["person", "No one to name", doNoOne] : null,
     canStory ? ["book", "Add to story", doStory] : null,
     !state.me.viewer ? ["down", "Mark as not needed", doNotNeeded] : null,
     canRotate ? ["rotr", "Rotate", doRotate] : null,
@@ -1016,20 +1031,28 @@ function renderSelBar(selected) {
     ["print", "Print / PDF", doPrint],
     !state.me.viewer ? ["trash", "Delete", doDelete, { danger: true }] : null]);
   const allSelected = listRows.length > 0 && selected.size >= listRows.length;
+  const top = h("div.sel-top",
+    iconButton("close", "Done selecting", () => grid.setSelecting(false)),
+    h("strong", `${selected.size} selected`),
+    h("span.spacer"),
+    listRows.length ? h("button.sel-all", { type: "button", onclick: () => (allSelected ? grid.clearSelection() : grid.selectAll(listRows)) }, allSelected ? "Clear all" : "Select all") : null);
+  if (checkBar) {
+    // The check screen: no other actions, and the one there is says what it will do, at the bottom where the thumb is.
+    const mark = async (e) => { const btn = e.currentTarget; btn.disabled = true; await doNoOne(); btn.disabled = false; };
+    clear(selBar, top);
+    clear(checkBar, h("button.primary", { type: "button", onclick: mark }, `Mark ${selected.size} as “No one to name”`));
+    checkBar.hidden = none;
+    return;
+  }
   clear(selBar,
-    h("div.sel-top",
-      iconButton("close", "Done selecting", () => grid.setSelecting(false)),
-      h("strong", `${selected.size} selected`),
-      h("span.spacer"),
-      listRows.length ? h("button.sel-all", { type: "button", onclick: () => (allSelected ? grid.clearSelection() : grid.selectAll(listRows)) }, allSelected ? "Clear all" : "Select all") : null),
+    top,
     h("div.sel-acts",
       state.me.viewer ? null : h("button", { type: "button", disabled: none, onclick: doEdit }, icon("edit"), h("span", "Edit")),
       state.me.viewer ? null : h("button", { type: "button", disabled: none, onclick: doAlbum }, icon("album"), h("span", "Album")),
       state.me.viewer ? null : h("button", { type: "button", disabled: none, title: "Star these for yourself", onclick: doStar }, icon("star"), h("span", "Star")),
-      checking ? h("button", { type: "button", disabled: none, title: "Nobody to name in these", onclick: doNoOne }, icon("person"), h("span", "No one")) : null,
-      h(`button${checking ? ".sel-extra" : ""}`, { type: "button", disabled: none, onclick: doDownload }, icon("download"), h("span", "Download")),
+      h("button", { type: "button", disabled: none, onclick: doDownload }, icon("download"), h("span", "Download")),
       h("button.sel-more-btn", { type: "button", disabled: none, onclick: doMoreSheet }, icon("dots"), h("span", "More")),
-      !state.me.viewer && !checking ? h("button.sel-extra", { type: "button", disabled: none, title: "Nobody to name in these", onclick: doNoOne }, icon("person"), h("span", "No one")) : null,
+      !state.me.viewer ? h("button.sel-extra", { type: "button", disabled: none, title: "Nobody to name in these", onclick: doNoOne }, icon("person"), h("span", "No one")) : null,
       state.me.viewer ? null : h("button.sel-extra", { type: "button", disabled: none, title: "Mark as not needed", onclick: doNotNeeded }, icon("down"), h("span", "Not needed")),
       canStory ? h("button.sel-extra", { type: "button", disabled: none, title: "Add these to a story, or start one", onclick: doStory }, icon("book"), h("span", "Story")) : null,
       canRotate ? h("button.sel-extra", { type: "button", disabled: none, title: "Rotate these", onclick: doRotate }, icon("rotr"), h("span", "Rotate")) : null,

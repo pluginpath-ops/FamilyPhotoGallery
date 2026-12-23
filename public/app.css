@@ -333,6 +333,16 @@ label.tool > .icon { position: absolute; left: 0.5rem; top: 50%; translate: 0 -5
 .selbar button:disabled { opacity: var(--faded); }
 .selbar .icon-btn { background: transparent; border-color: transparent; }
 .selbar strong { white-space: nowrap; }
+.sel-top:only-child { flex: 1 1 auto; } /* alone in the bar (the check screen): Select all goes to the far end */
+/* The check screen's one button (app.js): under the photos and kept in sight while there are more; on a phone, always at the
+   bottom, under the thumb. The Undo pill sits above it. */
+.check-bar { position: sticky; bottom: calc(var(--s4) + env(safe-area-inset-bottom)); z-index: 15; display: flex; justify-content: center; padding: 0 1rem; }
+.check-bar button { width: min(26rem, 100%); justify-content: center; font-weight: 600; box-shadow: var(--shadow); }
+body:has(.check-bar:not([hidden])) .save-dock.over-page { bottom: calc(var(--control-h) + var(--s4) + var(--s3) + env(safe-area-inset-bottom)); }
+@media (max-width: 600px) {
+  .check-bar { position: fixed; left: 0; right: 0; padding: 0 0.625rem; }
+  .grid-wrap:has(~ .check-bar) { padding-bottom: calc(var(--control-h) + var(--s6) + env(safe-area-inset-bottom)); }
+}
 /* While selecting, the filter chips, decade buttons and (on phones) the bottom bar step aside, so the photos and the
    selection bar get the room. They come back when selecting ends. */
 body.has-selbar .chips-bar, body.has-selbar .jump-bar, body.has-selbar nav.bottom { display: none; }
@@ -967,6 +977,7 @@ a[data-nav="upload"][data-badge]::after { content: attr(data-badge); position: a
 .needs-callout { display: flex; align-items: center; gap: 0.625rem 0.875rem; flex-wrap: wrap; justify-content: space-between; }
 .needs-callout > div { flex: 1 1 16.25rem; }
 .needs-callout .no-face-line { margin: var(--s2) 0 0; }
+.grid-wrap:has(~ .check-bar) .sec-head button.link { display: none; } /* the check screen says "Select all" once, in the bar */
 .fchip.add-chip { border: 1px dashed color-mix(in srgb, var(--action-line) 60%, transparent); background: none; padding: 0.25rem 0.75rem; min-height: 0; color: var(--action-text); cursor: pointer; }
 
 /* Stars */

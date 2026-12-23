@@ -84,8 +84,9 @@ function sortOrder(sort) {
 
 export class Grid {
   /** askedFirst (the Needs info and Questions lists): photos with questions first, under their own heading, each labelled with what's asked. */
-  constructor(container, { onOpen, onSelect, askedFirst = false, empty = "No photos here yet." }) {
+  constructor(container, { onOpen, onSelect, askedFirst = false, keepSelecting = false, empty = "No photos here yet." }) {
     this.askedFirst = askedFirst;
+    this.keepSelecting = keepSelecting; // taking the last tick off stays in Select (a screen that is for ticking)
     this.emptyText = empty;
     this.el = h("div.grid");
     container.append(this.el);
@@ -331,7 +332,7 @@ export class Grid {
       } else if (hitCheck || this.selecting || e.shiftKey || e.metaKey || e.ctrlKey) {
         this.setSelecting(true);
         this.toggle(id);
-        if (this.selecting && !this.selected.size) this.setSelecting(false);
+        if (this.selecting && !this.selected.size && !this.keepSelecting) this.setSelecting(false);
       } else this.onOpen(id);
     });
     return t;
