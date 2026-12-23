@@ -955,7 +955,8 @@ function renderSelBar(selected) {
   const doRotate = () => rotateSelected(ids());
   const doFaces = () => facesSelected(ids());
   const doNoOne = () => noOneSelected(ids());
-  const inNeeds = !!route().params.get("needs"); // there "No one" is a main button (and Download makes room for it on a phone)
+  // Checking the ones with no faces found, "No one" is why you're there: a main button, and Download makes room for it on a phone.
+  const checking = !state.me.viewer && route().params.get("with") === "noface";
   const doRemoveAlbum = async () => {
     const list = ids(), n = list.length, album = route().params.get("album"), name = albumName(album);
     const send = async (how) => { await api(`/api/albums/${album}/photos`, { method: "POST", body: { [how]: list } }); loadCollections().catch(() => {}); poll(); };
@@ -1004,8 +1005,8 @@ function renderSelBar(selected) {
   const canRotate = state.me.can_upload || state.me.is_admin;
   const inAlbum = !state.me.viewer && !!route().params.get("album");
   const doMoreSheet = () => menuDialog(`${selected.size} selected`, [
-    !state.me.viewer && !inNeeds ? ["person", "No one to name", doNoOne] : null,
-    inNeeds && !state.me.viewer ? ["download", "Download", doDownload] : null,
+    !state.me.viewer && !checking ? ["person", "No one to name", doNoOne] : null,
+    checking ? ["download", "Download", doDownload] : null,
     canStory ? ["book", "Add to story", doStory] : null,
     !state.me.viewer ? ["down", "Mark as not needed", doNotNeeded] : null,
     canRotate ? ["rotr", "Rotate", doRotate] : null,
@@ -1025,10 +1026,10 @@ function renderSelBar(selected) {
       state.me.viewer ? null : h("button", { type: "button", disabled: none, onclick: doEdit }, icon("edit"), h("span", "Edit")),
       state.me.viewer ? null : h("button", { type: "button", disabled: none, onclick: doAlbum }, icon("album"), h("span", "Album")),
       state.me.viewer ? null : h("button", { type: "button", disabled: none, title: "Star these for yourself", onclick: doStar }, icon("star"), h("span", "Star")),
-      !state.me.viewer && inNeeds ? h("button", { type: "button", disabled: none, title: "Nobody to name in these", onclick: doNoOne }, icon("person"), h("span", "No one")) : null,
-      h(`button${inNeeds && !state.me.viewer ? ".sel-extra" : ""}`, { type: "button", disabled: none, onclick: doDownload }, icon("download"), h("span", "Download")),
+      checking ? h("button", { type: "button", disabled: none, title: "Nobody to name in these", onclick: doNoOne }, icon("person"), h("span", "No one")) : null,
+      h(`button${checking ? ".sel-extra" : ""}`, { type: "button", disabled: none, onclick: doDownload }, icon("download"), h("span", "Download")),
       h("button.sel-more-btn", { type: "button", disabled: none, onclick: doMoreSheet }, icon("dots"), h("span", "More")),
-      !state.me.viewer && !inNeeds ? h("button.sel-extra", { type: "button", disabled: none, title: "Nobody to name in these", onclick: doNoOne }, icon("person"), h("span", "No one")) : null,
+      !state.me.viewer && !checking ? h("button.sel-extra", { type: "button", disabled: none, title: "Nobody to name in these", onclick: doNoOne }, icon("person"), h("span", "No one")) : null,
       state.me.viewer ? null : h("button.sel-extra", { type: "button", disabled: none, title: "Mark as not needed", onclick: doNotNeeded }, icon("down"), h("span", "Not needed")),
       canStory ? h("button.sel-extra", { type: "button", disabled: none, title: "Add these to a story, or start one", onclick: doStory }, icon("book"), h("span", "Story")) : null,
       canRotate ? h("button.sel-extra", { type: "button", disabled: none, title: "Rotate these", onclick: doRotate }, icon("rotr"), h("span", "Rotate")) : null,

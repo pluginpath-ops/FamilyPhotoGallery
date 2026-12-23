@@ -55,12 +55,21 @@ export default async function (t) {
   });
   await t.step(page, "on a phone", async () => {
     const phone = await t.open({ phone: true });
-    await phone.go("#/?needs=1");
-    await phone.until(`document.querySelectorAll(".tile").length`);
-    await phone.click("=Select");
-    await phone.click('.tile[data-id="7"]');
-    const fits = await phone.eval(`const a = document.querySelector(".sel-acts"); return a.scrollWidth <= a.clientWidth && [...a.querySelectorAll("button")].filter((b) => b.getClientRects().length).map((b) => b.textContent).join()`);
-    t.ok("in the Needs info bar, which still fits", fits === "Edit,Album,Star,No one,More", fits);
+    const look = async (hash) => {
+      await phone.go(hash);
+      await phone.until(`document.querySelectorAll(".tile").length`);
+      if (!(await phone.eval(`return !!document.querySelector(".sel-acts")?.getClientRects().length`))) await phone.click("=Select");
+      await phone.click('.tile[data-id="7"]');
+      const bar = await phone.eval(`const a = document.querySelector(".sel-acts"); return a.scrollWidth <= a.clientWidth && [...a.querySelectorAll("button")].filter((b) => b.getClientRects().length).map((b) => b.textContent).join()`);
+      await phone.click(".sel-more-btn");
+      const more = await phone.texts("dialog[open] .more-row");
+      await phone.key("Escape");
+      return { bar, more };
+    };
+    const needs = await look("#/?needs=1");
+    t.ok("Needs info keeps Download, with No one under More", needs.bar === "Edit,Album,Star,Download,More" && needs.more.includes("No one to name") && !needs.more.includes("Download"), `${needs.bar} / ${needs.more}`);
+    const together = await look("#/?needs=1&with=noface");
+    t.ok("checking them together, No one is a button and Download is under More", together.bar === "Edit,Album,Star,No one,More" && together.more.includes("Download") && !together.more.includes("No one to name"), `${together.bar} / ${together.more}`);
     await t.shot(phone, "phone");
   });
 }
