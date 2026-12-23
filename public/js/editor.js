@@ -512,8 +512,7 @@ function noOneRow(offer, photoId, add, onChange) {
     await flush(photoId); // a change still waiting (someone taken off) is saved first, so the server sees who is really left
     if (await (await facesMod()).dismissFaces(offer.faces, photoId)) onChange(); else btn.disabled = false;
   };
-  const hint = n ? (n === 1 ? "Also marks the face below “Not a face”." : `Also marks the ${n} faces below “Not a face”.`)
-    : offer.noneFound ? "No faces found. Scenery, or only strangers?" : null;
+  const hint = n ? (n === 1 ? "Also marks the face below “Not a face”." : `Also marks the ${n} faces below “Not a face”.`) : null;
   return h("div.no-one", h("div.album-chips", h("button.chip.add-album", { type: "button", onclick: tap }, NO_ONE_NAME)), hint ? h("small.hint", hint) : null);
 }
 

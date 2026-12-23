@@ -46,6 +46,10 @@ export default async function (t) {
     await page.go("#/?photo=8");
     await page.until(`(await fetch("/api/photos/1").then((r) => r.json())).people[0]?.id === -1`);
     t.ok("saved", true);
+    await page.go("#/?photo=7"); // scanned, no faces
+    await page.until(`document.querySelector(".lb .no-one")`);
+    const bare = await page.text(".lb .no-one");
+    t.ok("with no faces, just the button", bare === "No one to name", bare);
   });
   await t.step(page, "a name takes its place", async () => {
     await page.go("#/?photo=6");
