@@ -2,10 +2,11 @@
 import { DatabaseSync } from "node:sqlite";
 import { readdirSync, readFileSync } from "node:fs";
 
-export function testDb() {
+export function testDb({ before = null } = {}) {
   const db = new DatabaseSync(":memory:");
   const dir = new URL("../migrations/", import.meta.url);
-  for (const f of readdirSync(dir).sort()) db.exec(readFileSync(new URL(f, dir), "utf8"));
+  // `before`: stop short of the migration whose name starts so, for a test of what that one does to data already there.
+  for (const f of readdirSync(dir).sort().filter((x) => !before || x < before)) db.exec(readFileSync(new URL(f, dir), "utf8"));
   const stmt = (sql, args = []) => ({
     bind: (...a) => stmt(sql, a),
     first: async () => db.prepare(sql).get(...args) ?? null,

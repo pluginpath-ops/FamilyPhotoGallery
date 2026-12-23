@@ -1,6 +1,7 @@
 // Unsent edits to one photo, held for a few seconds and sent together as one POST /api/photos/:id/edit body
 // ({ field: { value } | { add, remove } }). Pure functions, shared by the browser and the tests.
 import { parseDate } from "./dates.js";
+import { NO_ONE } from "./noone.js";
 
 /** Fields that take { add, remove } lists. Every other field takes { value }. */
 export const LIST_FIELDS = new Set(["people", "tags"]);
@@ -83,6 +84,7 @@ export function applyPending(photo, changes, nameOf = (id) => `#${id}`) {
       const rm = new Set((c.remove || []).map((x) => itemKey(f, x)));
       p.people = (photo.people || []).filter((x) => !rm.has(itemKey(f, x.id)));
       for (const x of c.add || []) if (!p.people.some((y) => itemKey(f, y.id) === itemKey(f, x))) p.people.push(typeof x === "object" ? { id: x, name: x.name } : { id: x, name: nameOf(x) });
+      if (p.people.length > 1) p.people = p.people.filter((x) => x.id !== NO_ONE); // "No one to name" stays only alone, as the server does it
     } else if (f === "tags") {
       if (c.value !== undefined) { p.tags = [...c.value]; continue; }
       const rm = new Set((c.remove || []).map((x) => itemKey(f, x)));

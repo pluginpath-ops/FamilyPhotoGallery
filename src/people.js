@@ -8,6 +8,7 @@ import { cleanOthers, allNames, foldName } from "../public/js/lib/pnames.js";
 import { editPersonFamily, moveLinks } from "./family.js";
 import { moveCircles } from "./circles.js";
 import { moveAlertPerson } from "./alertprefs.js";
+import { NO_ONE } from "../public/js/lib/noone.js";
 
 /** GET /api/people — everyone with photo counts and a cover thumbnail. */
 /**
@@ -118,6 +119,7 @@ export async function mergePeople(request, env, device) {
   requireTrustedUploader(device);
   const { from, into } = await body(request);
   if (!from || !into || from === into) throw new HttpError(400, "Pick two different people");
+  if (Number(from) === NO_ONE || Number(into) === NO_ONE) throw new HttpError(400, "“No one to name” can't be merged");
   const [a, b] = await Promise.all([from, into].map((id) => env.DB.prepare("SELECT * FROM people WHERE id = ?").bind(id).first()));
   if (!a || !b) throw new HttpError(404, "No such person");
   if (a.merged_into || b.merged_into) throw new HttpError(409, "One of them has already been merged into someone else");

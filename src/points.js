@@ -8,6 +8,7 @@
 import { HttpError, json, body, placeholders, parseJson } from "./util.js";
 import { applyPhotoEdits, createPerson, bumpRev, editStatus, checkRate } from "./edits.js";
 import { cleanPoint } from "../public/js/lib/faces.js";
+import { NO_ONE } from "../public/js/lib/noone.js";
 
 const setPhotoRev = (db, ids) =>
   db.prepare(`UPDATE photos SET rev = (SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'rev') WHERE id IN (${placeholders(ids.length)})`).bind(...ids);
@@ -33,6 +34,7 @@ export async function setPoint(request, env, device, photoId) {
     pid = p.id;
   } else if (b.person?.name && next) pid = await createPerson(env, device, b.person.name);
   else throw new HttpError(400, "Who is it?");
+  if (pid === NO_ONE) throw new HttpError(400, "Nobody can be marked as “No one to name”");
 
   const row = await db.prepare("SELECT id, x, y FROM photo_points WHERE photo_id = ? AND person_id = ?").bind(photoId, pid).first();
   const old = pointOf(row);

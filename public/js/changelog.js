@@ -2,6 +2,14 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 69, date: "2026-12-23", title: "“No one to name”",
+    items: [
+      "A photo with nobody to name, such as scenery or only strangers, can now say so: tap “No one to name” under Who. It counts as the answer, so the photo stops asking who is in it.",
+      "Marking the last face on a photo “Not a face” does the same by itself, with Undo. Photos where every face was already marked that way are marked too.",
+      "Find those photos again under People, in the last circle, or by searching “no one”.",
+    ],
+  },
+  {
     id: 68, date: "2026-12-22", title: "A question before many photos are overwritten",
     items: [
       "When you edit several photos at once and some already say something else for When, Where or Caption, it now asks first: compare each conflict, only fill the blank ones, replace them all, or cancel. Nothing changes until you choose, and comparing asks you to Use new or Keep existing, saving each answer as you give it.",

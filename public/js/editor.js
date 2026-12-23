@@ -7,6 +7,7 @@ import { applyPending, parseGeo } from "./lib/pending.js";
 import { queueEdit, dropField, flush, pendingFor, fieldStatus, isSending, onSaved, onStatus, offerUndo } from "./saving.js";
 import { rawField } from "./files.js";
 import { faceLabel, needsRecheck, whoIsIn } from "./lib/faces.js";
+import { NO_ONE, NO_ONE_NAME, noOneOffer } from "./lib/noone.js";
 import { addToAlbumDialog } from "./collections.js";
 import { requestRows } from "./requests.js";
 import { canFix } from "./lib/manage-tabs.js";
@@ -318,7 +319,7 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
   // Someone the face finder missed (back of a head, a profile, a baby): a pin on their chip marks where they are.
   // Only for people already saved on the photo.
   const pinFor = (v) => {
-    if (!onMark || typeof v.id !== "number" || !photo.people.some((p) => p.id === v.id) || namedFace(photo, v.id)) return null;
+    if (!onMark || typeof v.id !== "number" || v.id === NO_ONE || !photo.people.some((p) => p.id === v.id) || namedFace(photo, v.id)) return null;
     const pt = pointOf(photo, v.id);
     const tip = pt ? `Move or take away where ${v.label} is` : `Mark where ${v.label} is in the photo`;
     return h(`button.chip-pin${pt ? ".set" : ""}`, { type: "button", "data-tip": tip, "aria-label": tip,
@@ -351,6 +352,9 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
   };
   peopleField.addEventListener("mouseover", hoverPerson);
   peopleField.addEventListener("mouseleave", () => onHover(null));
+
+  // Nobody on the photo and no name to confirm: one tap says there is nobody to name, so it stops needing info.
+  const noOne = noOneRow(noOneOffer(view), id, () => chipChange("people", { add: [NO_ONE] }), onChange);
 
   // Faces found in the photo: tap one to name it (or confirm a suggestion).
   const canScan = me.can_upload || me.is_admin;
@@ -489,9 +493,28 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
   const banner = photo.deleted_at ? h("p.banner", "In the trash") : photo.delete_flagged_by ? h("p.banner", `Flagged for deletion by ${photo.delete_flagged_by}`) : null;
   return h("div.info", banner,
     // The details you fill in…
-    dateField, h("div.who-block", peopleField, facesRow, facesAgain), placeField, caption, tagsField, albumsField, storiesField,
+    dateField, h("div.who-block", peopleField, noOne, facesRow, facesAgain), placeField, caption, tagsField, albumsField, storiesField,
     // …then this photo, around then, and more.
     thisPhoto, around, more);
+}
+
+/**
+ * The "No one to name" button under Who (`offer`: noOneOffer()). With unnamed faces on the photo it marks them all "Not a
+ * face" (and says so before the tap), which is what gives the answer then; with none, `add` puts it on the photo.
+ */
+function noOneRow(offer, photoId, add, onChange) {
+  if (!offer) return null;
+  const n = offer.faces.length;
+  const tap = async (e) => {
+    const btn = e.currentTarget;
+    if (!n) return add();
+    btn.disabled = true;
+    await flush(photoId); // a change still waiting (someone taken off) is saved first, so the server sees who is really left
+    if (await (await facesMod()).dismissFaces(offer.faces, photoId)) onChange(); else btn.disabled = false;
+  };
+  const hint = n ? (n === 1 ? "Also marks the face below “Not a face”." : `Also marks the ${n} faces below “Not a face”.`)
+    : offer.noneFound ? "No faces found. Scenery, or only strangers?" : null;
+  return h("div.no-one", h("div.album-chips", h("button.chip.add-album", { type: "button", onclick: tap }, NO_ONE_NAME)), hint ? h("small.hint", hint) : null);
 }
 
 /** "+ Add to album": then "Added to Summer 1998 · Undo" in the save pill (Undo takes the photo out again). */

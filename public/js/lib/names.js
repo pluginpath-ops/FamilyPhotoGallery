@@ -1,4 +1,5 @@
 // Descriptive file names and CSV helpers, shared by the browser, the Worker and the archive script.
+import { isNoOneName } from "./noone.js";
 
 export function slugify(s, max = 40) {
   return String(s || "")
@@ -30,7 +31,7 @@ export function photoFilename(p, suffix = "") {
   const parts = [datePart(p)];
   const place = slugify(p.place || p.city, 30);
   if (place) parts.push(place);
-  const people = (p.people || []).slice(0, 3).map((n) => slugify(String(n).split(/\s+/)[0], 12)).filter(Boolean);
+  const people = (p.people || []).filter((n) => !isNoOneName(n)).slice(0, 3).map((n) => slugify(String(n).split(/\s+/)[0], 12)).filter(Boolean);
   if (people.length) parts.push(people.join("-"));
   let base = parts.join("_").slice(0, 90).replace(/[-_]+$/, "");
   return `${base}_${p.id}${suffix}.${p.ext || "jpg"}`;

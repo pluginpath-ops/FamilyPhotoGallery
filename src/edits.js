@@ -8,6 +8,8 @@ import { answerStatements } from "./questions.js";
 import { photoEvent } from "./alertevents.js";
 import { lifeDate } from "../public/js/lib/family.js";
 import { plainText } from "../public/js/lib/markdown.js";
+import { NO_ONE, isNoOneName, keepNoOneAlone } from "../public/js/lib/noone.js";
+import { parseAsked } from "../public/js/lib/questions.js";
 import { cleanBirth, cleanOthers, akaText, othersFromAliases, allNames } from "../public/js/lib/pnames.js";
 
 export const FIELDS = {
@@ -25,7 +27,7 @@ export const FIELDS = {
 };
 
 const RATE = { hour: 1000, day: 5000 };
-const PERSON_TOKEN = (id) => `qqp${id}`; // people are indexed by id, so renames need no re-indexing
+const PERSON_TOKEN = (id) => (id < 0 ? `qqpm${-id}` : `qqp${id}`); // people are indexed by id, so renames need no re-indexing (a "-" would split the word)
 
 // ---------- values ----------
 export function currentValue(p, field) {
@@ -220,6 +222,7 @@ export async function resolveNewPeople(env, device, change) {
 export async function createPerson(env, device, rawName) {
   const name = String(rawName).trim().replace(/\s+/g, " ").slice(0, 100);
   if (!name) throw new HttpError(400, "Name required");
+  if (isNoOneName(name)) return NO_ONE; // the reserved name is the built-in entry, never a second person
   const existing = await env.DB.prepare("SELECT id FROM people WHERE hidden = 0 AND name = ? COLLATE NOCASE").bind(name).first();
   if (existing) return existing.id;
   const row = await env.DB.prepare("INSERT INTO people (name, created_by) VALUES (?, ?) RETURNING id").bind(name, device.id).first();
@@ -230,6 +233,15 @@ export async function createPerson(env, device, rawName) {
     forgetCachedJson(env.DB, "people"),
   ]);
   return row.id;
+}
+
+/**
+ * "No one to name" stays only while it is alone, and isn't put on a photo where someone is asking who is in it: only a
+ * name answers that.
+ */
+function settleNoOne(next, old, asked) {
+  const list = keepNoOneAlone(next);
+  return !old.includes(NO_ONE) && parseAsked(asked).includes("people") ? list.filter((id) => id !== NO_ONE) : list;
 }
 
 /**
@@ -262,7 +274,8 @@ export async function applyPhotoEdits(env, device, ids, changes, { rateLimit = t
     const stmts = [];
     for (const f of fields) {
       const old = currentValue(p, f);
-      const next = computeNew(f, old, changes[f]);
+      let next = computeNew(f, old, changes[f]);
+      if (f === "people") next = settleNoOne(next, old, p.asked);
       if (same(old, next)) continue;
       states[f] = { value: next, status, author: device.name };
       stmts.push(env.DB.prepare("INSERT INTO edits (entity, entity_id, field, old_value, new_value, device_id, author_name, status) VALUES ('photo', ?, ?, ?, ?, ?, ?, ?) RETURNING id")
@@ -275,7 +288,7 @@ export async function applyPhotoEdits(env, device, ids, changes, { rateLimit = t
     // Alerts: "someone was tagged" fires only for a tag that is ACCEPTED now (a trusted browser, or a person created as the tag), never for a
     // provisional edit (the admin's accept fires it later, see admin.js) and never when `alerts` is false (a merge moves existing tags).
     const tagged = alerts && states.people?.status === "accepted"
-      ? (states.people.value || []).filter((id) => !parseJson(p.people_json, []).includes(id)).map((personId) => photoEvent(env.DB, "tag", { photoId: p.id, personId, deviceId: device.id }))
+      ? (states.people.value || []).filter((id) => id !== NO_ONE && !parseJson(p.people_json, []).includes(id)).map((personId) => photoEvent(env.DB, "tag", { photoId: p.id, personId, deviceId: device.id }))
       : [];
     const group = [bumpRev(env.DB), ...stmts, ...materialize(env.DB, p, states, parseJson(p.provisional_json, {})), ...answerStatements(env.DB, device, p, saved), ...tagged];
     Object.keys(states).forEach((f, i) => where.push([at + 1 + i, p.id, f])); // the edit rows come right after bumpRev, one per field in `states`
@@ -431,6 +444,7 @@ export async function applyPersonEdit(env, device, id, field, value) {
   const next = String(value ?? "").trim().replace(/\s+/g, " ").slice(0, 100);
   if (!next) throw new HttpError(400, "Name required");
   if (next === person.name) return;
+  if (isNoOneName(next)) throw new HttpError(400, "That name is kept for photos with nobody to name");
   await checkRate(env, device, 1);
   await env.DB.batch([
     env.DB.prepare("INSERT INTO edits (entity, entity_id, field, old_value, new_value, device_id, author_name, status) VALUES ('person', ?, 'name', ?, ?, ?, ?, ?)")
@@ -449,8 +463,11 @@ export function buildFtsQuery(q, people) {
   const terms = fold(q).split(/[^\p{L}\p{N}]+/u).filter(Boolean).slice(0, 8);
   if (!terms.length) return null;
   const words = people.map((p) => ({ id: p.id, words: fold(allNames({ name: p.name, aliases: p.aliases, birth_name: p.birth_name, other_names: p.other_names }).join(" ")).split(/[^\p{L}\p{N}]+/u).filter(Boolean) }));
-  return terms.map((t) => {
+  const match = terms.map((t) => {
     const ids = words.filter((p) => p.words.some((w) => w.startsWith(t))).map((p) => p.id).slice(0, 50);
     return `("${t}"*${ids.map((id) => ` OR ${PERSON_TOKEN(id)}`).join("")})`;
   }).join(" AND ");
+  // "No one (to name)" finds the photos marked so. Only those words in full: "one" or "name" alone would bring them all.
+  const all = terms.join(" ");
+  return all === "no one" || all === "no one to name" ? `(${match}) OR ${PERSON_TOKEN(NO_ONE)}` : match;
 }

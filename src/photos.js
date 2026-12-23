@@ -20,6 +20,7 @@ import { rawArchiveFor } from "./rawarchive.js";
 import { DATE_ORDER, datedAroundSql } from "./dateorder.js";
 import { betterCopyDone, openRequests, openRequestsStatement, shapeRequests } from "./requests.js";
 import { photoQuestions, photoQuestionsStatement, shapeQuestions, askedFilter } from "./questions.js";
+import { NO_ONE } from "../public/js/lib/noone.js";
 import { peopleInRule, peopleClauses, peopleInGroup } from "./family.js";
 import { ruleFromParams, hasBranches } from "../public/js/lib/group.js";
 
@@ -176,9 +177,9 @@ async function filters(env, device, sp) {
     const d = Number(sp.get("decade"));
     where.push("p.date_from <= ? AND p.date_to >= ?"); binds.push(`${d + 9}-12-31`, `${d}-01-01`);
   }
-  // with=people / with=nobody: photos with (or without) anyone named in them.
-  if (sp.get("with") === "people") where.push("p.people_json != '[]'");
-  if (sp.get("with") === "nobody") where.push("p.people_json = '[]'");
+  // with=people / with=nobody: photos with (or without) anyone named in them ("No one to name", stored alone as [-1], is nobody).
+  if (sp.get("with") === "people") where.push(`p.people_json NOT IN ('[]', '[${NO_ONE}]')`);
+  if (sp.get("with") === "nobody") where.push(`p.people_json IN ('[]', '[${NO_ONE}]')`);
   // added=edit (since your last edits, see uploadedSince) or added=<n>d (the last n days).
   let since = null;
   if (sp.get("added")) {
@@ -319,7 +320,7 @@ export async function computeFacets(env) {
     env.DB.prepare("SELECT place AS v, COUNT(*) AS n FROM photos WHERE deleted_at IS NULL AND place IS NOT NULL GROUP BY place COLLATE NOCASE ORDER BY n DESC LIMIT 300"),
     env.DB.prepare("SELECT pt.tag AS v, COUNT(*) AS n FROM photo_tags pt JOIN photos p ON p.id = pt.photo_id WHERE p.deleted_at IS NULL GROUP BY pt.tag ORDER BY n DESC LIMIT 300"),
     env.DB.prepare("SELECT CAST(substr(date_from, 1, 3) AS INTEGER) * 10 AS v, COUNT(*) AS n FROM photos WHERE deleted_at IS NULL AND date_from IS NOT NULL GROUP BY v ORDER BY v"),
-    env.DB.prepare("SELECT COUNT(*) AS total, SUM(date_from IS NULL OR people_json = '[]' OR asked IS NOT NULL) AS needs, SUM(asked IS NOT NULL) AS questions, SUM(downs > 0) AS downs, SUM(requests > 0) AS requests, MAX(id) AS latest_id FROM photos WHERE deleted_at IS NULL"),
+    env.DB.prepare("SELECT COUNT(*) AS total, SUM(date_from IS NULL OR people_json = '[]' OR asked IS NOT NULL) AS needs, SUM(asked IS NOT NULL) AS questions, SUM(downs > 0) AS downs, SUM(requests > 0) AS requests, SUM(people_json = '[-1]') AS no_one, MAX(id) AS latest_id FROM photos WHERE deleted_at IS NULL"),
   ]);
   return JSON.stringify({ places: places.results, tags: tags.results, decades: decades.results, ...counts.results[0] });
 }
@@ -417,6 +418,8 @@ export async function getPhoto(env, device, id) {
       FROM faces f LEFT JOIN people pe ON pe.id = f.person_id
       LEFT JOIN face_clusters c ON c.id = f.cluster_id LEFT JOIN people ps ON ps.id = c.person_id AND ps.hidden = 0 AND f.status = 'detected'
       WHERE f.photo_id = ? AND f.status != 'rejected' ORDER BY f.x`).bind(id));
+  // How many faces here are marked "Not a face": with none listed either, the face finder found nothing at all.
+  add("aside", device.viewer ? null : db.prepare("SELECT COUNT(*) AS n FROM faces WHERE photo_id = ? AND status = 'rejected'").bind(id));
   add("dupes", device.viewer ? null : lookalikesStatement(db, id));
   add("sizes", db.prepare("SELECT key, bytes FROM file_sizes WHERE key IN (?, ?)").bind(p.display_key, p.mid_key || p.display_key));
   add("albums", db.prepare("SELECT a.id, a.name FROM album_photos ap JOIN albums a ON a.id = ap.album_id WHERE ap.photo_id = ? ORDER BY a.name COLLATE NOCASE").bind(id));
@@ -477,6 +480,7 @@ export async function getPhoto(env, device, id) {
     is_bounty: rows("bounty").length > 0,
     ...(vouch ? { vouches: publicVouches(p.vouches_json), vouchable: vouchableFrom(device, p, [rows("vouch_me"), rows("vouch_edits"), rows("vouch_up")]) } : {}),
   };
+  if (!device.viewer) out.faces_set_aside = rows("aside")[0]?.n || 0;
   if (device.is_admin) Object.assign(out, { original_filename: p.original_filename, raw_filename: p.raw_filename, source: parseJson(p.source_json, null), scanned_at: p.scanned_at });
   // View-only visitors don't see who edited what, or unconfirmed suggestions.
   if (device.viewer) Object.assign(out, { history: [], history_count: 0, provisional: {}, dupes: [], faces: faceOutlines(out.faces), faces_scanned: undefined, faces_scan_o: undefined });

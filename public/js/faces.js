@@ -8,6 +8,7 @@ import { cropJpeg } from "./imaging.js";
 import { canFix } from "./lib/manage-tabs.js";
 import { queueEdit, offerUndo } from "./saving.js";
 import { POINTS } from "./lib/scoring.js";
+import { NO_ONE } from "./lib/noone.js";
 import { awardPoints } from "./provisional.js";
 
 export const SOURCE = "face-api-1.7.15-ssd";
@@ -405,6 +406,7 @@ async function nameOnPhoto(path, body) {
 function offerFaceUndo(photoId, r, label, iconName) {
   const change = r?.people?.[photoId] || {};
   if (!photoId || !r?.changed || !r.edits?.length || change.remove?.length) return;
+  if ((change.add || []).includes(NO_ONE)) label = "Not a face · no one left to name"; // the last face: that answers "who" (the server says so)
   offerUndo(photoId, { label, icon: iconName, edits: r.edits, people: (change.add || []).filter(Number.isInteger) });
 }
 
@@ -432,6 +434,17 @@ export async function acceptSuggestion(face, photoId = null) {
 export async function rejectFace(face, photoId = null) {
   const r = await nameOnPhoto("/api/faces/reject", { faces: [face.id] });
   offerFaceUndo(photoId, r, "Marked “Not a face”", "close");
+  if (r?.changed) awardPoints(r.changed * POINTS.confirm);
+  return !!r;
+}
+
+/**
+ * “No one to name” on a photo with unnamed faces: all of them are marked “Not a face” in one go, which leaves nobody, so the
+ * server answers "who" with it (public/js/lib/noone.js). Undo brings the faces back. Resolves true if they were marked.
+ */
+export async function dismissFaces(faceIds, photoId) {
+  const r = await nameOnPhoto("/api/faces/reject", { faces: faceIds });
+  offerFaceUndo(photoId, r, `Marked ${faceIds.length === 1 ? "the face" : `${faceIds.length} faces`} “Not a face”`, "close");
   if (r?.changed) awardPoints(r.changed * POINTS.confirm);
   return !!r;
 }
