@@ -2,6 +2,13 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 70, date: "2026-12-23", title: "“No one to name” for several photos at once",
+    items: [
+      "Select photos and tap “No one” (on Needs info), or “No one to name” under More. Photos with a name, a name to confirm or a question about who are left as they are. It says first if it will mark faces “Not a face”, and you can Undo.",
+      "Needs info now says how many photos have no faces found: check them together, and tick the ones with nobody to name.",
+    ],
+  },
+  {
     id: 69, date: "2026-12-23", title: "“No one to name”",
     items: [
       "A photo with nobody to name, such as scenery or only strangers, can now say so: tap “No one to name” under Who. It counts as the answer, so the photo stops asking who is in it.",

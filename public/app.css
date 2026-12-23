@@ -966,6 +966,7 @@ a[data-nav="upload"][data-badge]::after { content: attr(data-badge); position: a
 @media (max-width: 500px) { .leader li { grid-template-columns: 1.6em minmax(4.75rem, 8em) 1fr 2.8em; gap: 0.375rem; } }
 .needs-callout { display: flex; align-items: center; gap: 0.625rem 0.875rem; flex-wrap: wrap; justify-content: space-between; }
 .needs-callout > div { flex: 1 1 16.25rem; }
+.needs-callout .no-face-line { margin: var(--s2) 0 0; }
 .fchip.add-chip { border: 1px dashed color-mix(in srgb, var(--action-line) 60%, transparent); background: none; padding: 0.25rem 0.75rem; min-height: 0; color: var(--action-text); cursor: pointer; }
 
 /* Stars */

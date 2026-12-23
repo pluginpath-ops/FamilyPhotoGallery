@@ -180,6 +180,8 @@ async function filters(env, device, sp) {
   // with=people / with=nobody: photos with (or without) anyone named in them ("No one to name", stored alone as [-1], is nobody).
   if (sp.get("with") === "people") where.push(`p.people_json NOT IN ('[]', '[${NO_ONE}]')`);
   if (sp.get("with") === "nobody") where.push(`p.people_json IN ('[]', '[${NO_ONE}]')`);
+  // with=noface: looked at for faces and none found, still with nobody named and nobody asking who (checked together on Needs info).
+  if (sp.get("with") === "noface") where.push("p.faces_scanned IS NOT NULL AND p.people_json = '[]' AND (p.asked IS NULL OR p.asked NOT LIKE '%people%') AND NOT EXISTS (SELECT 1 FROM faces f WHERE f.photo_id = p.id)");
   // added=edit (since your last edits, see uploadedSince) or added=<n>d (the last n days).
   let since = null;
   if (sp.get("added")) {

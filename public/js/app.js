@@ -412,10 +412,14 @@ function renderPhotosView(params) {
     h("label.tool", icon("sort"), sortSel),
     sort === "random" ? h("button.tool.icon-only", { type: "button", title: "Shuffle again", "aria-label": "Shuffle again", onclick: () => { reshuffle(); grid?.setData(listRows, "random"); window.scrollTo(0, 0); } }, icon("shuffle")) : null,
     h("button.tool", { type: "button", onclick: () => grid.setSelecting(!grid.selecting), title: "Select photos" }, icon("select"), "Select"));
+  // Needs info: photos the face finder found nothing in can be checked together for "No one to name" (select=1: selecting, nothing ticked).
+  const noFaceLine = params.get("needs") === "1" && !params.get("with") && !state.me.viewer ? h("p.no-face-line", { hidden: true }) : null;
   const needs = (params.get("needs") || params.get("asked") === "open") && !state.me.viewer ? h("div.callout.needs-callout",
-    h("div", h("strong", "Can you help?"), params.get("needs")
-      ? " These photos are missing a date or people. Even a rough guess like “early 60s” helps — tap a photo to fill it in."
-      : " Family members have asked about these photos. Tap one to answer — even a guess helps."),
+    h("div", h("strong", "Can you help?"), params.get("with") === "noface"
+      ? " No faces were found in these. Select the ones with nobody to name."
+      : params.get("needs")
+        ? " These photos are missing a date or people. Even a rough guess like “early 60s” helps — tap a photo to fill it in."
+        : " Family members have asked about these photos. Tap one to answer — even a guess helps.", noFaceLine),
     h("button", { type: "button", onclick: () => later.people().then((m) => m.leaderboardDialog()) }, icon("star"), "Leaderboard")) : null;
   newHeading = null;
   const contextBar = (() => {
@@ -544,6 +548,7 @@ function renderChips(params) {
   if (params.get("asked") === "answered") chip("Your questions, answered", "asked", undefined, "check");
   if (params.get("with") === "people") chip("With people", "with", undefined, "people");
   if (params.get("with") === "nobody") chip("No people named", "with");
+  if (params.get("with") === "noface") chip("No faces found", "with", undefined, "face");
   if (params.get("added")) chip(sinceLabel(params.get("added")), "added", undefined, "clock");
   if (params.get("place")) chip(params.get("place"), "place", undefined, "pin");
   if (params.get("tag")) chip(`# ${params.get("tag")}`, "tag");
@@ -813,6 +818,8 @@ async function loadList(params) {
     state.rev = data.rev; // what this list is current as of (a poll that ran meanwhile waited, so nothing newer is lost)
     grid.setData(listRows, sortOf(params));
     loadBatches(params);
+    const noFaceLine = view.querySelector(".no-face-line"); // counted with each load, so it follows what has been answered
+    if (noFaceLine) countNoFace(noFaceLine, params);
     countEl.textContent = `${listRows.length.toLocaleString()} photo${listRows.length === 1 ? "" : "s"}`;
     renderJump(params);
     if (newHeading) {
@@ -826,10 +833,11 @@ async function loadList(params) {
     const centre = params.get("near") || params.get("dnear");
     if (centre) grid.scrollToPhoto(Number(params.get("photo") || centre), Number(centre));
     if (lightbox?.isOpen) lightbox.updateNav(); // the list it steps through has just arrived
-    // ?select=all (from the Upload page's "Review this batch"): start with every photo selected, ready to edit.
-    if (params.get("select") === "all" && listRows.length && !state.me.viewer) {
+    // ?select=all (from the Upload page's "Review this batch"): start with every photo selected, ready to edit. ?select=1
+    // ("Check them together" on Needs info): selecting, with nothing ticked.
+    if (params.get("select") && listRows.length && !state.me.viewer) {
       grid.setSelecting(true);
-      grid.selectAll(listRows);
+      if (params.get("select") === "all") grid.selectAll(listRows);
       setParams({ select: null }, { replace: true });
     }
   } catch (e) {
@@ -854,6 +862,59 @@ async function rotateSelected(list) {
     const done = await rotateMany(list, delta, (i) => toast(`Rotating ${i} of ${n}…`, { ms: 600000 }));
     if (done === n) toast(`Rotated ${done} photo${done === 1 ? "" : "s"}`);
   } finally { rotating = false; poll(); }
+}
+
+/** On Needs info: how many of the photos listed had no faces found, with the way to go through them together. */
+async function countNoFace(line, params) {
+  const q = new URLSearchParams(listQuery(params));
+  q.set("with", "noface");
+  const r = await api(`/api/photos/count?${q}`, { quiet: true }).catch(() => null);
+  if (!r?.n) { line.hidden = true; return; }
+  clear(line, r.n === 1 ? "1 has no faces found. " : `${r.n.toLocaleString()} have no faces found. `,
+    h("button.link", { type: "button", onclick: () => setParams({ with: "noface", select: "1" }) }, r.n === 1 ? "Check it" : "Check them together"));
+  line.hidden = false;
+}
+
+/**
+ * "No one to name" for the selected photos (src/faces.js, noOneBatch). Those with a name, a name to confirm or a question about
+ * who are left alone. If faces would be marked "Not a face" it asks first. Undo is offered over the page.
+ */
+async function noOneSelected(list) {
+  const send = async (body, out = []) => {
+    for (let i = 0; i < list.length; i += 100) out.push(await api("/api/faces/no-one", { method: "POST", body: { ids: list.slice(i, i + 100), ...body } }));
+    return out;
+  };
+  const sum = (answers, f) => answers.reduce((n, r) => n + f(r), 0);
+  const photos = (n) => `${n} photo${n === 1 ? "" : "s"}`;
+  try {
+    await flushAll(); // a change still waiting (someone added) is saved first, so those photos are left alone
+    const plan = await send({});
+    const bare = sum(plan, (r) => r.bare.length), faces = sum(plan, (r) => r.withFaces.length), left = sum(plan, (r) => r.left);
+    const why = "they have a name, a name to confirm or a question about who";
+    if (!bare && !faces) return toast(`Nothing to mark: ${why}.`, { ms: 6000 });
+    let dismiss = false;
+    if (faces) {
+      const how = await dialog(`Mark ${photos(bare + faces)} “No one to name”?`,
+        h("div", h("p", `${faces === 1 ? "1 of them has" : `${faces} of them have`} faces found. Marking ${faces === 1 ? "it" : "them"} also marks those faces “Not a face”.`),
+          left ? h("p.muted", `${left} other${left === 1 ? " is" : "s are"} left as ${left === 1 ? "it is" : "they are"}: ${why}.`) : null),
+        [{ label: "Cancel", value: false }, bare ? { label: `Skip those ${faces}`, value: "skip" } : null, { label: `Mark ${bare + faces}`, value: "all", primary: true }].filter(Boolean));
+      if (!how) return;
+      dismiss = how === "all";
+    }
+    const answers = [];
+    try { await send({ apply: true, dismiss }, answers); } catch (e) {
+      if (!answers.length) throw e;
+      toast(e.message, { error: true }); // stopped part-way: what was marked still gets its Undo
+    }
+    const done = sum(answers, (r) => r.done), edits = answers.flatMap((r) => r.edits);
+    grid.setSelecting(false);
+    poll();
+    offerPagePill({ label: `${photos(done)}: no one to name${list.length > done ? ` · ${list.length - done} left as ${list.length - done === 1 ? "it was" : "they were"}` : ""}`, icon: "check",
+      run: async () => {
+        for (let i = 0; i < edits.length; i += 50) await api("/api/edits/undo", { method: "POST", body: { ids: edits.slice(i, i + 50) } });
+        poll();
+      } });
+  } catch (e) { toast(e.message, { error: true }); }
 }
 
 /** Faces for the selected photos: look again (adds missed faces, keeps names) or bring back faces marked “Not a face”. */
@@ -893,6 +954,8 @@ function renderSelBar(selected) {
   };
   const doRotate = () => rotateSelected(ids());
   const doFaces = () => facesSelected(ids());
+  const doNoOne = () => noOneSelected(ids());
+  const inNeeds = !!route().params.get("needs"); // there "No one" is a main button (and Download makes room for it on a phone)
   const doRemoveAlbum = async () => {
     const list = ids(), n = list.length, album = route().params.get("album"), name = albumName(album);
     const send = async (how) => { await api(`/api/albums/${album}/photos`, { method: "POST", body: { [how]: list } }); loadCollections().catch(() => {}); poll(); };
@@ -941,6 +1004,8 @@ function renderSelBar(selected) {
   const canRotate = state.me.can_upload || state.me.is_admin;
   const inAlbum = !state.me.viewer && !!route().params.get("album");
   const doMoreSheet = () => menuDialog(`${selected.size} selected`, [
+    !state.me.viewer && !inNeeds ? ["person", "No one to name", doNoOne] : null,
+    inNeeds && !state.me.viewer ? ["download", "Download", doDownload] : null,
     canStory ? ["book", "Add to story", doStory] : null,
     !state.me.viewer ? ["down", "Mark as not needed", doNotNeeded] : null,
     canRotate ? ["rotr", "Rotate", doRotate] : null,
@@ -960,8 +1025,10 @@ function renderSelBar(selected) {
       state.me.viewer ? null : h("button", { type: "button", disabled: none, onclick: doEdit }, icon("edit"), h("span", "Edit")),
       state.me.viewer ? null : h("button", { type: "button", disabled: none, onclick: doAlbum }, icon("album"), h("span", "Album")),
       state.me.viewer ? null : h("button", { type: "button", disabled: none, title: "Star these for yourself", onclick: doStar }, icon("star"), h("span", "Star")),
-      h("button", { type: "button", disabled: none, onclick: doDownload }, icon("download"), h("span", "Download")),
+      !state.me.viewer && inNeeds ? h("button", { type: "button", disabled: none, title: "Nobody to name in these", onclick: doNoOne }, icon("person"), h("span", "No one")) : null,
+      h(`button${inNeeds && !state.me.viewer ? ".sel-extra" : ""}`, { type: "button", disabled: none, onclick: doDownload }, icon("download"), h("span", "Download")),
       h("button.sel-more-btn", { type: "button", disabled: none, onclick: doMoreSheet }, icon("dots"), h("span", "More")),
+      !state.me.viewer && !inNeeds ? h("button.sel-extra", { type: "button", disabled: none, title: "Nobody to name in these", onclick: doNoOne }, icon("person"), h("span", "No one")) : null,
       state.me.viewer ? null : h("button.sel-extra", { type: "button", disabled: none, title: "Mark as not needed", onclick: doNotNeeded }, icon("down"), h("span", "Not needed")),
       canStory ? h("button.sel-extra", { type: "button", disabled: none, title: "Add these to a story, or start one", onclick: doStory }, icon("book"), h("span", "Story")) : null,
       canRotate ? h("button.sel-extra", { type: "button", disabled: none, title: "Rotate these", onclick: doRotate }, icon("rotr"), h("span", "Rotate")) : null,

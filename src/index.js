@@ -98,6 +98,7 @@ const routes = [
   ["POST", /^\/api\/faces\/restore$/, ({ request, env, device }) => faces.restoreFaces(request, env, device)],
   ["POST", /^\/api\/faces\/name$/, ({ request, env, device }) => faces.nameFaces(request, env, device)],
   ["POST", /^\/api\/faces\/reject$/, ({ request, env, device }) => faces.rejectFaces(request, env, device)],
+  ["POST", /^\/api\/faces\/no-one$/, ({ request, env, device }) => faces.noOneBatch(request, env, device)],
   ["POST", /^\/api\/faces\/split$/, ({ request, env, device }) => faces.splitFaces(request, env, device)],
   ["GET", /^\/api\/faces\/learn$/, ({ env, device, url }) => faces.learnData(env, device, url)],
   ["POST", /^\/api\/photos\/(\d+)\/points$/, ({ request, env, device }, id) => points.setPoint(request, env, device, Number(id))],
