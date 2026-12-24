@@ -18,6 +18,7 @@ import { bulkEdit, rotateMany } from "./editor.js";
 import { flushAll, sendLeftovers } from "./saving.js";
 import { offerPagePill } from "./savepill.js";
 import { rowFacts, photoFacts, countsDelta } from "./lib/pending.js";
+import { NO_ONE } from "./lib/noone.js";
 import { onUploaded } from "./uploadnotify.js";
 // Pages and action-only tools not needed for the first screen load when first opened (the browser fetches each once; see src/assets.js).
 const later = {
@@ -413,7 +414,7 @@ function renderPhotosView(params) {
     h("button.tool", { type: "button", onclick: () => grid.setSelecting(!grid.selecting), title: "Select photos" }, icon("select"), "Select"));
   const needs = (params.get("needs") || params.get("asked") === "open") && !state.me.viewer ? h("div.callout.needs-callout",
     h("div", h("strong", "Can you help?"), params.get("needs")
-      ? " These photos are missing a date, place, or people. Even a rough guess like “early 60s” helps — tap a photo to fill it in."
+      ? " These photos are missing a date or people. Even a rough guess like “early 60s” helps — tap a photo to fill it in."
       : " Family members have asked about these photos. Tap one to answer — even a guess helps."),
     h("button", { type: "button", onclick: () => later.people().then((m) => m.leaderboardDialog()) }, icon("star"), "Leaderboard")) : null;
   newHeading = null;
@@ -493,7 +494,8 @@ function renderChips(params) {
   // With two or more people: all of them together, or any of them.
   if (persons.length + BRANCHES.reduce((n, k) => n + params.getAll(PARAM[k]).length, 0) > 1) chips.push(h("button.fchip.mode-chip", { type: "button", title: "Switch between photos with all of them and photos with any of them",
     onclick: () => setParams({ pmode: any ? null : "any" }) }, any ? "Any of them ⇄" : "All together ⇄"));
-  if (persons.length) chips.push(h("button.fchip.add-chip", { type: "button", onclick: () => addPersonDialog(persons) }, "+ Add person"));
+  // (Not beside "No one to name": nobody is on those photos with it.)
+  if (persons.length && !persons.map(Number).includes(NO_ONE)) chips.push(h("button.fchip.add-chip", { type: "button", onclick: () => addPersonDialog(persons) }, "+ Add person"));
   // One person: rename them (or fix their aliases) right here. Merged or deleted: drop the filter.
   const one = persons.length === 1 && !state.me.viewer && state.people?.find((p) => p.id === Number(persons[0]));
   if (one) chips.push(h("button.button.chip-act", { type: "button", onclick: async () => {
@@ -506,7 +508,7 @@ function renderChips(params) {
   if (persons.length === 1 && state.me.viewer) {
     const pid = Number(persons[0]);
     const vp = state.people?.find((p) => p.id === pid);
-    if (!bioShown.has(pid)) api(`/api/people/${pid}/about`).then(() => true, () => false).then((ok) => { bioShown.set(pid, ok); if (ok && route().params.getAll("person").length === 1) renderChips(route().params); });
+    if (pid !== NO_ONE && !bioShown.has(pid)) api(`/api/people/${pid}/about`).then(() => true, () => false).then((ok) => { bioShown.set(pid, ok); if (ok && route().params.getAll("person").length === 1) renderChips(route().params); });
     else if (bioShown.get(pid)) chips.push(h("a.button.chip-act", { href: `#/people/${pid}/about` }, aboutFace(vp), "About"));
   }
   for (const g of params.getAll("group")) chip(groupName(g), "group", g, "people");

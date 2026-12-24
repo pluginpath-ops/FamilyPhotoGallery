@@ -6,6 +6,7 @@
 // Anyone who can tag can change links; imports are for the admin.
 import { HttpError, json, body, placeholders, parseJson, cachedResponse, forgetCachedJson, runBatches } from "./util.js";
 import { bumpRev, editStatus, checkRate, recomputePeople } from "./edits.js";
+import { isNoOneName } from "../public/js/lib/noone.js";
 import { requireAdmin, requireTrusted } from "./auth.js";
 import { indexLinks, parentLinkProblem, orderPair, KINDS, SUBTYPES, lifeDate } from "../public/js/lib/family.js";
 import { resolveRule, ruleClauses, cleanRule } from "../public/js/lib/group.js";
@@ -386,6 +387,7 @@ export async function importPeople(request, env, device) {
     if (!row) {
       const name = text(p.name, 100);
       if (!name) throw new HttpError(400, "Name required");
+      if (isNoOneName(name)) throw new HttpError(400, "That name is kept for photos with nobody to name");
       // The person and their "create" edit go in together, so undoing the import always finds everyone it added.
       const [made] = await db.batch([
         db.prepare("INSERT INTO people (name, aliases, other_names, created_by, ext_ref) VALUES (?, ?, ?, ?, ?) RETURNING *").bind(name, akaText(othersFromAliases(p.aliases)), JSON.stringify(othersFromAliases(p.aliases)), device.id, ref),

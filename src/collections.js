@@ -165,7 +165,7 @@ async function saveGroup(env, device, id, b) {
   const stmts = [db.prepare("UPDATE person_groups SET name = ?, rule = ? WHERE id = ?").bind(name, rule ? JSON.stringify(rule) : null, id), db.prepare("DELETE FROM person_group_members WHERE group_id = ?").bind(id)];
   for (let i = 0; i < members.length; i += 90) {
     const part = members.slice(i, i + 90);
-    stmts.push(db.prepare(`INSERT OR IGNORE INTO person_group_members (group_id, person_id) SELECT ?, id FROM people WHERE id IN (${placeholders(part.length)})`).bind(id, ...part));
+    stmts.push(db.prepare(`INSERT OR IGNORE INTO person_group_members (group_id, person_id) SELECT ?, id FROM people WHERE id > 0 AND id IN (${placeholders(part.length)})`).bind(id, ...part));
   }
   stmts.push(bumpRev(db), forget(db));
   await db.batch(stmts);

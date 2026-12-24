@@ -4,9 +4,11 @@
 // rows and does tiny running-average updates. Naming a face is logged in `edits` (entity 'face', field
 // 'person', value { p: personId|null, s: status }) and also adds the person to the photo through a normal
 // photo edit, so revert and trust work exactly as for typed edits.
-import { HttpError, json, rawJson, body, placeholders, forgetCachedJson } from "./util.js";
+import { HttpError, json, rawJson, body, placeholders, forgetCachedJson, parseJson } from "./util.js";
 import { requireUploader, requireTrustedUploader, requireTrusted } from "./auth.js";
 import { applyPhotoEdits, createPerson, bumpRev, editStatus, checkRate } from "./edits.js";
+import { NO_ONE, keepNoOneAlone } from "../public/js/lib/noone.js";
+import { parseAsked } from "../public/js/lib/questions.js";
 import { hexToF32, bytesToF32, addToCentroid, removeFromCentroid, matchFaces } from "../public/js/lib/faces.js";
 
 // faces_n goes up with every change that could change the groups (faces found, named, rejected, left out);
@@ -132,6 +134,8 @@ export async function saveFaces(request, env, device, photoId) {
   if (again) stmts.push(forgetCachedJson(env.DB, "people")); // crops are replaced: a person's picture may have been one
   await env.DB.batch(stmts);
   } catch (e) { await unclaim(); throw e; }
+  // Looking again found somebody new, so "No one to name" no longer stands. (A first look leaves a person's answer alone.)
+  if (again && faces.some((f) => !f.old)) await applyPhotoEdits(env, device, [photoId], { people: { remove: [NO_ONE] } }, { rateLimit: false });
   // Crops that were replaced are no longer used (unless another face has the very same picture).
   for (const f of faces) {
     const k = f.old?.crop_key;
@@ -300,9 +304,9 @@ export async function clusterFaces(env, id) {
  */
 async function setFaces(env, device, ids, pid, status, defer = false, only = null) {
   const people = {};
-  const need = (photoIds, change) => {
+  const need = (photoIds, change, opts) => {
     if (defer) for (const ph of photoIds) for (const [k, v] of Object.entries(change)) ((people[ph] ||= {})[k] ||= []).push(...v);
-    else return applyPhotoEdits(env, device, photoIds, { people: change });
+    else return applyPhotoEdits(env, device, photoIds, { people: change }, opts);
   };
   if (!ids.length) return { n: 0, people, edits: [] };
   const db = env.DB;
@@ -345,7 +349,37 @@ async function setFaces(env, device, ids, pid, status, defer = false, only = nul
     const drop = uniq.filter((p) => !keep.has(p));
     if (drop.length) await need(drop, { remove: [old] });
   }
+  // A face brought back takes "No one to name" off again; marking the last one "Not a face" gives that answer. (Not counted
+  // against the hourly limit again: the faces were.)
+  const follow = { rateLimit: false };
+  if (status === "detected") {
+    const back = [...new Set(changed.filter((f) => f.status === "rejected").map((f) => f.photo_id))];
+    for (let i = 0; i < back.length; i += 90) await need(back.slice(i, i + 90), { remove: [NO_ONE] }, follow);
+  }
+  if (status === "rejected") {
+    const settled = await nobodyLeft(db, [...new Set(changed.map((f) => f.photo_id))], people);
+    for (let i = 0; i < settled.length; i += 90) await need(settled.slice(i, i + 90), { add: [NO_ONE] }, follow);
+  }
   return { n: changed.length, people, edits };
+}
+
+/**
+ * Of these photos, the ones with nobody to name now: every face marked "Not a face", nobody named (counting `waiting`,
+ * the changes this request is handing back to the browser to save) and nobody asking who is in them.
+ */
+async function nobodyLeft(db, photoIds, waiting) {
+  const out = [];
+  for (let i = 0; i < photoIds.length; i += 90) {
+    const part = photoIds.slice(i, i + 90);
+    const { results } = await db.prepare(`SELECT p.id, p.people_json, p.asked FROM photos p WHERE p.id IN (${placeholders(part.length)}) AND p.deleted_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM faces f WHERE f.photo_id = p.id AND f.status != 'rejected')`).bind(...part).all();
+    for (const p of results) {
+      const { add = [], remove = [] } = waiting[p.id] || {};
+      const named = keepNoOneAlone([...parseJson(p.people_json, []).filter((id) => !remove.includes(id)), ...add]);
+      if (!named.length && !parseAsked(p.asked).includes("people")) out.push(p.id);
+    }
+  }
+  return out;
 }
 
 /**
@@ -363,6 +397,7 @@ export async function nameFaces(request, env, device) {
     pid = p.id;
   } else if (b.person?.name) pid = await createPerson(env, device, b.person.name);
   else if (b.person !== null) throw new HttpError(400, "Who is it?");
+  if (pid === NO_ONE) throw new HttpError(400, "A face can't be named “No one to name”. Mark it “Not a face” instead.");
   const { n, people, edits } = await setFaces(env, device, ids, pid, pid ? "named" : "detected", !!b.defer);
   return json({ ok: true, changed: n, person: pid, people, edits });
 }

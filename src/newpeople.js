@@ -3,6 +3,7 @@
 // its batch of the edit log, so a cancelled or refused save leaves nobody behind and "Undo this save" takes them back too.
 import { HttpError, forgetCachedJson } from "./util.js";
 import { bumpRev, editStatus } from "./edits.js";
+import { isNoOneName } from "../public/js/lib/noone.js";
 
 export const MAX_NEW_PEOPLE = 20;
 
@@ -13,6 +14,7 @@ export function cleanNewPeople(list) {
     const ref = Number(p?.ref), name = String(p?.name ?? "").trim().replace(/\s+/g, " ").slice(0, 100);
     if (!Number.isInteger(ref) || ref >= 0) throw new HttpError(400, "Bad new person");
     if (!name) throw new HttpError(400, "Name required");
+    if (isNoOneName(name)) throw new HttpError(400, "That name is kept for photos with nobody to name");
     out.set(ref, name);
   }
   if (out.size > MAX_NEW_PEOPLE) throw new HttpError(400, `At most ${MAX_NEW_PEOPLE} new people at once`);

@@ -20,6 +20,7 @@ import { rawArchiveFor } from "./rawarchive.js";
 import { DATE_ORDER, datedAroundSql } from "./dateorder.js";
 import { betterCopyDone, openRequests, openRequestsStatement, shapeRequests } from "./requests.js";
 import { photoQuestions, photoQuestionsStatement, shapeQuestions, askedFilter } from "./questions.js";
+import { NO_ONE } from "../public/js/lib/noone.js";
 import { peopleInRule, peopleClauses, peopleInGroup } from "./family.js";
 import { ruleFromParams, hasBranches } from "../public/js/lib/group.js";
 
@@ -176,9 +177,9 @@ async function filters(env, device, sp) {
     const d = Number(sp.get("decade"));
     where.push("p.date_from <= ? AND p.date_to >= ?"); binds.push(`${d + 9}-12-31`, `${d}-01-01`);
   }
-  // with=people / with=nobody: photos with (or without) anyone named in them.
-  if (sp.get("with") === "people") where.push("p.people_json != '[]'");
-  if (sp.get("with") === "nobody") where.push("p.people_json = '[]'");
+  // with=people / with=nobody: photos with (or without) anyone named in them ("No one to name", stored alone as [-1], is nobody).
+  if (sp.get("with") === "people") where.push(`p.people_json NOT IN ('[]', '[${NO_ONE}]')`);
+  if (sp.get("with") === "nobody") where.push(`p.people_json IN ('[]', '[${NO_ONE}]')`);
   // added=edit (since your last edits, see uploadedSince) or added=<n>d (the last n days).
   let since = null;
   if (sp.get("added")) {
@@ -216,12 +217,12 @@ async function uploadedSince(env, device, added) {
 // Compact row: [id, thumbHash, thumbW, thumbH, dateFrom, dateTo, uploadedDay, flags, sortKey, place, peopleCount, asked, batchId]
 // (asked: the details someone asked about, "date,people", or null)
 // flags: 1 = has provisional values, 2 = flagged for deletion, 4 = deleted (trash), 8 = starred by someone, 16 = voted down,
-// 32 = someone asked for a better copy or for the slide/print to be kept
+// 32 = someone asked for a better copy or for the slide/print to be kept, 64 = "No one to name" (peopleCount is 1 for it; grid.js reads it as nobody)
 const ROW = `json_array(p.id, substr(p.thumb_key, 3, 20), p.thumb_w, p.thumb_h, p.date_from, p.date_to, substr(p.uploaded_at, 1, 10),
-  (p.provisional_json != '{}') + 2 * (p.delete_flagged_by IS NOT NULL) + 4 * (p.deleted_at IS NOT NULL) + 8 * (p.stars > 0) + 16 * (p.downs > 0) + 32 * (p.requests > 0), COALESCE(p.scanned_at, p.uploaded_at),
+  (p.provisional_json != '{}') + 2 * (p.delete_flagged_by IS NOT NULL) + 4 * (p.deleted_at IS NOT NULL) + 8 * (p.stars > 0) + 16 * (p.downs > 0) + 32 * (p.requests > 0) + 64 * (p.people_json = '[${NO_ONE}]'), COALESCE(p.scanned_at, p.uploaded_at),
   p.place, json_array_length(p.people_json), p.asked, p.batch_id)`;
 /** Bump when the compact row's shape or meaning changes: browsers keep the list (see public/js/lib/photocache.js) and drop it when this differs. */
-export const LIST_FORMAT = 1;
+export const LIST_FORMAT = 2;
 const NEARBY = 6; // photos either side in a photo's "uploaded around then" and "taken around then" strips
 const NEAR_RANGE = 150; // near=<id>: this many uploads either side
 // The browser puts the list in order itself (grid.js compareRows); these just send it roughly right.
@@ -238,7 +239,7 @@ export async function listPhotos(request, env, device, url) {
   const rev = await getRev(env);
   const { where, binds, since } = await filters(env, device, sp);
   // "Mine" and "others'" depend on which browsers are joined, and joining doesn't change rev.
-  const etag = `W/"r3-${rev}-${device.is_admin}-${url.search}${since ? `-${since.at}` : ""}${sp.get("uploaded") ? `-${device.sync_id || ""}` : ""}"`;
+  const etag = `W/"r4-${rev}-${device.is_admin}-${url.search}${since ? `-${since.at}` : ""}${sp.get("uploaded") ? `-${device.sync_id || ""}` : ""}"`;
   if (request.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers: { etag } });
   const order = ORDER[sp.get("sort")] || ORDER.date;
   // newer=: also say how far this answer goes, read before the list, so a photo that arrives in between isn't marked as seen.
@@ -300,7 +301,7 @@ export async function changes(env, device, url) {
   const viewer = !!device?.viewer;
   const liveRow = viewer
     ? `json_array(p.id, substr(p.thumb_key, 3, 20), p.thumb_w, p.thumb_h, p.date_from, p.date_to, substr(p.uploaded_at, 1, 10),
-        8 * (p.stars > 0) + 16 * (p.downs > 0) + 32 * (p.requests > 0), COALESCE(p.scanned_at, p.uploaded_at),
+        8 * (p.stars > 0) + 16 * (p.downs > 0) + 32 * (p.requests > 0) + 64 * (p.people_json = '[${NO_ONE}]'), COALESCE(p.scanned_at, p.uploaded_at),
         p.place, json_array_length(p.people_json), p.asked, p.batch_id)`
     : ROW;
   const changeRow = `CASE WHEN p.deleted_at IS NOT NULL THEN json_array(p.id, NULL, 0, 0, NULL, NULL, NULL, 4, NULL, NULL, 0, NULL, NULL) ELSE ${liveRow} END`;
@@ -319,7 +320,7 @@ export async function computeFacets(env) {
     env.DB.prepare("SELECT place AS v, COUNT(*) AS n FROM photos WHERE deleted_at IS NULL AND place IS NOT NULL GROUP BY place COLLATE NOCASE ORDER BY n DESC LIMIT 300"),
     env.DB.prepare("SELECT pt.tag AS v, COUNT(*) AS n FROM photo_tags pt JOIN photos p ON p.id = pt.photo_id WHERE p.deleted_at IS NULL GROUP BY pt.tag ORDER BY n DESC LIMIT 300"),
     env.DB.prepare("SELECT CAST(substr(date_from, 1, 3) AS INTEGER) * 10 AS v, COUNT(*) AS n FROM photos WHERE deleted_at IS NULL AND date_from IS NOT NULL GROUP BY v ORDER BY v"),
-    env.DB.prepare("SELECT COUNT(*) AS total, SUM(date_from IS NULL OR people_json = '[]' OR asked IS NOT NULL) AS needs, SUM(asked IS NOT NULL) AS questions, SUM(downs > 0) AS downs, SUM(requests > 0) AS requests, MAX(id) AS latest_id FROM photos WHERE deleted_at IS NULL"),
+    env.DB.prepare("SELECT COUNT(*) AS total, SUM(date_from IS NULL OR people_json = '[]' OR asked IS NOT NULL) AS needs, SUM(asked IS NOT NULL) AS questions, SUM(downs > 0) AS downs, SUM(requests > 0) AS requests, SUM(people_json = '[-1]') AS no_one, MAX(id) AS latest_id FROM photos WHERE deleted_at IS NULL"),
   ]);
   return JSON.stringify({ places: places.results, tags: tags.results, decades: decades.results, ...counts.results[0] });
 }

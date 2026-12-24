@@ -530,6 +530,7 @@ html.kb-up dialog.dlg .face-big { width: 4rem; height: 4rem; }
 .info-group > h3.lbl { margin: 0; }
 .who-block { display: grid; gap: var(--s2); }
 .who-block > p, .info-group > p { margin: 0; }
+.no-one { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s1); } /* "No one to name" under Who */
 /* Consistent solid borders across all editable fields in the details panel. */
 .info .field input[type="text"], .info .field textarea, .info .chips { border-style: solid; }
 /* A field whose change is waiting to be saved: a small dot after its label (the countdown is in the save pill). */

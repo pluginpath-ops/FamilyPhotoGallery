@@ -25,6 +25,8 @@ function shuffleKey(id, seed) {
 export const SORT_KEYS = ["random", "date", "date_desc", "upload", "added", "place", "place_desc", "people"];
 
 const placeOf = (row) => (row[R.place] || "").trim();
+/** How many people are named on it. "No one to name" (flag 64) is an answer, not a person. */
+const headcount = (row) => (row[R.flags] & 64 ? 0 : row[R.np] || 0);
 
 export function sectionOf(row, sort, batches = null) {
   if (sort === "random") return { key: "all", label: null };
@@ -35,7 +37,7 @@ export function sectionOf(row, sort, batches = null) {
     return p ? { key: "p:" + p.toLowerCase(), label: p } : { key: "noplace", label: "No place" };
   }
   if (sort === "people") {
-    const n = row[R.np] || 0;
+    const n = headcount(row);
     return { key: "n" + n, label: n === 0 ? "Nobody named" : n === 1 ? "1 person" : `${n} people` };
   }
   if (!row[R.from]) return { key: "undated", label: "Undated" };
@@ -76,7 +78,7 @@ function sortOrder(sort) {
   if (sort === "date_desc") return dateDesc;
   if (sort === "place") return byPlace(1);
   if (sort === "place_desc") return byPlace(-1);
-  if (sort === "people") return (a, b) => (b[R.np] || 0) - (a[R.np] || 0) || dateAsc(a, b);
+  if (sort === "people") return (a, b) => headcount(b) - headcount(a) || dateAsc(a, b);
   return dateAsc;
 }
 

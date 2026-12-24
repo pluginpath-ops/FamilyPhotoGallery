@@ -1,5 +1,5 @@
 // People page: everyone with a cover photo and count; rename, aliases, merge (the admin or a trusted uploader: canFix).
-import { api, state, loadPeople, loadFamily, imgUrl, untilDone, personSuggestions, personName } from "./api.js";
+import { api, state, loadPeople, loadFacets, loadFamily, imgUrl, untilDone, personSuggestions, personName } from "./api.js";
 import { editFamilyDialog } from "./family-edit.js";
 import { peopleViews } from "./family-page.js";
 import { indexLinks, parentsOf, childrenOf, siblingsOf } from "./lib/family.js";
@@ -11,6 +11,7 @@ import { reviewGroup, scanAll, onScanProgress, regroupNow, canRegroup, choosePic
 import { groupsSection, groupDialog } from "./collections.js";
 import { syncFromBoard } from "./provisional.js";
 import { segmented } from "./lib/rows.js";
+import { NO_ONE, NO_ONE_NAME } from "./lib/noone.js";
 
 export async function renderPeoplePage(root) {
   const grid = h("div.people-grid", h("p.muted", "Loading…"));
@@ -26,7 +27,7 @@ export async function renderPeoplePage(root) {
   const canMerge = canFix(state.me); // the admin or a trusted uploader (warm-up makes every trusted browser one); the server checks too
   let dupesEl = null;
   clear(root, h("div.page.wide", h("div.page-head", h("h1", "People"), peopleViews("pictures"), filter, pickBtn, leadersBtn), pickBar, groupsEl, facesEl, grid));
-  await loadPeople();
+  await Promise.all([loadPeople(), loadFacets().catch(() => {})]); // the counts say how many photos have no one to name
   // Someone with a view-only link sees "About" only under people whose biography they may read.
   const aboutIds = state.me.viewer ? new Set((await api("/api/bios/ids").catch(() => ({ ids: [] }))).ids) : null;
   if (canMerge) { dupesEl = duplicatesSection(() => draw()); facesEl.before(dupesEl); }
@@ -47,7 +48,13 @@ export async function renderPeoplePage(root) {
       : h("span.muted", "Tap the people you want together in a photo."));
     const q = filter.value.trim().toLowerCase();
     const list = state.people.filter((p) => !q || nameHaystack(p).includes(foldName(q)));
-    clear(grid, list.length ? list.map(card) : h("p.muted", state.people.length ? "Nobody matches." : state.me.viewer ? "No people yet." : "No people yet. Open a photo and add who's in it."));
+    // "No one to name" comes last: not a person (no About or Edit, and not to be picked), only the way back to those photos.
+    const none = !picking && !state.me.viewer && (!q || foldName(NO_ONE_NAME).includes(foldName(q))) && state.facets.no_one > 0 ? noOneCard(state.facets.no_one) : null;
+    clear(grid, list.map(card), none, list.length || none ? null : h("p.muted", state.people.length ? "Nobody matches." : state.me.viewer ? "No people yet." : "No people yet. Open a photo and add who's in it."));
+  }
+  function noOneCard(n) {
+    return h("div.person.no-one-tile", h("a.person-link", { href: `#/?person=${NO_ONE}` },
+      h("div.avatar", h("span", icon("photos"))), h("strong", NO_ONE_NAME), h("small", `${n} photo${n === 1 ? "" : "s"}`)));
   }
   // The small line after the photo count, where "aka" has always been: for a trusted browser the full name at birth (when it differs)
   // and the other names ("Born Susan B. Palmer · also Johnson (married), Susie"); for everyone else the Also known as names, as before.

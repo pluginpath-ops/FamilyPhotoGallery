@@ -1,6 +1,7 @@
 // API client and shared app state.
 import { closeSpelling } from "./lib/names.js";
 import { nameWords, foldName, matchedName } from "./lib/pnames.js";
+import { NO_ONE, NO_ONE_NAME, isNoOneName } from "./lib/noone.js";
 import { photoStore } from "./lib/photocache.js";
 import { LIST_NAMES, whoIs, readStored, writeStored, clearStored, bootQuery, listsFromBoot } from "./lib/listcache.js";
 
@@ -200,11 +201,12 @@ export const nameHint = (p, q) => matchedName(p, q) || p.aliases || null;
 export function personSuggestions(q, { without = [], create = false, hint = nameHint } = {}) {
   const have = new Set(without), name = String(q).trim().replace(/\s+/g, " ");
   const out = matchPeople(q).filter((p) => !have.has(p.id)).map((p) => ({ id: p.id, label: p.name, hint: hint(p, q) }));
-  if (create && name && !state.people.some((p) => fold(p.name) === fold(name))) out.push({ create: name, label: `Add “${name}” as a new person` });
+  if (create && name && !isNoOneName(name) && !state.people.some((p) => fold(p.name) === fold(name))) out.push({ create: name, label: `Add “${name}” as a new person` });
   return out;
 }
 
 export function personName(id) {
+  if (id === NO_ONE) return NO_ONE_NAME; // the built-in entry: never in the people list (public/js/lib/noone.js)
   return state.people.find((p) => p.id === id)?.name || `#${id}`;
 }
 

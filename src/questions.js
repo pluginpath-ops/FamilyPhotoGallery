@@ -5,6 +5,8 @@
 import { HttpError, json, body, forgetCachedJson, placeholders } from "./util.js";
 import { whoKey } from "./collections.js";
 import { photoEvent } from "./alertevents.js";
+import { applyPhotoEdits } from "./edits.js";
+import { NO_ONE } from "../public/js/lib/noone.js";
 import { Q_FIELDS, questionFor, isAnswer, parseAsked } from "../public/js/lib/questions.js";
 
 const ORDER = `instr(',${Q_FIELDS.join(",")},', ',' || field || ',')`;
@@ -80,6 +82,8 @@ export async function ask(request, env, device, id) {
   const db = env.DB, who = whoKey(device);
   const { results: mine } = await db.prepare("SELECT id, field FROM photo_questions WHERE photo_id = ? AND who = ? AND state = 'open'").bind(id, who).all();
   const byField = new Map(mine.map((q) => [q.field, q.id]));
+  // Asking who is in a photo takes "No one to name" off it (a logged edit; nothing changes if it wasn't there).
+  if (fields.includes("people")) await applyPhotoEdits(env, device, [id], { people: { remove: [NO_ONE] } }, { rateLimit: false });
   await db.batch([
     // Alerts: only a NEW question is news (changing your note isn't).
     ...fields.filter((f) => !byField.has(f)).map((f) => photoEvent(db, "ask", { photoId: id, detail: `q:${f}`, deviceId: device.id })),
