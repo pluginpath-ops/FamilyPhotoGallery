@@ -24,6 +24,7 @@ async function run() {
   const out = { n: N, sort: SORT, viewport: `${innerWidth}x${innerHeight}`, ua: navigator.userAgent.match(/Chrome\/[\d.]+|Firefox\/[\d.]+|Version\/[\d.]+/)?.[0] };
   const root = document.getElementById("root");
   const grid = new Grid(root, { onOpen() {}, onSelect() {} });
+  let built = 0; const make = grid.tile; grid.tile = function (...a) { built++; return make.apply(this, a); };
   await frame(); await sleep(200);
   const heap0 = heap();
   // 1. list ready -> first paint of the grid
@@ -35,6 +36,7 @@ async function run() {
   await sleep(500);
   out.dom_elements = count();
   out.tiles_mounted = document.querySelectorAll(".tile").length;
+  out.tiles_built = built; // the same as tiles_mounted when the grid is drawn once
   out.heap_mb = heap(); out.heap_before_mb = heap0;
   // 2. a re-render (rotation / sort change / patch): anchor kept
   const t1 = performance.now(); grid.render(true); await frame();
@@ -79,7 +81,10 @@ async function check() {
   const root = document.getElementById("root");
   let sel = 0;
   const grid = new Grid(root, { onOpen() {}, onSelect(s) { sel = s.size; } });
+  let built = 0; const make = grid.tile; grid.tile = function (...a) { built++; return make.apply(this, a); };
   grid.setData(rows, SORT); await frame();
+  await sleep(200);
+  ok.drawn_once = built === document.querySelectorAll(".tile").length;
   const topId = () => { const t = [...document.querySelectorAll(".tile")].find((e) => e.getBoundingClientRect().bottom > 60); return Number(t.dataset.id); };
   const secs = grid.sections();
   ok.sections_have_heads = secs.length > 1 && !!document.querySelector(".sec-head");
@@ -96,6 +101,7 @@ async function check() {
   ok.rerender_keeps_place = topId() === before;
   grid.setSelecting(true); await frame();
   ok.select_mode_keeps_place = Math.abs(grid.entryOf.get(before) - grid.entryOf.get(topId())) <= 1;
+  grid.scrollToSection(secs[1].key); await sleep(2500); // with 50,000 photos a heading is rarely on screen by chance
   ok.select_all_buttons_on_heads = document.querySelectorAll(".sec-head button.link").length > 0;
   grid.selectAll(secs[0].rows); ok.select_all_counts = sel === secs[0].rows.length;
   const firstTile = document.querySelector(".tile"); window.scrollTo(0, 0); await frame(); await sleep(100);

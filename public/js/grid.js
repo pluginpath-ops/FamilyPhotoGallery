@@ -112,19 +112,22 @@ export class Grid {
     this.raf = 0;
     this.onScroll = () => { if (!this.raf) this.raf = requestAnimationFrame(() => { this.raf = 0; this.update(); }); };
     window.addEventListener("scroll", this.onScroll, { passive: true });
-    let w = 0, roRaf = 0;
+    this.laidOut = 0; // the width the rows on screen were worked out for
+    this.roRaf = 0;
+    // Only a real change of width lays the photos out again. (The observer also reports once when it starts: that is no change,
+    // and drawing everything a second time then would throw away the pictures that had just begun to load.)
     this.ro = new ResizeObserver(() => {
-      if (roRaf) return;
-      roRaf = requestAnimationFrame(() => {
-        roRaf = 0;
-        const nw = this.el.clientWidth;
-        if (Math.abs(nw - w) > 8) { w = nw; this.render(true); }
+      if (this.roRaf) return;
+      this.roRaf = requestAnimationFrame(() => {
+        this.roRaf = 0;
+        const w = this.el.clientWidth;
+        if (w && this.entries.length && Math.abs(w - this.laidOut) > 8) this.render(true);
       });
     });
     this.ro.observe(this.el);
   }
 
-  destroy() { window.removeEventListener("scroll", this.onScroll); cancelAnimationFrame(this.raf); this.endDrag(); this.ro.disconnect(); }
+  destroy() { window.removeEventListener("scroll", this.onScroll); cancelAnimationFrame(this.raf); cancelAnimationFrame(this.roRaf); this.endDrag(); this.ro.disconnect(); }
 
   setData(rows, sort) {
     this.sort = sort;
@@ -199,6 +202,7 @@ export class Grid {
     for (const el of this.mounted.values()) el.remove();
     this.mounted.clear();
     const W = this.el.clientWidth || window.innerWidth;
+    this.laidOut = W;
     // Phones: rows about half the screen width tall, so a row holds at most two landscape photos or three portrait ones.
     const target = W < 600 ? W * 0.52 : W < 1100 ? 170 : 210;
     const sections = this.sections();
