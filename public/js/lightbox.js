@@ -4,14 +4,13 @@ import { h, clear, icon, iconButton, toast } from "./ui.js";
 import { renderInfo, fieldText, notAdded } from "./editor.js";
 import { POINTS } from "./lib/scoring.js";
 import { awardPoints } from "./provisional.js";
-import { flush, pendingFor, onSaved, queueEdit } from "./saving.js";
+import { flush, pendingFor, onSaved } from "./saving.js";
 import { savePill } from "./savepill.js";
 import { applyPending } from "./lib/pending.js";
 import { showAsked } from "./questions.js";
 import { parseAsked } from "./lib/questions.js";
 import { formatRange } from "./lib/dates.js";
 import { toUpright, pointToUpright, pointFromUpright, viewerToPoint, whoIsIn } from "./lib/faces.js";
-import { NO_ONE, NO_ONE_NAME, noOneOffer } from "./lib/noone.js";
 import { shareDialog } from "./share.js";
 import { setVote } from "./collections.js";
 
@@ -456,26 +455,17 @@ export class Lightbox {
     const fact = (key, value, prompt) => value
       ? h(`button.lb-fact${key === "date_text" ? ".when" : ""}${asked.has(Q[key]) ? ".asked" : ""}`, { type: "button", onclick: () => this.editField(key) }, asked.has(Q[key]) ? icon("help") : null, value)
       : editable ? h(`button.lb-fact.empty${asked.has(Q[key]) ? ".asked" : ""}`, { type: "button", onclick: () => this.editField(key) }, asked.has(Q[key]) ? [icon("help"), prompt] : `+ ${prompt}`) : null;
-    // The face finder looked and found nothing, and nobody is named: ask right here whether there is anyone to name. While
-    // that answer is waiting to be saved, the same place takes it back.
-    const id = this.photo.id;
-    const answered = pendingFor(id).people?.add?.includes(NO_ONE);
-    const answer = (change) => { queueEdit(id, "people", change); this.render(id); };
-    const ask = !editable || !(answered || noOneOffer(p)?.noneFound) ? null : h("div.lb-suggest",
-      h("span", answered ? "Marked" : "No faces found"),
-      answered
-        ? h("button.lb-fact", { type: "button", onclick: () => answer({ remove: [NO_ONE] }) }, "Undo")
-        : h("button.lb-fact", { type: "button", onclick: () => answer({ add: [NO_ONE] }) }, icon("check"), NO_ONE_NAME));
     // On phones the Edit button sits right after the prompts (the one in the top bar is hidden there). If the
     // prompts don't fit on one line they scroll sideways, so the bar never grows taller.
-    const row = h("div.lb-caption-row",
+    clear(this.caption,
+      this.capStepper,
+      h("div.lb-caption-row",
         h("div.lb-facts",
           fact("date_text", when, "When?"),
           fact("people", whoIsIn(p, pendingFor(p.id).people?.remove).map((x) => x.name).join(", "), "Who?"),
           fact("place", p.place || [p.city, p.state, p.country].filter(Boolean).join(", "), "Place?")),
         h(`button.lb-edit.lb-edit-cap${this.infoOpen ? ".on" : ""}`, { type: "button", title: this.infoBtn.title, onclick: () => this.toggleInfo() },
-          icon(state.me?.viewer ? "info" : "edit"), h("span", state.me?.viewer ? "Info" : "Edit")));
-    clear(this.caption, this.capStepper, ask ? h("div.lb-cap-body", ask, row) : row);
+          icon(state.me?.viewer ? "info" : "edit"), h("span", state.me?.viewer ? "Info" : "Edit"))));
   }
 
   /** Reload the shown photo if it changed elsewhere (unless someone is typing in the panel). */

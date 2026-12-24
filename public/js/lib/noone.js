@@ -17,12 +17,12 @@ export const keepNoOneAlone = (ids) => (ids.length > 1 ? ids.filter((id) => id !
 /**
  * Whether to offer "No one to name" for a photo (shaped like GET /api/photos/:id, waiting changes included):
  * null when somebody is on it, someone is asking who is, or a face has a suggested name to answer first; else
- * { faces: the unnamed faces' ids (the offer marks them "Not a face"), noneFound: the face finder looked and found nothing }.
+ * { faces: the unnamed faces' ids (the offer marks them "Not a face") }.
  */
 export function noOneOffer(photo) {
   if (!photo || photo.deleted_at || photo.people?.length) return null;
   if ((photo.questions || []).some((q) => q.state === "open" && q.field === "people")) return null;
   const faces = photo.faces || [];
   if (faces.some((f) => (f.status ?? "named") !== "detected" || f.suggest_name)) return null;
-  return { faces: faces.map((f) => f.id), noneFound: !!photo.faces_scanned && !faces.length && !photo.faces_set_aside };
+  return { faces: faces.map((f) => f.id) };
 }

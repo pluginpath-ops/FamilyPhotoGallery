@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { testDb } from "./d1.mjs";
 import { NO_ONE, NO_ONE_NAME, noOneOffer } from "../public/js/lib/noone.js";
-import { applyPending } from "../public/js/lib/pending.js";
+import { applyPending, rowFacts } from "../public/js/lib/pending.js";
+import { R, compareRows, sectionOf } from "../public/js/grid.js";
 import { photoFilename } from "../public/js/lib/names.js";
 import { saveFaces, rejectFaces, restoreFaces, nameFaces } from "../src/faces.js";
 import { editPhotos, getPhoto, listPhotos, computeFacets } from "../src/photos.js";
@@ -159,20 +160,22 @@ test("the lists count it as nobody named, find it by its name, and count it for 
   assert.equal(JSON.parse(await computeFacets(env)).no_one, 1);
 });
 
-test("a photo's details say how many faces were set aside, so “none found” means none", async () => {
+test("sorting by people counts it as nobody", async () => {
   const env = setup();
-  addPhoto(env.DB.raw, 1); const a = addFace(env.DB.raw, 1); addFace(env.DB.raw, 1);
-  await rejectFaces(post({ faces: [a] }), env, me);
-  const out = await (await getPhoto(env, me, 1)).json();
-  assert.equal(out.faces_set_aside, 1);
+  addPhoto(env.DB.raw, 1); addPhoto(env.DB.raw, 2); addPhoto(env.DB.raw, 3);
+  await edit(env, { people: { add: [NO_ONE] } }, 1);
+  await edit(env, { people: { add: [1] } }, 2);
+  const res = await listPhotos(new Request("https://x/"), env, me, new URL("https://x/api/photos"));
+  const rows = (await res.json()).photos.sort(compareRows("people"));
+  assert.deepEqual(rows.map((r) => r[R.id]), [2, 1, 3]); // the name first; the other two have nobody
+  assert.deepEqual(rows.map((r) => sectionOf(r, "people").label), ["1 person", "Nobody named", "Nobody named"]);
+  assert.equal(rowFacts(rows[1]).people > 0, true, "it still answers who, for the Needs info counts");
 });
 
 test("the button is offered only when nobody is named and there's no name to confirm", () => {
-  const photo = { people: [], faces: [], questions: [], faces_scanned: "2026-01-01", faces_set_aside: 0 };
-  assert.deepEqual(noOneOffer(photo), { faces: [], noneFound: true });
-  assert.equal(noOneOffer({ ...photo, faces_scanned: null }).noneFound, false);
-  assert.equal(noOneOffer({ ...photo, faces_set_aside: 2 }).noneFound, false);
-  assert.deepEqual(noOneOffer({ ...photo, faces: [{ id: 3, status: "detected" }, { id: 4, status: "detected" }] }), { faces: [3, 4], noneFound: false });
+  const photo = { people: [], faces: [], questions: [] };
+  assert.deepEqual(noOneOffer(photo), { faces: [] });
+  assert.deepEqual(noOneOffer({ ...photo, faces: [{ id: 3, status: "detected" }, { id: 4, status: "detected" }] }), { faces: [3, 4] });
   for (const no of [
     { people: [{ id: 1, name: "Clover" }] }, { people: [{ id: NO_ONE, name: NO_ONE_NAME }] }, { deleted_at: "x" },
     { questions: [{ field: "people", state: "open" }] }, { faces: [{ id: 3, status: "detected", suggest_name: "Clover" }] },

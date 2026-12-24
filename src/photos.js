@@ -217,12 +217,12 @@ async function uploadedSince(env, device, added) {
 // Compact row: [id, thumbHash, thumbW, thumbH, dateFrom, dateTo, uploadedDay, flags, sortKey, place, peopleCount, asked, batchId]
 // (asked: the details someone asked about, "date,people", or null)
 // flags: 1 = has provisional values, 2 = flagged for deletion, 4 = deleted (trash), 8 = starred by someone, 16 = voted down,
-// 32 = someone asked for a better copy or for the slide/print to be kept
+// 32 = someone asked for a better copy or for the slide/print to be kept, 64 = "No one to name" (peopleCount is 1 for it; grid.js reads it as nobody)
 const ROW = `json_array(p.id, substr(p.thumb_key, 3, 20), p.thumb_w, p.thumb_h, p.date_from, p.date_to, substr(p.uploaded_at, 1, 10),
-  (p.provisional_json != '{}') + 2 * (p.delete_flagged_by IS NOT NULL) + 4 * (p.deleted_at IS NOT NULL) + 8 * (p.stars > 0) + 16 * (p.downs > 0) + 32 * (p.requests > 0), COALESCE(p.scanned_at, p.uploaded_at),
+  (p.provisional_json != '{}') + 2 * (p.delete_flagged_by IS NOT NULL) + 4 * (p.deleted_at IS NOT NULL) + 8 * (p.stars > 0) + 16 * (p.downs > 0) + 32 * (p.requests > 0) + 64 * (p.people_json = '[${NO_ONE}]'), COALESCE(p.scanned_at, p.uploaded_at),
   p.place, json_array_length(p.people_json), p.asked, p.batch_id)`;
 /** Bump when the compact row's shape or meaning changes: browsers keep the list (see public/js/lib/photocache.js) and drop it when this differs. */
-export const LIST_FORMAT = 1;
+export const LIST_FORMAT = 2;
 const NEARBY = 6; // photos either side in a photo's "uploaded around then" and "taken around then" strips
 const NEAR_RANGE = 150; // near=<id>: this many uploads either side
 // The browser puts the list in order itself (grid.js compareRows); these just send it roughly right.
@@ -239,7 +239,7 @@ export async function listPhotos(request, env, device, url) {
   const rev = await getRev(env);
   const { where, binds, since } = await filters(env, device, sp);
   // "Mine" and "others'" depend on which browsers are joined, and joining doesn't change rev.
-  const etag = `W/"r3-${rev}-${device.is_admin}-${url.search}${since ? `-${since.at}` : ""}${sp.get("uploaded") ? `-${device.sync_id || ""}` : ""}"`;
+  const etag = `W/"r4-${rev}-${device.is_admin}-${url.search}${since ? `-${since.at}` : ""}${sp.get("uploaded") ? `-${device.sync_id || ""}` : ""}"`;
   if (request.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers: { etag } });
   const order = ORDER[sp.get("sort")] || ORDER.date;
   // newer=: also say how far this answer goes, read before the list, so a photo that arrives in between isn't marked as seen.
@@ -301,7 +301,7 @@ export async function changes(env, device, url) {
   const viewer = !!device?.viewer;
   const liveRow = viewer
     ? `json_array(p.id, substr(p.thumb_key, 3, 20), p.thumb_w, p.thumb_h, p.date_from, p.date_to, substr(p.uploaded_at, 1, 10),
-        8 * (p.stars > 0) + 16 * (p.downs > 0) + 32 * (p.requests > 0), COALESCE(p.scanned_at, p.uploaded_at),
+        8 * (p.stars > 0) + 16 * (p.downs > 0) + 32 * (p.requests > 0) + 64 * (p.people_json = '[${NO_ONE}]'), COALESCE(p.scanned_at, p.uploaded_at),
         p.place, json_array_length(p.people_json), p.asked, p.batch_id)`
     : ROW;
   const changeRow = `CASE WHEN p.deleted_at IS NOT NULL THEN json_array(p.id, NULL, 0, 0, NULL, NULL, NULL, 4, NULL, NULL, 0, NULL, NULL) ELSE ${liveRow} END`;
@@ -418,8 +418,6 @@ export async function getPhoto(env, device, id) {
       FROM faces f LEFT JOIN people pe ON pe.id = f.person_id
       LEFT JOIN face_clusters c ON c.id = f.cluster_id LEFT JOIN people ps ON ps.id = c.person_id AND ps.hidden = 0 AND f.status = 'detected'
       WHERE f.photo_id = ? AND f.status != 'rejected' ORDER BY f.x`).bind(id));
-  // How many faces here are marked "Not a face": with none listed either, the face finder found nothing at all.
-  add("aside", device.viewer ? null : db.prepare("SELECT COUNT(*) AS n FROM faces WHERE photo_id = ? AND status = 'rejected'").bind(id));
   add("dupes", device.viewer ? null : lookalikesStatement(db, id));
   add("sizes", db.prepare("SELECT key, bytes FROM file_sizes WHERE key IN (?, ?)").bind(p.display_key, p.mid_key || p.display_key));
   add("albums", db.prepare("SELECT a.id, a.name FROM album_photos ap JOIN albums a ON a.id = ap.album_id WHERE ap.photo_id = ? ORDER BY a.name COLLATE NOCASE").bind(id));
@@ -480,7 +478,6 @@ export async function getPhoto(env, device, id) {
     is_bounty: rows("bounty").length > 0,
     ...(vouch ? { vouches: publicVouches(p.vouches_json), vouchable: vouchableFrom(device, p, [rows("vouch_me"), rows("vouch_edits"), rows("vouch_up")]) } : {}),
   };
-  if (!device.viewer) out.faces_set_aside = rows("aside")[0]?.n || 0;
   if (device.is_admin) Object.assign(out, { original_filename: p.original_filename, raw_filename: p.raw_filename, source: parseJson(p.source_json, null), scanned_at: p.scanned_at });
   // View-only visitors don't see who edited what, or unconfirmed suggestions.
   if (device.viewer) Object.assign(out, { history: [], history_count: 0, provisional: {}, dupes: [], faces: faceOutlines(out.faces), faces_scanned: undefined, faces_scan_o: undefined });

@@ -1,25 +1,29 @@
-// "No one to name": the answer to "who" for a photo with nobody to name. Under a photo where no face was found, the button
-// under Who (which marks the faces "Not a face"), and the way back to those photos from People.
+// "No one to name": the answer to "who" for a photo with nobody to name. It is the button under Who (which marks any faces
+// "Not a face"), with nothing extra under the photo itself, and those photos can be found again from People.
 export const sql = `UPDATE photos SET faces_scanned = datetime('now'), faces_scan_o = 1 WHERE id IN (6, 7);`;
 
 export default async function (t) {
   const phone = await t.open({ phone: true });
   await t.step(phone, "under a photo with no faces", async () => {
-    const ask = () => phone.text(".lb-suggest"), facts = () => phone.text(".lb-facts");
+    const under = () => phone.eval(`const c = document.querySelector(".lb-caption"); return { text: c.textContent, arrows: Math.round(c.querySelector(".lb-cap-stepper").getBoundingClientRect().top), high: Math.round(c.getBoundingClientRect().height) }`);
+    const facts = () => phone.text(".lb-facts");
+    await phone.go("#/?photo=5");
+    await phone.until(`document.querySelector(".lb-facts button")`);
+    const other = await under();
     await phone.go("#/?photo=6");
-    await phone.until(`document.querySelector(".lb-suggest")`);
-    t.ok("it asks there", (await ask()).includes("No faces found"), await ask());
-    await t.shot(phone, "asking");
-    await phone.click(".lb-suggest button");
-    t.ok("one tap answers", (await facts()).includes("No one to name"), await facts());
-    await phone.click("=Undo", { within: ".lb-suggest" });
-    t.ok("and can be taken back", (await ask()).includes("No faces found") && !(await facts()).includes("No one"), await ask());
-    await phone.click(".lb-suggest button");
+    await phone.until(`document.querySelector(".lb-facts")?.textContent.includes("+ Who?")`);
+    const none = await under();
+    t.ok("the same prompts as any photo, so the arrows stay put", !none.text.includes("No one to name") && !none.text.includes("faces") && none.arrows === other.arrows && none.high === other.high, `${JSON.stringify(none)} / ${JSON.stringify(other)}`);
+    await t.shot(phone, "prompts");
+    await phone.click("=+ Who?");
+    await phone.until(`document.querySelector(".lb.info-open .no-one button")`);
+    await t.shot(phone, "under-who");
+    await phone.click(".lb .no-one button");
     await phone.go("#/?photo=7"); // leaving the photo saves at once
     await phone.until(`(await fetch("/api/photos/6").then((r) => r.json())).people[0]?.id === -1`);
     await phone.go("#/?photo=6");
     await phone.until(`document.querySelector(".lb-facts")?.textContent.includes("No one to name")`);
-    t.ok("saved, and not asked again", !(await phone.eval(`!!document.querySelector(".lb-suggest")`)));
+    t.ok("answered under Who, and shown like a name", (await facts()).includes("No one to name"), await facts());
   });
 
   const page = await t.open();

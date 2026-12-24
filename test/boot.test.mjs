@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { cacheTag, tagMatches, cachedResponse } from "../src/util.js";
 import { bootBody, staleLists } from "../src/boot.js";
+import { LIST_FORMAT } from "../src/photos.js";
 
 test("a cache tag changes with the time the answer was computed", () => {
   assert.equal(cacheTag("people", 5), '"people-5"');
@@ -40,7 +41,7 @@ test("the boot answer is valid JSON with null for the lists the browser already 
   const lists = [{ name: "people", tag: '"people-1"', value: '[{"id":1}]' }, { name: "facets", tag: '"facets-2"', value: null }, { name: "collections", tag: '"collections-3"', value: '{"albums":[],"groups":[]}' }];
   const out = JSON.parse(bootBody({ title: "T" }, { id: "d", name: "A" }, lists));
   assert.deepEqual(out, {
-    site: { title: "T" }, me: { id: "d", name: "A" }, rev: 0, list_format: 1,
+    site: { title: "T" }, me: { id: "d", name: "A" }, rev: 0, list_format: LIST_FORMAT,
     tags: { people: '"people-1"', facets: '"facets-2"', collections: '"collections-3"' },
     people: [{ id: 1 }], facets: null, collections: { albums: [], groups: [] },
   });
