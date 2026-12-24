@@ -19,6 +19,7 @@ import { flushAll, sendLeftovers } from "./saving.js";
 import { offerPagePill } from "./savepill.js";
 import { rowFacts, photoFacts, countsDelta } from "./lib/pending.js";
 import { NO_ONE } from "./lib/noone.js";
+import { Q_LABELS } from "./lib/questions.js";
 import { onUploaded } from "./uploadnotify.js";
 // Pages and action-only tools not needed for the first screen load when first opened (the browser fetches each once; see src/assets.js).
 const later = {
@@ -382,8 +383,9 @@ function newSinceDay(newer) {
 let newHeading = null, focusNew = false; // the new view's "3 new since …"; whether to move the focus there once it's loaded
 const isUnfiltered = (params) => LIST_PARAMS.every((k) => k === "sort" || !params.get(k));
 // The order: shuffled unless chosen; lists about uploads (new since your visit, a batch, around a photo) in upload order.
-const SORTS = [["random", "Shuffle"], ["date", "Date: Oldest to Newest"], ["date_desc", "Date: Newest to Oldest"], ["upload", "Upload: Oldest to Newest"],
-  ["added", "Upload: Newest to Oldest"], ["place", "Place: A → Z"], ["place_desc", "Place: Z → A"], ["people", "People: Most to Least"]];
+// [value, its name in the menu, its name in the row on a narrow screen, where the long one doesn't fit]
+const SORTS = [["random", "Shuffle", "Shuffle"], ["date", "Date: Oldest to Newest", "Oldest"], ["date_desc", "Date: Newest to Oldest", "Newest"], ["upload", "Upload: Oldest to Newest", "First added"],
+  ["added", "Upload: Newest to Oldest", "Last added"], ["place", "Place: A → Z", "Place A–Z"], ["place_desc", "Place: Z → A", "Place Z–A"], ["people", "People: Most to Least", "Most people"]];
 const defaultSort = (params) => (params.get("newer") || params.get("batch") || params.get("near") ? "upload" : params.get("dnear") ? "date" : "random");
 const SORT_VALUES = SORTS.map(([v]) => v);
 const storage = () => { try { return window.localStorage; } catch { return null; } };
@@ -391,6 +393,61 @@ const storage = () => { try { return window.localStorage; } catch { return null;
 const sortOf = (params) => (SORT_VALUES.includes(params.get("sort")) ? params.get("sort")
   : params.get("newer") || params.get("batch") || params.get("near") || params.get("dnear") ? defaultSort(params) : savedSort(storage(), SORT_VALUES) || defaultSort(params));
 const withoutSort = (params) => { const p = new URLSearchParams(params); p.delete("sort"); return p; };
+
+// ---------- Needs info's choices ----------
+// All, or one missing detail (src/photos.js, NEEDS_FIELDS). [needs=, its count in the list's answer, label]
+const NEEDS_CHOICES = [["1", "all", "All"], ...["people", "date", "place", "caption"].map((f) => [f, f, Q_LABELS[f]])];
+// One short question each: no instructions, and nothing about how much to write (the fields say that for themselves).
+const NEEDS_ASK = {
+  1: "These photos are missing a date or people.",
+  people: "Who’s in these?",
+  date: "When were these taken?",
+  place: "Where were these taken?",
+  caption: "What’s happening in these?",
+  asked: "Family members have asked about these photos.",
+};
+const HINTS_SEEN = "needs-hints";
+/** Each hint is for the first time only, in this browser: it stays while you're on that list and isn't there the next time. */
+function firstLook(key) {
+  if (view.querySelector(`[data-hint="${key}"]`)) return true; // on screen now: drawing the view again keeps it
+  let seen = [];
+  try { seen = JSON.parse(storage()?.getItem(HINTS_SEEN)) || []; } catch { /* nothing kept */ }
+  if (seen.includes(key)) return false;
+  try { storage()?.setItem(HINTS_SEEN, JSON.stringify([...seen, key])); } catch { /* private mode, storage full: it shows again */ }
+  return true;
+}
+const NOTHING_NEEDED = { 1: "Nothing is missing a date or people.", people: "Nothing is waiting for a name.", date: "Every photo has a date.", place: "Every photo has a place.", caption: "Every photo has a caption." };
+/** The one detail a Needs info list is about ("people", "date", "place", "caption"), or null. */
+const neededField = (params) => (params.get("needs") !== "1" && NEEDS_CHOICES.some(([v]) => v === params.get("needs")) ? params.get("needs") : null);
+/** The choices stand on Needs info and its questions, except on the screen with one job (with=noface). */
+const hasNeedsTabs = (params) => !!(params.get("needs") || params.get("asked") === "open") && params.get("with") !== "noface" && !state.me.viewer;
+let needsCounted = null; // { for: the other filters, counts }: the last ones, so changing choice doesn't blank the numbers
+let needsStale = false; // a detail was saved on Needs info: the list and counts are read again once no photo is open
+const otherFilters = (params) => { const p = new URLSearchParams(listQuery(params)); for (const k of ["needs", "asked", "sort"]) p.delete(k); return p.toString(); };
+const showNeedsCounts = (nav, counts) => nav.querySelectorAll("[data-count]").forEach((el) => { el.textContent = counts[el.dataset.count].toLocaleString(); });
+/** Links, so the address says which list this is, and Back works. */
+function needsTabs(params) {
+  const href = (v) => { const p = new URLSearchParams(params); for (const k of ["asked", "photo", "select"]) p.delete(k); p.set("needs", v); return `#/?${p}`; };
+  const nav = h("nav.seg.seg-full.needs-tabs", { "aria-label": "What’s missing" }, NEEDS_CHOICES.map(([v, count, label]) =>
+    h("a", { href: href(v), "aria-current": params.get("needs") === v ? "page" : null }, h("span", label), " ", h("span.needs-n", { "data-count": count }))));
+  if (needsCounted?.for === otherFilters(params)) showNeedsCounts(nav, needsCounted.counts);
+  return nav;
+}
+/** What the list's answer says about Needs info: the counts, and the photos with no faces found. */
+function fillNeeds(params, counts) {
+  needsCounted = { for: otherFilters(params), counts };
+  const nav = view.querySelector(".needs-tabs");
+  if (nav) showNeedsCounts(nav, counts);
+  const line = view.querySelector(".no-face-line");
+  if (line) showNoFace(line, counts.noface);
+}
+/** What was answered leaves the list, and the counts follow: one read when the photo is closed, not one for every save. */
+function rereadNeeds() {
+  const { path, params } = route();
+  if (!needsStale || path !== "/" || params.get("photo") || !hasNeedsTabs(params)) return;
+  listKey = null;
+  loadList(params);
+}
 
 function renderPhotosView(params) {
   chipsBar = h("div.chips-bar");
@@ -408,22 +465,25 @@ function renderPhotosView(params) {
   const tools = toolsEl = h("div.tools",
     countEl,
     h("span.spacer"),
-    h("button.tool", { type: "button", onclick: filtersDialog, title: "Filter by people, place, when taken or when uploaded" }, icon("filter"), "Filters"),
-    h("label.tool", icon("sort"), sortSel),
+    h("button.tool", { type: "button", onclick: filtersDialog, title: "Filter by people, place, when taken or when uploaded", "aria-label": "Filters" }, icon("filter"), h("span.filters-name", "Filters")),
+    h("label.tool.sort-tool", icon("sort"), h("span.sort-short", { "aria-hidden": "true" }, SORTS.find(([v]) => v === sort)[2]), sortSel),
     sort === "random" ? h("button.tool.icon-only", { type: "button", title: "Shuffle again", "aria-label": "Shuffle again", onclick: () => { reshuffle(); grid?.setData(listRows, "random"); window.scrollTo(0, 0); } }, icon("shuffle")) : null,
     h("button.tool", { type: "button", onclick: () => grid.setSelecting(!grid.selecting), title: "Select photos" }, icon("select"), "Select"));
   // Needs info: photos the face finder found nothing in can be checked together for "No one to name". That screen has the one job:
   // tick them, then press the button that sits under the grid (renderSelBar).
   const checking = params.get("with") === "noface" && !state.me.viewer;
-  const noFaceLine = params.get("needs") === "1" && !params.get("with") && !state.me.viewer ? h("p.no-face-line", { hidden: true }) : null;
+  const field = neededField(params);
+  const tabs = hasNeedsTabs(params) ? needsTabs(params) : null;
+  const noFaceLine = field === "people" && !params.get("with") && !state.me.viewer ? h("p.no-face-line", { hidden: true }) : null;
   checkBar = checking ? h("div.check-bar", { hidden: true }) : null;
-  const needs = (params.get("needs") || params.get("asked") === "open") && !state.me.viewer ? h("div.callout.needs-callout",
-    h("div", h("strong", "Can you help?"), checking
-      ? " No faces were found in these. Tick the ones with nobody to name, then press Mark."
-      : params.get("needs")
-        ? " These photos are missing a date or people. Even a rough guess like “early 60s” helps — tap a photo to fill it in."
-        : " Family members have asked about these photos. Tap one to answer — even a guess helps.", noFaceLine),
-    checking ? null : h("button", { type: "button", onclick: () => later.people().then((m) => m.leaderboardDialog()) }, icon("star"), "Leaderboard")) : null;
+  const asking = !!(params.get("needs") || params.get("asked") === "open") && !state.me.viewer;
+  const hintKey = asking && !checking ? (NEEDS_ASK[params.get("needs")] ? params.get("needs") : "asked") : null;
+  const needs = !asking ? null
+    : checking ? h("div.callout.needs-callout", h("div", h("strong", "Can you help?"), " No faces were found in these. Tick the ones with nobody to name, then press Mark."))
+    : !firstLook(hintKey) ? noFaceLine // the hint has had its turn; the photos with no faces are still offered
+    : h("div.callout.needs-callout", { "data-hint": hintKey },
+      h("div", h("strong", "Can you help?"), ` ${NEEDS_ASK[hintKey]}`, noFaceLine),
+      h("button", { type: "button", onclick: () => later.people().then((m) => m.leaderboardDialog()) }, icon("star"), "Leaderboard"));
   newHeading = null;
   const contextBar = (() => {
     if (isNewView(params)) {
@@ -443,22 +503,27 @@ function renderPhotosView(params) {
   const container = h("div.grid-wrap");
   // The selection bar takes the place of the count/sort/select row while selecting, so it's right where you tapped Select.
   // What a search found besides photos comes first, so the count, the order and the decades stand right over the photos they are about.
-  clear(view, matchesBox, h("div.photos-head", contextBar, chipsBar, tools, selBar, jumpBar), aboutBox, needs, container, checkBar);
+  const onTab = !!document.activeElement?.closest(".needs-tabs"); // chosen with the keyboard: stay on the choices
+  clear(view, matchesBox, h("div.photos-head", contextBar, tabs, chipsBar, tools, selBar, jumpBar), aboutBox, needs, container, checkBar);
+  if (onTab) tabs?.querySelector('[aria-current="page"]')?.focus({ preventScroll: true });
   grid?.destroy();
   const filteredEmpty = !isUnfiltered(params)
     ? [h("span", "No photos match your search or filters. "), h("button.link", { type: "button", onclick: () => { location.hash = "#/"; } }, "Clear filters")]
     : undefined;
   grid = new Grid(container, { onOpen: (id) => setParams({ photo: id }, { histState: { lb: true } }), onSelect: renderSelBar, askedFirst: isAskedView(params),
     keepSelecting: !!checkBar, // taking the last tick off doesn't end the job
-    empty: params.get("with") === "noface" ? [h("span", "None left to check. "), h("a", { href: "#/?needs=1" }, "Back to Needs info")]
+    empty: params.get("with") === "noface" ? [h("span", "None left to check. "), h("a", { href: "#/?needs=people" }, "Back to Needs info")]
       : isNewView(params) ? h("div.new-empty", h("h2", "You're all caught up"), h("p", "There's nothing new since you last looked."),
         h("a.button.primary", { href: "#/" }, "See all photos"), state.me.viewer ? null : h("a", { href: "#/?added=edit" }, "New since your last edits"))
       : params.get("asked") === "open" ? "No questions right now. Use “Ask for help” in any photo's details to ask one."
       : params.get("asked") === "answered" ? "Nothing new: you've seen every answer to your questions."
-      : filteredEmpty });
+      : (LIST_PARAMS.every((k) => k === "needs" || k === "sort" || !params.get(k)) && NOTHING_NEEDED[params.get("needs")]) || filteredEmpty });
   renderSelBar(grid.selected);
   renderChips(params);
 }
+
+/** "1,234 photos" in the tools row. Two parts, so that a narrow screen can drop the word and keep the number (app.css). */
+const showCount = (n) => clear(countEl, h("span", n.toLocaleString()), " ", h("span", n === 1 ? "photo" : "photos"));
 
 /** A select is as wide as its longest option; make it as wide as the chosen one, so the tools row fits on a phone. */
 function fitSelect(sel) {
@@ -558,12 +623,12 @@ function renderChips(params) {
   if (params.get("place")) chip(params.get("place"), "place", undefined, "pin");
   if (params.get("tag")) chip(`# ${params.get("tag")}`, "tag");
   if (params.get("decade")) chip(`${params.get("decade")}s`, "decade");
-  if (params.get("needs")) chip("Needs info", "needs");
+  if (params.get("needs") && !hasNeedsTabs(params)) chip("Needs info", "needs");
   if (params.get("batch")) chip("Upload batch", "batch");
   if (params.get("trash")) chip("Trash", "trash");
   const fresh = freshCount(); // others' photos you haven't looked at yet
   if (!chips.length && fresh) chips.push(h("a.fchip.suggest-chip.new-chip", { href: newPhotosHref(newSince()) }, icon("sparkle"), `${fresh === true ? "New photos" : `${freshLabel(fresh)} new`} since you last looked`));
-  if (!chips.filter((c) => !c.classList.contains("new-chip")).length && state.facets.total && !state.me.viewer) {
+  if (!chips.filter((c) => !c.classList.contains("new-chip")).length && !params.get("needs") && state.facets.total && !state.me.viewer) {
     const needsN = state.facets.needs || 0;
     if (state.facets.questions) chips.push(h("a.fchip.suggest-chip", { href: "#/?asked=open" }, icon("help"), `${state.facets.questions} question${state.facets.questions === 1 ? "" : "s"}`));
     if (needsN) chips.push(h("a.fchip.suggest-chip", { href: "#/?needs=1" }, `${needsN} need info`));
@@ -801,6 +866,7 @@ async function loadList(params) {
   const key = listQuery(params);
   if (key === listKey) return;
   listKey = key;
+  needsStale = false;
   const current = listGate.start();
   fullShown = false;
   countEl.textContent = "Loading…";
@@ -823,9 +889,10 @@ async function loadList(params) {
     state.rev = data.rev; // what this list is current as of (a poll that ran meanwhile waited, so nothing newer is lost)
     grid.setData(listRows, sortOf(params));
     loadBatches(params);
-    const noFaceLine = view.querySelector(".no-face-line"); // counted with each load, so it follows what has been answered
-    if (noFaceLine) countNoFace(noFaceLine, params);
-    countEl.textContent = `${listRows.length.toLocaleString()} photo${listRows.length === 1 ? "" : "s"}`;
+    if (data.counts) fillNeeds(params, data.counts); // counted with each load, so they follow what has been answered
+    const callout = view.querySelector(".needs-callout");
+    if (callout && params.get("needs")) callout.hidden = !listRows.length; // nothing to ask about
+    showCount(listRows.length);
     renderJump(params);
     if (newHeading) {
       newHeading.textContent = listRows.length ? `${freshLabel(listRows.length)} new since ${newHeading.dataset.since}` : "Nothing new";
@@ -877,19 +944,13 @@ function startChecking() {
   if (!listRows.length) grid.setSelecting(false);
   else if (!grid.checkStarted) grid.setSelecting(true);
   grid.checkStarted = listRows.length > 0; // photos brought back by Undo start it again
-  const callout = view.querySelector(".needs-callout");
-  if (callout) callout.hidden = !listRows.length;
 }
 
-/** On Needs info: how many of the photos listed had no faces found, with the way to go through them together. */
-async function countNoFace(line, params) {
-  const q = new URLSearchParams(listQuery(params));
-  q.set("with", "noface");
-  const r = await api(`/api/photos/count?${q}`, { quiet: true }).catch(() => null);
-  if (!r?.n) { line.hidden = true; return; }
-  clear(line, r.n === 1 ? "1 has no faces found. " : `${r.n.toLocaleString()} have no faces found. `,
-    h("button.link", { type: "button", onclick: () => setParams({ with: "noface" }) }, r.n === 1 ? "Check it" : "Check them together"));
-  line.hidden = false;
+/** On Needs info's "Who": how many of the photos listed had no faces found, with the way to go through them together. */
+function showNoFace(line, n) {
+  line.hidden = !n;
+  if (n) clear(line, n === 1 ? "1 has no faces found. " : `${n.toLocaleString()} have no faces found. `,
+    h("button.link", { type: "button", onclick: () => setParams({ with: "noface" }) }, n === 1 ? "Check it" : "Check them together"));
 }
 
 /**
@@ -1099,7 +1160,7 @@ async function poll({ knownRev = null, fromBoot = false } = {}) {
         const { path, params } = route();
         if (path === "/" && grid) {
           if (isUnfiltered(params) && fullShown && changesCover(since, answer)) {
-            if (grid.patch(photos)) { listRows = grid.rows; countEl.textContent = `${listRows.length.toLocaleString()} photos`; renderJump(params); }
+            if (grid.patch(photos)) { listRows = grid.rows; showCount(listRows.length); renderJump(params); }
             syncList();
           } else { listKey = null; loadList(params); }
         }
@@ -1136,6 +1197,7 @@ function ownSave(id, r, changes, before) {
   // `others` only covers photos: people, albums and the like may have changed too, so the tab's rev isn't moved on to the
   // answer's (that would hide those changes from the next check); the next check simply sees this save again.
   if (r.others !== false) poll();
+  else if (hasNeedsTabs(route().params)) { needsStale = true; rereadNeeds(); } // saved as the photo was closed, say
   if (changes.people) loadPeople().catch(() => {}); // new people, and everyone's photo counts
 }
 
@@ -1259,6 +1321,7 @@ function onRoute() {
   }
   lastPath = path;
   lastListParams = lq + (path === "/" ? sortOf(params) : "");
+  rereadNeeds();
   // Lightbox
   const photo = Number(params.get("photo"));
   if (path === "/" && photo) {
@@ -1292,6 +1355,7 @@ function startApp() {
     onChanged: () => poll(),
     onSaved: ownSave,
     askedView: () => isAskedView(route().params),
+    wanted: () => neededField(route().params),
   });
   lastPath = null;
   noteNewest(state.facets.latest_id);

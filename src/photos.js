@@ -76,6 +76,19 @@ async function visiblePeople(env, device) {
   return results;
 }
 
+// What Needs info looks for (needs=1, "All"), and what it can be narrowed to (needs=people, date, place, caption): missing, or asked
+// about. A missing place or caption doesn't put a photo in "All", or nearly everything would need info.
+const NEEDS_ALL = "p.date_from IS NULL OR p.people_json = '[]' OR p.asked IS NOT NULL";
+const NEEDS_FIELDS = {
+  people: "p.people_json = '[]' OR p.asked LIKE '%people%'",
+  date: "p.date_from IS NULL OR p.asked LIKE '%date%'",
+  // Any of a place, city, state, country or map pin is a place.
+  place: "(COALESCE(p.place, '') || COALESCE(p.city, '') || COALESCE(p.state, '') || COALESCE(p.country, '') = '' AND p.lat IS NULL) OR p.asked LIKE '%place%'",
+  caption: "COALESCE(p.caption, '') = '' OR p.asked LIKE '%caption%'",
+};
+// with=noface: looked at for faces and none found, still with nobody named and nobody asking who (checked together on Needs info).
+const NO_FACE = "p.faces_scanned IS NOT NULL AND p.people_json = '[]' AND (p.asked IS NULL OR p.asked NOT LIKE '%people%') AND NOT EXISTS (SELECT 1 FROM faces f WHERE f.photo_id = p.id)";
+
 /**
  * WHERE clause for list filters. Returns { where, binds }.
  * Filters that look photos up in another table (people, tags, albums, groups, stars) are written `p.id IN (SELECT photo_id
@@ -180,17 +193,15 @@ async function filters(env, device, sp) {
   // with=people / with=nobody: photos with (or without) anyone named in them ("No one to name", stored alone as [-1], is nobody).
   if (sp.get("with") === "people") where.push(`p.people_json NOT IN ('[]', '[${NO_ONE}]')`);
   if (sp.get("with") === "nobody") where.push(`p.people_json IN ('[]', '[${NO_ONE}]')`);
-  // with=noface: looked at for faces and none found, still with nobody named and nobody asking who (checked together on Needs info).
-  if (sp.get("with") === "noface") where.push("p.faces_scanned IS NOT NULL AND p.people_json = '[]' AND (p.asked IS NULL OR p.asked NOT LIKE '%people%') AND NOT EXISTS (SELECT 1 FROM faces f WHERE f.photo_id = p.id)");
+  if (sp.get("with") === "noface") where.push(NO_FACE);
   // added=edit (since your last edits, see uploadedSince) or added=<n>d (the last n days).
   let since = null;
   if (sp.get("added")) {
     since = await uploadedSince(env, device, sp.get("added"));
     if (since) { where.push("p.uploaded_at > ?"); binds.push(since.at); }
   }
-  if (sp.get("needs") === "1") where.push("(p.date_from IS NULL OR p.people_json = '[]' OR p.asked IS NOT NULL)");
-  if (sp.get("needs") === "date") where.push("p.date_from IS NULL");
-  if (sp.get("needs") === "people") where.push("p.people_json = '[]'");
+  if (sp.get("needs") === "1") where.push(`(${NEEDS_ALL})`);
+  if (Object.hasOwn(NEEDS_FIELDS, sp.get("needs"))) where.push(`(${NEEDS_FIELDS[sp.get("needs")]})`);
   if (sp.get("batch")) { where.push("p.batch_id = ?"); binds.push(sp.get("batch")); }
   if (sp.get("provisional") === "1") where.push("p.provisional_json != '{}'");
   if (sp.get("ids")) {
@@ -235,13 +246,25 @@ const ORDER = {
   upload: "ORDER BY p.id",
 };
 
+/**
+ * How many photos each Needs info choice would list, keeping any other filters: { all, people, date, place, caption, noface }.
+ * One pass over the photos, sent with the list it belongs to.
+ */
+async function needsCounts(env, device, sp) {
+  const rest = new URLSearchParams(sp);
+  rest.delete("needs"); rest.delete("asked");
+  const { where, binds } = await filters(env, device, rest);
+  const sums = Object.entries({ all: NEEDS_ALL, ...NEEDS_FIELDS, noface: NO_FACE }).map(([k, sql]) => `COALESCE(SUM(${sql}), 0) AS "${k}"`);
+  return env.DB.prepare(`SELECT ${sums.join(", ")} FROM photos p WHERE ${where}`).bind(...binds).first();
+}
+
 /** GET /api/photos — the whole (filtered) list in one compact JSON array, built by D1. ETag'd on the global rev. */
 export async function listPhotos(request, env, device, url) {
   const sp = url.searchParams;
   const rev = await getRev(env);
   const { where, binds, since } = await filters(env, device, sp);
   // "Mine" and "others'" depend on which browsers are joined, and joining doesn't change rev.
-  const etag = `W/"r4-${rev}-${device.is_admin}-${url.search}${since ? `-${since.at}` : ""}${sp.get("uploaded") ? `-${device.sync_id || ""}` : ""}"`;
+  const etag = `W/"r5-${rev}-${device.is_admin}-${url.search}${since ? `-${since.at}` : ""}${sp.get("uploaded") ? `-${device.sync_id || ""}` : ""}"`;
   if (request.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers: { etag } });
   const order = ORDER[sp.get("sort")] || ORDER.date;
   // newer=: also say how far this answer goes, read before the list, so a photo that arrives in between isn't marked as seen.
@@ -249,7 +272,10 @@ export async function listPhotos(request, env, device, url) {
   // The lists of questions say the newest question the same way, for the dot on Needs info (seen.js).
   const question = !device.viewer && (sp.get("needs") === "1" || sp.get("asked") === "open") ? (await env.DB.prepare("SELECT COALESCE(MAX(id), 0) AS id FROM photo_questions").first()).id : null;
   const row = await env.DB.prepare(`SELECT json_group_array(json(r)) AS j FROM (SELECT ${ROW} AS r FROM photos p WHERE ${where} ${order})`).bind(...binds).first();
-  return rawJson(`{"rev":${rev},"since":${JSON.stringify(since)},${newest === null ? "" : `"newest":${newest},`}${question === null ? "" : `"newest_question":${question},`}"photos":${row.j}}`, { etag, "cache-control": "private, no-cache" });
+  // Needs info shows a count on each of its choices (not on the screen that checks the photos with no faces together).
+  const counted = !device.viewer && (sp.get("needs") || sp.get("asked") === "open") && sp.get("with") !== "noface";
+  const counts = counted ? await needsCounts(env, device, sp) : null;
+  return rawJson(`{"rev":${rev},"since":${JSON.stringify(since)},${counts ? `"counts":${JSON.stringify(counts)},` : ""}${newest === null ? "" : `"newest":${newest},`}${question === null ? "" : `"newest_question":${question},`}"photos":${row.j}}`, { etag, "cache-control": "private, no-cache" });
 }
 
 /** GET /api/photos/count?<the same filters as the list> — { n, people }: how many photos match, and how many people a group rule stands for. */
@@ -322,7 +348,7 @@ export async function computeFacets(env) {
     env.DB.prepare("SELECT place AS v, COUNT(*) AS n FROM photos WHERE deleted_at IS NULL AND place IS NOT NULL GROUP BY place COLLATE NOCASE ORDER BY n DESC LIMIT 300"),
     env.DB.prepare("SELECT pt.tag AS v, COUNT(*) AS n FROM photo_tags pt JOIN photos p ON p.id = pt.photo_id WHERE p.deleted_at IS NULL GROUP BY pt.tag ORDER BY n DESC LIMIT 300"),
     env.DB.prepare("SELECT CAST(substr(date_from, 1, 3) AS INTEGER) * 10 AS v, COUNT(*) AS n FROM photos WHERE deleted_at IS NULL AND date_from IS NOT NULL GROUP BY v ORDER BY v"),
-    env.DB.prepare("SELECT COUNT(*) AS total, SUM(date_from IS NULL OR people_json = '[]' OR asked IS NOT NULL) AS needs, SUM(asked IS NOT NULL) AS questions, SUM(downs > 0) AS downs, SUM(requests > 0) AS requests, SUM(people_json = '[-1]') AS no_one, MAX(id) AS latest_id FROM photos WHERE deleted_at IS NULL"),
+    env.DB.prepare(`SELECT COUNT(*) AS total, SUM(${NEEDS_ALL}) AS needs, SUM(asked IS NOT NULL) AS questions, SUM(downs > 0) AS downs, SUM(requests > 0) AS requests, SUM(people_json = '[-1]') AS no_one, MAX(id) AS latest_id FROM photos p WHERE deleted_at IS NULL`),
   ]);
   return JSON.stringify({ places: places.results, tags: tags.results, decades: decades.results, ...counts.results[0] });
 }

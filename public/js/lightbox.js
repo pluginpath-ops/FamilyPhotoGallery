@@ -41,7 +41,7 @@ function graft(old, fresh, keep) {
 }
 
 export class Lightbox {
-  /** opts: { getIds(), getHash(id), onNavigate(id), onClose(), onChanged(id), onSaved(id, answer, changes, before), askedView() } */
+  /** opts: { getIds(), getHash(id), onNavigate(id), onClose(), onChanged(id), onSaved(id, answer, changes, before), askedView(), wanted() } */
   constructor(opts) {
     this.o = opts;
     this.cache = new Map();
@@ -424,11 +424,16 @@ export class Lightbox {
       f.focus({ preventScroll: true });
       try { if (caret[0] !== null) f.setSelectionRange(caret[0], caret[1]); } catch {}
     }
-    // Opened from a questions list: show what's asked (once per photo, not on every re-render after a save).
-    if (editable && this.askedShown !== id && this.o.askedView?.() && (asked.size || p.questions?.some((q) => q.unseen))) {
+    // Opened from a questions list: show what's asked (once per photo, not on every re-render after a save). In a list about one
+    // detail, an open panel on a wide screen moves to that detail; hidden, or on a phone (it would cover the photo), the marked
+    // prompt under the photo waits instead.
+    const want = this.o.wanted?.();
+    const show = asked.has(want) ? want : parseAsked([...asked].join(","))[0];
+    const open = this.o.askedView?.() && (asked.size || p.questions?.some((q) => q.unseen));
+    if (editable && this.askedShown !== id && (open || (want && this.infoOpen && !this.phone()))) {
       this.askedShown = id;
-      this.setInfo(true);
-      requestAnimationFrame(() => showAsked(this.info, parseAsked([...asked].join(","))[0]));
+      if (open) this.setInfo(true);
+      requestAnimationFrame(() => showAsked(this.info, show || want));
     }
     // Preload neighbours.
     const ids = this.activeIds();
@@ -451,19 +456,23 @@ export class Lightbox {
     const editable = !state.me?.viewer;
     // Details someone asked about are marked with a question mark here too.
     const asked = new Set((p.questions || []).filter((q) => q.state === "open").map((q) => q.field));
-    const Q = { date_text: "date", people: "people", place: "place" };
+    const Q = { date_text: "date", people: "people", place: "place", caption: "caption" };
+    const want = editable ? this.o.wanted?.() : null; // the detail the list being looked through is about
     const fact = (key, value, prompt) => value
       ? h(`button.lb-fact${key === "date_text" ? ".when" : ""}${asked.has(Q[key]) ? ".asked" : ""}`, { type: "button", onclick: () => this.editField(key) }, asked.has(Q[key]) ? icon("help") : null, value)
-      : editable ? h(`button.lb-fact.empty${asked.has(Q[key]) ? ".asked" : ""}`, { type: "button", onclick: () => this.editField(key) }, asked.has(Q[key]) ? [icon("help"), prompt] : `+ ${prompt}`) : null;
+      : editable ? h(`button.lb-fact.empty${asked.has(Q[key]) ? ".asked" : Q[key] === want ? ".want" : ""}`, { type: "button", onclick: () => this.editField(key) }, asked.has(Q[key]) ? [icon("help"), prompt] : `+ ${prompt}`) : null;
     // On phones the Edit button sits right after the prompts (the one in the top bar is hidden there). If the
     // prompts don't fit on one line they scroll sideways, so the bar never grows taller.
     clear(this.caption,
       this.capStepper,
       h("div.lb-caption-row",
         h("div.lb-facts",
-          fact("date_text", when, "When?"),
-          fact("people", whoIsIn(p, pendingFor(p.id).people?.remove).map((x) => x.name).join(", "), "Who?"),
-          fact("place", p.place || [p.city, p.state, p.country].filter(Boolean).join(", "), "Place?")),
+          [["date_text", when, "When?"],
+            ["people", whoIsIn(p, pendingFor(p.id).people?.remove).map((x) => x.name).join(", "), "Who?"],
+            ["place", p.place || [p.city, p.state, p.country].filter(Boolean).join(", "), "Place?"],
+            ...(want === "caption" && !p.caption ? [["caption", null, "Caption?"]] : [])]
+            .sort((a, b) => (Q[b[0]] === want) - (Q[a[0]] === want)) // what the list is about comes first
+            .map((f) => fact(...f))),
         h(`button.lb-edit.lb-edit-cap${this.infoOpen ? ".on" : ""}`, { type: "button", title: this.infoBtn.title, onclick: () => this.toggleInfo() },
           icon(state.me?.viewer ? "info" : "edit"), h("span", state.me?.viewer ? "Info" : "Edit"))));
   }
