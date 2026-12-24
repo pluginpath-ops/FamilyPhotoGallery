@@ -1,5 +1,5 @@
 // Password sign-in, signed device cookies and per-request device checks.
-import { HttpError, json, body, randomId, nowIso } from "./util.js";
+import { HttpError, json, body, randomId, nowIso, clientIp } from "./util.js";
 import { signal } from "./urgent.js";
 import { coarseDevice } from "./alertevents.js";
 import { forgetAskedFromStmt } from "./asking.js";
@@ -67,30 +67,36 @@ async function passwordMatches(input, secret) {
   return diff === 0;
 }
 
-const clientIp = (request) => request.headers.get("cf-connecting-ip") || "local";
-
-async function checkLoginRate(env, ip) {
-  const since = Math.floor(Date.now() / 1000) - 15 * 60;
-  const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM login_attempts WHERE ip = ? AND at > ?").bind(ip, since).first();
-  if (row.n >= 10) throw new HttpError(429, "Too many wrong passwords. Try again in 15 minutes.");
+/**
+ * Before a password is looked at: note the try, or refuse it if there were ten wrong ones from here in 15 minutes. In one
+ * statement, so tries sent at the same moment each count. Returns { row, n }: the note, which a right password takes back
+ * (forgetTry), and how many there are with it.
+ */
+async function takeTry(env, ip) {
+  const now = Math.floor(Date.now() / 1000), since = now - 15 * 60;
+  const [noted, count] = await env.DB.batch([
+    env.DB.prepare(`INSERT INTO login_attempts (ip, at) SELECT ?1, ?2
+      WHERE (SELECT COUNT(*) FROM login_attempts WHERE ip = ?1 AND at > ?3) < 10 RETURNING rowid AS id`).bind(ip, now, since),
+    env.DB.prepare("SELECT COUNT(*) AS n FROM login_attempts WHERE ip = ? AND at > ?").bind(ip, since),
+  ]);
+  if (!noted.results.length) throw new HttpError(429, "Too many wrong passwords. Try again in 15 minutes.");
+  return { row: noted.results[0].id, n: count.results[0].n };
 }
+const forgetTry = (env, { row }) => env.DB.prepare("DELETE FROM login_attempts WHERE rowid = ?").bind(row).run();
 
 /** POST /api/login { password } — family or admin password. Reuses the device if the browser already has one. */
 export async function login(request, env, ctx) {
   requireConfigured(env);
   const { password } = await body(request);
-  const ip = clientIp(request);
-  await checkLoginRate(env, ip);
+  const attempt = await takeTry(env, clientIp(request));
   const isAdmin = await passwordMatches(password, env.ADMIN_PASSWORD);
   const isFamily = isAdmin || (await passwordMatches(password, env.FAMILY_PASSWORD));
   if (!isFamily) {
-    await env.DB.batch([
-      env.DB.prepare("INSERT INTO login_attempts (ip, at) VALUES (?, ?)").bind(ip, Math.floor(Date.now() / 1000)),
-      env.DB.prepare("DELETE FROM login_attempts WHERE at < ?").bind(Math.floor(Date.now() / 1000) - 86400),
-    ]);
-    await noteWrongPasswords(env, ctx, request, ip);
+    await env.DB.prepare("DELETE FROM login_attempts WHERE at < ?").bind(Math.floor(Date.now() / 1000) - 86400).run();
+    await noteWrongPasswords(env, ctx, request, attempt);
     throw new HttpError(401, "Wrong password");
   }
+  await forgetTry(env, attempt);
   const existing = await readSession(request, env);
   const deviceId = existing?.d || existing?.r;
   let news = null; // what this sign-in means for the admin's alerts (told after the response, see signal)
@@ -131,11 +137,8 @@ async function tellAdmins(env, ctx, request, deviceId, { status, isAdmin, ua }) 
 }
 
 /** Five wrong passwords from one address in 15 minutes is one "burst" event (counted at exactly five, so it fires once). */
-async function noteWrongPasswords(env, ctx, request, ip) {
-  try {
-    const n = (await env.DB.prepare("SELECT COUNT(*) AS n FROM login_attempts WHERE ip = ? AND at > ?").bind(ip, Math.floor(Date.now() / 1000) - 15 * 60).first()).n;
-    if (n === 5) await signal(env, ctx, request, "badlogin");
-  } catch { console.error("alerts: could not count wrong passwords"); }
+async function noteWrongPasswords(env, ctx, request, { n }) {
+  if (n === 5) await signal(env, ctx, request, "badlogin");
 }
 
 export function logout(request) {
@@ -146,13 +149,12 @@ export function logout(request) {
 /** POST /api/elevate { password } — turn this device into an admin device. */
 export async function elevate(request, env, device, ctx) {
   const { password } = await body(request);
-  const ip = clientIp(request);
-  await checkLoginRate(env, ip);
+  const attempt = await takeTry(env, clientIp(request));
   if (!(await passwordMatches(password, env.ADMIN_PASSWORD))) {
-    await env.DB.prepare("INSERT INTO login_attempts (ip, at) VALUES (?, ?)").bind(ip, Math.floor(Date.now() / 1000)).run();
-    await noteWrongPasswords(env, ctx, request, ip);
+    await noteWrongPasswords(env, ctx, request, attempt);
     throw new HttpError(401, "Wrong admin password");
   }
+  await forgetTry(env, attempt);
   await env.DB.prepare("UPDATE devices SET is_admin = 1, can_upload = 1, status = 'trusted' WHERE id = ?").bind(device.id).run();
   if (!device.is_admin) await tellAdmins(env, ctx, request, device.id, { status: "trusted", isAdmin: true, ua: device.ua });
   return json({ ok: true });

@@ -8,7 +8,7 @@
 // devices.more_access says where that request stands ('requested', 'denied'; NULL = hasn't asked).
 // Off by default (setting request_access); no email or password is collected here. Where the browser asked from is noted for the admin
 // until the request is answered (asking.js), so every way a request ends forgets it: here, the family password (auth.js), the Devices page (admin.js).
-import { HttpError, json, body, randomId } from "./util.js";
+import { HttpError, json, body, randomId, clientIp } from "./util.js";
 import { adminWaiting, ASKING_SQL } from "./nudge.js";
 import { readSession, sign, cookieHeader, requireAdmin, requestAccess, siteSetting, forgetDevice } from "./auth.js";
 import { signal } from "./urgent.js";
@@ -37,7 +37,6 @@ export async function limit(env, name) {
   const L = LIMITS[name];
   return inRange(L, Number(await siteSetting(env, L.key, ""))) ?? inRange(L, Number(env[L.env])) ?? L.fallback;
 }
-const clientIp = (request) => request.headers.get("cf-connecting-ip") || "local";
 const clean = (s, max) => String(s ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().replace(/\s+/g, " ").slice(0, max);
 
 /** Where a device's own request stands, for its page: "requested", "denied", "approved" (it can come in) or "view" (approved to look only). */
