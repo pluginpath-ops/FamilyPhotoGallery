@@ -1,8 +1,49 @@
 # Performance and waste survey (client, server, database, storage)
 
-Status: **survey only.** Nothing in the code, migrations, config or data was changed, committed or deployed. Written 2026-12-11.
-Code surveyed: `main` at `a2f2159`, plus the open alerts PRs (#41 hourly sweep, #42 follows) at `fbcad4d`, which is what the dog site runs.
-Tools and raw numbers: `docs/plans/perf-survey-tools/` (untracked, like this file).
+Status: **findings 1 to 12 are done** (see the next section). Finding 13 (storage) is open. The survey itself, below, is as written on 2026-12-11 and describes the code of that day.
+Code surveyed: `main` at `a2f2159`, plus the open alerts PRs (#41 hourly sweep, #42 follows) at `fbcad4d`, which is what the dog site ran.
+Tools and raw numbers: `docs/plans/perf-survey-tools/`.
+
+## Where each finding stands (checked again 2026-12-24, `main` at `e54b1e0`)
+
+Every finding was measured again on 50,000 seeded photos, 2,000 people and 200 browsers, through the real request handlers. Findings 1 to 12 had been fixed in December without this file being updated. What was left over is in the PRs in the third column, which are **open, not merged**, as this is written.
+
+| # | Fixed in | What was left, and the PR for it |
+|---|---|---|
+| 1 | [48](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/48), [122](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/122) | The whole list is kept in the browser and catches up, but a *filtered* list came down again after any edit: [205](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/205) |
+| 2 | [50](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/50) | Holds: 56 ms to first paint, at most 217 elements while scrolling. Every new grid was drawn twice: [190](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/190) |
+| 3 | [48](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/48) | The race is gone. A reload after someone's change asked for the chips, albums and people twice: [204](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/204) |
+| 4 | [49](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/49) | Filters use their indexes. The list was still sorted on the server for no reason: [205](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/205) |
+| 5 | [49](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/49), [122](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/122) | Kept until an edit, but any edit cleared all of them: [198](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/198) |
+| 6 | [47](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/47), [122](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/122) | Nothing: paged |
+| 7 | [47](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/47) | One full look (90,177 rows) after a burst of uploads, then 4 rows. Not worth more |
+| 8 | [53](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/53) | 33 pictures on opening the Map (was 561). It still builds about 13,000 elements at 2,000 people, see below |
+| 9 | [53](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/53) | Nothing: one call, 3 trips to the database, 223 rows |
+| 10 | [55](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/55) | Nothing: versioned addresses, pages loaded on first use |
+| 11 | [54](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/54) | Nothing found |
+| 12 | [54](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/54) | Nothing: fingerprints and upload batches answer a repeat from a few rows |
+| 13 | | **Open.** No sweep for stored files that nothing uses |
+
+The numbers that matter most now, at 50,000 photos:
+
+| | 2026-12-24, `main` | with the open PRs |
+|---|---|---|
+| Next visit after someone corrects a caption: rows read | 862,570 | 621 |
+| … after a place or tag | 862,570 | about 206,000 |
+| … after a date or a person | 862,570 | about 417,000 |
+| … what `/api/boot` sends a phone that was here before (caption) | 27 KB | 0.8 KB |
+| An answer on Needs info: the list again | 2.9 MB of JSON, 132,982 rows | 0.1 KB, 59,557 rows |
+| The whole list, first visit: rows read | 99,509 | 50,003 |
+| Tiles built to show the first screen | twice each | once each |
+
+The people list costs more than in the table under finding 5 (571,000 rows, not 352,000) because it gained a column since. The monthly estimates further down were not worked out again: they assume a rebuild every 5 minutes, which no longer happens.
+
+**Still worth doing, none of it urgent:**
+
+- The Map builds about 13,000 SVG elements at 2,000 people (two long tasks, 175 and 154 ms on a fast Mac). At 300 people it is 2,700, with no long task.
+- The leaderboard reads about 120,000 rows each time it is worked out, at most every 5 minutes while someone looks at it.
+- The counts on Needs info's choices read every photo (about 60,000 rows) with each answer.
+- Not speed, but found on the way: after a plain reload, search and the people pickers don't know names at birth and other names until something loads the people list again (`loadPeople` in `public/js/api.js` adds them; `/api/boot` doesn't).
 
 ## Summary
 
