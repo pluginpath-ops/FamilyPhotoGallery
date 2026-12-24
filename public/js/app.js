@@ -383,8 +383,9 @@ function newSinceDay(newer) {
 let newHeading = null, focusNew = false; // the new view's "3 new since …"; whether to move the focus there once it's loaded
 const isUnfiltered = (params) => LIST_PARAMS.every((k) => k === "sort" || !params.get(k));
 // The order: shuffled unless chosen; lists about uploads (new since your visit, a batch, around a photo) in upload order.
-const SORTS = [["random", "Shuffle"], ["date", "Date: Oldest to Newest"], ["date_desc", "Date: Newest to Oldest"], ["upload", "Upload: Oldest to Newest"],
-  ["added", "Upload: Newest to Oldest"], ["place", "Place: A → Z"], ["place_desc", "Place: Z → A"], ["people", "People: Most to Least"]];
+// [value, its name in the menu, its name in the row on a narrow screen, where the long one doesn't fit]
+const SORTS = [["random", "Shuffle", "Shuffle"], ["date", "Date: Oldest to Newest", "Oldest"], ["date_desc", "Date: Newest to Oldest", "Newest"], ["upload", "Upload: Oldest to Newest", "First added"],
+  ["added", "Upload: Newest to Oldest", "Last added"], ["place", "Place: A → Z", "Place A–Z"], ["place_desc", "Place: Z → A", "Place Z–A"], ["people", "People: Most to Least", "Most people"]];
 const defaultSort = (params) => (params.get("newer") || params.get("batch") || params.get("near") ? "upload" : params.get("dnear") ? "date" : "random");
 const SORT_VALUES = SORTS.map(([v]) => v);
 const storage = () => { try { return window.localStorage; } catch { return null; } };
@@ -454,8 +455,8 @@ function renderPhotosView(params) {
   const tools = toolsEl = h("div.tools",
     countEl,
     h("span.spacer"),
-    h("button.tool", { type: "button", onclick: filtersDialog, title: "Filter by people, place, when taken or when uploaded" }, icon("filter"), "Filters"),
-    h("label.tool", icon("sort"), sortSel),
+    h("button.tool", { type: "button", onclick: filtersDialog, title: "Filter by people, place, when taken or when uploaded", "aria-label": "Filters" }, icon("filter"), h("span.filters-name", "Filters")),
+    h("label.tool.sort-tool", icon("sort"), h("span.sort-short", { "aria-hidden": "true" }, SORTS.find(([v]) => v === sort)[2]), sortSel),
     sort === "random" ? h("button.tool.icon-only", { type: "button", title: "Shuffle again", "aria-label": "Shuffle again", onclick: () => { reshuffle(); grid?.setData(listRows, "random"); window.scrollTo(0, 0); } }, icon("shuffle")) : null,
     h("button.tool", { type: "button", onclick: () => grid.setSelecting(!grid.selecting), title: "Select photos" }, icon("select"), "Select"));
   // Needs info: photos the face finder found nothing in can be checked together for "No one to name". That screen has the one job:
@@ -508,6 +509,9 @@ function renderPhotosView(params) {
   renderSelBar(grid.selected);
   renderChips(params);
 }
+
+/** "1,234 photos" in the tools row. Two parts, so that a narrow screen can drop the word and keep the number (app.css). */
+const showCount = (n) => clear(countEl, h("span", n.toLocaleString()), " ", h("span", n === 1 ? "photo" : "photos"));
 
 /** A select is as wide as its longest option; make it as wide as the chosen one, so the tools row fits on a phone. */
 function fitSelect(sel) {
@@ -876,7 +880,7 @@ async function loadList(params) {
     if (data.counts) fillNeeds(params, data.counts); // counted with each load, so they follow what has been answered
     const callout = view.querySelector(".needs-callout");
     if (callout && params.get("needs")) callout.hidden = !listRows.length; // nothing to ask about
-    countEl.textContent = `${listRows.length.toLocaleString()} photo${listRows.length === 1 ? "" : "s"}`;
+    showCount(listRows.length);
     renderJump(params);
     if (newHeading) {
       newHeading.textContent = listRows.length ? `${freshLabel(listRows.length)} new since ${newHeading.dataset.since}` : "Nothing new";
@@ -1144,7 +1148,7 @@ async function poll({ knownRev = null, fromBoot = false } = {}) {
         const { path, params } = route();
         if (path === "/" && grid) {
           if (isUnfiltered(params) && fullShown && changesCover(since, answer)) {
-            if (grid.patch(photos)) { listRows = grid.rows; countEl.textContent = `${listRows.length.toLocaleString()} photos`; renderJump(params); }
+            if (grid.patch(photos)) { listRows = grid.rows; showCount(listRows.length); renderJump(params); }
             syncList();
           } else { listKey = null; loadList(params); }
         }
