@@ -5,7 +5,7 @@ import { nameHaystack, foldName, nameLine } from "./lib/pnames.js";
 import { wantsPicture } from "./lib/avatars.js";
 import { canSeeTree, TREE_LOCKED } from "./lib/manage-tabs.js";
 import { state, loadPeople, loadFamily, loadCollections, api, imgUrl, personName } from "./api.js";
-import { h, clear, toast, icon, combobox } from "./ui.js";
+import { h, clear, toast, icon, combobox, tickRow } from "./ui.js";
 import { indexLinks, parentsOf, childrenOf, partnersOf, siblingsOf, lifeDate, lifeYear } from "./lib/family.js";
 import { focusLayout, overview, treeDots, treeSegments, siteTreeName, siblingBands, nameLines, splitMapBubbles, placeMapColumn, mapTieRoutes, TREE_SIZE, partnersInOrder, CW, CH } from "./lib/tree.js";
 import { editFamilyDialog } from "./family-edit.js";
@@ -762,7 +762,7 @@ export async function renderFamilyPage(view) {
       empty ? h("p.muted", "Tap people to pick them. Then add their descendants, ancestors, brothers and sisters, or whole family in one go.") : null,
       h("div.row-buttons.pk-opts",
         anchor ? [h("span.muted.small", `Add for ${personName(anchor).split(" ")[0]}:`), BRANCHES.map((k) => has(k) ? h("button.small", { type: "button", title: `${BRANCH_WORDS[k]} of ${personName(anchor)}`, disabled: pick.branches.some((b) => b.k === k && b.of === anchor), onclick: () => addBranch(k, anchor) }, BRANCH_WORDS[k]) : null)] : null,
-        h("label.inline.partners-opt", h("input", { type: "checkbox", checked: pick.partners, onchange: (e) => { pick.partners = e.target.checked; changed(pick.partners ? "Partners included" : "Partners left out"); } }), "Include partners")),
+        tickRow(h("input", { type: "checkbox", checked: pick.partners, onchange: (e) => { pick.partners = e.target.checked; changed(pick.partners ? "Partners included" : "Partners left out"); } }), "Include partners", ".partners-opt")),
       pick.branches.length + pick.people.length > 1 ? segmented({ label: "Photos with", options: [["any", "Any of them"], ["all", "All together"]], value: pick.any ? "any" : "all",
         onChange: (v) => { pick.any = v === "any"; changed(pick.any ? "Any of them" : "All together"); sideBody.querySelector('.select-panel .seg [aria-checked="true"]')?.focus(); } }) : null,
       pick.branches.length || pick.people.length ? h("div.pk-chips", pick.branches.map((b, i) => chip(branchLabel(b, personName), () => { pick.branches.splice(i, 1); changed("Branch removed"); })),
@@ -793,7 +793,7 @@ export async function renderFamilyPage(view) {
     return h("div.shortcuts", photos(id) && !more.length ? null : h("b", "Photos of"),
       photos(id) && !more.length ? null : h("ul", photos(id) ? null : h("li.muted", "Nothing tagged for them yet"), more), // (their own photos: the link under their name)
       state.me.viewer ? null : h("p.about-link", h("a", { href: `#/people/${id}/about` }, `Read about ${personName(id).split(" ")[0]}`)),
-      h("label.inline.partners-opt", h("input", { type: "checkbox", checked: pick.partners, onchange: (e) => { pick.partners = e.target.checked; keepPick(); drawSide(); } }), "Include partners"));
+      tickRow(h("input", { type: "checkbox", checked: pick.partners, onchange: (e) => { pick.partners = e.target.checked; keepPick(); drawSide(); } }), "Include partners", ".partners-opt"));
   }
 
   function go(id) {

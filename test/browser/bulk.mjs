@@ -1,7 +1,7 @@
 // What the two checks of editing many photos at once share (bulk-edit.check.mjs, bulk-dates.check.mjs).
 export const D = "dialog[open]";
 export const ASK = "Replace what’s already there?";
-export const USE = "=Use new", KEEP = "=Keep existing", SAME = `${D} label.opt-check`, TAIL = " Photos still to answer stay selected.";
+export const USE = "=Use new", KEEP = "=Keep existing", SAME = `${D} label.tickrow`, TAIL = " Photos still to answer stay selected.";
 
 /** A browser, and the steps for three photos of `ids`: two that say something and one that is blank. */
 export async function helpers(t, ids) {

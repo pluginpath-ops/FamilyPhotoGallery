@@ -4,7 +4,7 @@
 // together. "Remove group" ends the group and ✕ on someone takes them out of it; neither ever touches the people, their
 // photos or their tags, and both can be brought back from the edit log. docs/plans/non-tree-relations.md.
 import { api, state, loadPeople, loadFamily, personName as nameOf } from "./api.js";
-import { h, clear, toast, dialog, confirmDialog, removeX } from "./ui.js";
+import { h, clear, toast, dialog, confirmDialog, removeX, tickRow } from "./ui.js";
 import { indexCircles, circleTitle, CIRCLE_LABELS } from "./lib/circles.js";
 import { personPicker, newPeople } from "./family-edit.js";
 
@@ -84,8 +84,8 @@ export async function editCircleDialog(id = null, start = {}) {
         [...w.ties.values()].map(tieRow),
         w.ties.size ? null : h("p.muted.small", "Who are they neighbours or friends of? A group needn't be tied to anyone."),
         personPicker("Tie the group to someone", new Set(), (p) => { const t = { member: null, person: p, household: false }; w.ties.set(tieKey(t), t); draw(); }, fresh.add)),
-      unfriend.length ? h("section", h("label.inline.partners-opt", h("input", { type: "checkbox", checked: dropFriends, onchange: (e) => { dropFriends = e.target.checked; } }),
-        `Also remove the ${unfriend.length === 1 ? "friend link" : `${unfriend.length} friend links`} this group replaces`)) : null,
+      unfriend.length ? h("section", tickRow(h("input", { type: "checkbox", checked: dropFriends, onchange: (e) => { dropFriends = e.target.checked; } }),
+        `Also remove the ${unfriend.length === 1 ? "friend link" : `${unfriend.length} friend links`} this group replaces`, ".partners-opt")) : null,
       g ? h("section.ce-end", h("button.danger", { type: "button", onclick: endGroup }, "Remove group"),
         h("p.muted.small", "Ends the group. The people, their photos and their tags stay as they are, and the edit log can bring it back.")) : null,
     ];

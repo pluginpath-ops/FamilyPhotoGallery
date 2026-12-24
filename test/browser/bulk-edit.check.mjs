@@ -64,7 +64,7 @@ export default async function (t) {
     await fill("1984", "Alaska");
     await apply();
     await page.click("=Compare each conflict");
-    await page.click(`${D} label.opt-check`);
+    await page.click(`${D} label.tickrow`);
     await page.click("=Use new", { within: D });
     t.ok("it covers that field only", (await page.dialog()) === "Where: 3 of 3", await page.dialog());
     await page.click("=Keep existing");

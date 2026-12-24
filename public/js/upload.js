@@ -575,7 +575,7 @@ async function renderAsk() {
   clear(askEl,
     h("div.dup-ask-head", h("h2", v.title), h("span.dup-ask-count")),
     v.body,
-    h("label.name-dup-all", rest, h("span.dup-ask-rest")),
+    h("label.tickrow.name-dup-all", rest, h("span.dup-ask-rest")),
     h("div.row-buttons",
       h("button", { type: "button", onclick: () => answer("upload") }, "Upload anyway, keep both"),
       item.conflict.matches.length ? h("button", { type: "button", onclick: () => answer("replace") },

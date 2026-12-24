@@ -119,11 +119,11 @@ async function missing(t) {
   await t.step(page, "nothing ticked", async () => {
     await page.go("#/?photo=9");
     await page.eval(`document.querySelector(".ask-btn").click()`);
-    await page.until(`document.querySelector("dialog[open] .q-pick")`);
+    await page.until(`document.querySelector("dialog[open] .tickrow.q-pick")`);
     await page.eval(`document.querySelectorAll("dialog[open] input[type=checkbox]").forEach((c) => (c.checked = false))`);
     await page.click(`${D} button.primary`);
     t.ok("Ask for help says what to tick", (await says()) === "Tick what you'd like to ask about", await says());
-    await page.click(`${D} .q-pick`);
+    await page.click(`${D} .tickrow.q-pick`);
     t.ok("a tick clears it", (await says()) === null);
   });
 }

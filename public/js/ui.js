@@ -129,6 +129,12 @@ export const backLink = (to, label, props = {}) => typeof to === "function"
   ? h("button.link.back", { type: "button", onclick: to, ...props }, icon("left"), label)
   : h("a.back", { href: to, ...props }, icon("left"), label);
 
+/**
+ * A tick box (or radio) with its words: the one row for all of them. Tick boxes are for a form with a Save button or for ticking several
+ * of a list; what saves at once is toggleSwitch() (lib/rows.js). `cls`: more classes; ".touch" makes a list of them 44 px tall.
+ */
+export const tickRow = (box, words, cls = "") => h(`label.tickrow${cls}`, box, h("span", words));
+
 /** A page that has nothing to show: what, why, and the way back. A `why` that is an Error is in red; a plain line is grey. */
 export function notFoundPage(title, why, back) {
   return h("div.page", h("h1", title), why ? h(why instanceof Error ? "p.error" : "p.muted", why.message ?? why) : null, backLink(back.href, back.label));
@@ -832,24 +838,34 @@ export const fmtBytes = (n) => n > 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n > 1e6 
 /**
  * Instant tooltips: any element with data-tip shows it as soon as the pointer is over it (the browser's own title
  * tooltip waits a second or more). Kept inside the scrolling panel or window it's in, so it's never cut off.
+ * With data-tip-clipped too, it is the full text of words that are cut short: shown only while they are, and a tap shows it as well.
  */
 (() => {
-  if (typeof document === "undefined" || !matchMedia("(hover: hover)").matches) return;
-  let tip = null, on = null;
-  const hide = () => { tip?.remove(); tip = null; on = null; };
-  document.addEventListener("mouseover", (e) => {
-    const el = e.target.closest?.("[data-tip]");
-    if (el === on) return;
+  if (typeof document === "undefined" || !document.addEventListener) return; // (tests stand in for the page)
+  let tip = null, on = null, timer = 0;
+  const hide = () => { clearTimeout(timer); tip?.remove(); tip = null; on = null; };
+  const clipped = (el) => el.hasAttribute("data-tip-clipped");
+  const show = (el) => {
     hide();
-    if (!el) return;
+    if (!el || (clipped(el) && el.scrollWidth <= el.clientWidth)) return;
     on = el;
-    tip = h("div.tip", el.dataset.tip);
+    tip = h(clipped(el) ? "div.tip.wrap" : "div.tip", el.dataset.tip); // a name can be longer than the screen is wide
     (el.closest("dialog[open]") || document.body).append(tip);
     const r = el.getBoundingClientRect(), t = tip.getBoundingClientRect();
     const box = el.closest(".lb-info, .info, dialog")?.getBoundingClientRect() || { left: 0, right: innerWidth };
     const left = Math.max(box.left + 4, Math.min(r.left + r.width / 2 - t.width / 2, box.right - t.width - 4));
     const top = r.top - t.height - 6 >= 4 ? r.top - t.height - 6 : r.bottom + 6;
     Object.assign(tip.style, { left: `${left}px`, top: `${top}px` });
+  };
+  if (matchMedia("(hover: hover)").matches) document.addEventListener("mouseover", (e) => {
+    const el = e.target.closest?.("[data-tip]");
+    if (el !== on) show(el);
+  });
+  document.addEventListener("click", (e) => {
+    const el = e.target.closest?.("[data-tip-clipped]");
+    if (!el) return;
+    show(el);
+    timer = setTimeout(hide, 2500);
   });
   for (const ev of ["scroll", "pointerdown", "keydown"]) addEventListener(ev, hide, true);
 })();

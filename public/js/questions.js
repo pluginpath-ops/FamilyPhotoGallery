@@ -2,7 +2,7 @@
 // with that detail (with a note, if you like). Asked details are highlighted, with who asked and why. Filling one in answers it,
 // and the asker sees "Answered by …" the next time they look, with "Ask again" if the answer isn't right.
 import { api, state } from "./api.js";
-import { h, toast, dialog, timeAgo, icon } from "./ui.js";
+import { h, toast, dialog, timeAgo, icon, tickRow } from "./ui.js";
 import { Q_FIELDS, Q_LABELS } from "./lib/questions.js";
 import { flush, offerUndo } from "./saving.js";
 
@@ -72,8 +72,8 @@ export async function askDialog(photo, fields = [], note = "") {
   const myNote = mineOpen.find((q) => fields.includes(q.field))?.note;
   const boxes = Q_FIELDS.map((f) => {
     const asked = mineOpen.some((q) => q.field === f);
-    return h("label.q-pick", h("input", { type: "checkbox", value: f, checked: fields.includes(f) }),
-      h("span", h("strong", Q_LABELS[f]), h("small.muted", ` ${WHAT[f]}${asked ? " (you've asked)" : ""}`)));
+    return tickRow(h("input", { type: "checkbox", value: f, checked: fields.includes(f) }),
+      [h("strong", Q_LABELS[f]), h("small.muted", ` ${WHAT[f]}${asked ? " (you've asked)" : ""}`)], ".touch.q-pick");
   });
   const text = h("textarea", { rows: 3, maxlength: 1000, value: myNote ?? note ?? "", placeholder: "What would help? (\"Is this the lake house?\", \"Who's on the left?\")" });
   const r = await dialog("Ask for help", h("div.q-dialog",

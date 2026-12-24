@@ -3,7 +3,7 @@
 // Sharing, Alerts & email, Appearance). What anyone who can upload may do (duplicates, copy requests, phone-size copies,
 // face re-check, export) is on the Manage page instead (manage-page.js). Addresses: lib/admin-tabs.js.
 import { api, state, thumbUrl, untilDone, loadPeople } from "./api.js";
-import { h, clear, toast, attempt, confirmDialog, dialog, timeAgo, fmtBytes, icon, combobox, personOption } from "./ui.js";
+import { h, clear, toast, attempt, confirmDialog, dialog, timeAgo, fmtBytes, icon, combobox, personOption, tickRow } from "./ui.js";
 import { renderFilesPage, trashFiles } from "./files.js";
 import { pickName } from "./devices-page.js";
 import { renderFamilyAdmin } from "./family-import.js";
@@ -102,8 +102,8 @@ async function devicesPage(body) {
       ? h("button.link", { type: "button", onclick: () => { resetAction = "clear"; resetNote.textContent = "Will clear the reset and restore full history (press Save to apply)."; } }, "Clear reset")
       : null;
     const content = h("div.points-dlg",
-      h("label.tree-check", mutedIn, " Mute points ", h("small.muted", "(hide from leaderboard, dot and popups)")),
-      h("label.tree-check", exclIn, " Exclude upload age bonuses ", h("small.muted", "(still earns points for faces, details, stories and vouches)")),
+      tickRow(mutedIn, ["Mute points ", h("small.muted", "(hide from leaderboard, dot and popups)")]),
+      tickRow(exclIn, ["Exclude upload age bonuses ", h("small.muted", "(still earns points for faces, details, stories and vouches)")]),
       h("label.field", h("span.lbl", "Start fresh from now at (pts)"), baseIn),
       h("div.points-dlg-row", resetBtn, clearBtn),
       resetNote);

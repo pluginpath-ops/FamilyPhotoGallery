@@ -735,7 +735,6 @@ dialog.dlg:has(.family-edit) .dlg-body { max-height: min(75vh, 46rem); }
 .up-item .retry { white-space: nowrap; font-weight: 600; }
 .up-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem 0.75rem; flex-wrap: wrap; }
 .up-head h1 { margin-right: auto; }
-.name-dup-all { display: inline-flex; gap: 0.375rem; align-items: center; }
 
 /* One fluid rule: more room always means as many columns or more (a fixed count for narrow screens used to give fewer,
    bigger circles when the page was zoomed out). The circle fills its column, up to its usual size. */
@@ -953,7 +952,6 @@ a[data-nav="upload"][data-badge]::after { content: attr(data-badge); position: a
 .leader .rank { text-align: center; color: var(--fg-2); }
 .leader .who { display: flex; align-items: center; gap: 0.25rem; min-width: 0; }
 .leader .who-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.name-tip { position: absolute; z-index: 10; padding: 0.25rem 0.625rem; border-radius: 8px; background: var(--fg); color: var(--bg); font-size: 0.8125rem; pointer-events: none; max-width: calc(100% - 1rem); }
 .leader .bar { display: block; min-width: 0; }
 .leaders > .seg { justify-self: start; }
 .leader-progress { margin: -0.5rem 0 0; font-size: 0.8125rem; }
@@ -1093,6 +1091,7 @@ dialog.dlg:has(.replace-compare) { width: min(47.5rem, calc(100% - 1.5rem)); }
 /* Instant tooltips (data-tip, placed by ui.js) */
 .tip { position: fixed; z-index: 1000; pointer-events: none; white-space: nowrap; padding: 0.25rem 0.5rem; border-radius: 6px; background: var(--fg); color: var(--bg);
   font-size: 0.75rem; font-weight: 600; line-height: 1.2; box-shadow: var(--shadow-sm); }
+.tip.wrap { white-space: normal; max-width: min(20rem, calc(100vw - 1rem)); overflow-wrap: anywhere; }
 /* "Are these …?": each face with "Photo" under it, and the whole photo shown over the dialog */
 .face-cell { display: grid; gap: 2px; justify-items: center; }
 .face-cell .face-pick { width: 100%; }
@@ -1103,7 +1102,11 @@ dialog.dlg:has(.replace-compare) { width: min(47.5rem, calc(100% - 1.5rem)); }
 .photo-peek-box { position: absolute; border: 3px solid #ffd54a; border-radius: 6px; box-shadow: 0 0 0 1px rgba(0,0,0,.5), 0 0 14px rgba(255,213,74,.6); }
 .photo-peek-bar { display: flex; gap: 1rem; align-items: center; color: #fff; font-size: 0.875rem; }
 .photo-peek-bar a { color: #9db8ff; }
-.opt-check { display: flex; gap: 0.5rem; align-items: center; cursor: pointer; } .opt-check input { width: auto; }
+/* The one tick-box row (tickRow(), ui.js). .touch: a list of them, each tall enough to hit. */
+.tickrow { display: flex; align-items: center; gap: var(--s2); cursor: pointer; }
+.tickrow input[type=checkbox], .tickrow input[type=radio] { width: 1.125rem; height: 1.125rem; flex: none; margin: 0; }
+.tickrow input[type=text] { flex: 1; min-width: 0; }
+.tickrow.touch { min-height: 2.75rem; }
 
 /* Questions: a small grey "? Ask" by a detail's label asks the family for help with it; an asked detail gets the
    attention tint, and the link becomes "Mary asked". */
@@ -1123,9 +1126,8 @@ dialog.dlg:has(.replace-compare) { width: min(47.5rem, calc(100% - 1.5rem)); }
 .q-note.answered { padding: 0.375rem 0.5rem; border-radius: 8px; background: var(--success-tint); }
 .q-dialog { display: grid; gap: 0.75rem; }
 .q-picks { display: grid; gap: 0.25rem; }
-.q-pick { display: flex; align-items: center; gap: 0.625rem; min-height: 2.75rem; padding: 0 0.25rem; cursor: pointer; border-radius: 8px; }
+.q-pick { padding: 0 0.25rem; border-radius: 8px; }
 .q-pick:hover { background: var(--bg-2); }
-.q-pick input { width: 1.25rem; height: 1.25rem; flex: none; }
 .q-pick small { display: inline; }
 .q-pill { position: absolute; left: 0.25rem; right: 0.25rem; bottom: 0.25rem; padding: 0.125rem 0.5rem; border-radius: 999px; background: rgba(0,0,0,.66); color: #fff; font-size: 0.8125rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; width: fit-content; max-width: calc(100% - 0.5rem); pointer-events: none; }
 .badge.q-badge { position: absolute; right: 0.25rem; top: 0.25rem; pointer-events: none; }
@@ -1168,7 +1170,6 @@ a.button { display: inline-flex; text-decoration: none; color: inherit; } /* inl
 .family-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
 .family-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 0.25rem; font-size: 0.875rem; }
 .family-list b { color: var(--fg-2); font-weight: 600; margin-right: 0.25rem; }
-.tree-check { display: flex; align-items: center; gap: 0.375rem; flex-wrap: wrap; }
 
 /* ---------- People → Map and Family view (#/people/map, #/people/family) ---------- */
 /* The page is exactly as tall as what is left under the top bar and above the bottom nav, so the page itself never scrolls:
@@ -1377,8 +1378,7 @@ body.fam-open { overflow: hidden; padding-bottom: 0; overscroll-behavior: none; 
 .select-panel .row-buttons button, .select-panel .row-buttons .button { min-height: 2.5rem; }
 .select-panel .row-buttons button.small { min-height: 2.25rem; padding: 0.25rem 0.75rem; font-size: 0.875rem; }
 .pk-opts { align-items: center; gap: 0.375rem; }
-.partners-opt { display: inline-flex; align-items: center; gap: 0.375rem; font-size: 0.875rem; color: var(--fg-2); min-height: 2.25rem; }
-.partners-opt input { width: 1.125rem; height: 1.125rem; }
+.partners-opt { font-size: 0.875rem; color: var(--fg-2); min-height: 2.25rem; }
 .pk-chips { display: flex; flex-wrap: wrap; gap: 0.375rem; max-height: 6rem; overflow: auto; }
 .shortcuts ul { list-style: none; margin: 0.25rem 0 0; padding: 0; display: grid; gap: 0.125rem; font-size: 0.875rem; }
 .shortcuts li { display: flex; flex-wrap: wrap; gap: 0 0.25rem; align-items: baseline; padding: 0.125rem 0; }
@@ -1431,7 +1431,6 @@ dialog.dlg:has(.family-edit) { width: min(42rem, calc(100% - 1.5rem)); }
 .circle-edit .field input { width: 100%; }
 .ce-who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ce-tie { grid-template-columns: minmax(0, 1fr) auto 1.875rem; }
-.circle-edit label.inline.partners-opt input { width: 1.125rem; }
 .ce-end { display: grid; justify-items: start; gap: var(--s1); }
 .ce-end p { margin: 0; }
 .ce-row .ce-open { justify-self: start; text-align: left; font-weight: 600; position: relative; }
@@ -1572,9 +1571,6 @@ table.dev-table tr.untrusted td.status, .dev-card.untrusted .dev-status { color:
 .sync-body .card .error:empty { display: none; }
 .sync-names { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem; margin-top: 0.5rem; }
 .sync-names small { flex-basis: 100%; }
-.sync-opt { display: flex; align-items: center; gap: 0.625rem; padding: 0.5rem 0; min-height: 2.75rem; }
-.sync-opt input[type=radio] { width: 1.25rem; height: 1.25rem; flex: none; }
-.sync-opt input[type=text] { flex: 1; min-width: 0; }
 /* A dialog whose buttons sit in rows (the user menu): each row on its own line, "start" buttons at the left. */
 .dlg-rows { flex-direction: column; align-items: stretch; }
 .dlg-row { display: flex; gap: 0.5rem; justify-content: flex-end; flex-wrap: wrap; }
@@ -1955,8 +1951,7 @@ body.has-selbar .album-about { display: none; }
 .print-ctrl { display: flex; align-items: center; gap: var(--s2); }
 .print-ctrl-lbl { font-size: var(--text-sm); color: var(--fg-2); font-weight: 500; }
 .print-checks { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); }
-.print-check { display: inline-flex; align-items: center; gap: var(--s2); font-size: var(--text-sm); cursor: pointer; min-height: var(--control-h-sm); }
-.print-check input { width: auto; margin: 0; }
+.print-check { font-size: var(--text-sm); min-height: var(--control-h-sm); }
 .print-title-edit { display: flex; align-items: center; gap: var(--s2); }
 .print-title-edit input { max-width: 24rem; }
 .print-hint { margin: 0; font-size: var(--text-xs); }
