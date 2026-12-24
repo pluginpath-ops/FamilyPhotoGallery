@@ -88,8 +88,26 @@ export async function storeCached(env, key, value, rev) {
     .bind(...(guarded ? [key, at, value, rev] : [key, at, value])).run().catch(() => {});
   return { at, value };
 }
-/** Statements that drop the cached lists built from photos: search chips, the admin's flagged count, people and their photo counts, albums, who is tagged with whom (family suggestions). */
-export const forgetPhotoLists = (db) => ["facets", "flagged", "people", "collections", "together"].map((k) => forgetCachedJson(db, k));
+/**
+ * The cached lists each photo field is part of: search chips and their counts (facets), the admin's flagged count, people and
+ * their photo counts and pictures, albums and their covers, who is tagged with whom (family suggestions). A field that isn't
+ * here clears them all, so a new one is safe until someone looks at it. (An edit that answers a question clears the chips
+ * itself: see recountAsked in questions.js.)
+ */
+const LISTS_WITH = {
+  caption: [], city: [], state: [], country: [], geo: [],
+  place: ["facets"],
+  tags: ["facets"],
+  date_text: ["facets", "people"], // a person with no named face is shown by their earliest photo
+  people: ["facets", "people", "together"],
+  rotation: ["people", "collections"], // turning a photo gives it a new thumbnail
+};
+const PHOTO_LISTS = ["facets", "flagged", "people", "collections", "together"];
+/** Statements that drop the cached lists an edit of these photo fields changes (none for a caption). */
+export const forgetPhotoLists = (db, fields) => {
+  const hit = new Set([...fields].flatMap((f) => LISTS_WITH[f] || PHOTO_LISTS));
+  return PHOTO_LISTS.filter((k) => hit.has(k)).map((k) => forgetCachedJson(db, k));
+};
 export const cachedJson = async (env, key, maxAgeMs, compute) => (await cachedRow(env, key, maxAgeMs, compute)).value;
 
 /** The version of a cached answer, as an ETag: it changes when the answer is recomputed or cleared. */

@@ -103,7 +103,7 @@ async function filters(env, device, sp) {
     // The admin reviews deleted and flagged photos. A trusted uploader sees only the deleted ones (they may restore those, not
     // flagged ones: a flag is an untrusted browser's delete request and the admin decides it). Everyone else is refused.
     requireTrustedUploader(device);
-    where.push(device.is_admin ? "(p.deleted_at IS NOT NULL OR p.delete_flagged_by IS NOT NULL)" : "p.deleted_at IS NOT NULL");
+    where.push(`p.id IN (SELECT id FROM photos WHERE deleted_at IS NOT NULL${device.is_admin ? " UNION ALL SELECT id FROM photos WHERE delete_flagged_by IS NOT NULL AND deleted_at IS NULL" : ""})`);
   } else where.push("p.deleted_at IS NULL");
   const q = (sp.get("q") || "").trim();
   if (q) {
@@ -342,13 +342,21 @@ export async function changes(env, device, url) {
 export const facets = (request, env) => cachedResponse(request, env, "facets", FACETS_MS, () => computeFacets(env));
 export const FACETS_MS = 6 * 60 * 60_000; // a safety net only: photo edits, uploads, questions and requests clear it
 export async function computeFacets(env) {
-  const [places, tags, decades, counts] = await env.DB.batch([
+  const [places, tags, decades] = await env.DB.batch([
     env.DB.prepare("SELECT place AS v, COUNT(*) AS n FROM photos WHERE deleted_at IS NULL AND place IS NOT NULL GROUP BY place COLLATE NOCASE ORDER BY n DESC LIMIT 300"),
-    env.DB.prepare("SELECT pt.tag AS v, COUNT(*) AS n FROM photo_tags pt JOIN photos p ON p.id = pt.photo_id WHERE p.deleted_at IS NULL GROUP BY pt.tag ORDER BY n DESC LIMIT 300"),
-    env.DB.prepare("SELECT CAST(substr(date_from, 1, 3) AS INTEGER) * 10 AS v, COUNT(*) AS n FROM photos WHERE deleted_at IS NULL AND date_from IS NOT NULL GROUP BY v ORDER BY v"),
-    env.DB.prepare(`SELECT COUNT(*) AS total, SUM(${NEEDS_ALL}) AS needs, SUM(asked IS NOT NULL) AS questions, SUM(downs > 0) AS downs, SUM(requests > 0) AS requests, SUM(people_json = '[-1]') AS no_one, MAX(id) AS latest_id FROM photos p WHERE deleted_at IS NULL`),
+    // Every tag from its index, less the ones on photos in the trash (few), rather than looking up the photo of each tag.
+    env.DB.prepare(`SELECT a.tag AS v, a.n - COALESCE(g.n, 0) AS n FROM (SELECT tag, COUNT(*) AS n FROM photo_tags GROUP BY tag) a
+      LEFT JOIN (SELECT tag, COUNT(*) AS n FROM photo_tags WHERE photo_id IN (SELECT id FROM photos WHERE deleted_at IS NOT NULL) GROUP BY tag) g ON g.tag = a.tag
+      WHERE a.n > COALESCE(g.n, 0) ORDER BY n DESC, a.tag LIMIT 300`),
+    // The decades and the counts, from one look at the photos: a row for each decade (null: no date), added up below.
+    env.DB.prepare(`SELECT CAST(substr(date_from, 1, 3) AS INTEGER) * 10 AS v, COUNT(*) AS total, SUM(${NEEDS_ALL}) AS needs, SUM(asked IS NOT NULL) AS questions, SUM(downs > 0) AS downs, SUM(requests > 0) AS requests, SUM(people_json = '[-1]') AS no_one, MAX(id) AS latest_id FROM photos p WHERE deleted_at IS NULL GROUP BY v ORDER BY v`),
   ]);
-  return JSON.stringify({ places: places.results, tags: tags.results, decades: decades.results, ...counts.results[0] });
+  const rows = decades.results, sum = (k) => (rows.length ? rows.reduce((n, r) => n + r[k], 0) : null);
+  return JSON.stringify({
+    places: places.results, tags: tags.results, decades: rows.filter((r) => r.v !== null).map((r) => ({ v: r.v, n: r.total })),
+    total: sum("total") || 0, needs: sum("needs"), questions: sum("questions"), downs: sum("downs"), requests: sum("requests"), no_one: sum("no_one"),
+    latest_id: rows.length ? Math.max(...rows.map((r) => r.latest_id)) : null,
+  });
 }
 
 // ---------- one photo ----------
