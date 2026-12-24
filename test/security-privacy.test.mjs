@@ -275,19 +275,22 @@ test("M1 & M2: draft story files & edits stay private, non-authors cannot un-pub
 
   // Alice creates a private draft story and attaches the file.
   const draft = await (await req("trusted", "POST", "/api/stories", { title: "Secret Draft", body: "Private", draft: true })).json();
-  assert.equal((await req("trusted", "POST", "/api/file-links", { target: { kind: "story", id: draft.id }, add: [{ file_id: fileId }] })).status, 200);
+  assert.equal((await req("trusted", "POST", "/api/file-links", { target: { kind: "story", id: draft.id }, add: [fileId] })).status, 200);
 
   // Neither admin nor untrusted can see files on Alice's draft story or link files into it.
   assert.deepEqual((await (await req("admin", "GET", `/api/files?target=story:${draft.id}`)).json()).files, []);
   assert.deepEqual((await (await req("untrusted", "GET", `/api/files?target=story:${draft.id}`)).json()).files, []);
-  assert.equal((await req("admin", "POST", "/api/file-links", { target: { kind: "story", id: draft.id }, add: [{ file_id: fileId }] })).status, 404);
+  assert.equal((await req("admin", "POST", "/api/file-links", { target: { kind: "story", id: draft.id }, add: [fileId] })).status, 404);
 
   // Admin's Edit log hides Alice's still-draft story edits.
   const adminEdits = await (await req("admin", "GET", "/api/admin/edits")).json();
   assert.equal(adminEdits.some((e) => e.entity === "story" && e.entity_id === draft.id), false, "draft story edits hidden in admin edit log");
+  assert.equal(raw.prepare("SELECT COUNT(*) AS n FROM file_links WHERE target_kind = 'story' AND target_id = ? AND live = 1").get(draft.id).n, 1, "the file is attached");
+  assert.ok(!JSON.stringify(adminEdits).includes("Secret Draft"), "nor is the draft named by the file attached to it");
 
   // Publish the story -> now non-author/untrusted cannot un-publish it!
   assert.equal((await req("trusted", "POST", `/api/stories/${draft.id}`, { draft: false })).status, 200);
+  assert.ok(JSON.stringify(await (await req("admin", "GET", "/api/admin/edits")).json()).includes('"file_target_name":"Secret Draft"'), "once published, the Edit log says where the file went");
   assert.equal((await req("untrusted", "POST", `/api/stories/${draft.id}`, { draft: true })).status, 403);
   assert.equal((await req("trusted2", "POST", `/api/stories/${draft.id}`, { draft: true })).status, 403);
 
@@ -372,4 +375,36 @@ test("L1, L3, L4, L5, L6: viewer export redaction, make_admin elevate alert, Sec
   assert.equal(csvCell("=1,2"), `"'=1,2"`);
   assert.equal(csvCell("\t=1"), "'\t=1");
   assert.equal(csvCell("Normal caption"), "Normal caption");
+});
+
+test("a browser that was blocked or untrusted is no longer an admin", async () => {
+  for (const steps of [["block", "unblock"], ["untrust"]]) {
+    const { req, raw } = await makeSite();
+    raw.prepare("UPDATE devices SET is_admin = 1, can_upload = 1, status = 'trusted' WHERE id = 'bbbb02'").run();
+    forgetDevice("bbbb02");
+    assert.equal((await req("trusted", "GET", "/api/admin/devices")).status, 200, "an admin to start with");
+    for (const action of steps) assert.equal((await req("admin", "POST", "/api/admin/devices/bbbb02", { action })).status, 200);
+    assert.equal((await req("trusted", "GET", "/api/admin/devices")).status, 403, steps.join(", "));
+    assert.equal((await req("trusted", "GET", "/api/photos")).status, 200, "it can still look around");
+  }
+});
+
+test("too many people for one photo are refused before any of them is added", async () => {
+  const { req, raw } = await makeSite(), people = () => raw.prepare("SELECT COUNT(*) AS n FROM people").get().n, before = people();
+  const names = Array.from({ length: 61 }, (_, i) => ({ name: `Made Up ${i}` }));
+  assert.equal((await req("untrusted", "POST", "/api/photos/1/edit", { people: { add: names } })).status, 400);
+  assert.equal((await req("untrusted", "POST", "/api/edit", { ids: [1], changes: { people: { add: names } } })).status, 400);
+  assert.equal(people(), before);
+  assert.equal((await req("untrusted", "POST", "/api/photos/1/edit", { people: { add: names.slice(0, 2) } })).status, 200);
+  assert.equal(people(), before + 2);
+});
+
+test("making people counts towards the limit on edits, whichever way they are made", async () => {
+  const { req, raw } = await makeSite();
+  assert.equal((await req("untrusted", "POST", "/api/people", { name: "Made Up" })).status, 201);
+  const edit = raw.prepare("INSERT INTO edits (entity, entity_id, field, device_id, status) VALUES ('photo', 1, 'caption', 'dddd04', 'provisional')");
+  for (let i = 0; i < 1000; i++) edit.run();
+  assert.equal((await req("untrusted", "POST", "/api/people", { name: "One More" })).status, 429);
+  assert.equal((await req("untrusted", "POST", "/api/people", { name: "Made Up" })).status, 201, "someone already here is only looked up");
+  assert.equal((await req("trusted", "POST", "/api/people", { name: "One More" })).status, 201, "other browsers are not held up");
 });

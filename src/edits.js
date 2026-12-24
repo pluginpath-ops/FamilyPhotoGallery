@@ -27,6 +27,7 @@ export const FIELDS = {
 };
 
 const RATE = { hour: 1000, day: 5000 };
+const MAX_LIST = 60; // people, or tags, on one photo
 const PERSON_TOKEN = (id) => (id < 0 ? `qqpm${-id}` : `qqp${id}`); // people are indexed by id, so renames need no re-indexing (a "-" would split the word)
 
 // ---------- values ----------
@@ -93,7 +94,7 @@ function computeNew(field, old, change) {
       list = list.filter((t) => !rm.has(t.toLowerCase()));
       list = dedupeTags([...list, ...(change.add || []).map(cleanTag).filter(Boolean)]);
     }
-    if (list.length > 60) throw new HttpError(400, `Too many ${field}`);
+    if (list.length > MAX_LIST) throw new HttpError(400, `Too many ${field}`);
     return list;
   }
   return normalize(field, change.value);
@@ -211,6 +212,7 @@ export const editStatus = (device) => (device.status === "trusted" ? "accepted" 
 /** Create people named in `add` lists ({ name }) and return their ids. */
 export async function resolveNewPeople(env, device, change) {
   if (!change?.add) return change;
+  if (change.add.length > MAX_LIST) throw new HttpError(400, "Too many people"); // before any of them is made
   const add = [];
   for (const item of change.add) {
     if (item && typeof item === "object" && item.name) add.push(await createPerson(env, device, item.name));
@@ -225,6 +227,7 @@ export async function createPerson(env, device, rawName) {
   if (isNoOneName(name)) return NO_ONE; // the reserved name is the built-in entry, never a second person
   const existing = await env.DB.prepare("SELECT id FROM people WHERE hidden = 0 AND name = ? COLLATE NOCASE").bind(name).first();
   if (existing) return existing.id;
+  await checkRate(env, device, 1);
   const row = await env.DB.prepare("INSERT INTO people (name, created_by) VALUES (?, ?) RETURNING id").bind(name, device.id).first();
   await env.DB.batch([
     env.DB.prepare("INSERT INTO edits (entity, entity_id, field, old_value, new_value, device_id, author_name, status) VALUES ('person', ?, 'create', NULL, ?, ?, ?, ?)")

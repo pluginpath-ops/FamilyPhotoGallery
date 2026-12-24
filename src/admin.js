@@ -229,9 +229,9 @@ export async function deviceAction(request, env, device, id, ctx = null) {
       if (b.person_id !== undefined && b.person_id !== null && b.person_id !== "") await linkDevicePerson(env, id, b.person_id);
       return json(await processDeviceEdits(env, id, "accept"));
     case "accept": return json(await processDeviceEdits(env, id, "accept"));
-    case "untrust": await set("status = 'untrusted'"); forgetDevice(id); break;
-    case "block": await set("status = 'blocked'"); await revokeDeviceShares(env, id).run(); forgetDevice(id); forgetLinks(); break;
-    case "unblock": await set("status = 'untrusted'"); forgetDevice(id); break;
+    case "untrust": await set("status = 'untrusted', is_admin = 0"); forgetDevice(id); break;
+    case "block": await set("status = 'blocked', is_admin = 0"); await revokeDeviceShares(env, id).run(); forgetDevice(id); forgetLinks(); break;
+    case "unblock": await set("status = 'untrusted', is_admin = 0"); forgetDevice(id); break;
     case "allow_upload": await set("can_upload = 1"); break;
     case "deny_upload": await set("can_upload = ?", UPLOADS_STOPPED); break;
     case "link_person":
@@ -288,7 +288,8 @@ export async function listEdits(env, device, url) {
   const myDraft = `(SELECT ? UNION SELECT device_id FROM device_sync_members WHERE sync_id = (SELECT sync_id FROM device_sync_members WHERE device_id = ?))`;
   where.push(`NOT (e.entity = 'story' AND st.draft = 1 AND st.created_by NOT IN ${myDraft})`);
   where.push(`NOT (e.entity = 'text_link' AND tl.src_kind = 'story' AND tst.draft = 1 AND tst.created_by NOT IN ${myDraft})`);
-  binds.push(device.id, device.id, device.id, device.id);
+  where.push(`NOT (e.entity = 'file_link' AND fl.target_kind = 'story' AND COALESCE(fls.draft, 0) = 1 AND fls.created_by NOT IN ${myDraft})`);
+  binds.push(...Array(6).fill(device.id));
   const { results } = await env.DB.prepare(`
     SELECT e.*, d.name AS device_name, rl.kind AS rel_kind, rla.name AS rel_a, rlb.name AS rel_b, COALESCE(p.thumb_key, fc.crop_key, ptp.thumb_key, flp.thumb_key, tlp.thumb_key) AS thumb_key, COALESCE(pe.name, ptpe.name) AS person_name,
       cc.name AS circle_name, cc.label AS circle_label, ccm.name AS circle_member, cct.name AS circle_person, COALESCE(st.title, tst.title) AS story_title, COALESCE(fi.name, fli.name) AS file_name,
