@@ -13,6 +13,10 @@ export default async function (t) {
     await stranger.until(`!document.querySelector(".login") && document.querySelector(".tile")`);
     t.ok("the family password opens the photos", true);
   });
+  await t.step(stranger, "headers", async () => {
+    const frames = await stranger.eval(`return Promise.all(["/", "/any/other/address", "/js/app.js"].map(async (p) => (await fetch(p)).headers.get("x-frame-options")))`);
+    t.ok("no address can be framed by another site", frames.every((v) => v === "DENY"), frames.join(", "));
+  });
 
   const page = await t.open({ as: "family" });
   await t.step(page, "not the admin", async () => {

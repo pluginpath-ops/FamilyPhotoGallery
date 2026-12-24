@@ -1,0 +1,10 @@
+# Security headers for what Cloudflare serves straight from public/ without running the Worker: scripts, pictures, and the page
+# itself at any address but "/" (not_found_handling in the Wrangler config). The Worker sets its own (withSecurityHeaders in
+# src/index.js, and the full Content-Security-Policy of the page in src/assets.js). Keep the shared ones the same as there.
+/*
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()
+  Strict-Transport-Security: max-age=31536000
+  Content-Security-Policy: frame-ancestors 'none'; object-src 'none'; base-uri 'none'
