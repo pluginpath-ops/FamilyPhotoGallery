@@ -5,6 +5,7 @@ import { h, clear, toast, attempt, dialog, confirmDialog, icon, fmtBytes } from 
 import { viewersToggle } from "./viewers-toggle.js";
 import { liveSearch } from "./ui.js";
 import { FILE_TYPES, MAX_FILE_BYTES, KIND_LABEL, fileExt } from "./lib/filetypes.js";
+import { plural } from "./lib/words.js";
 
 /** For an <input type=file accept=…>: every allowed extension. */
 export const ACCEPT = Object.keys(FILE_TYPES).map((e) => `.${e}`).join(",");
@@ -239,7 +240,7 @@ export async function trashFiles(box) {
     clear(box,
       r.files.length ? h("ul.rows.file-list", r.files.map((f) => fileRow(f, trashActions(f, draw)))) : h("p.muted", "No files in the trash."),
       n ? h("p", h("button.danger", { type: "button", onclick: async () => {
-        if (!(await confirmDialog(`Delete ${n} file${n === 1 ? "" : "s"} for good?`, "They are erased from storage. This can't be undone.", "Delete forever", true))) return;
+        if (!(await confirmDialog(`Delete ${plural(n, "file")} for good?`, "They are erased from storage. This can't be undone.", "Delete forever", true))) return;
         try { const res = await api("/api/files/purge-marked", { method: "POST" }); toast(`Deleted ${res.deleted}`); draw(); } catch (e) { toast(e.message, { error: true }); }
       } }, `Empty the trash (${n})`)) : null);
   };
@@ -273,7 +274,7 @@ export async function renderFilesPage(body) {
     search.closest("label").hidden = false;
     await find();
   }
-  const totalsText = (t) => `${t.count} file${t.count === 1 ? "" : "s"}, ${fmtBytes(t.bytes)}${t.cap ? ` of ${fmtBytes(t.cap)} allowed` : ""}.`;
+  const totalsText = (t) => `${plural(t.count, "file")}, ${fmtBytes(t.bytes)}${t.cap ? ` of ${fmtBytes(t.cap)} allowed` : ""}.`;
   upload.addEventListener("change", async () => {
     const files = [...upload.files]; upload.value = "";
     for (const file of files) { try { const r = await uploadOne(file); toast(r.existed ? `${file.name} is already here` : `Added ${file.name}`); } catch (e) { toast(e.message, { error: true, ms: 7000 }); } }

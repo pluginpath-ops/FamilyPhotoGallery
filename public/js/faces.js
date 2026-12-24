@@ -10,6 +10,7 @@ import { queueEdit, offerUndo } from "./saving.js";
 import { POINTS } from "./lib/scoring.js";
 import { NO_ONE } from "./lib/noone.js";
 import { awardPoints } from "./provisional.js";
+import { plural } from "./lib/words.js";
 
 export const SOURCE = "face-api-1.7.15-ssd";
 const MIN_SCORE = 0.5;    // detector confidence
@@ -236,7 +237,7 @@ export async function scanAll() {
     }
     // Photos just uploaded here are reported on the Upload page ("Who's in this upload?"), so no toast for those alone
     // (with slow uploads there'd be one for every photo or two).
-    if (older || scan.stop || scan.failed) toast(`Face scan ${scan.stop ? "stopped" : "finished"}: ${scan.faces} face${scan.faces === 1 ? "" : "s"} in ${scan.done} photo${scan.done === 1 ? "" : "s"}${scan.failed ? `, ${scan.failed} failed` : ""}`);
+    if (older || scan.stop || scan.failed) toast(`Face scan ${scan.stop ? "stopped" : "finished"}: ${plural(scan.faces, "face")} in ${plural(scan.done, "photo")}${scan.failed ? `, ${scan.failed} failed` : ""}`);
   } catch (e) {
     toast(`Face finder couldn't start: ${e.message}`, { error: true });
   } finally {
@@ -279,7 +280,7 @@ export async function redetect(source, { total = 0 } = {}) {
       if (typeof source === "function") await new Promise((r) => setTimeout(r, 400)); // gentle on the browser and the server
     }
     const n = scan.faces, done = scan.done;
-    toast(`${scan.stop ? "Stopped" : "Looked again"} in ${done} photo${done === 1 ? "" : "s"}: ${n ? `${n} new face${n === 1 ? "" : "s"} found` : "no new faces"}${scan.updated ? `, ${scan.updated} refreshed` : ""}${scan.failed ? `, ${scan.failed} failed` : ""}`);
+    toast(`${scan.stop ? "Stopped" : "Looked again"} in ${plural(done, "photo")}: ${n ? `${plural(n, "new face")} found` : "no new faces"}${scan.updated ? `, ${scan.updated} refreshed` : ""}${scan.failed ? `, ${scan.failed} failed` : ""}`);
     return { photos: done, added: n, updated: scan.updated };
   } catch (e) {
     toast(`Face finder couldn't start: ${e.message}`, { error: true });
@@ -316,7 +317,7 @@ export async function recheckAll() {
 export async function restoreFacesNow(body) {
   const r = await post("/api/faces/restore", body);
   if (!r) return null;
-  toast(r.changed ? `Brought back ${r.changed} face${r.changed === 1 ? "" : "s"}` : "Nothing was marked “Not a face”");
+  toast(r.changed ? `Brought back ${plural(r.changed, "face")}` : "Nothing was marked “Not a face”");
   return r.changed;
 }
 
@@ -543,7 +544,7 @@ export async function reviewGroup([clusterId, personId]) {
   if (person) buttons.push({ label: "Someone else", value: "not" }, { label: `Yes, ${person.name}`, value: "yes", primary: true });
   const heading = person
     ? (data.faces.length === 1 ? `Is this ${person.name}?` : `Are these ${person.name}?`)
-    : `Who is this? (${data.faces.length} face${data.faces.length === 1 ? "" : "s"})`;
+    : `Who is this? (${plural(data.faces.length, "face")})`;
   const r = await dialog(heading,
     h("div.group-dialog",
       h("p.muted.dlg-hint", "Tap a face to leave it out, or tap it again to put it back. Only the selected faces are named."),
@@ -560,7 +561,7 @@ export async function reviewGroup([clusterId, personId]) {
     if (!chosen.length) return false;
     await leaveOut();
     const ok = await post("/api/faces/name", { faces: chosen, person: picked ? personBody(picked) : person.id });
-    if (ok) { if (picked?.create) await loadPeople(); toast(`Named ${chosen.length} face${chosen.length === 1 ? "" : "s"}`); }
+    if (ok) { if (picked?.create) await loadPeople(); toast(`Named ${plural(chosen.length, "face")}`); }
     return !!ok;
   }
   if (r === "reject") {
@@ -571,7 +572,7 @@ export async function reviewGroup([clusterId, personId]) {
   if (r === "not") {
     if (!chosen.length) return false;
     const ok = await post("/api/faces/split", { faces: chosen, not: person.id }); // the faces left out stay as they are
-    if (ok) toast(`${chosen.length} face${chosen.length === 1 ? "" : "s"} won't be suggested as ${person.name} again`);
+    if (ok) toast(`${plural(chosen.length, "face")} won't be suggested as ${person.name} again`);
     return !!ok;
   }
   return false;

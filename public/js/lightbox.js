@@ -13,6 +13,7 @@ import { formatRange } from "./lib/dates.js";
 import { toUpright, pointToUpright, pointFromUpright, viewerToPoint, whoIsIn } from "./lib/faces.js";
 import { shareDialog } from "./share.js";
 import { setVote } from "./collections.js";
+import { plural } from "./lib/words.js";
 
 /**
  * Put the newly built panel `fresh` in place of `old`, except for `keep` (a text field in `old` with the focus),
@@ -560,7 +561,7 @@ export class Lightbox {
     const p = this.photo;
     const n = (k) => (k ? String(k) : "");
     this.starBtn.classList.toggle("on", !!p.starred);
-    this.starBtn.title = `${p.starred ? "Unstar" : "Star"} this photo (s)${p.stars ? ` · starred by ${p.stars} ${p.stars === 1 ? "person" : "people"}` : ""}`;
+    this.starBtn.title = `${p.starred ? "Unstar" : "Star"} this photo (s)${p.stars ? ` · starred by ${plural(p.stars, "person", "people")}` : ""}`;
     this.starBtn.lastChild.textContent = n(p.stars);
     this.downBtn.classList.toggle("on", !!p.downed);
     this.downBtn.title = `${p.downed ? "Take back your thumbs down" : "Thumbs down: nobody needs this one"}${p.downs ? ` · ${p.downs} ${p.downs === 1 ? "person thinks" : "people think"} so` : ""}`;

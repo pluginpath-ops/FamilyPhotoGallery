@@ -7,6 +7,7 @@ import { prepare, findMatches, words } from "./lib/phash.js";
 import { appearanceGrid } from "./imaging.js";
 
 // ---------- every photo's fingerprint ----------
+import { plural } from "./lib/words.js";
 let server = null, serverAt = 0, loading = null;
 const local = new Map(); // id -> words: fingerprinted in this tab, maybe not in `server` yet
 
@@ -140,7 +141,7 @@ export async function checkAll({ from = backfillSource() } = {}) {
         emit();
       }
     }
-    if (scan.done) toast(`Duplicate check ${scan.stop ? "stopped" : "finished"}: ${scan.done} photo${scan.done === 1 ? "" : "s"} checked, ${scan.found} possible duplicate${scan.found === 1 ? "" : "s"}${scan.failed ? `, ${scan.failed} failed` : ""}`);
+    if (scan.done) toast(`Duplicate check ${scan.stop ? "stopped" : "finished"}: ${plural(scan.done, "photo")} checked, ${plural(scan.found, "possible duplicate")}${scan.failed ? `, ${scan.failed} failed` : ""}`);
   } catch (e) {
     toast(`Duplicate check couldn't run: ${e.message}`, { error: true });
   } finally {

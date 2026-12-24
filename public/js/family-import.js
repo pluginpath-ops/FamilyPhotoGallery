@@ -6,6 +6,7 @@ import { h, clear, toast, confirmDialog, dialog, timeAgo, combobox, personOption
 import { decodeGedcom, parseGedcom, nearby, suggestMatches, sourceTag, toGedcom } from "./lib/gedcom.js";
 import { anchorDownload } from "./download.js";
 import { circleFriendRows } from "./lib/circles.js";
+import { plural } from "./lib/words.js";
 
 const CHUNK = 25, PAGE = 100;
 
@@ -50,14 +51,14 @@ export async function renderFamilyAdmin(body) {
     const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
     anchorDownload(url, `${title.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").toLowerCase() || "family"}-tree_${new Date().toISOString().slice(0, 10)}.ged`);
     setTimeout(() => URL.revokeObjectURL(url), 60000);
-    toast(`Exported ${people.length} ${people.length === 1 ? "person" : "people"}`);
+    toast(`Exported ${plural(people.length, "person", "people")}`);
   }
 
   async function drawPast() {
     let list;
     try { list = await api("/api/admin/family/imports"); } catch (e) { clear(past, h("p.error", e.message)); return; }
     clear(past, h("h2", "Past imports"), list.length ? h("ul.import-list", list.map((i) => h("li",
-      h("span", `${timeAgo(i.at)} by ${i.who || "the admin"}: ${i.people} ${i.people === 1 ? "person" : "people"} added, ${i.links} link${i.links === 1 ? "" : "s"}`),
+      h("span", `${timeAgo(i.at)} by ${i.who || "the admin"}: ${plural(i.people, "person", "people")} added, ${plural(i.links, "link")}`),
       i.live ? h("button", { type: "button", onclick: () => undo(i) }, "Undo this import") : h("small.muted", " · undone")))) : h("p.muted", "None yet."));
   }
   async function undo(i) {
@@ -156,7 +157,7 @@ export async function renderFamilyAdmin(body) {
       if (d.mode === "match" && !ids.has(d.id)) s.candidates.unshift({ id: d.id, why: "chosen" });
       for (const c of s.candidates) {
         const sp = state.people.find((x) => x.id === c.id);
-        if (sp) opts.push(h("option", { value: String(c.id), selected: d.mode === "match" && d.id === c.id }, `Same as ${sp.name} (${sp.n} photo${sp.n === 1 ? "" : "s"}, ${c.why}${d.guess && d.id === c.id ? ": a guess, check" : ""})`));
+        if (sp) opts.push(h("option", { value: String(c.id), selected: d.mode === "match" && d.id === c.id }, `Same as ${sp.name} (${plural(sp.n, "photo")}, ${c.why}${d.guess && d.id === c.id ? ": a guess, check" : ""})`));
       }
       opts.push(h("option", { value: "other" }, "Same as someone else here…"));
       sel.append(...opts);
@@ -184,7 +185,7 @@ export async function renderFamilyAdmin(body) {
         h("button", { type: "button", disabled: page >= pages - 1, onclick: () => { page++; draw(); } }, "Next")] : h("span.muted", `${list.length} people`));
       const p = plan();
       const twice = [...p.uses].filter(([, n]) => n > 1).map(([id]) => state.people.find((x) => x.id === id)?.name).filter(Boolean);
-      clear(summary, `Import will link ${p.match} ${p.match === 1 ? "person" : "people"} to people already here, add ${p.add} new ${p.add === 1 ? "person" : "people"} with no photo, and make up to ${p.links.length} links. ${p.skip} left out.`,
+      clear(summary, `Import will link ${plural(p.match, "person", "people")} to people already here, add ${p.add} new ${p.add === 1 ? "person" : "people"} with no photo, and make up to ${p.links.length} links. ${p.skip} left out.`,
         p.guesses ? h("span.warn", ` ${p.guesses} ${p.guesses === 1 ? "link is a guess" : "links are guesses"} from a first name alone: "Guessed from a first name" above lists them to check.`) : null,
         twice.length ? h("span.warn", ` More than one person in the file is linked to ${twice.join(", ")}: they'd become one person here.`) : null);
       go.disabled = !p.match && !p.add;
@@ -232,7 +233,7 @@ export async function renderFamilyAdmin(body) {
       const name = (id) => state.people.find((x) => x.id === id)?.name || `#${id}`;
       clear(work, h("section.card", h("h2", "Imported"),
         h("p", `${p.match} linked, ${p.add} added, ${made} links made.`),
-        skipped.length ? [h("p.warn", `${skipped.length} link${skipped.length === 1 ? " was" : "s were"} left out:`),
+        skipped.length ? [h("p.warn", `${plural(skipped.length, "link was", "links were")} left out:`),
           h("ul", skipped.slice(0, 50).map((s) => h("li", `${name(s.a)} → ${name(s.b)} (${s.kind}): ${s.why}`)))] : null));
       drawPast();
     }
@@ -243,7 +244,7 @@ export async function renderFamilyAdmin(body) {
 
 /** Pick someone already on the site, starting from the first name in the file. Resolves their id, or null. */
 async function findPerson(start) {
-  const who = combobox({ options: [...state.people].sort((a, b) => a.name.localeCompare(b.name)).map((p) => ({ ...personOption(p), hint: `${p.n} photo${p.n === 1 ? "" : "s"}` })),
+  const who = combobox({ options: [...state.people].sort((a, b) => a.name.localeCompare(b.name)).map((p) => ({ ...personOption(p), hint: `${plural(p.n, "photo")}` })),
     emptyLabel: "Choose a person…", ariaLabel: "Person here" });
   const input = who.querySelector("input");
   const ok = await dialog("Same as who?", h("div.field", h("span.lbl", "Person here"), who), [{ label: "Cancel", value: false }, { label: "Choose", value: true, primary: true }],

@@ -6,6 +6,7 @@
 import { api, state, imgUrl } from "./api.js";
 import { h, clear, toast, fmtBytes } from "./ui.js";
 import { renderMid } from "./imaging.js";
+import { plural } from "./lib/words.js";
 
 const EDGES = [768, 1024, 1280, 1600];
 const QUALITIES = [0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9];
@@ -105,7 +106,7 @@ function makePreview(onSaved) {
     pairs.querySelectorAll(".trial img").forEach((i) => URL.revokeObjectURL(i.src));
     clear(pairs, rows);
     const n = sample.length;
-    summary.textContent = `Average over ${n} photo${n === 1 ? "" : "s"}: display copy ${fmtBytes(a / n)}, phone copy ${fmtBytes(b / n)} (${Math.round((100 * b) / a)}%).` +
+    summary.textContent = `Average over ${plural(n, "photo")}: display copy ${fmtBytes(a / n)}, phone copy ${fmtBytes(b / n)} (${Math.round((100 * b) / a)}%).` +
       (isCurrent ? " These are the current settings." : "");
     layout();
   };
@@ -158,12 +159,12 @@ export async function phoneCopiesCard() {
     const have = t.total - t.missing - t.outdated;
     clear(status,
       h("p", `Current setting: ${specText(t.spec)}. `,
-        `${have} of ${t.total} photo${t.total === 1 ? " has" : "s have"} a copy at this setting`,
+        `${have} of ${plural(t.total, "photo has", "photos have")} a copy at this setting`,
         t.outdated ? `, ${t.outdated} at an older setting (they still work)` : "",
         t.missing ? `, ${t.missing} none yet (they show the display copy)` : "", "."),
       t.missing || t.outdated ? h("div.row-buttons",
         t.missing ? h("button.primary", { type: "button", onclick: () => makeAll() }, `Make ${t.missing} missing`) : null,
-        t.outdated ? h("button", { type: "button", onclick: () => makeAll({ outdated: true }) }, `Remake ${t.outdated} older one${t.outdated === 1 ? "" : "s"}${t.missing ? ` (and the ${t.missing} missing)` : ""}`) : null,
+        t.outdated ? h("button", { type: "button", onclick: () => makeAll({ outdated: true }) }, `Remake ${plural(t.outdated, "older one")}${t.missing ? ` (and the ${t.missing} missing)` : ""}`) : null,
         h("small.muted", `downloads about ${Math.max(1, Math.round((t.missing + t.outdated) * 0.35))} MB`)) : null);
   };
   run.listeners.add(draw);

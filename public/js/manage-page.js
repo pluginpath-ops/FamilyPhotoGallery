@@ -13,6 +13,7 @@ import { MANAGE_TITLES, manageRoute, canManage, canFix, TRUSTED_ONLY } from "./l
 import { rowsCard, statusRow, statusChip } from "./lib/rows.js";
 import { renderFilesPage } from "./files.js";
 import { checkAll, onCheckProgress, isChecking, closeness, reasons, BACKFILL_SOURCES, backfillSource, setBackfillSource } from "./dupes.js";
+import { plural, cap } from "./lib/words.js";
 
 export async function renderManagePage(root, name = "") {
   const r = manageRoute(name, new URLSearchParams(location.hash.split("?")[1] || "").get("open"));
@@ -93,7 +94,7 @@ async function tools(body, row) {
   const ft = filesInfo.value?.totals;
   const waiting = (ft?.pending || 0) + (ft?.trash || 0);
   const filesRow = statusRow({ key: "files", name: "Files", hint: "PDFs, scans, documents and RAW files attached to stories.",
-    status: failed(filesInfo) || (waiting ? [`${ft.pending ? `${ft.pending} waiting` : ""}${ft.pending && ft.trash ? ", " : ""}${ft.trash ? `${ft.trash} in the trash` : ""}`, "attention"] : [ft.count ? `${ft.count} file${ft.count === 1 ? "" : "s"}, ${fmtBytes(ft.bytes)}` : "None yet", "neutral"]),
+    status: failed(filesInfo) || (waiting ? [`${ft.pending ? `${ft.pending} waiting` : ""}${ft.pending && ft.trash ? ", " : ""}${ft.trash ? `${ft.trash} in the trash` : ""}`, "attention"] : [ft.count ? `${plural(ft.count, "file")}, ${fmtBytes(ft.bytes)}` : "None yet", "neutral"]),
     actions: [go("files", waiting ? "Review" : "Open")] });
   clear(body, rowsCard(null, dupesRow, requestsRow, copiesRow, facesRow, deletedRow, editsRow, filesRow, exportRow));
   if (row) body.querySelector(`[data-row="${row}"]`)?.scrollIntoView({ block: "start" });
@@ -115,12 +116,12 @@ async function duplicates(body, onData) {
   showSize();
   const check = r.unchecked ? h("section.card",
     h("h2", "Check older photos"),
-    h("p.muted", `${r.unchecked} photo${r.unchecked === 1 ? " hasn't" : "s haven't"} been checked for look-alikes yet (new uploads are checked as they go up). ` +
+    h("p.muted", `${plural(r.unchecked, "photo hasn't", "photos haven't")} been checked for look-alikes yet (new uploads are checked as they go up). ` +
       "This runs in this browser: it downloads a copy of each photo and compares it with every other photo. Keep the tab open; you can stop and carry on later."),
     h("label.field", h("span.lbl", "Check from"), source),
     h("div.row-buttons",
       h("button.primary", { type: "button", disabled: isChecking(), onclick: (e) => { e.target.disabled = true; source.disabled = true; watch(); checkAll({ from: source.value }); } },
-        isChecking() ? "Checking…" : `Check ${r.unchecked} photo${r.unchecked === 1 ? "" : "s"}`),
+        isChecking() ? "Checking…" : `Check ${plural(r.unchecked, "photo")}`),
       h("small.muted", size)))
     : null;
   const photoBox = (p, other, pair) => {
@@ -130,10 +131,10 @@ async function duplicates(body, onData) {
       h("a", { href: `#/?photo=${p.id}`, target: "_blank", title: "Open in a new tab" }, h("img", { src: imgUrl(p.thumb_key), alt: "", loading: "lazy" })),
       h("div.dupe-facts",
         h("strong", `#${p.id}`), bigger ? h("span.tag", bigger) : null, p.flagged ? h("span.tag", `flagged by ${p.flagged}`) : null,
-        h("br"), h("small", `${p.width} × ${p.height} · ${fmtBytes(p.bytes)} · added ${timeAgo(p.uploaded_at.replace(" ", "T") + "Z")}`),
+        h("br"), h("small", `${p.width} × ${p.height} · ${fmtBytes(p.bytes)} · added ${timeAgo(p.uploaded_at)}`),
         p.original_filename ? [h("br"), h("small.muted", p.original_filename)] : null,
         facts ? [h("br"), h("small", facts)] : null,
-        p.people || p.tags || p.caption ? [h("br"), h("small.muted", [p.people && `${p.people} ${p.people === 1 ? "person" : "people"}`, p.tags && `${p.tags} tag${p.tags === 1 ? "" : "s"}`, p.caption && "caption"].filter(Boolean).join(", "))] : null),
+        p.people || p.tags || p.caption ? [h("br"), h("small.muted", [p.people && `${plural(p.people, "person", "people")}`, p.tags && `${plural(p.tags, "tag")}`, p.caption && "caption"].filter(Boolean).join(", "))] : null),
       h("button.danger", { type: "button", onclick: () => deleteOne(p, other, pair) }, "Delete this one"));
     return box;
   };
@@ -165,15 +166,15 @@ async function duplicates(body, onData) {
       ? h("div.dupe-list", r.pairs.map((x) => {
           const pair = h("section.card.dupe-pair");
           clear(pair,
-            h("p.dupe-head", h("strong", (x.source === "name" ? reasons({ name: true, dist: x.dist }) : closeness(x.dist)).replace(/^./, (c) => c.toUpperCase())),
-              h("small.muted", ` · ${x.source !== "scan" ? `#${x.b.id} was uploaded anyway after a warning` : "found by the duplicate check"} · ${timeAgo(x.created_at.replace(" ", "T") + "Z")}`)),
+            h("p.dupe-head", h("strong", cap(x.source === "name" ? reasons({ name: true, dist: x.dist }) : closeness(x.dist))),
+              h("small.muted", ` · ${x.source !== "scan" ? `#${x.b.id} was uploaded anyway after a warning` : "found by the duplicate check"} · ${timeAgo(x.created_at)}`)),
             h("div.dupe-photos", photoBox(x.a, x.b, pair), photoBox(x.b, x.a, pair)),
             h("div.row-buttons", h("button", { type: "button", onclick: () => keep(x, pair) }, "Keep both")));
           return pair;
         }))
       : h("p.muted", r.unchecked ? "No possible duplicates among the photos checked so far." : "No possible duplicates."),
     r.open > r.pairs.length ? h("p.muted", `Showing the closest ${r.pairs.length} of ${r.open}.`) : null,
-    r.kept ? h("p.muted", `${r.kept} pair${r.kept === 1 ? "" : "s"} marked “keep both”.`) : null);
+    r.kept ? h("p.muted", `${plural(r.kept, "pair")} marked “keep both”.`) : null);
 }
 
 // ---------- Deleted photos ----------
@@ -201,7 +202,7 @@ async function deletedPhotos(body) {
 const DESCRIBE = { caption: "caption", date_text: "date", place: "place", city: "town", state: "state", country: "country", geo: "map position", people: "people", tags: "tags", deleted: "deleted", rotation: "turned" };
 async function myEdits(body) {
   const { edits, minutes } = await api("/api/edits/mine");
-  const short = (v) => { try { v = JSON.parse(v); } catch {} if (v == null || v === "") return "—"; if (Array.isArray(v)) return `${v.length} item${v.length === 1 ? "" : "s"}`; return typeof v === "object" ? "changed" : String(v).slice(0, 60); };
+  const short = (v) => { try { v = JSON.parse(v); } catch {} if (v == null || v === "") return "—"; if (Array.isArray(v)) return `${plural(v.length, "item")}`; return typeof v === "object" ? "changed" : String(v).slice(0, 60); };
   const what = (e) => e.entity === "face" ? (e.field === "person" ? "Named a face, or marked it “Not a face”" : `Face: ${e.field}`)
     : e.entity === "photo" ? (e.field === "people" ? "Changed who is in a photo" : `Photo ${DESCRIBE[e.field] || e.field}: ${short(e.new_value)}`)
     : e.entity === "file_link" ? (() => { let v = null; try { v = JSON.parse(e.new_value); } catch {} const on = !!v && typeof v === "object";
@@ -219,6 +220,6 @@ async function myEdits(body) {
     h("p.muted", `Changes made in this browser today. Undo takes one back for ${minutes} minutes after it was made, if nobody has changed the same thing since. After that, or for other kinds of change, the admin can take it back from the Edit log.`),
     edits.length ? h("ul.edit-log.my-edits", edits.map((e) => h(`li.${e.status}`,
       e.thumb_key ? h("a", { href: `#/?photo=${e.photo_id}`, "aria-label": `Photo ${e.photo_id}` }, h("img", { src: imgUrl(e.thumb_key), alt: "", loading: "lazy" })) : h("span.ph", icon("edit")),
-      h("div", h("span.new", what(e)), h("br"), h("small", `${timeAgo(e.created_at.replace(" ", "T") + "Z")}${e.status === "reverted" ? " · undone" : e.status === "provisional" ? " · waiting for the admin" : ""}`)),
+      h("div", h("span.new", what(e)), h("br"), h("small", `${timeAgo(e.created_at)}${e.status === "reverted" ? " · undone" : e.status === "provisional" ? " · waiting for the admin" : ""}`)),
       e.undo ? h("button", { type: "button", onclick: (ev) => undo(e, ev.currentTarget) }, "Undo") : null))) : h("p.muted", "No edits from this browser today."));
 }

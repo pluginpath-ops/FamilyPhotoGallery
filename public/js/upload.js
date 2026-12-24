@@ -43,6 +43,7 @@ let cameraChosen = false;
 let resetCamera = () => {}; // back to the site default (set by the Upload page while it's shown)
 let batchFaces = null; // { batch, el, ready }: the "who's in this upload" section for the last finished batch
 import { listeners, onUploaded } from "./uploadnotify.js";
+import { plural } from "./lib/words.js";
 export { onUploaded };
 
 /** A time as local wall-clock ISO (like camera dates), so a file changed late in the evening keeps its own day. */
@@ -264,7 +265,7 @@ function renderLeftOut() {
   if (!leftOutEl) return;
   const kinds = [...leftOut.kinds].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${n} ${k === "no extension" ? k : "." + k}`).join(", ");
   leftOutEl.hidden = !leftOut.n;
-  clear(leftOutEl, leftOut.n ? [`Left out ${leftOut.n} file${leftOut.n === 1 ? "" : "s"} that ${jpegOnly() ? "aren't JPEG" : "aren't photos of a kind this takes (JPEG, HEIC, PNG, GIF, WebP, AVIF)"} (${kinds}). `,
+  clear(leftOutEl, leftOut.n ? [`Left out ${plural(leftOut.n, "file")} that ${jpegOnly() ? "aren't JPEG" : "aren't photos of a kind this takes (JPEG, HEIC, PNG, GIF, WebP, AVIF)"} (${kinds}). `,
     h("button.link", { type: "button", onclick: () => { leftOut = { n: 0, kinds: new Map() }; renderLeftOut(); } }, "Dismiss")] : []);
 }
 
@@ -277,8 +278,8 @@ let rawEl = null, rawStats = { done: 0, left: [], failed: [], busy: 0 };
 function renderRaw() {
   if (!rawEl) return;
   const { done, left, failed, busy } = rawStats;
-  const parts = [busy ? `Attaching ${busy} RAW file${busy === 1 ? "" : "s"} to their photos…` : null, done ? `${done} RAW file${done === 1 ? "" : "s"} attached to their photos.` : null,
-    left.length ? `${left.length} RAW file${left.length === 1 ? "" : "s"} had no single photo with the same name (${left.slice(0, 4).join(", ")}${left.length > 4 ? ", …" : ""}); attach them from the photo's details.` : null,
+  const parts = [busy ? `Attaching ${plural(busy, "RAW file")} to their photos…` : null, done ? `${plural(done, "RAW file")} attached to their photos.` : null,
+    left.length ? `${plural(left.length, "RAW file")} had no single photo with the same name (${left.slice(0, 4).join(", ")}${left.length > 4 ? ", …" : ""}); attach them from the photo's details.` : null,
     ...failed.slice(0, 3)].filter(Boolean);
   rawEl.hidden = !parts.length;
   clear(rawEl, parts.length ? [parts.join(" "), " ", busy ? null : h("button.link", { type: "button", onclick: () => { rawStats = { done: 0, left: [], failed: [], busy: 0 }; renderRaw(); } }, "Dismiss")] : []);
@@ -639,7 +640,7 @@ async function chooseAlbum(b) {
   const ids = b.items.filter((i) => i.state === "done" && i.id).map((i) => i.id);
   try {
     for (let i = 0; i < ids.length; i += 500) await api(`/api/albums/${a.id}/photos`, { method: "POST", body: { add: ids.slice(i, i + 500) } });
-    toast(ids.length ? `Added ${ids.length} photo${ids.length === 1 ? "" : "s"} to ${a.name}${queue.some((i) => i.batch === b && ["wait", "busy", "ask"].includes(i.state)) ? "; the rest follow as they upload" : ""}` : `Photos in this upload go into ${a.name}`);
+    toast(ids.length ? `Added ${plural(ids.length, "photo")} to ${a.name}${queue.some((i) => i.batch === b && ["wait", "busy", "ask"].includes(i.state)) ? "; the rest follow as they upload" : ""}` : `Photos in this upload go into ${a.name}`);
     loadCollections().catch(() => {});
   } catch (e) { toast(e.message, { error: true }); }
 }
@@ -651,7 +652,7 @@ function renderDetails() {
   const pending = b.items.filter((i) => i.state === "done" && b.details && i.version < b.version).length;
   clear(detailsEl,
     h("div.batch-details-text",
-      h("strong", "Batch details", n ? h("span.muted", ` (${n} photo${n === 1 ? "" : "s"})`) : null),
+      h("strong", "Batch details", n ? h("span.muted", ` (${plural(n, "photo")})`) : null),
       h("small.muted", b.details ? describeDetails(b.details.values) + (pending ? ` · applying to ${pending}…` : "") : "Date, place, people or notes, for every photo.")),
     h("button", { type: "button", onclick: () => editBatch(b) }, b.details ? "Change…" : "Add details…"),
     h("div.batch-details-text",
@@ -700,7 +701,7 @@ function renderSummary() {
   if (!left && last) {
     const added = last.items.filter((i) => i.state === "done").length;
     if (added > (last.announced || 0)) {
-      toast(`Upload finished: ${added - (last.announced || 0)} new photo${added - (last.announced || 0) === 1 ? "" : "s"}`);
+      toast(`Upload finished: ${plural(added - (last.announced || 0), "new photo")}`);
       last.announced = added;
       batchFaces = { batch: last.id, el: h("section.faces-sec.batch-faces", h("p.muted", h("span.spinner"), " Looking for faces in these photos…")), ready: false };
       whenFacesFound();

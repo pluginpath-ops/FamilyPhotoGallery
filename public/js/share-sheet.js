@@ -7,6 +7,7 @@
 import { api, state } from "./api.js";
 import { h, clear, toast, attempt, dialog, confirmDialog } from "./ui.js";
 import { countShared, takeShared, clearShared, shortName } from "./lib/sharing.js";
+import { plural, fmtDate } from "./lib/words.js";
 
 const ua = navigator.userAgent;
 export const isAndroid = /Android/i.test(ua);
@@ -57,7 +58,7 @@ export async function pickUpShared({ enqueue, room, noteEl }) {
     const show = async () => {
       const left = await countShared().catch(() => 0);
       clear(inboxEl, left ? [
-        h("p", `${left} more shared photo${left === 1 ? " is" : "s are"} waiting. `, room() > 0
+        h("p", `${plural(left, "more shared photo is", "more shared photos are")} waiting. `, room() > 0
           ? h("button", { type: "button", onclick: takeInbox }, `Add ${Math.min(left, room())} now`)
           : "Add them once the ones on their way are done."),
         h("button.link", { type: "button", onclick: async () => {
@@ -170,7 +171,7 @@ function codesList() {
     try {
       const { codes } = await api("/api/share/codes");
       clear(el, codes.length ? [h("strong", "Share codes made on this device"), h("ul", codes.map((c) => h("li",
-        `${c.label || "Share code"}, made ${c.created_at.slice(0, 10)}${c.last_used ? `, last used ${c.last_used.slice(0, 10)}` : ", not used yet"} `,
+        `${c.label || "Share code"}, made ${fmtDate(c.created_at)}${c.last_used ? `, last used ${fmtDate(c.last_used)}` : ", not used yet"} `,
         h("button.link", { type: "button", onclick: async ({ currentTarget: button }) => {
           if (!(await confirmDialog("Turn off this Share code?", "The Shortcut using it will stop working until it's given a new code.", "Turn off", true))) return;
           if (await attempt(() => api(`/api/share/codes/${c.id}/revoke`, { method: "POST" }), { button })) load();

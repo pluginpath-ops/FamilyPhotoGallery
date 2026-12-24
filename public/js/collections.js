@@ -6,6 +6,7 @@ import { branchLabel } from "./lib/group.js";
 import { libraryTabs } from "./library-tabs.js";
 
 // ---------- stars and thumbs down ----------
+import { plural } from "./lib/words.js";
 /** Your own star (kind "star") or thumbs down ("down") on photos. Returns { stars: { id: n }, downs: { id: n } } or null. */
 export async function setVote(kind, ids, on) {
   try { return await api(`/api/${kind}`, { method: "POST", body: { ids, on } }); }
@@ -70,7 +71,7 @@ export async function moveToAlbumDialog(ids, fromId) {
   try {
     await api(`/api/albums/${a.id}/photos`, { method: "POST", body: { add: ids } });
     await api(`/api/albums/${fromId}/photos`, { method: "POST", body: { remove: ids } });
-    toast(`Moved ${ids.length} photo${ids.length === 1 ? "" : "s"} ${from ? `from ${from.name} ` : ""}to ${a.name}`);
+    toast(`Moved ${plural(ids.length, "photo")} ${from ? `from ${from.name} ` : ""}to ${a.name}`);
     loadCollections().catch(() => {});
     return true;
   } catch (e) { toast(e.message, { error: true }); return false; }
@@ -133,7 +134,7 @@ export async function renderAlbumsPage(root) {
       h("a", { href: `#/?album=${a.id}` },
         h("div.album-cover", a.cover ? h("img", { src: thumbUrl(a.cover), alt: "", loading: "lazy" }) : icon("album")),
         h("strong", a.name, a.is_bounty ? h("span.bounty-badge", { title: "Bounty album: 2× points" }, "2× pts") : null),
-        h("small", `${a.n} photo${a.n === 1 ? "" : "s"}`)),
+        h("small", `${plural(a.n, "photo")}`)),
       state.me.viewer ? null : h("button.link", { type: "button", onclick: async () => { if (await editAlbumDialog(a)) draw(); } }, "Edit")))
       : h("p.muted", state.collections.albums.length ? "No albums match." : "No albums yet."));
   };

@@ -5,6 +5,7 @@ import { rowsCard, settingRow, toggleSwitch, statusRow } from "./lib/rows.js";
 import { factLines } from "./lib/asking.js";
 
 // For the preview line "who would hear what": a plain name per kind of line (numbers are people, never names).
+import { plural } from "./lib/words.js";
 const REASON_NAMES = { photos: "new photos", flagged: "flagged for deletion", overdue: "overdue requests", newbrowsers: "new browsers", answers: "answers", tagged_me: "tagged me", tagged_follow: "followed tagged",
   help_mine: "help on my uploads", help_aboutme: "help on photos I'm in", help_all: "help anywhere", copy_mine: "requests on my uploads", copy_aboutme: "requests on photos I'm in", copy_all: "requests anywhere" };
 const SAVED_KEY = "alerts-test-address"; // the admin's own address, remembered in this browser only (never sent anywhere but the test)
@@ -44,7 +45,7 @@ export async function renderAlertsAdmin(body, onEnabled) {
       else if (!r.enabled) clear(previewOut, h("p.muted", "Alerts are off, so nothing would be sent."));
       else clear(previewOut,
         r.problem === "no_site_url" ? h("p.error", "SITE_URL isn't set, so the hourly run can't build links and sends nothing. Add it to the Wrangler vars.") : null,
-        h("p", h("strong", `${r.would_send} digest${r.would_send === 1 ? "" : "s"}`), ` and ${r.quick.would_send} quick alert${r.quick.would_send === 1 ? "" : "s"} would go out now.`),
+        h("p", h("strong", `${plural(r.would_send, "digest")}`), ` and ${plural(r.quick.would_send, "quick alert")} would go out now.`),
         Object.keys(r.reasons || {}).length ? h("p.muted", "Who would hear what: " + Object.entries(r.reasons).map(([k, n]) => `${REASON_NAMES[k] || k} ${n}`).join(", ") + ".") : null,
         h("p.muted", `Held back: ${r.held.debounce} waiting out the days between messages, ${r.held.nothing} with nothing new, ${r.held.gave_up} that stopped after four unread messages, ${r.held.capped} over the limits. Nothing was sent or changed.`),
         ...r.samples.map((s) => h("div", h("strong", s.subject), h("pre", s.text))));
@@ -92,7 +93,7 @@ export async function renderAlertsAdmin(body, onEnabled) {
       settingRow({ name: "Preview the next run", hint: "What the next hourly run would send right now. Sends nothing.", control: previewBtn }),
       h("div.set-extra", previewOut,
         !a.site_url_set ? h("p.error", "SITE_URL isn't set. The hourly run has no web address to take links from, so it sends nothing until you add SITE_URL to the Wrangler vars (README, “Email alerts: what to do by hand”).") : null,
-        h("p.muted", lr ? `Last hourly run ${timeAgo(lr.at.replace(" ", "T") + "Z")}: ${lr.dry ? "dry run, would have sent" : "sent"} ${lr.dry ? lr.would_send : lr.sent} of ${lr.groups} people due, ${lr.held.debounce} waiting, ${lr.held.nothing} nothing new.` : "The hourly run hasn't done anything yet (it needs the cron line from the README)."))),
+        h("p.muted", lr ? `Last hourly run ${timeAgo(lr.at)}: ${lr.dry ? "dry run, would have sent" : "sent"} ${lr.dry ? lr.would_send : lr.sent} of ${lr.groups} people due, ${lr.held.debounce} waiting, ${lr.held.nothing} nothing new.` : "The hourly run hasn't done anything yet (it needs the cron line from the README)."))),
     rowsCard("Email",
       h("div.set-extra", status),
       fact("Sent through", providerLabel(a.provider)),
@@ -119,7 +120,6 @@ export async function linkRequests(again) {
   window.dispatchEvent(new CustomEvent("admin-waiting", { detail: { links: requests.length } })); // the Admin button's count and Alerts & email's follow this list
   if (!requests.length) return null;
   const decide = async (e, r, action) => { if (await attempt(() => api(`/api/admin/alerts/links/${r.id}`, { method: "POST", body: { action } }), { done: action === "approve" ? `Linked to ${r.person}` : "Not linked", button: e.currentTarget })) again(); };
-  const n = (count, one) => `${count} ${one}${count === 1 ? "" : "s"}`;
   return h("section.card.asks-card", h("h2", `Which person are they? (${requests.length})`),
     h("p.muted", "They have no confirmed email, so an admin says who they are. Yes sets “This is me” on all their devices, for alerts about that person and their picture."),
     h("ul.access-list", requests.map((r) => {
@@ -128,7 +128,7 @@ export async function linkRequests(again) {
         h("a.avatar", { href: `#/?person=${r.person_id}`, title: `See photos of ${r.person}` }, p?.cover ? h("img", { src: imgUrl(p.cover), alt: "" }) : h("span", r.person[0])),
         h("div.ask-main",
           h("p.ask-line", h("b", r.who ? `“${r.who}”` : "Someone with no name yet"), " says they are ", h("strong", r.person)),
-          h("small.muted", `Asked ${timeAgo(r.created_at)}${p ? ` · ${r.person} is in ${n(p.n, "photo")}` : ""}`),
+          h("small.muted", `Asked ${timeAgo(r.created_at)}${p ? ` · ${r.person} is in ${plural(p.n, "photo")}` : ""}`),
           r.taken ? h("p.ask-taken", icon("info"), `${r.taken_by ? `“${r.taken_by}”` : "Someone else"} is already linked to ${r.person}.`) : null),
         requestFacts(r),
         h("div.access-actions", h("button.primary", { type: "button", onclick: (e) => decide(e, r, "approve") }, `Yes, this is ${r.person}`), h("button", { type: "button", onclick: (e) => decide(e, r, "deny") }, "No")));

@@ -13,6 +13,7 @@
 import { api, state } from "./api.js";
 import { toast } from "./ui.js";
 import { mergeChange, combine, isEmpty, countChanges, itemKey } from "./lib/pending.js";
+import { plural } from "./lib/words.js";
 
 export const DELAY = 10000; // ms after the last change
 const SAVED_MS = 2200;      // how long "Saved" shows when there's nothing to undo
@@ -353,7 +354,7 @@ export async function sendLeftovers() {
     const r = await flush(x.id, { leftover: true });
     if (r?.edits) saved += countChanges(c);
   }
-  if (saved) toast(`Saved ${saved} change${saved === 1 ? "" : "s"} from last time`);
+  if (saved) toast(`Saved ${plural(saved, "change")} from last time`);
 }
 
 // A dialog opened (naming a face…): pause every countdown. When the last one closes, each starts again from the top.

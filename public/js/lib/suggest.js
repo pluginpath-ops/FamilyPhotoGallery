@@ -3,6 +3,7 @@
 // Family page feeds it what it already has (people, /api/family) plus /api/family/together. Plan:
 // docs/plans/family-suggestions.md.
 import { parentsOf, childrenOf, partnersOf, lifeDate, lifeYear } from "./family.js";
+import { plural } from "./words.js";
 
 export const MIN_TOGETHER = 2; // photos together needed for that alone to make a suggestion
 const MAX_GAP = 90; // born further apart than this: not worth asking
@@ -116,8 +117,8 @@ export function suggestions({ people, info = new Map(), ix, together = [], dismi
 /** Why it's suggested, in words: ["14 photos together", "same surname", "born 24 years later"]. */
 export function reasons(s) {
   const out = [];
-  if (s.together) out.push(`${s.together} photo${s.together === 1 ? "" : "s"} together`);
+  if (s.together) out.push(`${plural(s.together, "photo")} together`);
   if (s.surname) out.push("same surname");
-  if (s.gap !== null && s.gap !== undefined) out.push(s.gap === 0 ? "born the same year" : `born ${Math.abs(s.gap)} year${Math.abs(s.gap) === 1 ? "" : "s"} ${s.gap > 0 ? "later" : "earlier"}`);
+  if (s.gap !== null && s.gap !== undefined) out.push(s.gap === 0 ? "born the same year" : `born ${plural(Math.abs(s.gap), "year")} ${s.gap > 0 ? "later" : "earlier"}`);
   return out;
 }

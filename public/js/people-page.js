@@ -12,6 +12,7 @@ import { groupsSection, groupDialog } from "./collections.js";
 import { syncFromBoard } from "./provisional.js";
 import { segmented } from "./lib/rows.js";
 import { NO_ONE, NO_ONE_NAME } from "./lib/noone.js";
+import { plural } from "./lib/words.js";
 
 export async function renderPeoplePage(root) {
   const grid = h("div.people-grid", h("p.muted", "Loading…"));
@@ -54,7 +55,7 @@ export async function renderPeoplePage(root) {
   }
   function noOneCard(n) {
     return h("div.person.no-one-tile", h("a.person-link", { href: `#/?person=${NO_ONE}` },
-      h("div.avatar", h("span", icon("photos"))), h("strong", NO_ONE_NAME), h("small", `${n} photo${n === 1 ? "" : "s"}`)));
+      h("div.avatar", h("span", icon("photos"))), h("strong", NO_ONE_NAME), h("small", `${plural(n, "photo")}`)));
   }
   // The small line after the photo count, where "aka" has always been: for a trusted browser the full name at birth (when it differs)
   // and the other names ("Born Susan B. Palmer · also Johnson (married), Susie"); for everyone else the Also known as names, as before.
@@ -64,7 +65,7 @@ export async function renderPeoplePage(root) {
     const inner = [
       h("div.avatar", p.cover ? h("img", { src: imgUrl(p.cover), loading: "lazy", alt: "" }) : h("span", p.name[0])),
       h("strong", p.name),
-      h("small", `${p.n} photo${p.n === 1 ? "" : "s"}${cardNames(p)}`)];
+      h("small", `${plural(p.n, "photo")}${cardNames(p)}`)];
     if (picking) return h(`div.person${on ? ".picked" : ""}`,
       h("button.person-link", { type: "button", "aria-pressed": String(on), onclick: () => { on ? picked.splice(picked.indexOf(p.id), 1) : picked.push(p.id); draw(); } }, inner));
     return h("div.person",
@@ -91,11 +92,11 @@ export async function drawFaces(el, onNamed, { batch = null } = {}) {
   }
   const canScan = state.me.can_upload || state.me.is_admin;
   const scanNote = data.unscanned && canScan && !batch
-    ? h("p.muted", `${data.unscanned} photo${data.unscanned === 1 ? " hasn't" : "s haven't"} been checked for faces yet. `,
+    ? h("p.muted", `${plural(data.unscanned, "photo hasn't", "photos haven't")} been checked for faces yet. `,
         h("button.link", { type: "button", onclick: () => scanAll() }, "Find faces now"), " (runs on this device; keep the tab open)")
     : null;
   const recheckNote = data.recheck && canFix(state.me) && !batch
-    ? h("p.muted", `${data.recheck} photo${data.recheck === 1 ? " was" : "s were"} turned since faces were found in them. `,
+    ? h("p.muted", `${plural(data.recheck, "photo was", "photos were")} turned since faces were found in them. `,
         h("button.link", { type: "button", onclick: async () => { if (await recheckAll()) { await loadPeople({ fresh: true }); onNamed(); drawFaces(el, onNamed, { batch }); } } }, "Re-check faces"),
         " (about a minute the first time; keep the tab open)")
     : null;
@@ -111,7 +112,7 @@ export async function drawFaces(el, onNamed, { batch = null } = {}) {
       return h("button.group-card", { type: "button", onclick: async () => { if (await reviewGroup(g)) { await loadPeople({ fresh: true }); onNamed(); drawFaces(el, onNamed, { batch }); } } },
         h(`div.mosaic.n${Math.min(crops.length, 4)}`, crops.map((k) => h("img", { src: imgUrl(k), alt: "", loading: "lazy" }))),
         h("strong", person ? `${person.name}?` : "Who is this?"),
-        h("small", `${n} face${n === 1 ? "" : "s"}`));
+        h("small", `${plural(n, "face")}`));
     }));
     more.hidden = all || data.groups.length <= 12;
     more.textContent = `Show all ${data.groups.length} groups`;
@@ -296,12 +297,12 @@ async function mergePerson(p, preset = null) {
   let into = preset, okBtn = null, dlg = null;
   const target = h("p.merge-target");
   const show = () => {
-    clear(target, into ? [`${p.name} → `, h("strong", into.name), ` (${into.n} photo${into.n === 1 ? "" : "s"})`] : h("span.muted", "Nobody picked yet."));
+    clear(target, into ? [`${p.name} → `, h("strong", into.name), ` (${plural(into.n, "photo")})`] : h("span.muted", "Nobody picked yet."));
     if (okBtn) okBtn.disabled = !into;
   };
   const pick = (x) => { into = x; show(); };
   const picker = chipInput({ values: [], placeholder: "Type a name", onRemove: () => {},
-    suggest: (q) => personSuggestions(q, { without: [p.id], hint: (x) => `${x.n} photo${x.n === 1 ? "" : "s"}${matchedName(x, q) ? ` · ${matchedName(x, q)}` : x.aliases ? ` · aka ${x.aliases}` : ""}` }),
+    suggest: (q) => personSuggestions(q, { without: [p.id], hint: (x) => `${plural(x.n, "photo")}${matchedName(x, q) ? ` · ${matchedName(x, q)}` : x.aliases ? ` · aka ${x.aliases}` : ""}` }),
     onAdd: (it) => pick(others.find((x) => x.id === it.id)) });
   const likely = others.filter((x) => nameLikeness(p, x)).sort((a, b) => b.n - a.n).slice(0, 6);
   const ok = await dialog(`Merge ${p.name}`, h("div",
@@ -335,7 +336,7 @@ function duplicatesSection(onChange) {
     const pairs = possibleDuplicates(state.people).filter(({ a, b }) => !skip.has(`${Math.min(a.id, b.id)}-${Math.max(a.id, b.id)}`));
     if (!pairs.length) { clear(el); return; }
     const who = (x) => h("span.dupe-who", h("span.avatar.small", x.cover ? h("img", { src: imgUrl(x.cover), alt: "", loading: "lazy" }) : h("span", x.name[0])),
-      h("span", h("strong", x.name), h("small.muted", `${x.n} photo${x.n === 1 ? "" : "s"}${x.aliases ? ` · aka ${x.aliases}` : ""}`)));
+      h("span", h("strong", x.name), h("small.muted", `${plural(x.n, "photo")}${x.aliases ? ` · aka ${x.aliases}` : ""}`)));
     const merge = async (from, into) => { if (await mergeConfirmed(from, into)) { onChange(); draw(); } };
     clear(el,
       h("div.sec-title", h("h2", "Possible duplicates ", h("small.muted", `${pairs.length}`)),
@@ -357,7 +358,7 @@ function duplicatesSection(onChange) {
 
 async function mergeConfirmed(from, into) {
   if (!(await confirmDialog(`Merge ${from.name} into ${into.name}?`,
-    `${from.name}'s ${from.n} photo${from.n === 1 ? "" : "s"} and named faces move to ${into.name}, and “${from.name}” becomes one of ${into.name}'s aliases. The merge is logged: the admin can undo all of it from the Edit log.`, "Merge", true))) return false;
+    `${from.name}'s ${plural(from.n, "photo")} and named faces move to ${into.name}, and “${from.name}” becomes one of ${into.name}'s aliases. The merge is logged: the admin can undo all of it from the Edit log.`, "Merge", true))) return false;
   try {
     await untilDone("/api/people/merge", { from: from.id, into: into.id }, (r) => toast(`Merging… ${r.remaining} left`));
     await loadPeople({ fresh: true });
@@ -367,7 +368,7 @@ async function mergeConfirmed(from, into) {
 }
 
 async function deletePerson(p) {
-  const photos = `${p.n} photo${p.n === 1 ? "" : "s"}`;
+  const photos = `${plural(p.n, "photo")}`;
   const ok = await confirmDialog(`Delete ${p.name}?`,
     `${p.name} will be removed from ${p.n ? `all ${photos} they're tagged in` : "the People list"}${p.n ? " and from the People list" : ""}. ` +
     "The photos themselves are not deleted. If this is a duplicate of someone else, use Merge instead so their photos keep a name. " +
