@@ -206,6 +206,8 @@ export async function checkRate(env, device, n) {
   if ((r.hour || 0) + n > RATE.hour || (r.day || 0) + n > RATE.day) throw new HttpError(429, "Too many edits from this browser for now. Please try again later.");
 }
 
+export const IN_TRASH = "This photo is in the trash";
+
 export const editStatus = (device) => (device.status === "trusted" ? "accepted" : "provisional");
 
 /** Create people named in `add` lists ({ name }) and return their ids. */
@@ -247,9 +249,9 @@ function settleNoOne(next, old, asked) {
 /**
  * Apply `changes` ({ field: { value } | { add, remove } }) to each photo in `ids`.
  * Returns the number of edits recorded. `logged`, if given, gets { photo, field, id } for each edit recorded (the save
- * pill's Undo takes them back: see undoOwnEdits in admin.js).
+ * pill's Undo takes them back: see undoOwnEdits in admin.js). `liveOnly`: refuse a photo that is in the trash.
  */
-export async function applyPhotoEdits(env, device, ids, changes, { rateLimit = true, alerts = true, logged = null } = {}) {
+export async function applyPhotoEdits(env, device, ids, changes, { rateLimit = true, alerts = true, logged = null, liveOnly = false } = {}) {
   const fields = Object.keys(changes);
   if (!fields.length) return 0;
   for (const f of fields) {
@@ -265,6 +267,7 @@ export async function applyPhotoEdits(env, device, ids, changes, { rateLimit = t
   if (changes.people) changes = { ...changes, people: await resolveNewPeople(env, device, changes.people) };
 
   const { results: photos } = await env.DB.prepare(`SELECT * FROM photos WHERE id IN (${placeholders(ids.length)})`).bind(...ids).all();
+  if (liveOnly && photos.some((p) => p.deleted_at)) throw new HttpError(404, IN_TRASH);
   if (undeleting) for (const p of photos) if (p.delete_flagged_by && !p.deleted_at && !device.is_admin) throw new HttpError(403, "Admin only: a photo flagged for deletion is for the admin to review.");
   const status = editStatus(device);
   const groups = [], where = []; // where: [statement position, photo, field] of each edit row
