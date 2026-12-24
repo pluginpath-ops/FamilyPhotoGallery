@@ -514,6 +514,53 @@ export async function saveRegroup(request, env, device) {
   return json({ ok: true, ids: groups.map((g) => g.id) });
 }
 
+/**
+ * Which of these photos can be answered "No one to name" together: nobody named, no face named or with a suggested name,
+ * and nobody asking who is in it. `bare`: no face left to name; `faces`: a Map of photo -> its unnamed faces.
+ */
+async function noOnePlan(db, ids) {
+  const bare = [], faces = new Map();
+  for (let i = 0; i < ids.length; i += 90) {
+    const part = ids.slice(i, i + 90);
+    const { results } = await db.prepare(`SELECT p.id, p.asked, f.id AS face, f.status, ps.id AS suggested FROM photos p
+      LEFT JOIN faces f ON f.photo_id = p.id AND f.status != 'rejected'
+      LEFT JOIN face_clusters c ON c.id = f.cluster_id AND f.status = 'detected' LEFT JOIN people ps ON ps.id = c.person_id AND ps.hidden = 0
+      WHERE p.id IN (${placeholders(part.length)}) AND p.deleted_at IS NULL AND p.people_json = '[]' ORDER BY p.id, f.id`).bind(...part).all();
+    const byPhoto = new Map();
+    for (const r of results) (byPhoto.get(r.id) || byPhoto.set(r.id, []).get(r.id)).push(r);
+    for (const [id, rows] of byPhoto) {
+      if (parseAsked(rows[0].asked).includes("people") || rows.some((r) => r.status === "named" || r.suggested)) continue;
+      if (rows[0].face === null) bare.push(id); else faces.set(id, rows.map((r) => r.face));
+    }
+  }
+  return { bare, faces };
+}
+
+/**
+ * POST /api/faces/no-one { ids, apply, dismiss } — "No one to name" for several photos at once (up to 100 a request). Without
+ * `apply` it only says what it could do: { bare, withFaces, left } (photo ids, ids, and how many of `ids` it leaves alone).
+ * With it, the `bare` ones get the answer and, with `dismiss`, so do the ones with unnamed faces, whose faces are marked "Not a
+ * face". `edits`: what to hand to POST /api/edits/undo to take it back (50 at a time).
+ */
+export async function noOneBatch(request, env, device) {
+  const b = await body(request);
+  const ids = ints(b.ids, 101);
+  if (!ids.length) throw new HttpError(400, "No photos");
+  if (ids.length > 100) throw new HttpError(400, "At most 100 photos per request");
+  const plan = await noOnePlan(env.DB, ids);
+  const withFaces = [...plan.faces.keys()];
+  const out = { bare: plan.bare, withFaces, left: ids.length - plan.bare.length - withFaces.length };
+  if (!b.apply) return json(out);
+  const photos = b.dismiss ? [...plan.bare, ...withFaces] : plan.bare;
+  const faceIds = b.dismiss ? [...plan.faces.values()].flat() : [];
+  await checkRate(env, device, photos.length + faceIds.length); // before anything moves, so it is all or nothing
+  const edits = [], logged = [];
+  // `defer`: the answer is saved below, in one go, so that its edits can be handed back for Undo too.
+  for (let i = 0; i < faceIds.length; i += 90) edits.push(...(await setFaces(env, device, faceIds.slice(i, i + 90), null, "rejected", true)).edits);
+  if (photos.length) await applyPhotoEdits(env, device, photos, { people: { add: [NO_ONE] } }, { rateLimit: false, logged });
+  return json({ ...out, done: photos.length, edits: [...edits, ...logged.map((l) => l.id)] });
+}
+
 /** Recompute faces' person/status from their edit history (after a revert). */
 export async function recomputeFaces(env, ids) {
   if (!ids.length) return;

@@ -7,11 +7,12 @@ import { NO_ONE, NO_ONE_NAME, noOneOffer } from "../public/js/lib/noone.js";
 import { applyPending, rowFacts } from "../public/js/lib/pending.js";
 import { R, compareRows, sectionOf } from "../public/js/grid.js";
 import { photoFilename } from "../public/js/lib/names.js";
-import { saveFaces, rejectFaces, restoreFaces, nameFaces } from "../src/faces.js";
+import { saveFaces, rejectFaces, restoreFaces, nameFaces, noOneBatch } from "../src/faces.js";
 import { editPhotos, getPhoto, listPhotos, computeFacets } from "../src/photos.js";
 import { ask } from "../src/questions.js";
 import { addPerson, computePeople, editPerson, mergePeople } from "../src/people.js";
 import { cleanNewPeople } from "../src/newpeople.js";
+import { undoOwnEdits } from "../src/admin.js";
 
 const me = { id: "me", name: "Me", is_admin: false, can_upload: true, status: "trusted" };
 const admin = { id: "adm", name: "Admin", is_admin: true, can_upload: true, status: "trusted" };
@@ -188,4 +189,45 @@ test("a change still waiting is shown the way it will be saved, and file names l
   const photo = { people: [{ id: NO_ONE, name: NO_ONE_NAME }] };
   assert.deepEqual(applyPending(photo, { people: { add: [1] } }, () => "Clover").people, [{ id: 1, name: "Clover" }]);
   assert.equal(photoFilename({ id: 7, people: [NO_ONE_NAME] }), "undated_7.jpg");
+});
+
+const batch = async (env, body) => (await noOneBatch(post(body), env, me)).json();
+
+test("several at once: says what it would do, leaves names, guesses and questions alone, and can be undone", async () => {
+  const env = setup();
+  const raw = env.DB.raw;
+  addPhoto(raw, 1); // nothing on it
+  addPhoto(raw, 2); const a = addFace(raw, 2), b = addFace(raw, 2); // two strangers
+  addPhoto(raw, 3, "[1]"); // named
+  addPhoto(raw, 4); // a face with a suggested name
+  raw.prepare("INSERT INTO face_clusters (id, centroid, count, person_id) VALUES (7, x'00', 1, 1)").run();
+  raw.prepare("UPDATE faces SET cluster_id = 7 WHERE id = ?").run(addFace(raw, 4));
+  addPhoto(raw, 5, "[]", "people"); // someone is asking
+  addPhoto(raw, 6); addFace(raw, 6, "rejected"); // already dismissed
+  const ids = [1, 2, 3, 4, 5, 6];
+  assert.deepEqual(await batch(env, { ids }), { bare: [1, 6], withFaces: [2], left: 3 });
+  assert.deepEqual(people(env, 1), []); // only asked
+
+  const skipped = await batch(env, { ids, apply: true });
+  assert.equal(skipped.done, 2);
+  assert.deepEqual(ids.map((id) => people(env, id)), [[NO_ONE], [], [1], [], [], [NO_ONE]]);
+
+  const all = await batch(env, { ids, apply: true, dismiss: true });
+  assert.equal(all.done, 1);
+  assert.deepEqual(people(env, 2), [NO_ONE]);
+  assert.equal(all.edits.length, 3); // two faces and the photo
+  const status = () => [a, b].map((id) => raw.prepare("SELECT status FROM faces WHERE id = ?").get(id).status);
+  assert.deepEqual(status(), ["rejected", "rejected"]);
+  assert.equal((await (await undoOwnEdits(post({ ids: all.edits }), env, me)).json()).undone, 3);
+  assert.deepEqual(status(), ["detected", "detected"]);
+  assert.deepEqual(people(env, 2), []);
+});
+
+test("Needs info's “no faces found” is only those looked at, with no face at all and nothing else to settle", async () => {
+  const env = setup();
+  const raw = env.DB.raw;
+  for (const id of [1, 2, 3, 4, 5]) addPhoto(raw, id, id === 4 ? "[1]" : "[]", id === 5 ? "people" : null);
+  raw.prepare("UPDATE photos SET faces_scanned = 'x' WHERE id != 2").run(); // 2 was never looked at
+  addFace(raw, 3, "rejected"); // something was found there
+  assert.deepEqual(await list(env, "needs=1&with=noface"), [1]);
 });
