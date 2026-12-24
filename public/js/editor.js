@@ -663,7 +663,7 @@ export async function detailsDialog(title, values = {}, { intro = null, applyLab
     pickerField("Add tags", tagsBox),
     h("label.field", h("span.lbl", "Caption"), caption)),
     [{ label: "Cancel", value: false }, ...(fileDates ? [{ label: "Use file dates…", value: "filedates" }] : []), { label: applyLabel, value: true, primary: true }],
-    { enter, onOpen: () => (values.date || values.place ? null : date.focus()) });
+    { enter, focus: values.date || values.place ? null : date });
   if (ok === "filedates") return { fileDates: true };
   if (!ok) return null;
   const changes = {};

@@ -110,7 +110,7 @@ async function askName(force = false) {
     const ok = await dialog(force ? "Change your name" : "Welcome! What's your name?", h("div",
       h("p.muted", "It's shown next to the information you add, so everyone knows who to ask."), input),
       force ? [{ label: "Cancel", value: false }, { label: "Save", value: true, primary: true }] : [{ label: "Continue", value: true, primary: true }],
-      { onOpen: () => input.focus(), check: () => (input.value.trim() ? null : ["Type your name first", input]) });
+      { focus: input, check: () => (input.value.trim() ? null : ["Type your name first", input]) });
     if (!ok && force) return;
     const name = input.value.trim();
     if (!name) continue;
@@ -693,7 +693,7 @@ async function addPersonDialog(persons) {
     suggest: (q) => personSuggestions(q, { without: persons.map(Number) }),
     onAdd: (it) => { picked = it; dlg?.close(""); }, onRemove: () => {} });
   await dialog("Add a person", h("div", h("p.muted", `Photos with ${persons.map((id) => personName(Number(id))).join(route().params.get("pmode") === "any" ? " or " : ", ")} ${route().params.get("pmode") === "any" ? "or" : "and"}…`), picker),
-    [{ label: "Cancel", value: false }], { onOpen: (d) => { dlg = d; setTimeout(() => d.querySelector(".chip-input input")?.focus(), 50); } });
+    [{ label: "Cancel", value: false }], { onOpen: (d) => { dlg = d; }, focus: ".chip-input input" });
   if (picked) setParams({ person: [...persons, picked.id] });
 }
 

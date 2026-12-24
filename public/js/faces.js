@@ -473,7 +473,7 @@ export async function nameFace(face, photoId = null) {
     h("div.face-dialog",
       h("img.face-big", { src: imgUrl(face.crop_key), alt: "" }),
       pickerField(face.name || suggest ? "Someone else?" : "Name", picker)),
-    buttons, { onOpen: (d) => { dlg = d; setTimeout(() => d.querySelector(".chip-input input")?.focus(), 50); }, backdropClose: true });
+    buttons, { onOpen: (d) => { dlg = d; }, focus: ".chip-input input" });
   const unnamed = face.status !== "named";
   if (picked) {
     // A new person: the people list must know them before the photo's (waiting) people can show their name.
@@ -551,7 +551,7 @@ export async function reviewGroup([clusterId, personId]) {
       grid,
       data.faces.length > shown.length ? h("p.muted", `Showing ${shown.length} of ${data.faces.length}. The rest stay in this group for next time.`) : null,
       pickerField(person ? "Or name the selected faces" : "Name", picker)),
-    buttons, { onOpen: (d) => { dlg = d; yesBtn = d.querySelector('.dlg-actions button[value="yes"]'); notBtn = d.querySelector('.dlg-actions button[value="not"]'); sync(); }, backdropClose: true });
+    buttons, { onOpen: (d) => { dlg = d; yesBtn = d.querySelector('.dlg-actions button[value="yes"]'); notBtn = d.querySelector('.dlg-actions button[value="not"]'); sync(); } });
   const chosen = shown.filter((f) => !off.has(f.id)).map((f) => f.id);
   const excluded = [...off];
   // Faces left out of "Are these X?" are remembered as not X, so they aren't suggested as X again.

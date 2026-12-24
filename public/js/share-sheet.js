@@ -152,7 +152,7 @@ async function makeCode(box) {
   const labelInput = h("input#share-code-label", { type: "text", placeholder: "Mum's iPhone", maxLength: 60 });
   const r = await dialog("Make a Share code", h("div", h("p", "Name it after the phone, so you know which one to turn off later."), labelInput),
     [{ label: "Cancel", value: false }, { label: "Make code", value: true, primary: true }],
-    { onOpen: () => labelInput.focus() });
+    { focus: labelInput });
   if (!r) return;
   try {
     const { code } = await api("/api/share/codes", { method: "POST", body: { label: labelInput.value.trim() } });
