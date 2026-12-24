@@ -2,7 +2,7 @@
 // The server side is src/access.js. A waiting browser holds a cookie that grants nothing; when it is approved this
 // page's next check swaps it for a normal one and calls onApproved.
 import { api } from "./api.js";
-import { h, clear, siteLogo } from "./ui.js";
+import { h, clear, siteLogo, backLink } from "./ui.js";
 import { ASKED_FROM_TOLD } from "./lib/asking.js";
 
 const CHECK_MS = 15000;
@@ -16,9 +16,9 @@ export function requestAccessScreen(app, site, { onApproved, onBack, back = "Bac
   let timer = null;
   let looking = status === "view"; // let in to look already: asks to do more, and can go on looking whatever the answer
   const stop = () => { clearTimeout(timer); document.removeEventListener("visibilitychange", onVisible); };
-  const card = (...kids) => { stop(); clear(app, h("div.login", h("div.login-card", h("div.login-logo", siteLogo(site)), h("h1", site.title), ...kids, password(), backLink()))); };
+  const card = (...kids) => { stop(); clear(app, h("div.login", h("div.login-card", h("div.login-logo", siteLogo(site)), h("h1", site.title), ...kids, password(), wayBack()))); };
   const link = (label, go) => h("button.link", { type: "button", onclick: () => { stop(); go(); } }, label);
-  const backLink = () => link(`← ${back}`, onBack);
+  const wayBack = () => backLink(() => { stop(); onBack(); }, back);
   const password = () => (onPassword ? link("I have the family password", onPassword) : null);
 
   const check = async () => {

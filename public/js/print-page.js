@@ -2,7 +2,7 @@
 // Option C: flexible print sheet with a non-printing toolbar (layout switch, orientation-aware Best fit ordering,
 // photo quality, captions/about/portrait toggles) and lightly serifed paper typography.
 import { api, state, imgUrl } from "./api.js";
-import { h, clear, icon } from "./ui.js";
+import { h, clear, icon, backLink, notFoundPage } from "./ui.js";
 import { renderMarkdown } from "./lib/markdown-dom.js";
 import { nameLine } from "./lib/pnames.js";
 import { photoOrientation, bestFitRows, bestFitLargeRows, MAX_PRINT_PHOTOS } from "./lib/print-layout.js";
@@ -223,7 +223,7 @@ function renderPrintShell(root, {
 
   const bar = h("div.print-bar.no-print",
     h("div.print-bar-top",
-      h("a.back", { href: backHref }, backLabel),
+      backLink(backHref, backLabel),
       h("div.print-bar-acts", statusEl, extraAction, printBtn)),
     extraBarRow ? extraBarRow({ redraw, setTitle }) : null,
     h("div.print-bar-opts",
@@ -246,7 +246,7 @@ export async function renderStoryPrint(root, id) {
   let data;
   try { data = await api(`/api/print/story/${id}`); }
   catch (e) {
-    clear(root, h("div.page", h("h1", "Story not found"), h("p.muted", e.message), h("a", { href: "#/stories" }, "‹ Stories")));
+    clear(root, notFoundPage("Story not found", e, { href: "#/stories", label: "Stories" }));
     return;
   }
   const { story: s, photos, links } = data;
@@ -254,7 +254,7 @@ export async function renderStoryPrint(root, id) {
 
   renderPrintShell(root, {
     backHref: `#/story/${id}`,
-    backLabel: "‹ Back to story",
+    backLabel: "Back to story",
     docTitle: s.title,
     photoCount: photos.length,
     layoutOptions: [
@@ -303,7 +303,7 @@ export async function renderAlbumPrint(root, id) {
   let data;
   try { data = await api(`/api/print/album/${id}`); }
   catch (e) {
-    clear(root, h("div.page", h("h1", "Album not found"), h("p.muted", e.message), h("a", { href: "#/albums" }, "‹ Albums")));
+    clear(root, notFoundPage("Album not found", e, { href: "#/albums", label: "Albums" }));
     return;
   }
   const { album: a, about, photos } = data;
@@ -316,7 +316,7 @@ export async function renderAlbumPrint(root, id) {
 
   renderPrintShell(root, {
     backHref: `#/?album=${id}`,
-    backLabel: "‹ Back to album",
+    backLabel: "Back to album",
     docTitle: a.name,
     photoCount: photos.length,
     layoutOptions: [
@@ -370,7 +370,7 @@ export async function renderBioPrint(root, id) {
   let data;
   try { data = await api(`/api/print/person/${id}`); }
   catch (e) {
-    clear(root, h("div.page", h("h1", "Not found"), h("p.muted", e.message), h("a", { href: "#/people" }, "‹ People")));
+    clear(root, notFoundPage("Not found", e, { href: "#/people", label: "People" }));
     return;
   }
   if (data.merged_into) { location.replace(`#/people/${data.merged_into}/about/print`); return; }
@@ -383,7 +383,7 @@ export async function renderBioPrint(root, id) {
 
   renderPrintShell(root, {
     backHref: `#/people/${p.id}/about`,
-    backLabel: `‹ Back to ${p.name}`,
+    backLabel: `Back to ${p.name}`,
     docTitle: p.name,
     photoCount: photos.length,
     layoutOptions: [
@@ -443,18 +443,18 @@ export async function renderPhotosPrint(root, params) {
   }
   const selectedOrder = [...new Set(rawIds.split(",").map((x) => Number(x.trim())).filter((n) => Number.isInteger(n) && n > 0))];
   if (!selectedOrder.length) {
-    clear(root, h("div.page", h("h1", "No photos selected"), h("p.muted", "Choose photos in the gallery using Select, then tap Print."), h("a", { href: "#/" }, "‹ Photos")));
+    clear(root, notFoundPage("No photos selected", "Choose photos in the gallery using Select, then tap Print.", { href: "#/", label: "Photos" }));
     return;
   }
   if (selectedOrder.length > MAX_PRINT_PHOTOS) {
-    clear(root, h("div.page", h("h1", "Too many photos"), h("p.muted", `You can print up to ${MAX_PRINT_PHOTOS} photos at a time. Choose fewer.`), h("a", { href: "#/" }, "‹ Photos")));
+    clear(root, notFoundPage("Too many photos", `You can print up to ${MAX_PRINT_PHOTOS} photos at a time. Choose fewer.`, { href: "#/", label: "Photos" }));
     return;
   }
 
   let data;
   try { data = await api(`/api/print/photos?ids=${selectedOrder.join(",")}`); }
   catch (e) {
-    clear(root, h("div.page", h("h1", "Could not load photos"), h("p.muted", e.message), h("a", { href: "#/" }, "‹ Photos")));
+    clear(root, notFoundPage("Could not load photos", e, { href: "#/", label: "Photos" }));
     return;
   }
 
@@ -480,7 +480,7 @@ export async function renderPhotosPrint(root, params) {
 
   renderPrintShell(root, {
     backHref: "#/",
-    backLabel: "‹ Back to photos",
+    backLabel: "Back to photos",
     docTitle: customTitle || "Selected photos",
     photoCount: chronoPhotos.length,
     layoutOptions: [

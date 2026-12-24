@@ -1,7 +1,7 @@
 // A person's biography: the page (#/people/<id>/about) and its editor (#/people/<id>/about/edit). The biography is a field of the person
 // (people.bio, saved through the edit log), written in the same markdown subset and editor as a story; docs/plans/attachments-stories-bios.md §3.
 import { api, state, thumbUrl, personSuggestions, loadPeople, imgUrl } from "./api.js";
-import { h, clear, toast, chipInput, pickerField, icon, dotted } from "./ui.js";
+import { h, clear, toast, chipInput, pickerField, icon, dotted, backLink, notFoundPage } from "./ui.js";
 import { renderMarkdown } from "./lib/markdown-dom.js";
 import { textEditor, editorSaved } from "./text-editor.js";
 import { pickPhotosDialog, when } from "./stories-page.js";
@@ -12,7 +12,7 @@ import { nameLine } from "./lib/pnames.js";
 import { canSeeTree } from "./lib/manage-tabs.js";
 
 const aboutHref = (id) => `#/people/${id}/about`;
-const notFound = (root, e) => clear(root, h("div.page", h("h1", "Not found"), h("p.error", e.message), h("a.back", { href: "#/people" }, icon("left"), "People")));
+const notFound = (root, e) => clear(root, notFoundPage("Not found", e, { href: "#/people", label: "People" }));
 const edited = (b) => (b.updated ? `last edited ${when(b.updated)}${b.updated_by ? ` by ${b.updated_by}` : ""}` : "");
 
 // ---------- the page ----------
@@ -50,7 +50,7 @@ export async function renderAboutPage(root, id) {
     sh.is_me && sh.living ? viewersToggle({ checked: sh.optin, label: "Show my About page on view-only links", save: (on) => api(`/api/people/${id}/bio-optin`, { method: "POST", body: { on } }),
       hint: "Only if enabled by the site administrator. Dates of living members are not published." }) : null) : null;
   clear(root, h("div.page.story-page",
-    h("div.page-head", h("a.back", { href: "#/people" }, icon("left"), "People"),
+    h("div.page-head", backLink("#/people", "People"),
       h("div.head-acts",
         h("a.button", { href: `${aboutHref(id)}/print` }, icon("print"), "Print"),
         biodata,
@@ -124,7 +124,7 @@ export async function renderBioEditor(root, id) {
 
   const go = (e) => { e.preventDefault(); editor.leave(aboutHref(id)); };
   clear(root, h("div.page.story-editor",
-    h("div.page-head", h("a.back", { href: aboutHref(id), onclick: go }, icon("left"), "Back"), h("h1", `About ${name}`),
+    h("div.page-head", backLink(aboutHref(id), "Back", { onclick: go }), h("h1", `About ${name}`),
       h("a.button.primary", { href: aboutHref(id), onclick: go }, "Done")),
     editor.pill, editor.conflictBox, metaLine,
     editor.pane,

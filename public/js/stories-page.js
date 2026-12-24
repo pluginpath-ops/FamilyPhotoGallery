@@ -2,7 +2,7 @@
 // A story is its own item: one headline, a body in the markdown subset (lib/markdown.js), and links to photos and people.
 // It can have no links at all; they can be added any time. docs/plans/attachments-stories-bios.md.
 import { api, state, thumbUrl, personSuggestions } from "./api.js";
-import { h, clear, toast, dialog, confirmDialog, chipInput, pickerField, icon, fieldError } from "./ui.js";
+import { h, clear, toast, dialog, confirmDialog, chipInput, pickerField, icon, fieldError, backLink, notFoundPage } from "./ui.js";
 import { libraryTabs } from "./library-tabs.js";
 import { renderMarkdown } from "./lib/markdown-dom.js";
 import { textEditor, editorSaved } from "./text-editor.js";
@@ -80,7 +80,7 @@ export async function renderStoryPage(root, id) {
   let r;
   await editorSaved(); // just left its editor? then show what was typed there
   try { r = await api(`/api/stories/${id}`); } catch (e) {
-    clear(root, h("div.page", h("h1", "Story not found"), h("p.error", e.message), h("a.back", { href: "#/stories" }, icon("left"), "Stories"))); return;
+    clear(root, notFoundPage("Story not found", e, { href: "#/stories", label: "Stories" })); return;
   }
   const s = r.story, l = r.links;
   const filesBox = h("div"); // the story's files, drawn after the page (they come from their own list)
@@ -100,7 +100,7 @@ export async function renderStoryPage(root, id) {
     Object.keys(s.provisional).length ? h("span.status-chip.attention", "Waiting for the admin to review") : null,
     s.flagged ? h("span.status-chip.attention", `Deletion waiting for the admin (asked by ${s.flagged})`) : null];
   clear(root, h("div.page.story-page",
-    h("div.page-head", h("a.back", { href: "#/stories" }, icon("left"), "Stories"),
+    h("div.page-head", backLink("#/stories", "Stories"),
       h("div.head-acts",
         h("a.button", { href: `#/story/${id}/print` }, icon("print"), "Print"),
         r.can_write ? h("button.del-btn", { type: "button", onclick: remove }, "Delete story") : null,
@@ -148,7 +148,7 @@ export async function renderStoryEditor(root, id, { photos: startWith = [] } = {
   let can = true;
   if (!isNew) {
     try { const r = await api(`/api/stories/${id}`); cur = { title: r.story.title, body: r.story.body, when: r.story.when || "", draft: r.story.draft }; ver = r.story.ver; meta = r.story; links = r.links; can = r.can_write; }
-    catch (e) { clear(root, h("div.page", h("h1", "Story not found"), h("p.muted", e.message), h("a", { href: "#/stories" }, "‹ Stories"))); return; }
+    catch (e) { clear(root, notFoundPage("Story not found", e, { href: "#/stories", label: "Stories" })); return; }
   }
   if (!can) { location.replace(`#/story/${id}`); return; }
   let sid = id, sent = { ...cur };
@@ -269,7 +269,7 @@ export async function renderStoryEditor(root, id, { photos: startWith = [] } = {
     if (hasUnsaved) { e.preventDefault(); editor.leave(backHref); } // saved first, so the page it goes to shows it
   };
   clear(root, h("div.page.story-editor",
-    h("div.page-head", h("a.back", { href: backHref, onclick: onBack }, icon("left"), "Back"), h("h1", isNew ? "Write a story" : "Edit story"), h("a.button.primary", { href: "#/stories", onclick: async (e) => { e.preventDefault(); if (!title.value.trim() && dirty()) { wantHeadline({ go: true }); return; } if (title.value.trim()) await editor.save(); editor.leave(sid ? storyHref(sid) : "#/stories"); } }, "Done")),
+    h("div.page-head", backLink(backHref, "Back", { onclick: onBack }), h("h1", isNew ? "Write a story" : "Edit story"), h("a.button.primary", { href: "#/stories", onclick: async (e) => { e.preventDefault(); if (!title.value.trim() && dirty()) { wantHeadline({ go: true }); return; } if (title.value.trim()) await editor.save(); editor.leave(sid ? storyHref(sid) : "#/stories"); } }, "Done")),
     editor.pill, editor.conflictBox, metaLine,
     h("label.field", h("span.lbl", "Headline"), title),
     h("label.field", h("span.lbl", "When did it happen?"), whenIn),

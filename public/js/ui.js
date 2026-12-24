@@ -124,6 +124,16 @@ export function iconButton(name, label, onclick, cls = "") {
   return h(`button.icon-btn${cls}`, { type: "button", title: label, "aria-label": label, onclick }, icon(name));
 }
 
+/** The way back up a level: the arrow icon and where it goes, never a typed "‹" or "←". `to` is an address, or what to do for one that has none. */
+export const backLink = (to, label, props = {}) => typeof to === "function"
+  ? h("button.link.back", { type: "button", onclick: to, ...props }, icon("left"), label)
+  : h("a.back", { href: to, ...props }, icon("left"), label);
+
+/** A page that has nothing to show: what, why, and the way back. A `why` that is an Error is in red; a plain line is grey. */
+export function notFoundPage(title, why, back) {
+  return h("div.page", h("h1", title), why ? h(why instanceof Error ? "p.error" : "p.muted", why.message ?? why) : null, backLink(back.href, back.label));
+}
+
 /** The ✕ that takes one thing out of a list of rows (a name, a parent, someone in a group). Grey, like the ✕ on a chip: red is for deleting. */
 export const removeX = (label, onclick, { disabled = false } = {}) => h("button.x-btn", { type: "button", title: label, "aria-label": label, disabled, onclick }, icon("close"));
 
