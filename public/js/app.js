@@ -397,13 +397,25 @@ const withoutSort = (params) => { const p = new URLSearchParams(params); p.delet
 // ---------- Needs info's choices ----------
 // All, or one missing detail (src/photos.js, NEEDS_FIELDS). [needs=, its count in the list's answer, label]
 const NEEDS_CHOICES = [["1", "all", "All"], ...["people", "date", "place", "caption"].map((f) => [f, f, Q_LABELS[f]])];
+// One short question each: no instructions, and nothing about how much to write (the fields say that for themselves).
 const NEEDS_ASK = {
-  1: " These photos are missing a date or people. Even a rough guess like “early 60s” helps — tap a photo to fill it in.",
-  people: " Who’s in these? Tap a photo to name them.",
-  date: " When were these taken? Even a rough guess like “early 60s” helps — tap a photo.",
-  place: " Where were these taken? A town, or “Grandma’s house”, is enough — tap a photo.",
-  caption: " What’s happening in these? A line is enough — tap a photo.",
+  1: "These photos are missing a date or people.",
+  people: "Who’s in these?",
+  date: "When were these taken?",
+  place: "Where were these taken?",
+  caption: "What’s happening in these?",
+  asked: "Family members have asked about these photos.",
 };
+const HINTS_SEEN = "needs-hints";
+/** Each hint is for the first time only, in this browser: it stays while you're on that list and isn't there the next time. */
+function firstLook(key) {
+  if (view.querySelector(`[data-hint="${key}"]`)) return true; // on screen now: drawing the view again keeps it
+  let seen = [];
+  try { seen = JSON.parse(storage()?.getItem(HINTS_SEEN)) || []; } catch { /* nothing kept */ }
+  if (seen.includes(key)) return false;
+  try { storage()?.setItem(HINTS_SEEN, JSON.stringify([...seen, key])); } catch { /* private mode, storage full: it shows again */ }
+  return true;
+}
 const NOTHING_NEEDED = { 1: "Nothing is missing a date or people.", people: "Nothing is waiting for a name.", date: "Every photo has a date.", place: "Every photo has a place.", caption: "Every photo has a caption." };
 /** The one detail a Needs info list is about ("people", "date", "place", "caption"), or null. */
 const neededField = (params) => (params.get("needs") !== "1" && NEEDS_CHOICES.some(([v]) => v === params.get("needs")) ? params.get("needs") : null);
@@ -421,15 +433,13 @@ function needsTabs(params) {
   if (needsCounted?.for === otherFilters(params)) showNeedsCounts(nav, needsCounted.counts);
   return nav;
 }
-/** What the list's answer says about Needs info: the counts, the photos with no faces found, and a word when a count is bigger than All. */
+/** What the list's answer says about Needs info: the counts, and the photos with no faces found. */
 function fillNeeds(params, counts) {
   needsCounted = { for: otherFilters(params), counts };
   const nav = view.querySelector(".needs-tabs");
   if (nav) showNeedsCounts(nav, counts);
   const line = view.querySelector(".no-face-line");
   if (line) showNoFace(line, counts.noface);
-  const more = view.querySelector(".needs-more");
-  if (more) more.hidden = !(counts[params.get("needs")] > counts.all);
 }
 /** What was answered leaves the list, and the counts follow: one read when the photo is closed, not one for every save. */
 function rereadNeeds() {
@@ -465,13 +475,15 @@ function renderPhotosView(params) {
   const field = neededField(params);
   const tabs = hasNeedsTabs(params) ? needsTabs(params) : null;
   const noFaceLine = field === "people" && !params.get("with") && !state.me.viewer ? h("p.no-face-line", { hidden: true }) : null;
-  const moreThanAll = field === "place" || field === "caption" ? h("p.needs-more", { hidden: true }, "Includes photos that aren’t in All.") : null;
   checkBar = checking ? h("div.check-bar", { hidden: true }) : null;
-  const needs = (params.get("needs") || params.get("asked") === "open") && !state.me.viewer ? h("div.callout.needs-callout",
-    h("div", h("strong", "Can you help?"), checking
-      ? " No faces were found in these. Tick the ones with nobody to name, then press Mark."
-      : NEEDS_ASK[params.get("needs")] || " Family members have asked about these photos. Tap one to answer — even a guess helps.", noFaceLine, moreThanAll),
-    checking ? null : h("button", { type: "button", onclick: () => later.people().then((m) => m.leaderboardDialog()) }, icon("star"), "Leaderboard")) : null;
+  const asking = !!(params.get("needs") || params.get("asked") === "open") && !state.me.viewer;
+  const hintKey = asking && !checking ? (NEEDS_ASK[params.get("needs")] ? params.get("needs") : "asked") : null;
+  const needs = !asking ? null
+    : checking ? h("div.callout.needs-callout", h("div", h("strong", "Can you help?"), " No faces were found in these. Tick the ones with nobody to name, then press Mark."))
+    : !firstLook(hintKey) ? noFaceLine // the hint has had its turn; the photos with no faces are still offered
+    : h("div.callout.needs-callout", { "data-hint": hintKey },
+      h("div", h("strong", "Can you help?"), ` ${NEEDS_ASK[hintKey]}`, noFaceLine),
+      h("button", { type: "button", onclick: () => later.people().then((m) => m.leaderboardDialog()) }, icon("star"), "Leaderboard"));
   newHeading = null;
   const contextBar = (() => {
     if (isNewView(params)) {

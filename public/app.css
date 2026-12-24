@@ -981,7 +981,8 @@ a[data-nav="upload"][data-badge]::after { content: attr(data-badge); position: a
 @media (max-width: 500px) { .leader li { grid-template-columns: 1.6em minmax(4.75rem, 8em) 1fr 2.8em; gap: 0.375rem; } }
 .needs-callout { display: flex; align-items: center; gap: 0.625rem 0.875rem; flex-wrap: wrap; justify-content: space-between; }
 .needs-callout > div { flex: 1 1 16.25rem; }
-.needs-callout .no-face-line, .needs-callout .needs-more { margin: var(--s2) 0 0; }
+.no-face-line { margin: var(--s2) 1rem; } /* on its own once the hint has been seen */
+.needs-callout .no-face-line { margin: var(--s2) 0 0; }
 /* Needs info's choices: the name and, small, how many; on a phone one above the other, so all five fit across. */
 .seg.needs-tabs { max-width: 36rem; margin: var(--s1) 0; }
 .seg.needs-tabs a { flex: 1 1 0; min-width: 0; gap: var(--s1); }

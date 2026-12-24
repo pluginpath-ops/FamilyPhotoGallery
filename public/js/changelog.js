@@ -6,6 +6,7 @@ export const CHANGELOG = [
     items: [
       "Needs info now has All, Who, When, Where and Caption across the top, each with how many. Tap one to see just those, and the arrows stay within them.",
       "Where and Caption count every photo without one, so they can be more than All.",
+      "The “Can you help?” box is one short question now, and shows only the first time.",
       "Checking the photos with no faces found together is now under Who.",
       "On a phone, the order of the photos is no longer cut off above them: it has a short name there, and Filters is its icon.",
     ],

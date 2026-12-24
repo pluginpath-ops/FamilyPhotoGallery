@@ -49,7 +49,7 @@ export default async function (t) {
     await page.go("#/?needs=people");
     await page.until(`document.querySelector(".no-face-line:not([hidden])")`);
     await page.click("=Select"); await tick(8); await page.click("=No one");
-    t.ok("the count follows", await page.until(`document.querySelector(".no-face-line")?.textContent.startsWith("2 have")`).then(() => true, () => false), await page.text(".needs-callout"));
+    t.ok("the count follows", await page.until(`document.querySelector(".no-face-line")?.textContent.startsWith("2 have")`).then(() => true, () => false), await page.text(".no-face-line"));
     await undo();
   });
   await t.step(page, "faces and names among them", async () => {
