@@ -172,6 +172,23 @@ test("an edit clears only the lists its field is part of, and the ones it keeps 
   await check("reverting a caption", []);
 });
 
+test("the lists are cleared in the same transaction as the last change, so the new rev never comes with an old list", async () => {
+  const { env, raw } = site();
+  const seen = [], batch = env.DB.batch.bind(env.DB);
+  const look = () => [raw.prepare("SELECT value FROM settings WHERE key = 'rev'").get().value, raw.prepare("SELECT COUNT(*) AS n FROM cached WHERE key = 'facets'").get().n].map(Number);
+  const spied = { ...env, DB: Object.assign(Object.create(env.DB), { prepare: (q) => env.DB.prepare(q), batch: async (l) => { const r = await batch(l); seen.push(look()); return r; } }) };
+  const ids = Array.from({ length: 40 }, (_, i) => i + 1); // more than fits in one batch
+  for (const run of [() => applyPhotoEdits(spied, admin, ids, { tags: { add: ["many"] } }), () => recomputePhotos(spied, ids)]) {
+    await chips(env);
+    seen.length = 0;
+    await run();
+    const last = look()[0], changes = seen.filter(([, kept], i) => i && seen[i - 1][1] !== kept);
+    assert.ok(seen.length > 1);
+    assert.equal(seen.find(([rev]) => rev === last)[1], 0, "the final rev and the cleared list arrive together");
+    assert.ok(changes.length <= 1);
+  }
+});
+
 test("answering a question by filling in a detail clears the chips, whatever the field", async () => {
   const { env, raw } = site();
   raw.prepare("UPDATE photos SET asked = 'caption' WHERE id = 1").run();

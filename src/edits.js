@@ -302,12 +302,12 @@ export async function applyPhotoEdits(env, device, ids, changes, { rateLimit = t
     at += group.length;
     groups.push(group);
   }
+  // The lists built from photos (search chips and their counts, people and their photo counts, albums, the admin's "flagged for
+  // deletion" count): the ones these fields are part of are cleared with the last photo, in the same transaction, so nobody is given
+  // the new rev with an old list. The next visit rebuilds them; otherwise they are kept for hours.
+  groups.at(-1)?.push(...forgetPhotoLists(env.DB, changed));
   const res = await runGroups(env.DB, groups);
   if (logged) for (const [i, photo, field] of where) { const id = res[i]?.results?.[0]?.id; if (id) logged.push({ photo, field, id }); }
-  // The lists built from photos (search chips and their counts, people and their photo counts, albums, the admin's "flagged for
-  // deletion" count) are cleared here, the ones these fields are part of, and rebuilt by the next visit: exact, and kept for hours otherwise.
-  const stale = forgetPhotoLists(env.DB, changed);
-  if (stale.length) await env.DB.batch(stale);
   return count;
 }
 
@@ -341,9 +341,8 @@ export async function recomputePhotos(env, ids) {
     }
     groups.push([bumpRev(db), ...materialize(db, p, states, {})]);
   }
+  groups.at(-1)?.push(...forgetPhotoLists(db, changed)); // with the last photo, as in applyPhotoEdits
   await runGroups(db, groups);
-  const stale = forgetPhotoLists(db, changed);
-  if (stale.length) await db.batch(stale);
 }
 
 export async function recomputePeople(env, ids) {
