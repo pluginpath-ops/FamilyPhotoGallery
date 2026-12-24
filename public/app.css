@@ -939,7 +939,6 @@ a[data-nav="upload"][data-badge]::after { content: attr(data-badge); position: a
 /* Upload page: keep or remove the camera's date and location */
 .camera-card { display: grid; gap: 0.375rem; }
 .camera-opts { display: flex; gap: 1.125rem; flex-wrap: wrap; }
-.camera-opt { display: inline-flex; gap: 0.375rem; align-items: center; cursor: pointer; }
 .camera-card p { margin: 0; }
 
 /* Leaderboard: one category under another, a horizontal bar per person */

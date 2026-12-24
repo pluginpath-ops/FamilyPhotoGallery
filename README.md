@@ -347,7 +347,7 @@ Every pull request and every push to `main` runs [`.github/workflows/ci.yml`](.g
 1. `npm install` (not `npm ci`: the repo deliberately tracks no `package-lock.json`, and `npm ci` refuses to run without one).
 2. `scripts/check-repo.mjs`, the guard rails. It fails if a real `wrangler.jsonc`, `.dev.vars`, `shortcuts/` or `icons/` output, `package-lock.json` or an obvious secret is tracked, or if a family site's name appears in any tracked file. The names are not kept in the repo: set them in the `GUARD_FORBIDDEN_WORDS` repository variable (comma separated) for CI, or in a git-ignored `.guard-words` file (one per line) for local runs; with neither, that one check is skipped with a notice. It only warns, on pull requests, when `public/` or `src/` changed without `public/js/changelog.js`.
 3. `scripts/check-syntax.mjs`: `node --check` over `src/` and `public/`.
-4. `npm test`.
+4. `npm test`, and the design and UI rules (`check-tokens.mjs`, `check-css.mjs`, `check-edges.mjs`, `check-ui.mjs`; [docs/consistency.md](docs/consistency.md)).
 5. `scripts/check-migrations.mjs`: files in `migrations/` are numbered uniquely and with no gaps.
 6. Using a placeholder `wrangler.jsonc` copied from `wrangler.example.jsonc`: the migrations apply to an empty local D1, and `wrangler deploy --dry-run` builds the Worker.
 

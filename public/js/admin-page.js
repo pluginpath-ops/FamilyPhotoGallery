@@ -441,7 +441,7 @@ async function edits(body) {
     qs ? h("p", params.get("person") ? `Showing ${list[0]?.author_name || list[0]?.device_name || "one person"}'s edits, from all their browsers. ` : "Showing one browser's edits. ", h("a", { href: "#/admin/edits" }, "Show everyone")) : null,
     acceptAll,
     list.length ? h("ul.edit-log", list.flatMap((e, i) => [saveHead(e, i), h(`li.${e.status}${savedTogether(e) ? ".in-save" : ""}`,
-      e.thumb_key ? h("a", { href: `#/?photo=${e.photo_id}`, "aria-label": `Photo ${e.photo_id}` }, h("img", { src: `/img/${e.thumb_key}`, alt: "", loading: "lazy" })) : h("span.ph", "👤"),
+      e.thumb_key ? h("a", { href: `#/?photo=${e.photo_id}`, "aria-label": `Photo ${e.photo_id}` }, h("img", { src: `/img/${e.thumb_key}`, alt: "", loading: "lazy" })) : h("span.ph", icon("person")),
       h("div",
         whoLink(e), ...(e.entity === "relation" ? relationText(e) : /^circle/.test(e.entity) ? circleText(e) : e.entity === "dismissal" ? dismissalText(e) : e.entity === "file_link" ? fileLinkText(e) : e.entity === "text_link" ? textLinkText(e) : e.entity === "person" && e.field === "create" ? [` added “${val(e.new_value, e.field)}” as a person`] : e.entity === "person" && e.field === "merged" ? mergeText(e) : [e.entity === "point" ? ` changed where ${e.person_name || "someone"} is: ` : ` changed ${e.entity === "person" ? `person “${e.person_name}” ` : e.entity === "face" ? "a face" : ""}${e.entity === "face" ? "" : e.field}: `,
         h("span.old", val(e.old_value, e.field)), " → ", h("span.new", val(e.new_value, e.field))]),

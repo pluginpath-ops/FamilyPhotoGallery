@@ -1,6 +1,6 @@
 # Design guide
 
-How this app should look and behave, and why. The aim is **usable and consistent, not fancy**: every rule here answers can you read it, can you hit it, does the same thing look the same everywhere, and does each site's own colour carry through. New UI follows these rules; when a rule doesn't fit, change the rule here first.
+How this app should look and behave, and why. The aim is **usable and consistent, not fancy**: every rule here answers can you read it, can you hit it, does the same thing look the same everywhere, and does each site's own colour carry through. New UI follows these rules; when a rule doesn't fit, change the rule here first. The words to use, the shared pieces and the soft rules on shape, code and speed are listed in [consistency.md](consistency.md).
 
 Decided in the December 2026 design pass (#2, #3, #59, #60, #61). All of it is merged (#62–#70, #73, #61). The owner's decisions and the reasons behind them are in the [decision log](#decision-log-december-2026) at the end.
 
@@ -46,6 +46,7 @@ A site sets its **action** and **attention** colours (Admin → Site → Appeara
 - **Spacing** in steps of 4: `--s1`–`--s6` = 4, 8, 12, 16, 24, 32 px. Fields 16 px apart, groups separated by a rule.
 - **Radius:** `--r-sm` 6 (buttons, fields), `--r` 10 (cards), `--r-pill` (chips, pills).
 - **Text boxes** look the same everywhere: one rule at the top of `app.css` covers every type (text, search, password, email, number). Always give an `<input>` its `type`; one without it gets the browser's own look.
+- **A tick box or radio** is `tickRow()`. **The way back** is `backLink()` (the arrow icon, never a typed ‹ or ←); a page with nothing to show is `notFoundPage()`.
 - **Control height:** `--control-h` 38 px and `--control-h-sm` 30 px with a mouse; **44 / 40 px on touch screens**. A text link on a phone gets a 44 px tall tap area even if it looks small.
 - On touch screens the whole interface scales to about 1.19× (rem), and inputs stay at least 16 px so iPhones don't zoom.
 - **Focus** is always visible: one `:focus-visible` rule gives every control a 2 px `--action-line` outline (≥ 3:1), and text fields always show it (a field's own border can't carry it: the search field's is transparent). Don't write a second ring.

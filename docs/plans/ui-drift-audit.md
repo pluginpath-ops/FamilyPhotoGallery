@@ -250,4 +250,6 @@ Two stacks (`gh stack`) and single PRs from `main`. All of it was also merged to
 - What's New has an entry for #140 only. Worth adding: half-typed names, the family editor, Undo, the switches.
 - `backdropClose: true` in a few calls to `dialog()` no longer does anything and can go.
 
+**Done since (2026-12-24):** 1d, 6d, 8a, 8b, 8e, section 9 (all but the plurals and dates in `app.js`), the Undo wording and the dead `backdropClose` options. The rules are in [consistency.md](../consistency.md).
+
 **Not checked:** a real phone (only phone-sized windows in Chrome), Safari and Firefox, finding faces (the test photos have made-up ones), approving an access request, and Alerts with a real email.
