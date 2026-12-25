@@ -1170,8 +1170,8 @@ async function poll({ knownRev = null, fromBoot = false } = {}) {
             syncList();
           } else { listKey = null; loadList(params); }
         }
-        // Chips' counts, people and albums: reloaded so they're never behind.
-        refreshLists({ people: photos.length > 0 }).then(listsChanged).catch(() => {});
+        // Chips' counts, people and albums: reloaded so they're never behind. Starting up, they have just come, as of this rev (/api/boot).
+        if (!(fromBoot && newRev === knownRev)) refreshLists({ people: photos.length > 0 }).then(listsChanged).catch(() => {});
       }
     }
   } catch {}
