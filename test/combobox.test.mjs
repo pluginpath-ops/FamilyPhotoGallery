@@ -32,11 +32,12 @@ test("filterOptions returns all options on empty query and ranks prefix > word-s
 
 test("filterOptions supports multi-word queries, accents, and keywords", () => {
   const opts = [
-    personOption({ id: 1, name: "José García", aliases: "Pepe", birth_name: "José Luis", others: [{ v: "Joe" }] }),
+    personOption({ id: 1, name: "José García", aliases: "Pepe", birth_name: "José Luis", others: [{ n: "Joe", k: "nickname" }] }),
     personOption({ id: 2, name: "Mary Smith", aliases: "Mimi", birth_name: "Mary Jones" }),
   ];
   assert.deepEqual(filterOptions(opts, "jose gar").map((o) => o.value), ["1"]);
   assert.deepEqual(filterOptions(opts, "pepe").map((o) => o.value), ["1"]);
+  assert.deepEqual(filterOptions(opts, "joe").map((o) => o.value), ["1"]);
   assert.deepEqual(filterOptions(opts, "jones").map((o) => o.value), ["2"]);
   assert.deepEqual(filterOptions(opts, "nonexistent"), []);
 });

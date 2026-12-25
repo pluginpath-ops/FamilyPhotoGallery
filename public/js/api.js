@@ -76,6 +76,7 @@ export function forgetPhotoList() {
 /** Drop the saved copies (signing out, or someone else is signed in). */
 export function forgetLists() {
   held.who = null; held.lists = {};
+  forgetNames();
   state.rev = 0; state.bootRev = null;
   forgetPhotoList();
   const s = storage();
@@ -123,6 +124,7 @@ async function bootRequest1() {
   state.bootRev = Number.isInteger(answer.rev) && answer.rev > 0 ? answer.rev : null; // (older servers don't say)
   state.listFormat = answer.list_format ?? null;
   for (const n of LIST_NAMES) state[n] = structuredClone(lists[n].data);
+  putNames(); // asked for already, if someone was quick to search
   held.who = who; held.lists = lists;
   remember();
   return answer;
@@ -133,22 +135,41 @@ async function bootRequest1() {
  * Trusted browsers and the admin are also sent everyone's full name at birth and other names (/api/people/names): they are put on
  * each person as birth_name and others, so search, the pickers and the name line all see every name. Anyone else is refused
  * and the people just have their display name and "Also known as" names (src/privacy.js).
+ * /api/boot leaves them out, so after a plain load they are asked for when a search or a picker is first used (needNames). Kept in
+ * memory only, never in localStorage.
  */
-async function mergeNames() {
-  if (!state.me || state.me.viewer || !(state.me.is_admin || state.me.status === "trusted")) return;
+let names = null, namesAsked = 0, namesFrom = 0, namesComing = null; // the last answer; requests sent; which of them it came from; needNames' own
+const seesNames = () => !!state.me && !state.me.viewer && (state.me.is_admin || state.me.status === "trusted");
+function putNames() {
+  if (names && seesNames()) for (const p of state.people) { const n = names[p.id]; p.birth_name = n?.birth_name || null; p.others = n?.others || []; }
+}
+function forgetNames() { names = null; namesFrom = ++namesAsked; } // (an answer still on its way is dropped too)
+/** Ask for the names again. The first time they arrive, "people-names" tells an open list of suggestions to look again. */
+export async function loadNames() {
+  if (!seesNames()) return;
+  const mine = ++namesAsked;
   try {
-    const names = await api("/api/people/names");
-    for (const p of state.people) { const n = names[p.id]; p.birth_name = n?.birth_name || null; p.others = n?.others || []; }
+    const answer = await api("/api/people/names");
+    if (mine < namesFrom) return; // a later request was answered first
+    const first = !names;
+    names = answer; namesFrom = mine;
+    putNames();
+    if (first) window.dispatchEvent(new CustomEvent("people-names"));
   } catch { /* the display names still work */ }
+}
+/** Make sure the names are here, asking only if they aren't. False if they should be and couldn't be fetched. */
+export async function needNames() {
+  if (!names && seesNames()) await (namesComing ||= loadNames().finally(() => { namesComing = null; }));
+  return !!names || !seesNames();
 }
 async function loadList(name, path) {
   const have = held.who ? held.lists[name] : null;
   const r = await api(path, { tagged: true, tag: have?.tag });
-  if (r.notModified) { if (name === "people") await mergeNames(); return false; }
+  if (r.notModified) { if (name === "people") await loadNames(); return false; }
   state[name] = r.data;
-  // Save the server's list BEFORE mergeNames attaches trusted-only birth/other names, so those are never persisted to localStorage.
+  // Save the server's list BEFORE loadNames attaches trusted-only birth/other names, so those are never persisted to localStorage.
   if (held.who && r.tag) { held.lists[name] = { tag: r.tag, data: structuredClone(r.data) }; remember(); }
-  if (name === "people") await mergeNames();
+  if (name === "people") { putNames(); await loadNames(); } // the names already here, until the answer
   return true;
 }
 export const albumName = (id) => state.collections.albums.find((a) => a.id === Number(id))?.name || "Album";
@@ -179,8 +200,9 @@ export function noteFacet(kind, v) {
 
 const fold = foldName;
 
-/** People matching a query by name or alias (word prefix). */
+/** People matching a query by name or alias (word prefix). Asked with nothing typed yet (a picker just opened), it only sends for the names. */
 export function matchPeople(q) {
+  needNames();
   const t = fold(q).trim();
   if (!t) return [];
   const words = (p) => nameWords(p); // the display name, the full name at birth, every other name (folded: accents and case ignored)

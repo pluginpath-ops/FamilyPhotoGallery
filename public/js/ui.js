@@ -442,11 +442,11 @@ export function chipInput({ values, suggest, onAdd, onRemove, placeholder, provi
       if (on) li.scrollIntoView?.({ block: "nearest" });
     });
   };
-  const show = () => {
+  const show = (keep = null) => { // `keep`: the row to leave marked, if it is still offered
     clearTimeout(blurTimer); // back in the box before it closed
     const q = input.value.trim();
     items = q ? suggest(q) : [];
-    active = 0;
+    active = Math.max(0, keep?.id === undefined ? 0 : items.findIndex((it) => it.id === keep.id));
     clear(list, items.map((it, i) => h(`li${i === active ? ".active" : ""}`, {
       role: "option",
       onmousedown: (e) => e.preventDefault(),
@@ -456,8 +456,15 @@ export function chipInput({ values, suggest, onAdd, onRemove, placeholder, provi
     else overlay.hide();
   };
   input.addEventListener("input", () => { typed(); show(); });
-  input.addEventListener("focus", () => { note.hidden = true; if (input.value.trim()) show(); }); // back to something half typed: the choices again
+  const lookAgain = () => { if (document.activeElement === input) show(items[active]); else window.removeEventListener("people-names", lookAgain); };
+  input.addEventListener("focus", () => {
+    note.hidden = true;
+    window.addEventListener("people-names", lookAgain); // people's other names came after the typing (needNames in api.js)
+    if (input.value.trim()) show(); // back to something half typed: the choices again
+    else suggest(""); // nothing to show yet, but what it needs can be on its way
+  });
   input.addEventListener("blur", () => {
+    window.removeEventListener("people-names", lookAgain);
     if (interacting) return;
     const exact = exactItem(suggest(input.value.trim()), input.value);
     if (exact) { pick(exact); return; }
