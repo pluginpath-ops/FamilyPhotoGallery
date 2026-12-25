@@ -84,7 +84,7 @@ export async function renderStoryPage(root, id) {
   }
   const s = r.story, l = r.links;
   const filesBox = h("div"); // the story's files, drawn after the page (they come from their own list)
-  filesSection({ kind: "story", id }, { canWrite: r.can_write }).then((el) => filesBox.replaceWith(el), () => {});
+  filesSection({ kind: "story", id }, { canWrite: r.can_write, draft: () => s.draft }).then((el) => filesBox.replaceWith(el), () => {});
   const publish = async (e) => {
     const willPub = s.draft && s.mine && !s.published; // only the first publish scores
     if (!(await attempt(() => api(`/api/stories/${id}`, { method: "POST", body: { draft: false } }), { done: "Published", button: e.currentTarget }))) return;
@@ -162,7 +162,7 @@ export async function renderStoryEditor(root, id, { photos: startWith = [] } = {
     if (sid === null) { clear(filesBox, h("small.muted", "Files (a PDF, a scan, a document) can be attached once the story is saved.")); return; }
     if (filesFor === sid) return;
     filesFor = sid;
-    try { clear(filesBox, await filesSection({ kind: "story", id: sid }, { canWrite: true })); } catch { filesFor = null; }
+    try { clear(filesBox, await filesSection({ kind: "story", id: sid }, { canWrite: true, draft: () => cur.draft })); } catch { filesFor = null; }
   };
   const metaLine = h("p.muted.story-meta");
   const drawMeta = () => { metaLine.textContent = meta.updated || meta.published ? byline(meta) : meta.author ? `by ${meta.author} · not published yet` : ""; };

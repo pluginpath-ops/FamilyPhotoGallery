@@ -86,9 +86,12 @@ async function newStory(t) {
     await page.type("Brand new");
     await page.click("=Save now");
     await page.until(`/^#\\/story\\/\\d+\\/edit$/.test(location.hash)`);
+    const attach = async () => { await page.click("=Attach a file"); await page.until(`document.querySelector("dialog[open] .file-dialog")`); const says = await page.text("dialog[open] .file-dialog"); await page.click("=Cancel", { within: "dialog[open]" }); return says.includes("Everyone signed in can see files"); };
+    t.ok("attaching a file to a draft says the file isn't private", await attach());
     await page.click("=Publish for the family");
     await page.until(`document.querySelector("#toast")?.textContent === "Published for the family"`);
     t.ok("it is saved at its own address and published", true);
+    t.ok("and to a published story doesn't", !(await attach()));
   });
   await t.step(page, "nothing written", async () => {
     await page.go("#/stories");
