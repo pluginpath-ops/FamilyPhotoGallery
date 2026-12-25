@@ -107,7 +107,7 @@ export const stepRow = (i, n, key) => ((i + 1 + (key === "ArrowDown" ? 1 : -1) +
 
 /** Build a combobox option for a person, including aliases, birth name and other names as searchable keywords. */
 export function personOption(p) {
-  const keywords = [p.aliases, p.birth_name, ...(p.others || []).map((o) => o?.v)].filter(Boolean).join(" ");
+  const keywords = [p.aliases, p.birth_name, ...(p.others || []).map((o) => o?.n)].filter(Boolean).join(" ");
   return { value: String(p.id), label: p.name, hint: p.aliases || "", keywords };
 }
 

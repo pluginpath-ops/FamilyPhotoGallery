@@ -1,5 +1,5 @@
 // People page: everyone with a cover photo and count; rename, aliases, merge (the admin or a trusted uploader: canFix).
-import { api, state, loadPeople, loadFacets, loadFamily, imgUrl, untilDone, personSuggestions, personName } from "./api.js";
+import { api, state, loadPeople, needNames, loadFacets, loadFamily, imgUrl, untilDone, personSuggestions, personName } from "./api.js";
 import { editFamilyDialog } from "./family-edit.js";
 import { peopleViews } from "./family-page.js";
 import { indexLinks, parentsOf, childrenOf, siblingsOf } from "./lib/family.js";
@@ -208,6 +208,9 @@ export async function leaderboardDialog() {
  * dialog and the person filter chip. `p` is a row of state.people. Resolves true if anything changed.
  */
 export async function editPerson(p) {
+  // Saving sends every name in the boxes, so they are only drawn once the names are here: empty boxes would wipe them.
+  if (!(await needNames())) { toast("Couldn't load their names. Try again.", { error: true }); return false; }
+  p = state.people.find((x) => x.id === p.id) || p;
   // A new name keeps the old one as an alias (so searches for it still work), unless only case or spacing changed.
   const renamed = () => squash(name.value) && squash(name.value) !== squash(p.name);
   const renameHint = h("p.muted", { hidden: true }, "The old name is kept under More names (Also known as), so searches for it still work; remove it there if it was just a typo.");

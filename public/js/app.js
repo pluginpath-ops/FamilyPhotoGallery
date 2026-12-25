@@ -4,7 +4,7 @@ import { noteNewest, newSince, lastLooked, caughtUp, caughtUpOnQuestions, refres
 import { navMarks, streakAtRisk, newPhotosHref, freshLabel, circleName, askFace } from "./lib/marks.js";
 import { circle, drawCircles, myPerson } from "./circle.js";
 import { weekStart } from "./lib/scoring.js";
-import { api, state, imgUrl, photoCache, forgetPhotoList, personSuggestions, bootSettled, bootDone, loadPeople, loadFacets, loadCollections, refreshLists, showStored, bootRequest, forgetLists, remember, matchPeople, personName, albumName, groupName } from "./api.js";
+import { api, state, imgUrl, photoCache, forgetPhotoList, personSuggestions, bootSettled, bootDone, loadPeople, needNames, loadFacets, loadCollections, refreshLists, showStored, bootRequest, forgetLists, remember, matchPeople, personName, albumName, groupName } from "./api.js";
 import { whoIs, shellOf } from "./lib/listcache.js";
 import { CACHE_VERSION, validEntry, planFor, changesCover, applyChanges, recordToSave } from "./lib/photocache.js";
 import { setStars, setVote, addToAlbumDialog, moveToAlbumDialog, renderAlbumsPage, editAlbumDialog, groupDialog } from "./collections.js";
@@ -157,6 +157,10 @@ function setWaiting(w) {
 /** A page that knows one count changed says so ({ access: 2 }); the sum and the tab are worked out here. */
 window.addEventListener("admin-waiting", (e) => setWaiting(withTotal({ ...(state.me?.admin_waiting || NONE), ...e.detail })));
 
+let lookAgain = () => {}; // the top search's suggestions, once more
+/** Everyone's other names have arrived (needNames in api.js): what is being searched for may be one of them. */
+window.addEventListener("people-names", () => { lookAgain(); if (state.me && route().path === "/") renderMatches(route().params); });
+
 function renderShell() {
   const narrow = matchMedia("(max-width: 600px)").matches;
   searchInput = h("input", { type: "search", placeholder: narrow ? "Search photos…" : "Search people, places, years, tags…", "aria-label": "Search", enterkeyhint: "search",
@@ -201,6 +205,8 @@ function renderShell() {
       if (suggest.hidden && suggest.children.length) open(true);
     }).catch(() => {}), 250);
   };
+  lookAgain = () => { if (document.activeElement === searchInput && searchInput.value.trim()) showSuggest(); };
+  searchInput.addEventListener("focus", () => needNames());
   searchInput.addEventListener("input", () => {
     showSuggest();
     clearTimeout(t);
