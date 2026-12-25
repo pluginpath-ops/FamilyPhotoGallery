@@ -10,7 +10,7 @@
 // How a device joins (it must prove it belongs): a pairing code shown on a device already in the group (6 characters,
 // 5 minutes, once, only a salted hash is stored), or the admin puts devices together (the members are told, and can
 // always Leave). Viewers (share links, public viewing, view-only approvals) and "request access" browsers can't take part.
-import { HttpError, json, body, randomId } from "./util.js";
+import { HttpError, json, body, randomId, clientIp } from "./util.js";
 import { requireAdmin, requireMember } from "./auth.js";
 import { forgetCachedJson } from "./util.js";
 import { joinSeenStmts, copySeenStmts, cleanSeenStmt } from "./seen.js";
@@ -25,7 +25,6 @@ export const WRONG_PER_ADDRESS_DAY = 20;
 const STARTS_PER_DEVICE_HOUR = 10;
 const enc = new TextEncoder();
 
-const clientIp = (request) => request.headers.get("cf-connecting-ip") || "local";
 const nowSec = () => Math.floor(Date.now() / 1000);
 /** The cleaning every device name gets: no control characters, one space between words, at most 60 characters. */
 export const cleanName = (s) => String(s ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().replace(/\s+/g, " ").slice(0, 60);

@@ -11,7 +11,7 @@
 //   - Addresses are never returned by any route (only a masked hint such as j***@g***.com), never logged, never in a message
 //     except as the recipient, and never used by the sweep before confirmation.
 //   - Everything is off unless the admin turned Alerts on, mail is set up, and ALERTS_KEY is set.
-import { HttpError, json, body } from "./util.js";
+import { HttpError, json, body, clientIp } from "./util.js";
 import { requireMember, siteSetting } from "./auth.js";
 import { encryptText, decryptText, hmacHex, addressHash, alertsKeyOk } from "./alertskey.js";
 import { alertsEnabled } from "./alerts.js";
@@ -33,7 +33,6 @@ const CONFIRM_WRONG_PER_IP_HOUR = 20;
 const TOO_MANY = "Too many links asked for. Please wait a while before asking again. If you didn't get one, check your junk folder first.";
 
 const nowSec = () => Math.floor(Date.now() / 1000);
-const clientIp = (request) => request.headers.get("cf-connecting-ip") || "local";
 const count = async (env, key, secs) => (await env.DB.prepare("SELECT COUNT(*) AS n FROM login_attempts WHERE ip = ? AND at > ?").bind(key, nowSec() - secs).first()).n;
 const note = (env, key) => env.DB.prepare("INSERT INTO login_attempts (ip, at) VALUES (?, ?)").bind(key, nowSec());
 

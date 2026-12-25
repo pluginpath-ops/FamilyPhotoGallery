@@ -13,6 +13,18 @@ export async function body(request) {
   try { return await request.json(); } catch { throw new HttpError(400, "Invalid JSON body"); }
 }
 
+/**
+ * Where a request comes from, for counting tries: its address, or for IPv6 the network (the first 64 bits), since one home or
+ * phone has all the addresses in it.
+ */
+export function clientIp(request) {
+  const ip = (request.headers.get("cf-connecting-ip") || "local").toLowerCase();
+  if (!ip.includes(":")) return ip;
+  const [left, right] = ip.split("::").map((part) => (part ? part.split(":") : []));
+  const groups = right ? [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill("0"), ...right] : left;
+  return `${groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, "")).join(":")}::/64`;
+}
+
 export const nowIso = () => new Date().toISOString().replace(/\.\d+Z$/, "Z");
 
 export function hex(buf) {

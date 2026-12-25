@@ -6,7 +6,7 @@
 // the switches and the follows). A GET of the page only shows a button; a POST acts, so mail scanners that open links change nothing.
 // The provider's one-click List-Unsubscribe POST (no custom header, so it sits outside the usual x-requested-with check) can only
 // do `all`.
-import { HttpError, json, body } from "./util.js";
+import { HttpError, json, body, clientIp } from "./util.js";
 import { hmacHex, alertsKeyOk } from "./alertskey.js";
 import { forgetBoard } from "./sync.js";
 import { UNSUB_TOKEN } from "./mail.js";
@@ -16,7 +16,6 @@ import { WORDING } from "./messages.js";
 export const SWITCHES = ["a_photos", "a_tags", "a_me_tagged", "a_answers", "a_about_me", "a_mine", "a_all_asks", "a_admin", "a_urgent"];
 const WRONG_PER_IP_HOUR = 20;
 const nowSec = () => Math.floor(Date.now() / 1000);
-const clientIp = (request) => request.headers.get("cf-connecting-ip") || "local";
 
 const sameText = (a, b) => { if (a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; };
 const macOf = (env, purpose, syncId, sw, emailHash) => hmacHex(env, `unsub:${purpose}:${syncId}:${sw}:${emailHash}`);
