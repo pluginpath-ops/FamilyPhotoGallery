@@ -177,6 +177,7 @@ async function devicesPage(body) {
   } }) : null;
   const chips = (d) => [d.id === me ? h("span.tag", "this browser") : null, d.is_admin ? h("span.tag", "admin") : null,
     d.me_person_name ? h("span.tag", { title: "Linked to this person in the family list (“This is me”)" }, `as ${d.me_person_name}`) : null,
+    d.approved && !d.is_admin ? h("span.tag", { title: "Stays signed in when the family password changes" }, "approved") : null,
     d.uploads_stopped ? h("span.tag", { title: "The admin stopped uploads from this browser" }, "uploads stopped") : d.can_upload && !d.is_admin ? h("span.tag", "uploader") : null,
     d.snoozed_until ? h("span.tag", { title: "Not counted in the badge until then, or until it makes more edits" }, `snoozed until ${new Date(d.snoozed_until.replace(" ", "T") + "Z").toLocaleDateString(undefined, { month: "short", day: "numeric" })}`) : null,
     d.sync_id ? h("span.tag.sync", { title: d.sync_forced ? "Put together by the admin; they can leave" : "Together with the same letter (a code, or the admin)" }, `together ${letters.get(d.sync_id)}${d.sync_forced ? " · by admin" : ""}`) : null].filter(Boolean);
@@ -195,6 +196,7 @@ async function devicesPage(body) {
     d.status !== "trusted" && d.status !== "blocked" ? [d.provisional ? "Trust & accept" : "Trust", () => trustDevice(d)] : null,
     d.status === "untrusted" && d.provisional ? [`Accept ${d.provisional} edit${d.provisional === 1 ? "" : "s"}`, () => act(d, "accept")] : null,
     d.status === "trusted" && !d.is_admin ? ["Untrust", () => act(d, "untrust")] : null,
+    ["trusted", "untrusted"].includes(d.status) && !d.is_admin ? (d.approved ? ["Take back approval", () => act(d, "unapprove")] : ["Approve", () => act(d, "approve")]) : null,
     ["trusted", "untrusted"].includes(d.status) ? [d.me_person_id ? "Change linked person…" : "Link person…", () => linkPersonDialog(d)] : null,
     d.edits - d.reverted > 0 ? ["Revert all", () => act(d, "revert", `Revert all ${d.edits - d.reverted} edits by ${who(d)}? Photos they deleted come back.`), true] : null,
     d.id !== me && d.status !== "blocked" ? ["Block", () => act(d, "block", `Block ${who(d)}? It won't be able to see or edit anything, and any view-only links it made stop working.`), true] : null,
@@ -581,6 +583,9 @@ async function settings(body, row) {
       settingRow({ name: "New browsers", hint: "Whether a new browser's edits count straight away.",
         more: "Need my OK: a new browser's edits are provisional (they show, marked as waiting) until you trust it on Browsers & devices.",
         control: choice("trust_mode", [["auto", "Trusted straight away", "Trusted"], ["manual", "Need my OK"]], (v) => { state.me.trust_mode = v; }) }),
+      settingRow({ name: "When the family password changes", hint: "Which signed-in browsers need the new one.",
+        more: [`${s.unapproved} browser${s.unapproved === 1 ? " isn't" : "s aren't"} approved. `, h("a", { href: "#/admin/devices" }, "Browsers & devices"), " shows which are: ones you trusted, let upload, let in by request, or chose Approve for. Admins never need it."],
+        control: choice("password_change", [["unapproved", "Ones not approved", "Not approved"], ["none", "None"]]) }),
       settingRow({ name: "Who can upload", hint: "Admins always can. Uploaders can also rotate photos and find faces.",
         more: "Browsers I allow: those you turn on with Allow uploads on Browsers & devices. Everyone signed in: every browser that signs in with the family password, except any you have stopped with Stop uploads.",
         control: choice("upload_mode", [["allowed", "Browsers I allow"], ["everyone", "Everyone signed in", "Everyone"]]) }),

@@ -10,7 +10,7 @@
 // until the request is answered (asking.js), so every way a request ends forgets it: here, the family password (auth.js), the Devices page (admin.js).
 import { HttpError, json, body, randomId, clientIp } from "./util.js";
 import { adminWaiting, ASKING_SQL } from "./nudge.js";
-import { readSession, sign, cookieHeader, requireAdmin, requestAccess, siteSetting, forgetDevice } from "./auth.js";
+import { readSession, sign, cookieHeader, requireAdmin, requestAccess, siteSetting, forgetDevice, needsNewPassword } from "./auth.js";
 import { signal } from "./urgent.js";
 import { linkDevicePerson } from "./alertme.js";
 import { keepAskedFromStmt, forgetAskedFromStmt, detailsSql, withBrowser } from "./asking.js";
@@ -48,6 +48,12 @@ export function standing(row) {
   return "approved";
 }
 
+/** The signed-in browser of this session, as its devices row; null for one that needs the new family password (it can ask for access like anyone else). */
+async function signedInRow(env, session) {
+  const row = session?.d && (await env.DB.prepare("SELECT * FROM devices WHERE id = ?").bind(session.d).first());
+  return row && !(await needsNewPassword(env, row)) ? row : null;
+}
+
 /** POST /api/access/request { name?, note? }: public. Idempotent for a browser that already asked. */
 export async function requestAccessRoute(request, env, ctx) {
   if ((await requestAccess(env)) !== "on") throw new HttpError(403, "Requesting access isn't turned on for this site.");
@@ -55,7 +61,7 @@ export async function requestAccessRoute(request, env, ctx) {
   const name = clean(b.name, 60) || null, note = clean(b.note, 200) || null;
   const session = await readSession(request, env);
   // (A cookie for a device that no longer exists counts as not signed in, as it does on the sign-in page.)
-  const signedIn = session?.d && (await env.DB.prepare("SELECT id, status, more_access FROM devices WHERE id = ?").bind(session.d).first());
+  const signedIn = await signedInRow(env, session);
   if (signedIn && signedIn.status !== "viewonly") throw new HttpError(400, "This browser is already signed in.");
   // The same browser asking again (a reload, a second tap) updates its one request instead of adding another.
   const mine = signedIn || (session?.r && (await env.DB.prepare("SELECT id, status, more_access FROM devices WHERE id = ?").bind(session.r).first()));
@@ -101,8 +107,7 @@ export async function requestAccessRoute(request, env, ctx) {
  */
 export async function accessStatus(request, env) {
   const session = await readSession(request, env);
-  const id = session?.d || session?.r;
-  const row = id && (await env.DB.prepare("SELECT id, status, more_access FROM devices WHERE id = ?").bind(id).first());
+  const row = session?.d ? await signedInRow(env, session) : session?.r && (await env.DB.prepare("SELECT id, status, more_access FROM devices WHERE id = ?").bind(session.r).first());
   if (!row) return json({ status: "none" });
   if (session.d) return json({ status: standing(row) }); // it has its normal cookie already
   if (row.status !== "viewonly" && standing(row) !== "approved") return json({ status: standing(row) });
@@ -147,7 +152,7 @@ export async function decideAccess(request, env, device, id) {
   if (!row || !["requested", "denied"].includes(standing(row)) || row.status === "blocked") throw new HttpError(404, "No such request");
   if (action === "approve") {
     const f = levelFields(level);
-    await env.DB.prepare("UPDATE devices SET status = ?, can_upload = ?, is_admin = 0, more_access = NULL, more_at = NULL WHERE id = ?").bind(f.status, f.can_upload, id).run();
+    await env.DB.prepare("UPDATE devices SET status = ?, can_upload = ?, is_admin = 0, more_access = NULL, more_at = NULL, approved_at = datetime('now') WHERE id = ?").bind(f.status, f.can_upload, id).run();
     if (level !== "view" && person_id !== undefined && person_id !== null && person_id !== "") await linkDevicePerson(env, id, person_id);
   } else if (action === "deny") {
     await env.DB.prepare(looking ? "UPDATE devices SET more_access = 'denied' WHERE id = ?" : "UPDATE devices SET status = 'denied' WHERE id = ?").bind(id).run();

@@ -2,7 +2,7 @@
 import { addWeeks, weekStart } from "../../public/js/lib/scoring.js";
 // The week before last is kept as a total; last week is still worked out from the edits made in it.
 const last = addWeeks(weekStart(), -1), before = addWeeks(weekStart(), -2), at = `datetime('${last}', '+3 days')`;
-export const sql = `INSERT INTO devices (id, name, status, can_upload, ua) VALUES ('streaker', 'Streaker', 'trusted', 0, ''), ('newcomer', 'Newcomer', 'trusted', 0, '');
+export const sql = `INSERT INTO devices (id, name, status, can_upload, ua, approved_at) VALUES ('streaker', 'Streaker', 'trusted', 0, '', datetime('now')), ('newcomer', 'Newcomer', 'trusted', 0, '', datetime('now'));
   INSERT INTO leaderboard_weeks (week_start, who, name, points, streak_len, streak_bonus) VALUES ('${before}', 'd:streaker', '', 150, 2, 40);
   INSERT INTO edits (entity, entity_id, field, old_value, new_value, device_id, author_name, status, created_at) VALUES ${[6, 7, 8].map((id) => `('photo', ${id}, 'date_text', 'null', '"1984"', 'streaker', 'Streaker', 'accepted', ${at})`).join()};
   INSERT OR REPLACE INTO settings (key, value) VALUES ('leaderboard_frozen_through', '${before}'), ('points_streak_threshold', '10');`;
