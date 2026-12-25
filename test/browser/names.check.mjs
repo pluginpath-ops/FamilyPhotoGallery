@@ -59,12 +59,50 @@ export default async function (t) {
     const now = await bob();
     t.ok("and saving keeps them", now?.birth_name === "Robert Quillfeather" && now.others.map((o) => `${o.n} ${o.k}`).join() === "Zebedee nickname", JSON.stringify(now));
   });
-  await t.step(page, "edit person, names unreachable", async () => {
+  await t.step(page, "edit person, after someone else's change", async () => {
+    const other = await t.open({ as: "family" });
     await reload(page, "#/?person=3");
-    await page.breakRequests("/api/people/names", { message: "Try again" });
+    await page.click(box); // the names are here now, and get old
+    await page.until("window.__names > 0");
+    await page.idle();
+    await other.api("/api/people/3", { birth_name: "Robert Newquill" });
     await page.click("=Edit person");
-    await page.until(`document.querySelector("#toast")?.textContent`);
-    t.ok("without the names it doesn't open, so it can't blank them", !(await page.dialog()), await page.dialog());
+    await page.until(`document.querySelector("dialog[open]")`);
+    t.ok("it shows the name as it is now", (await page.eval(`return [...document.querySelectorAll("dialog[open] input")].map((i) => i.value)`)).includes("Robert Newquill"));
+    await other.api("/api/people/3", { birth_name: "Robert Laterquill", other_names: [{ n: "Zebedee", k: "nickname" }, { n: "Bobkin", k: "married" }] }); // while the dialog is open
+    await page.eval(`void (() => { const sex = [...document.querySelectorAll("dialog[open] select")].find((x) => [...x.options].some((o) => o.value === "F")); sex.value = "M"; sex.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+    await page.click("=Save");
+    await page.until(`!document.querySelector("dialog[open]")`);
+    const now = await bob(), life = await page.api("/api/people/3/life");
+    t.ok("and saving something else leaves the names alone", now?.birth_name === "Robert Laterquill" && now.others.length === 2 && life.sex === "M", JSON.stringify([now, life.sex]));
+    await page.api("/api/people/3", { birth_name: "Robert Quillfeather", other_names: [{ n: "Zebedee", k: "nickname" }] });
+  });
+  await t.step(page, "edit person, clearing a name on purpose", async () => {
+    await reload(page, "#/?person=3");
+    await page.click("=Edit person");
+    await page.until(`document.querySelector("dialog[open]")`);
+    await page.eval(`void ([...document.querySelectorAll("dialog[open] input")].find((i) => i.value === "Robert Quillfeather").value = "")`);
+    await page.click("=Save");
+    await page.until(`!document.querySelector("dialog[open]")`);
+    const now = await bob();
+    t.ok("still works, and only that one goes", !now?.birth_name && now?.others[0]?.n === "Zebedee", JSON.stringify(now));
+  });
+  await t.step(page, "edit person, details unreachable", async () => {
+    await page.api("/api/people/3", { born: "1890", died: "1960", sex: "M", in_tree: false });
+    const life = async () => { const l = await page.api("/api/people/3/life"); return [l.born, l.died, l.sex, l.in_tree].join(); };
+    const was = await life();
+    await reload(page, "#/?person=3");
+    await page.breakRequests("/api/people/3/life", { message: "Try again" });
+    await page.click("=Edit person");
+    await page.until(`document.querySelector("#toast")?.textContent || document.querySelector("dialog[open]")`);
+    const opened = await page.dialog();
+    if (opened) { await page.click("=Save"); await page.until(`!document.querySelector("dialog[open]")`); }
     await page.mend();
+    t.ok("without their dates and sex it doesn't open either", !opened, opened);
+    t.ok("and nothing is lost", (await life()) === was && was.startsWith("1890,1960,M"), `${was} then ${await life()}`);
+    await page.click("=Edit person");
+    await page.until(`document.querySelector("dialog[open]")`);
+    t.ok("once they load, it opens with them", (await page.eval(`return [...document.querySelectorAll("dialog[open] input")].map((i) => i.value)`)).includes("1890"));
+    await page.closeDialogs();
   });
 }

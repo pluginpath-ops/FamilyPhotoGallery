@@ -1,5 +1,5 @@
 // People page: everyone with a cover photo and count; rename, aliases, merge (the admin or a trusted uploader: canFix).
-import { api, state, loadPeople, needNames, loadFacets, loadFamily, imgUrl, untilDone, personSuggestions, personName } from "./api.js";
+import { api, state, loadPeople, loadFacets, loadFamily, imgUrl, untilDone, personSuggestions, personName } from "./api.js";
 import { editFamilyDialog } from "./family-edit.js";
 import { peopleViews } from "./family-page.js";
 import { indexLinks, parentsOf, childrenOf, siblingsOf } from "./lib/family.js";
@@ -208,23 +208,26 @@ export async function leaderboardDialog() {
  * dialog and the person filter chip. `p` is a row of state.people. Resolves true if anything changed.
  */
 export async function editPerson(p) {
-  // Saving sends every name in the boxes, so they are only drawn once the names are here: empty boxes would wipe them.
-  if (!(await needNames())) { toast("Couldn't load their names. Try again.", { error: true }); return false; }
-  p = state.people.find((x) => x.id === p.id) || p;
+  // Asked for each time, names and all: the copy in this page may be without them, or from before someone else's change. If they
+  // can't be had it doesn't open, since empty boxes would look like the truth.
+  let life;
+  try { life = await api(`/api/people/${p.id}/life`); } catch { toast("Couldn't load their details. Try again.", { error: true }); return false; }
+  p = { ...(state.people.find((x) => x.id === p.id) || p), ...("birth_name" in life ? { birth_name: life.birth_name, others: life.others } : {}) };
   // A new name keeps the old one as an alias (so searches for it still work), unless only case or spacing changed.
   const renamed = () => squash(name.value) && squash(name.value) !== squash(p.name);
   const renameHint = h("p.muted", { hidden: true }, "The old name is kept under More names (Also known as), so searches for it still work; remove it there if it was just a typo.");
   const name = h("input", { type: "text", value: p.name, oninput: () => { renameHint.hidden = !renamed(); } });
   const names = namesEditor(p);
   const tree = canSeeTree(state.me); // who is related to whom is for trusted browsers; everyone else gets this one person's dates only
-  let life = {};
-  try { life = await api(`/api/people/${p.id}/life`); } catch {}
   if (tree) try { await loadFamily(); } catch {}
   const mine = [p.id, life.born ?? null, life.died ?? null, life.sex ?? null, life.in_tree ?? 1];
   const born = h("input", { type: "text", value: mine[1] || "", placeholder: "e.g. 1890, about 1890, before 1900", disabled: !tree });
   const died = h("input", { type: "text", value: mine[2] || "", placeholder: "Leave blank if living", disabled: !tree });
   const sex = h("select", h("option", { value: "" }, "—"), h("option", { value: "F", selected: mine[3] === "F" }, "Female (mother, daughter…)"), h("option", { value: "M", selected: mine[3] === "M" }, "Male (father, son…)"));
   const inTree = h("input", { type: "checkbox", checked: mine[4] !== 0 });
+  // What Save sends: only what is different from what was shown, so nothing is written over that wasn't touched here.
+  const now = () => ({ name: name.value, birth_name: names.birth.value, other_names: names.value(), sex: sex.value || null, in_tree: inTree.checked, ...(tree ? { born: born.value, died: died.value } : {}) });
+  const shown = now();
   const buttons = [];
   if (state.me.is_admin || state.me.status === "trusted") buttons.push({ label: "Delete…", value: "delete", danger: true });
   if (canFix(state.me)) buttons.push({ label: "Merge into…", value: "merge" });
@@ -251,13 +254,12 @@ export async function editPerson(p) {
   if (r === "merge") return mergePerson(p);
   if (r === "delete") return deletePerson(p);
   if (!r) return false;
-  const others = names.value();
+  const filled = now(), others = filled.other_names;
   const old = p.name.trim().replace(/\s+/g, " ");
   if (renamed() && !others.some((o) => foldName(o.n) === foldName(old))) others.push({ n: old, k: "aka" });
   try {
-    const payload = { name: name.value, birth_name: names.birth.value, other_names: others, sex: sex.value || null, in_tree: inTree.checked };
-    if (tree) { payload.born = born.value; payload.died = died.value; }
-    await api(`/api/people/${p.id}`, { method: "POST", body: payload });
+    const changed = Object.fromEntries(Object.entries(filled).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(shown[k])));
+    if (Object.keys(changed).length) await api(`/api/people/${p.id}`, { method: "POST", body: changed });
     await loadPeople();
     toast("Saved");
     return true;
