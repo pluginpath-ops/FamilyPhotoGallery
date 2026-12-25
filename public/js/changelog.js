@@ -2,6 +2,10 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 74, date: "2026-12-25", title: "The family password can be changed in Admin",
+    items: ["Admins can set a new family password under Admin → General."],
+  },
+  {
     id: 73, date: "2026-12-25", title: "When the family password changes",
     items: [
       "If the family password is changed, some browsers are asked for the new one. Yours keeps its name, edits and settings when you sign in again.",

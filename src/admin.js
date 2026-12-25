@@ -1,7 +1,7 @@
 // Admin: devices, the edit log, trust and revert, trash, settings, search index.
 import { HttpError, json, body, placeholders, parseJson } from "./util.js";
 import { photoEvent } from "./alertevents.js";
-import { requireAdmin, requireTrusted, UPLOADS_STOPPED, forgetSetting, forgetDevice, forgetLinks, siteSetting, viewMode, uploadMode, uploadExif, warmup, requestAccess, passwordChange, midSpec, MID_EDGES, MID_QUALITIES } from "./auth.js";
+import { requireAdmin, requireTrusted, UPLOADS_STOPPED, forgetSetting, forgetDevice, forgetLinks, siteSetting, viewMode, uploadMode, uploadExif, warmup, requestAccess, passwordChange, familyPasswordSet, midSpec, MID_EDGES, MID_QUALITIES } from "./auth.js";
 import { signal, coarseDevice } from "./urgent.js";
 import { linkDevicePerson, linkedPeopleBySync } from "./alertme.js";
 import { forgetAskedFromStmt } from "./asking.js";
@@ -502,7 +502,7 @@ export async function getSettings(env, device) {
     AND (hidden_at IS NULL OR last_seen > hidden_at)`).first();
   // colors: what Appearance starts from, and what "Reset" goes back to.
   const colors = { ...(await colorSettings(env)), default_action: defaultAction(env), default_attention: ROLE_DEFAULTS.attention, default_is_icon: !!colorSetting(env.SITE_COLOR) };
-  return json({ ...Object.fromEntries(results.map((r) => [r.key, r.value])), view_mode: await viewMode(env), upload_mode: await uploadMode(env), upload_exif: await uploadExif(env), warmup: await warmup(env), request_access: await requestAccess(env), files_enabled: await siteSetting(env, "files_enabled", "on"), files_raw_viewers: await siteSetting(env, "files_raw_viewers", "off"), bios_viewers: await siteSetting(env, "bios_viewers", "off"), files_max_gb: await siteSetting(env, "files_max_gb", "0"), mid: await midSpec(env), colors, password_change: await passwordChange(env), unapproved });
+  return json({ ...Object.fromEntries(results.map((r) => [r.key, r.value])), view_mode: await viewMode(env), upload_mode: await uploadMode(env), upload_exif: await uploadExif(env), warmup: await warmup(env), request_access: await requestAccess(env), files_enabled: await siteSetting(env, "files_enabled", "on"), files_raw_viewers: await siteSetting(env, "files_raw_viewers", "off"), bios_viewers: await siteSetting(env, "bios_viewers", "off"), files_max_gb: await siteSetting(env, "files_max_gb", "0"), mid: await midSpec(env), colors, password_change: await passwordChange(env), unapproved, family_password: await familyPasswordSet(env) });
 }
 
 export async function putSettings(request, env, device) {

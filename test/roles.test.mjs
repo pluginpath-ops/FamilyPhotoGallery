@@ -10,7 +10,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { testDb } from "./d1.mjs";
-import { sign, forgetSetting } from "../src/auth.js";
+import { sign, forgetSetting, forgetPasswordSeen } from "../src/auth.js";
 import worker from "../src/index.js";
 
 // ---------- the seven kinds of browser ----------
@@ -55,6 +55,7 @@ const DISPLAY = `d/${"a".repeat(20)}.jpg`, MID = `m/${"b".repeat(20)}.jpg`;
 /** A fresh site with one browser of each kind, and the photos and rows the routes below need. */
 async function site(role) {
   for (const k of ["warmup", "upload_mode", "view_mode", "request_access", "alerts_enabled"]) forgetSetting(k); // settings are cached per process
+  forgetPasswordSeen(); // and so is when the family password changed
   const env = {
     DB: testDb(), FAMILY_PASSWORD: "f", ADMIN_PASSWORD: "a", SESSION_SECRET: "s".repeat(32),
     BUCKET: { head: async () => ({}), put: async () => {}, get: async () => null, delete: async () => {} },
@@ -235,6 +236,7 @@ const ROUTES = [
   R("settings: warm-up on", "POST", "/api/admin/settings", { warmup: "on" }, adminOnly, "admin"),
   R("settings: who can upload", "POST", "/api/admin/settings", { upload_mode: "everyone" }, adminOnly, "admin"),
   R("settings: new browsers (trust mode)", "POST", "/api/admin/settings", { trust_mode: "manual" }, adminOnly, "admin"),
+  R("change the family password", "POST", "/api/admin/family-password", { password: "Blue Kayak 1984" }, adminOnly, "admin"),
   R("settings: request access", "POST", "/api/admin/settings", { request_access: "on" }, adminOnly, "admin"),
   R("settings: who can view (public)", "POST", "/api/admin/settings", { view_mode: "public" }, adminOnly, "admin"),
   R("settings: appearance colour", "POST", "/api/admin/settings", { color_action: "#3a6ff7" }, adminOnly, "admin"),

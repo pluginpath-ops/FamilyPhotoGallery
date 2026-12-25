@@ -24,7 +24,7 @@ const ASSETS = { async fetch(req) {
     return new Response(readFileSync(pub + (path === "/" ? "/index.html" : path), "utf8"), { headers: { "content-type": path.endsWith(".js") ? "text/javascript" : "text/html" } });
   } catch { return new Response("nope", { status: 404 }); }
 } };
-const site = (vars = {}) => ({ DB: testDb(), ASSETS, SITE_TITLE: "Smith Photos", ...vars });
+const site = (vars = {}) => ({ DB: testDb(), SESSION_SECRET: "s", ASSETS, SITE_TITLE: "Smith Photos", ...vars });
 const get = (env, path, headers = {}) => worker.fetch(new Request(`https://x.test${path}`, { headers }), env, { waitUntil() {} });
 
 test("settings: colours are #rrggbb, stored as picked; empty goes back to the default; admins only", async () => {
