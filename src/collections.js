@@ -1,8 +1,9 @@
 // Stars (each person's own favourites), albums (named collections of photos) and people groups (saved sets of people).
-// None of these change what a photo IS, so they aren't logged in `edits`; they bump `rev` so open lists catch up.
-import { HttpError, json, rawJson, body, placeholders, cachedResponse, cachedRow, cacheTag, tagMatches, parseJson, forgetCachedJson } from "./util.js";
+// None of these change what a photo IS: they bump `rev` so open lists catch up. Album changes are logged in `edits`; stars and groups aren't.
+import { HttpError, json, rawJson, body, placeholders, cachedResponse, cachedRow, cacheTag, tagMatches, parseJson, forgetCachedJson, runBatches } from "./util.js";
 import { requireTrusted, isTrusted } from "./auth.js";
-import { bumpRev } from "./edits.js";
+import { bumpRev, checkRate, editStatus } from "./edits.js";
+import { editState, valueOf } from "./stories.js";
 import { cleanRule } from "../public/js/lib/group.js";
 import { forgetLeaderboard } from "./gamification.js";
 
@@ -67,10 +68,10 @@ export async function computeCollections(env) {
     env.DB.prepare(`SELECT json_group_array(json_object('id', id, 'name', name, 'n', n, 'cover', cover, 'is_bounty', is_bounty)) AS j FROM (
       SELECT a.id, a.name, COALESCE(a.is_bounty, 0) AS is_bounty,
         (SELECT COUNT(*) FROM album_photos ap JOIN photos p ON p.id = ap.photo_id AND p.deleted_at IS NULL WHERE ap.album_id = a.id) AS n,
-        COALESCE((SELECT substr(p.thumb_key, 3, 20) FROM photos p WHERE p.id = a.cover_photo_id AND p.deleted_at IS NULL),
+        COALESCE((SELECT substr(p.thumb_key, 3, 20) FROM album_photos ap JOIN photos p ON p.id = ap.photo_id AND p.deleted_at IS NULL WHERE ap.album_id = a.id AND ap.photo_id = a.cover_photo_id),
           (SELECT substr(p.thumb_key, 3, 20) FROM album_photos ap JOIN photos p ON p.id = ap.photo_id AND p.deleted_at IS NULL
             WHERE ap.album_id = a.id ORDER BY ap.added_at DESC, ap.photo_id DESC LIMIT 1)) AS cover
-      FROM albums a ORDER BY a.updated_at DESC)`),
+      FROM albums a WHERE a.deleted_at IS NULL ORDER BY a.updated_at DESC)`),
     env.DB.prepare(`SELECT json_group_array(json_object('id', g.id, 'name', g.name, 'rule', json(g.rule), 'members',
         (SELECT json_group_array(m.person_id) FROM person_group_members m JOIN people pe ON pe.id = m.person_id AND pe.hidden = 0 WHERE m.group_id = g.id))) AS j
       FROM person_groups g ORDER BY g.name COLLATE NOCASE`),
@@ -80,73 +81,160 @@ export async function computeCollections(env) {
 const forget = (db) => forgetCachedJson(db, "collections");
 
 // ---------- albums ----------
+// Every change to an album is an edit, as a photo's details are (edits.js): the Edit log, Undo, Revert, waiting for review and the
+// hourly limit work alike.
+//   entity 'album'        fields created (the name it was made with), name, cover, bounty, deleted
+//   entity 'album_photo'  field 'in' true | false; the entity is the album_entries row, which stays when the photo is taken out
+// albums and album_photos hold what the latest edits say (recomputeAlbums, recomputeAlbumPhotos).
+export const ALBUM_ENTITIES = ["album", "album_photo"];
+const albumBatch = () => `album-${crypto.randomUUID()}`;
+const albumEdit = (db, device, id, field, old, next, batch) => // id: SQL, with no user input in it
+  db.prepare(`INSERT INTO edits (entity, entity_id, field, old_value, new_value, device_id, author_name, status, batch) VALUES ('album', ${id}, ?, ?, ?, ?, ?, ?, ?) RETURNING id`)
+    .bind(field, JSON.stringify(old), JSON.stringify(next), device.id, device.name, editStatus(device), batch);
+const editIds = (out) => out.flatMap((r) => r.results || []).map((r) => r.id).filter(Number.isInteger);
+async function albumRow(env, id) {
+  const a = await env.DB.prepare("SELECT * FROM albums WHERE id = ? AND deleted_at IS NULL").bind(id).first();
+  if (!a) throw new HttpError(404, "No such album");
+  return a;
+}
+
 /** POST /api/albums { name, photos? } — make an album (optionally with photos in it). */
 export async function createAlbum(request, env, device) {
   noViewers(device);
-  const b = await body(request);
-  const name = cleanName(b.name);
+  const b = await body(request), db = env.DB;
+  const name = cleanName(b.name), photos = ints(b.photos);
   if (!name) throw new HttpError(400, "Please give the album a name");
-  const row = await env.DB.prepare("INSERT INTO albums (name, created_by) VALUES (?, ?) RETURNING id").bind(name, device.id).first();
-  if (Array.isArray(b.photos) && b.photos.length) await changeAlbumPhotos(env, device, row.id, ints(b.photos), []);
-  else await env.DB.batch([forget(env.DB)]);
-  return json({ id: row.id, name });
+  await checkRate(env, device, 1 + photos.length);
+  const batch = albumBatch();
+  const [row] = await db.batch([
+    db.prepare("INSERT INTO albums (name, created_by) VALUES (?, ?) RETURNING id").bind(name, device.id),
+    albumEdit(db, device, "last_insert_rowid()", "created", null, name, batch),
+    forget(db),
+  ]);
+  const { id } = row.results[0];
+  if (photos.length) await changeAlbumPhotos(env, device, id, photos, [], { batch, rateLimit: false });
+  return json({ id, name });
 }
 
-/** POST /api/albums/:id { name?, cover? } — rename, or choose the cover photo (null = most recently added). */
+/** POST /api/albums/:id { name?, cover?, is_bounty? } — rename, choose the cover photo (null = most recently added), or mark a bounty album (the admin). */
 export async function editAlbum(request, env, device, id) {
   noViewers(device);
-  const b = await body(request);
-  const sets = [], binds = [];
+  const b = await body(request), db = env.DB;
+  const a = await albumRow(env, id);
+  const changes = []; // [field, column, old, next]
+  const change = (field, column, old, next) => { if (old !== next) changes.push([field, column, old, next]); };
   if (b.name !== undefined) {
     const name = cleanName(b.name);
     if (!name) throw new HttpError(400, "Please give the album a name");
-    sets.push("name = ?"); binds.push(name);
+    change("name", "name", a.name, name);
   }
-  if (b.cover !== undefined) { sets.push("cover_photo_id = ?"); binds.push(Number.isInteger(b.cover) ? b.cover : null); }
-  let bountyChanged = false;
+  if (b.cover !== undefined) {
+    const cover = Number.isInteger(b.cover) ? b.cover : null;
+    if (cover !== null && !(await db.prepare("SELECT 1 AS x FROM album_photos WHERE album_id = ? AND photo_id = ?").bind(id, cover).first())) throw new HttpError(400, "The cover is one of the album's photos");
+    change("cover", "cover_photo_id", a.cover_photo_id, cover);
+  }
   if (b.is_bounty !== undefined) {
     if (!device.is_admin) throw new HttpError(403, "Only the admin can mark a bounty album");
-    sets.push("is_bounty = ?"); binds.push(b.is_bounty ? 1 : 0);
-    bountyChanged = true;
+    change("bounty", "is_bounty", !!a.is_bounty, !!b.is_bounty);
   }
-  if (!sets.length) return json({ ok: true });
-  const extras = bountyChanged ? [forgetLeaderboard(env.DB)] : [];
-  const r = await env.DB.batch([env.DB.prepare(`UPDATE albums SET ${sets.join(", ")}, updated_at = datetime('now') WHERE id = ?`).bind(...binds, id), forget(env.DB), ...extras]);
-  if (r[0].meta && !r[0].meta.changes) throw new HttpError(404, "No such album");
-  return json({ ok: true });
+  if (!changes.length) return json({ ok: true, edits: [] });
+  await checkRate(env, device, changes.length);
+  const batch = albumBatch();
+  const out = await db.batch([
+    ...changes.map(([field, , old, next]) => albumEdit(db, device, Number(id), field, old, next, batch)),
+    db.prepare(`UPDATE albums SET ${changes.map(([, column]) => `${column} = ?`).join(", ")}, updated_at = datetime('now') WHERE id = ?`).bind(...changes.map((c) => (typeof c[3] === "boolean" ? Number(c[3]) : c[3])), id),
+    forget(db),
+    ...(changes.some(([field]) => field === "bounty") ? [forgetLeaderboard(db)] : []),
+  ]);
+  return json({ ok: true, edits: editIds(out) });
 }
 
-/** POST /api/albums/:id/delete — remove the album (its photos stay in the archive). Trusted browsers and admins only (unlogged). */
+/**
+ * POST /api/albums/:id/delete — take the album away (its photos stay in the archive; Revert in the Edit log brings it back). As with a
+ * photo, an untrusted browser only asks: the album stays until an admin accepts it. { flagged: whether it only asked, edits }
+ */
 export async function deleteAlbum(env, device, id) {
   noViewers(device);
-  requireTrusted(device);
-  await env.DB.batch([env.DB.prepare("DELETE FROM album_photos WHERE album_id = ?").bind(id), env.DB.prepare("DELETE FROM albums WHERE id = ?").bind(id), bumpRev(env.DB), forget(env.DB)]);
-  return json({ ok: true });
+  await albumRow(env, id);
+  const db = env.DB, flagged = !isTrusted(device);
+  if (flagged && await db.prepare("SELECT 1 AS x FROM edits WHERE entity = 'album' AND entity_id = ? AND field = 'deleted' AND status = 'provisional'").bind(id).first()) return json({ ok: true, flagged, edits: [] });
+  await checkRate(env, device, 1);
+  const out = await db.batch([albumEdit(db, device, Number(id), "deleted", false, true, albumBatch())]);
+  await recomputeAlbums(env, [id]);
+  return json({ ok: true, flagged, edits: editIds(out) });
 }
 
-/** POST /api/albums/:id/photos { add: [ids], remove: [ids] } */
+/** POST /api/albums/:id/photos { add: [ids], remove: [ids] } → { edits: [edit ids, for Undo] } */
 export async function albumPhotos(request, env, device, id) {
   noViewers(device);
   const b = await body(request);
-  const exists = await env.DB.prepare("SELECT id FROM albums WHERE id = ?").bind(id).first();
-  if (!exists) throw new HttpError(404, "No such album");
-  await changeAlbumPhotos(env, device, id, ints(b.add), ints(b.remove));
-  return json({ ok: true });
+  await albumRow(env, id);
+  return json({ ok: true, edits: await changeAlbumPhotos(env, device, id, ints(b.add), ints(b.remove)) });
 }
 
-async function changeAlbumPhotos(env, device, id, add, remove) {
+/** Put photos in an album and take others out, as edits. Only what changes: photos in the trash, and ones already in (or out), are left alone. */
+async function changeAlbumPhotos(env, device, id, add, remove, { batch = albumBatch(), rateLimit = true } = {}) {
+  const db = env.DB;
+  const { results } = await db.prepare(`SELECT p.id, EXISTS (SELECT 1 FROM album_photos ap WHERE ap.album_id = ? AND ap.photo_id = p.id) AS had
+    FROM photos p WHERE p.deleted_at IS NULL AND p.id IN (SELECT value FROM json_each(?))`).bind(id, JSON.stringify([...add, ...remove])).all();
+  const out = new Set(remove), goes = results.filter((p) => p.had && out.has(p.id)).map((p) => p.id), comes = results.filter((p) => !p.had && !out.has(p.id)).map((p) => p.id);
+  if (!goes.length && !comes.length) return [];
+  if (rateLimit) await checkRate(env, device, goes.length + comes.length);
+  const G = JSON.stringify(goes), C = JSON.stringify(comes), LIST = "(SELECT value FROM json_each(?))";
+  const log = (list, on) => db.prepare(`INSERT INTO edits (entity, entity_id, field, old_value, new_value, device_id, author_name, status, batch)
+    SELECT 'album_photo', id, 'in', ?, ?, ?, ?, ?, ? FROM album_entries WHERE album_id = ? AND photo_id IN ${LIST} RETURNING id`)
+    .bind(String(!on), String(on), device.id, device.name, editStatus(device), batch, id, list);
+  const done = await db.batch([
+    ...(goes.length ? [
+      db.prepare(`INSERT INTO album_entries (photo_id, album_id, added_by, added_at) SELECT photo_id, album_id, added_by, added_at FROM album_photos WHERE album_id = ? AND photo_id IN ${LIST}
+        ON CONFLICT (photo_id, album_id) DO UPDATE SET added_by = excluded.added_by, added_at = excluded.added_at`).bind(id, G),
+      log(G, false),
+      db.prepare(`DELETE FROM album_photos WHERE album_id = ? AND photo_id IN ${LIST}`).bind(id, G),
+    ] : []),
+    ...(comes.length ? [
+      db.prepare(`INSERT INTO album_entries (photo_id, album_id, added_by, added_at) SELECT value, ?, ?, datetime('now') FROM json_each(?) WHERE true
+        ON CONFLICT (photo_id, album_id) DO UPDATE SET added_by = excluded.added_by, added_at = excluded.added_at`).bind(id, device.id, C),
+      log(C, true),
+      db.prepare(`INSERT OR IGNORE INTO album_photos (album_id, photo_id, added_by) SELECT ?, value, ? FROM json_each(?)`).bind(id, device.id, C),
+    ] : []),
+    db.prepare("UPDATE albums SET updated_at = datetime('now') WHERE id = ?").bind(id), bumpRev(db), forget(db),
+  ]);
+  return editIds(done);
+}
+
+/** A new upload goes into the album chosen for its batch, if that is still there. Logged, and like the upload's other details not held to the limit. */
+export async function albumForUpload(env, device, id, photoId) {
+  await albumRow(env, id);
+  await changeAlbumPhotos(env, device, id, [photoId], [], { rateLimit: false });
+}
+
+/** After an undo, a revert or an accept: albums are what their latest edits say. A deletion only asked for (still waiting for review) leaves the album be. */
+export async function recomputeAlbums(env, ids) {
   const db = env.DB, stmts = [];
-  for (let i = 0; i < add.length; i += 90) {
-    const part = add.slice(i, i + 90);
-    stmts.push(db.prepare(`INSERT OR IGNORE INTO album_photos (album_id, photo_id, added_by) SELECT ?, id, ? FROM photos WHERE id IN (${placeholders(part.length)})`).bind(id, device.id, ...part));
+  let bounty = false;
+  for (const [id, fields] of await editState(db, "album", ids)) {
+    const made = fields.get("created"), gone = fields.get("deleted"), sets = [], binds = [];
+    const set = (field, column, value = (v) => v) => { const s = fields.get(field); if (s) { sets.push(`${column} = ?`); binds.push(value(valueOf(s))); } };
+    set("name", "name");
+    set("cover", "cover_photo_id");
+    set("bounty", "is_bounty", Number);
+    bounty ||= fields.has("bounty");
+    const away = (made && !made.last) || (gone && valueOf(gone) === true && gone.last?.status !== "provisional");
+    stmts.push(db.prepare(`UPDATE albums SET ${[...sets, `deleted_at = ${away ? "COALESCE(deleted_at, datetime('now'))" : "NULL"}`, "updated_at = datetime('now')"].join(", ")} WHERE id = ?`).bind(...binds, id));
   }
-  for (let i = 0; i < remove.length; i += 90) {
-    const part = remove.slice(i, i + 90);
-    stmts.push(db.prepare(`DELETE FROM album_photos WHERE album_id = ? AND photo_id IN (${placeholders(part.length)})`).bind(id, ...part));
-  }
-  if (remove.length) stmts.push(db.prepare(`UPDATE albums SET cover_photo_id = NULL WHERE id = ? AND cover_photo_id IN (${placeholders(Math.min(remove.length, 90))})`).bind(id, ...remove.slice(0, 90)));
-  stmts.push(db.prepare("UPDATE albums SET updated_at = datetime('now') WHERE id = ?").bind(id), bumpRev(db), forget(db));
-  await db.batch(stmts);
+  if (stmts.length) await runBatches(db, [...stmts, bumpRev(db), forget(db), ...(bounty ? [forgetLeaderboard(db)] : [])], 50);
+}
+
+/** The same for photos in albums: each is in or out as its latest edit says; one that is put back keeps the day it was added. */
+export async function recomputeAlbumPhotos(env, ids) {
+  const db = env.DB, on = [], off = [];
+  for (const [id, fields] of await editState(db, "album_photo", ids)) (valueOf(fields.get("in")) ? on : off).push(id);
+  if (!on.length && !off.length) return;
+  await db.batch([
+    db.prepare("INSERT OR IGNORE INTO album_photos (album_id, photo_id, added_by, added_at) SELECT album_id, photo_id, added_by, added_at FROM album_entries WHERE id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(on)),
+    db.prepare("DELETE FROM album_photos WHERE (album_id, photo_id) IN (SELECT album_id, photo_id FROM album_entries WHERE id IN (SELECT value FROM json_each(?)))").bind(JSON.stringify(off)),
+    bumpRev(db), forget(db),
+  ]);
 }
 
 // ---------- people groups ----------

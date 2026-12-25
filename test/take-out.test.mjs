@@ -12,6 +12,6 @@ test("adding and taking out both offer Undo, for albums and stories", () => {
 
 test("undoing puts it back where it was taken from", () => {
   const fn = src.slice(src.indexOf("async function takeOut"), src.indexOf("const placeOpen"));
-  assert.match(fn, /send\("remove"\)[\s\S]*offerUndo\([\s\S]*send\("add"\)/);
+  assert.match(fn, /\{ edits \} = await send\(\)[\s\S]*offerUndo\([\s\S]*undoEdits\(edits\)/);
   assert.match(fn, /catch \(e\) \{ toast\(e\.message, \{ error: true \}\); return; \}/, "nothing to undo when it didn't work");
 });

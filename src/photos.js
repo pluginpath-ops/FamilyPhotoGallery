@@ -10,7 +10,7 @@ import { parseWhen } from "../public/js/lib/dates.js";
 import { toUpright, pointToUpright } from "../public/js/lib/faces.js";
 import { photoPoints, photoPointsStatement } from "./points.js";
 import { cleanFingerprint, cleanMatches, pairStatements, lookalikesStatement } from "./dupes.js";
-import { whoKey } from "./collections.js";
+import { whoKey, albumForUpload } from "./collections.js";
 import { publicVouches, vouchStatements, vouchableFrom, agePerDecadeSetting } from "./gamification.js";
 import { ageBonus } from "../public/js/lib/scoring.js";
 import { storyVisibility } from "./stories.js";
@@ -141,7 +141,7 @@ async function filters(env, device, sp) {
   if (sp.get("newer")) { where.push("p.id > ?"); binds.push(Number(sp.get("newer")) || 0); }
   // near=<id>: uploaded around the same time as that photo (ids are in upload order).
   if (sp.get("near")) { const n = Number(sp.get("near")) || 0; where.push("p.id BETWEEN ? AND ?"); binds.push(n - NEAR_RANGE, n + NEAR_RANGE); }
-  if (sp.get("album")) { where.push("p.id IN (SELECT photo_id FROM album_photos WHERE album_id = ?)"); binds.push(Number(sp.get("album"))); }
+  if (sp.get("album")) { where.push("p.id IN (SELECT photo_id FROM album_photos WHERE album_id = (SELECT id FROM albums WHERE id = ? AND deleted_at IS NULL))"); binds.push(Number(sp.get("album"))); }
   // story=<id>: the photos a story links to, only for a story this browser may read (a draft is its author's; a view-only visitor's are the ones marked for them).
   if (sp.get("story")) {
     const vis = storyVisibility(device);
@@ -365,13 +365,16 @@ async function peopleFor(env, ids) {
   return ids.map((id) => byId.get(id)).filter(Boolean);
 }
 
-// The photo's own edits, and where people were marked on it (field 'point', with the person).
-const historyQuery = (env, id) => env.DB.prepare(`SELECT * FROM (SELECT id, field, old_value, new_value, author_name, status, created_at, NULL AS person_id FROM edits WHERE entity = 'photo' AND entity_id = ?1
-  UNION ALL SELECT e.id, 'point', e.old_value, e.new_value, e.author_name, e.status, e.created_at, pt.person_id FROM edits e JOIN photo_points pt ON pt.id = e.entity_id
-    WHERE e.entity = 'point' AND pt.photo_id = ?1) ORDER BY id DESC LIMIT 40`).bind(id);
+// The photo's own edits, where people were marked on it (field 'point', with the person), and the albums it went in and out of (field 'album').
+const historyQuery = (env, id) => env.DB.prepare(`SELECT * FROM (SELECT id, field, old_value, new_value, author_name, status, created_at, NULL AS person_id, NULL AS album_name FROM edits WHERE entity = 'photo' AND entity_id = ?1
+  UNION ALL SELECT e.id, 'point', e.old_value, e.new_value, e.author_name, e.status, e.created_at, pt.person_id, NULL FROM edits e JOIN photo_points pt ON pt.id = e.entity_id
+    WHERE e.entity = 'point' AND pt.photo_id = ?1
+  UNION ALL SELECT e.id, 'album', e.old_value, e.new_value, e.author_name, e.status, e.created_at, NULL, a.name FROM album_entries ae JOIN edits e ON e.entity = 'album_photo' AND e.entity_id = ae.id
+    JOIN albums a ON a.id = ae.album_id WHERE ae.photo_id = ?1) ORDER BY id DESC LIMIT 40`).bind(id);
 const historyCountQuery = (env, id) => env.DB.prepare(`SELECT
   (SELECT COUNT(*) FROM edits WHERE entity = 'photo' AND entity_id = ?1) +
-  (SELECT COUNT(*) FROM edits e JOIN photo_points pt ON pt.id = e.entity_id WHERE e.entity = 'point' AND pt.photo_id = ?1) AS n`).bind(id);
+  (SELECT COUNT(*) FROM edits e JOIN photo_points pt ON pt.id = e.entity_id WHERE e.entity = 'point' AND pt.photo_id = ?1) +
+  (SELECT COUNT(*) FROM album_entries ae JOIN edits e ON e.entity = 'album_photo' AND e.entity_id = ae.id WHERE ae.photo_id = ?1) AS n`).bind(id);
 // A replaced picture's record holds file names, which only the admin sees.
 const shapeHistory = (device, rows) => (device.is_admin ? rows : rows.map((e) => (e.field === "file" ? { ...e, old_value: null, new_value: null } : e)));
 
@@ -446,7 +449,7 @@ export async function getPhoto(env, device, id) {
       WHERE f.photo_id = ? AND f.status != 'rejected' ORDER BY f.x`).bind(id));
   add("dupes", device.viewer ? null : lookalikesStatement(db, id));
   add("sizes", db.prepare("SELECT key, bytes FROM file_sizes WHERE key IN (?, ?)").bind(p.display_key, p.mid_key || p.display_key));
-  add("albums", db.prepare("SELECT a.id, a.name FROM album_photos ap JOIN albums a ON a.id = ap.album_id WHERE ap.photo_id = ? ORDER BY a.name COLLATE NOCASE").bind(id));
+  add("albums", db.prepare("SELECT a.id, a.name FROM album_photos ap JOIN albums a ON a.id = ap.album_id AND a.deleted_at IS NULL WHERE ap.photo_id = ? ORDER BY a.name COLLATE NOCASE").bind(id));
   // The stories this photo is in (the same visibility as the Stories list: a view-only visitor sees only those marked for them).
   const vis = storyVisibility(device);
   add("stories", db.prepare(`SELECT s.id, s.title, s.draft FROM text_links l JOIN stories s ON s.id = l.src_id
@@ -466,7 +469,7 @@ export async function getPhoto(env, device, id) {
       WHERE p.id IN (${datedAroundSql(NEARBY, NEARBY)}) ${DATE_ORDER}) x`).bind(id, id) : null);
   add("points", photoPointsStatement(db, id, ids));
   add("questions", device.viewer ? null : photoQuestionsStatement(db, device, id));
-  add("bounty", db.prepare("SELECT 1 AS b FROM album_photos ap JOIN albums a ON a.id = ap.album_id WHERE ap.photo_id = ? AND a.is_bounty = 1 LIMIT 1").bind(id));
+  add("bounty", db.prepare("SELECT 1 AS b FROM album_photos ap JOIN albums a ON a.id = ap.album_id AND a.deleted_at IS NULL WHERE ap.photo_id = ? AND a.is_bounty = 1 LIMIT 1").bind(id));
   const vouch = vouchStatements(db, device, p); // trusted browsers only: "Looks right" is theirs
   add("vouch_me", vouch?.me);
   add("vouch_edits", vouch?.edits);
@@ -904,13 +907,7 @@ export async function registerPhoto(request, env, device) {
     }
   }
   // The album chosen for the upload batch, if any.
-  if (Number.isInteger(b.album_id)) {
-    await env.DB.batch([
-      env.DB.prepare("INSERT OR IGNORE INTO album_photos (album_id, photo_id, added_by) SELECT id, ?, ? FROM albums WHERE id = ?").bind(row.id, device.id, b.album_id),
-      env.DB.prepare("UPDATE albums SET updated_at = datetime('now') WHERE id = ?").bind(b.album_id),
-      forgetCachedJson(env.DB, "collections"),
-    ]).catch(() => {});
-  }
+  if (Number.isInteger(b.album_id)) await albumForUpload(env, device, b.album_id, row.id).catch(() => {});
   await forgetCachedJson(env.DB, "facets").run().catch(() => {}); // the counts include it now
   let age_points = 0;
   if (changes.date_text) {

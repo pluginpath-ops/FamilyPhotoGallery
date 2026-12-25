@@ -2,6 +2,13 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 72, date: "2026-12-25", title: "Album changes can be taken back",
+    items: [
+      "Making, renaming, filling and deleting an album is now kept in the history, like changes to a photo: a photo's History says which albums it went in and out of, and My edits has Undo.",
+      "A deleted album can be brought back by an admin, with its photos in it.",
+    ],
+  },
+  {
     id: 71, date: "2026-12-24", title: "Needs info, by what’s missing",
     items: [
       "Needs info now has All, Who, When, Where and Caption across the top, each with how many. Tap one to see just those, and the arrows stay within them.",

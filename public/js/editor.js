@@ -8,7 +8,7 @@ import { queueEdit, dropField, flush, pendingFor, fieldStatus, isSending, onSave
 import { rawField } from "./files.js";
 import { faceLabel, needsRecheck, whoIsIn } from "./lib/faces.js";
 import { NO_ONE, NO_ONE_NAME, noOneOffer } from "./lib/noone.js";
-import { addToAlbumDialog } from "./collections.js";
+import { addToAlbumDialog, undoEdits } from "./collections.js";
 import { requestRows } from "./requests.js";
 import { canFix } from "./lib/manage-tabs.js";
 import { askable, noteAnswersSeen } from "./questions.js";
@@ -222,6 +222,7 @@ function describeEdit(e) {
     const who = state.people.find((p) => p.id === e.person_id)?.name || "someone";
     return `${e.author_name || "Someone"} ${e.new_value && e.new_value !== "null" ? (e.old_value && e.old_value !== "null" ? "moved" : "marked") : "took away"} where ${who} is`;
   }
+  if (e.field === "album") return `${e.author_name || "Someone"} ${e.new_value === "true" ? "added it to" : "took it out of"} the album “${e.album_name}”`;
   return `${e.author_name || "Someone"} set ${FIELD_LABELS[e.field] || e.field} to ${val(e.new_value)}`;
 }
 
@@ -423,7 +424,7 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
   const albumsField = h("div.field", h("span.lbl-row", h("span.lbl", "Albums")),
     h("div.album-chips",
       (photo.albums || []).map((a) => h("span.chip", h("a", { href: `#/?album=${a.id}` }, a.name),
-        h("button", { type: "button", "aria-label": `Take out of ${a.name}`, onclick: () => takeOut(id, a.name, "album", (body) => api(`/api/albums/${a.id}/photos`, { method: "POST", body: { [body]: [id] } }), onChange) }, icon("close")))),
+        h("button", { type: "button", "aria-label": `Take out of ${a.name}`, onclick: () => takeOut(id, a.name, "album", () => api(`/api/albums/${a.id}/photos`, { method: "POST", body: { remove: [id] } }), onChange) }, icon("close")))),
       h("button.chip.add-album", { type: "button", onclick: () => addToAlbum(photo, onChange) }, "+ Add to album")));
 
   // Stories this photo is in: tap one to read it, × to take the photo out, or add it to a story (or start one).
@@ -431,7 +432,7 @@ export function renderInfo(photo, { onChange, onDeleted, onLocal = () => {}, onH
   const storiesField = canStory || photo.stories?.length ? h("div.field", h("span.lbl-row", h("span.lbl", "Stories")),
     h("div.album-chips",
       (photo.stories || []).map((x) => h("span.chip", h("a", { href: `#/story/${x.id}` }, x.draft ? `${x.title} (draft)` : x.title),
-        canStory ? h("button", { type: "button", "aria-label": `Take out of ${x.title}`, onclick: () => takeOut(id, x.title, "book", (body) => api(`/api/stories/${x.id}`, { method: "POST", body: { [body]: [{ kind: "photo", id }] } }), onChange) }, icon("close")) : null)),
+        canStory ? h("button", { type: "button", "aria-label": `Take out of ${x.title}`, onclick: () => takeOut(id, x.title, "book", () => api(`/api/stories/${x.id}`, { method: "POST", body: { remove: [{ kind: "photo", id }] } }), onChange) }, icon("close")) : null)),
       canStory ? h("button.chip.add-album", { type: "button", onclick: () => addToStory(photo, onChange) }, "+ Add to story") : null)) : null;
 
   // This photo: turn it, delete it, the copies to download or open.
@@ -520,9 +521,7 @@ function noOneRow(offer, photoId, add, onChange) {
 async function addToAlbum(photo, onChange) {
   const a = await addToAlbumDialog([photo.id], { quiet: true });
   if (!a) return;
-  const already = (photo.albums || []).some((x) => x.id === a.id);
-  if (!already) offerUndo(photo.id, { label: `Added to ${a.name}`, icon: "album",
-    run: async () => { await api(`/api/albums/${a.id}/photos`, { method: "POST", body: { remove: [photo.id] } }); loadCollections().catch(() => {}); } });
+  if (a.edits.length) offerUndo(photo.id, { label: `Added to ${a.name}`, icon: "album", run: () => undoEdits(a.edits) }); // none: it was in already
   onChange();
 }
 
@@ -535,10 +534,11 @@ async function addToStory(photo, onChange) {
   onChange();
 }
 
-/** The ✕ on an album or a story: takes the photo out and offers Undo in the save pill, like adding does. `send("remove" | "add")` does either. */
+/** The ✕ on an album or a story: `send` takes the photo out and answers with its edits; Undo is offered in the save pill, like adding does. */
 async function takeOut(photoId, name, iconName, send, onChange) {
-  try { await send("remove"); } catch (e) { toast(e.message, { error: true }); return; }
-  offerUndo(photoId, { label: `Taken out of ${name}`, icon: iconName, run: async () => { await send("add"); loadCollections().catch(() => {}); } });
+  let edits;
+  try { ({ edits } = await send()); } catch (e) { toast(e.message, { error: true }); return; }
+  offerUndo(photoId, { label: `Taken out of ${name}`, icon: iconName, run: () => undoEdits(edits) });
   loadCollections().catch(() => {}); // the album's count
   onChange();
 }

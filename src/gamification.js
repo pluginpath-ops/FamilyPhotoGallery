@@ -55,7 +55,7 @@ const whoOf = (dev, m) => `COALESCE('g:' || ${m}.sync_id, 'd:' || ${dev})`;
 const WHO_E = whoOf("e.device_id", "m");
 const MEMBER = (dev, m = "m") => `LEFT JOIN device_sync_members ${m} ON ${m}.device_id = ${dev}`;
 /** Bounty multiplier (default 2) when the photo is in a bounty album, else 1. */
-const mult = (photoId, bMult = POINTS.bountyMultiplier) => `(CASE WHEN EXISTS (SELECT 1 FROM album_photos ap JOIN albums a ON a.id = ap.album_id
+const mult = (photoId, bMult = POINTS.bountyMultiplier) => `(CASE WHEN EXISTS (SELECT 1 FROM album_photos ap JOIN albums a ON a.id = ap.album_id AND a.deleted_at IS NULL
   WHERE ap.photo_id = ${photoId} AND a.is_bounty = 1) THEN ${bMult} ELSE 1 END)`;
 /** Per-person reset_at filter: ignore activity before reset_at for a person whose score was reset. */
 const PC_JOIN = (whoExpr) => `LEFT JOIN points_controls pc ON pc.who = ${whoExpr}`;

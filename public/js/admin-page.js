@@ -385,6 +385,15 @@ async function edits(body) {
     const what = { photo: "a photo", person: "a person", album: "an album", story: "a story", file: "a file" }[e.link_kind] || "something";
     return [linkedOn(e) ? ` linked ${what} to ` : ` took ${what} off `, e.bio_person ? h("span.new", `${e.bio_person}'s biography`) : e.story_title ? h("span.new", `the story “${e.story_title}”`) : "a story"];
   };
+  // Albums: "made the album “Farm”", "added this photo to the album “Farm”". The photo is the picture on the left.
+  const albumText = (e) => {
+    const name = `“${e.album_name || "an album"}”`, old = val(e.old_value), now = val(e.new_value);
+    if (e.entity === "album_photo") return [now === "true" ? " added this photo to the album " : " took this photo out of the album ", h("span.new", name)];
+    if (e.field === "created") return [" made the album ", h("span.new", `“${now}”`)];
+    if (e.field === "name") return [" renamed the album ", h("span.old", `“${old}”`), " → ", h("span.new", `“${now}”`)];
+    if (e.field === "deleted") return [e.status === "provisional" ? " asked to delete the album " : " deleted the album ", h("span.new", name)];
+    return [e.field === "cover" ? " changed the cover of the album " : now === "true" ? " made a bounty album of " : " ended the bounty of the album ", h("span.new", name)];
+  };
   // A suggested pair answered "Not related" (or the answer taken back): "said Ann & Bob aren't related".
   const dismissalText = (e) => (e.new_value === "true" ? [` said ${e.rel_a} & ${e.rel_b} aren't related (family suggestion)`] : [` took back “not related” for ${e.rel_a} & ${e.rel_b}`]);
   // Groups of friends and neighbours: "made the group “The Smiths” (neighbours)", "added Bob to “The Smiths”",
@@ -442,7 +451,7 @@ async function edits(body) {
     list.length ? h("ul.edit-log", list.flatMap((e, i) => [saveHead(e, i), h(`li.${e.status}${savedTogether(e) ? ".in-save" : ""}`,
       e.thumb_key ? h("a", { href: `#/?photo=${e.photo_id}`, "aria-label": `Photo ${e.photo_id}` }, h("img", { src: `/img/${e.thumb_key}`, alt: "", loading: "lazy" })) : h("span.ph", "👤"),
       h("div",
-        whoLink(e), ...(e.entity === "relation" ? relationText(e) : /^circle/.test(e.entity) ? circleText(e) : e.entity === "dismissal" ? dismissalText(e) : e.entity === "file_link" ? fileLinkText(e) : e.entity === "text_link" ? textLinkText(e) : e.entity === "person" && e.field === "create" ? [` added “${val(e.new_value, e.field)}” as a person`] : e.entity === "person" && e.field === "merged" ? mergeText(e) : [e.entity === "point" ? ` changed where ${e.person_name || "someone"} is: ` : ` changed ${e.entity === "person" ? `person “${e.person_name}” ` : e.entity === "face" ? "a face" : ""}${e.entity === "face" ? "" : e.field}: `,
+        whoLink(e), ...(e.entity === "relation" ? relationText(e) : /^circle/.test(e.entity) ? circleText(e) : e.entity === "dismissal" ? dismissalText(e) : e.entity === "file_link" ? fileLinkText(e) : e.entity === "text_link" ? textLinkText(e) : /^album/.test(e.entity) ? albumText(e) : e.entity === "person" && e.field === "create" ? [` added “${val(e.new_value, e.field)}” as a person`] : e.entity === "person" && e.field === "merged" ? mergeText(e) : [e.entity === "point" ? ` changed where ${e.person_name || "someone"} is: ` : ` changed ${e.entity === "person" ? `person “${e.person_name}” ` : e.entity === "face" ? "a face" : ""}${e.entity === "face" ? "" : e.field}: `,
         h("span.old", val(e.old_value, e.field)), " → ", h("span.new", val(e.new_value, e.field))]),
         h("br"), h("small", `${timeAgo(e.created_at)} · ${e.status}`)),
       h("span.edit-actions",

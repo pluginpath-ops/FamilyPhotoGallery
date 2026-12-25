@@ -6,7 +6,7 @@ import { requireWriter, saveStory, storyVisibility, MAX_TITLE } from "./stories.
 const canWrite = (device) => { try { requireWriter(device); return true; } catch { return false; } };
 
 async function albumRow(env, id) {
-  const a = await env.DB.prepare("SELECT id, name, story_id FROM albums WHERE id = ?").bind(id).first();
+  const a = await env.DB.prepare("SELECT id, name, story_id FROM albums WHERE id = ? AND deleted_at IS NULL").bind(id).first();
   if (!a) throw new HttpError(404, "No such album");
   return a;
 }

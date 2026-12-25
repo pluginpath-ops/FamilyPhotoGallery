@@ -14,6 +14,12 @@ export async function setVote(kind, ids, on) {
 export const setStars = (ids, on) => setVote("star", ids, on);
 
 // ---------- albums ----------
+/** Take back changes this browser just made to an album or a story (the `edits` the request answered with). */
+export async function undoEdits(edits) {
+  for (let i = 0; i < edits.length; i += 50) await api("/api/edits/undo", { method: "POST", body: { ids: edits.slice(i, i + 50) } });
+  loadCollections().catch(() => {});
+}
+
 /**
  * Pick an album, or name a new one (made straight away). Resolves { id, name, made } or null.
  * `title` heads the dialog; `except` leaves one album out of the list (the one the photos are moving from).
@@ -49,16 +55,16 @@ export async function pickAlbumDialog(title, { except = null, action = "Make alb
 
 /**
  * Pick an album for these photos (or make a new one) and add them. Resolves the album id, or null. `quiet`: no toast,
- * and it resolves the album ({ id, name, made }) for the caller to say what happened (the save pill, with Undo).
+ * and it resolves the album ({ id, name, made, edits }) for the caller to say what happened (the save pill, with Undo).
  */
 export async function addToAlbumDialog(ids, { quiet = false } = {}) {
   const a = await pickAlbumDialog(`Add ${ids.length === 1 ? "this photo" : `${ids.length} photos`} to an album`);
   if (!a) return null;
   try {
-    await api(`/api/albums/${a.id}/photos`, { method: "POST", body: { add: ids } });
+    const { edits } = await api(`/api/albums/${a.id}/photos`, { method: "POST", body: { add: ids } });
     if (!quiet) toast(a.made ? `Made the album “${a.name}”` : `Added to ${a.name}`);
     loadCollections().catch(() => {});
-    return quiet ? a : a.id;
+    return quiet ? { ...a, edits } : a.id;
   } catch (e) { toast(e.message, { error: true }); return null; }
 }
 
@@ -96,8 +102,9 @@ export async function editAlbumDialog(album) {
         return "updated";
       }
     }
-    if (r === "delete" && (await confirmDialog(`Delete the album “${album.name}”?`, "Its photos stay in the archive; only the album goes.", "Delete album", true))) {
-      await api(`/api/albums/${album.id}/delete`, { method: "POST" });
+    if (r === "delete" && (await confirmDialog(`Delete the album “${album.name}”?`, "Its photos stay in the archive. An admin can bring the album back from the Edit log.", "Delete album", true))) {
+      const { flagged } = await api(`/api/albums/${album.id}/delete`, { method: "POST" });
+      if (flagged) { toast("Marked for deletion: an admin decides", { ms: 5000 }); return null; }
       await loadCollections();
       return "deleted";
     }
