@@ -43,7 +43,7 @@ The people list costs more than in the table under finding 5 (571,000 rows, not 
 - The Map builds about 13,000 SVG elements at 2,000 people (two long tasks, 175 and 154 ms on a fast Mac). At 300 people it is 2,700, with no long task.
 - The leaderboard reads about 120,000 rows each time it is worked out, at most every 5 minutes while someone looks at it.
 - The counts on Needs info's choices read every photo (about 60,000 rows) with each answer.
-- Not speed, but found on the way: after a plain reload, search and the people pickers don't know names at birth and other names until something loads the people list again (`loadPeople` in `public/js/api.js` adds them; `/api/boot` doesn't).
+- Not speed, but found on the way: after a plain reload, names at birth and other names were missing from search, the people pickers and Edit person, and saving there wiped them. Fixed in [208](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/208); [210](https://github.com/pluginpath-ops/FamilyPhotoGallery/pull/210) closes the other ways Edit person could blank something (open, below 198 in the stack).
 
 ## Summary
 
