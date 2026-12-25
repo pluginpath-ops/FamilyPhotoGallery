@@ -48,6 +48,36 @@ test("editing a photo in the trash is for those who can restore it", async () =>
   }
 });
 
+test("editing several photos leaves out the ones in the trash, for those who can't open them there", async () => {
+  const captions = (db) => db.prepare("SELECT caption FROM photos ORDER BY id").all().map((r) => r.caption);
+  const change = { ids: [1, 2, 3], changes: { caption: { value: "New" }, people: { add: [{ name: "Made Up" }] } } };
+  for (const who of ["untrusted", "trusted", "untrustedUploader"]) {
+    const { db, call } = site(), r = await call(who, "POST", "/api/edit", change);
+    assert.deepEqual([r.status, r.body.edits], [200, 4], who);
+    assert.deepEqual(captions(db), ["New", "Caption 2", "New"], who);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM edits WHERE entity = 'photo' AND entity_id = 2").get().n, 0, who);
+  }
+  for (const who of ["trustedUploader", "admin"]) {
+    const { db, call } = site();
+    await call(who, "POST", "/api/edit", change);
+    assert.deepEqual(captions(db), ["New", "New", "New"], who);
+  }
+  // Nobody is added to People for a change that was made nowhere.
+  const { db, call } = site();
+  assert.equal((await call("trusted", "POST", "/api/edit", { ...change, ids: [2] })).body.edits, 0);
+  assert.equal((await call("trusted", "POST", "/api/photos/2/edit", change.changes)).status, 404);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM people WHERE name = 'Made Up'").get().n, 0);
+});
+
+test("deleting several photos, and taking it back, works for a browser that can't open the trash", async () => {
+  const { db, call } = site(), gone = () => db.prepare("SELECT id FROM photos WHERE deleted_at IS NOT NULL ORDER BY id").all().map((r) => r.id);
+  assert.equal((await call("trusted", "POST", "/api/edit", { ids: [1, 3], changes: { deleted: { value: true } } })).body.edits, 1, "3 is flagged already");
+  assert.deepEqual(gone(), [1, 2]);
+  const edits = db.prepare("SELECT id FROM edits WHERE field = 'deleted'").all().map((r) => r.id);
+  assert.equal((await call("trusted", "POST", "/api/edits/undo", { ids: edits })).status, 200);
+  assert.deepEqual(gone(), [2]);
+});
+
 test("the browser that deletes a photo still gets its answer", async () => {
   const { db, call } = site();
   const r = await call("trusted", "POST", "/api/photos/1/edit", { deleted: { value: true } });

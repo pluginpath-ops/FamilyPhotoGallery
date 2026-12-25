@@ -516,7 +516,7 @@ export async function getPhoto(env, device, id) {
  * change without loading the whole photo again: `photo` (its own fields), `history`, `questions`, `row` (the compact
  * list row) and `rev`. With ?since=<rev> it also says whether any other photo changed since then (`others`), so the
  * browser knows whether it needs to ask what else changed. `mine` ({ field: edit id }) is what this save logged, for
- * the save pill's Undo (POST /api/edits/undo). A photo already in the trash is only for those who may open it there.
+ * the save pill's Undo (POST /api/edits/undo). Photos already in the trash are only for those who may open them there: one is refused, among several they are left out.
  */
 export async function editPhotos(request, env, device, id, url) {
   const b = await body(request);
@@ -524,7 +524,7 @@ export async function editPhotos(request, env, device, id, url) {
   const changes = id ? b : b.changes || {};
   if (!ids.length) throw new HttpError(400, "No photos");
   const logged = [];
-  const liveOnly = !!id && !canSeeDeleted(device);
+  const liveOnly = !canSeeDeleted(device);
   const count = await applyPhotoEdits(env, device, ids, changes, { logged, liveOnly });
   if (!id) return json({ ok: true, edits: count, rev: await getRev(env) });
   const since = Number(url?.searchParams.get("since"));

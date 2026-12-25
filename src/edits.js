@@ -252,7 +252,7 @@ function settleNoOne(next, old, asked) {
 /**
  * Apply `changes` ({ field: { value } | { add, remove } }) to each photo in `ids`.
  * Returns the number of edits recorded. `logged`, if given, gets { photo, field, id } for each edit recorded (the save
- * pill's Undo takes them back: see undoOwnEdits in admin.js). `liveOnly`: refuse a photo that is in the trash.
+ * pill's Undo takes them back: see undoOwnEdits in admin.js). `liveOnly`: leave out the photos that are in the trash.
  */
 export async function applyPhotoEdits(env, device, ids, changes, { rateLimit = true, alerts = true, logged = null, liveOnly = false } = {}) {
   const fields = Object.keys(changes);
@@ -267,10 +267,9 @@ export async function applyPhotoEdits(env, device, ids, changes, { rateLimit = t
   const undeleting = "deleted" in changes && !normalize("deleted", changes.deleted.value);
   if (undeleting) requireTrustedUploader(device);
   if (rateLimit) await checkRate(env, device, ids.length * fields.length);
+  const { results: photos } = await env.DB.prepare(`SELECT * FROM photos WHERE id IN (${placeholders(ids.length)})${liveOnly ? " AND deleted_at IS NULL" : ""}`).bind(...ids).all();
+  if (!photos.length) return 0;
   if (changes.people) changes = { ...changes, people: await resolveNewPeople(env, device, changes.people) };
-
-  const { results: photos } = await env.DB.prepare(`SELECT * FROM photos WHERE id IN (${placeholders(ids.length)})`).bind(...ids).all();
-  if (liveOnly && photos.some((p) => p.deleted_at)) throw new HttpError(404, IN_TRASH);
   if (undeleting) for (const p of photos) if (p.delete_flagged_by && !p.deleted_at && !device.is_admin) throw new HttpError(403, "Admin only: a photo flagged for deletion is for the admin to review.");
   const status = editStatus(device);
   const groups = [], where = []; // where: [statement position, photo, field] of each edit row
