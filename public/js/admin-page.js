@@ -554,6 +554,30 @@ async function settings(body, row) {
     });
     return h("div.limit-field", h("label", { for: id }, label), input, h("small", { id: hintId }, `${L.min} to ${L.max}`));
   };
+  const passwordHint = h("span");
+  const showPassword = () => {
+    const p = s.family_password;
+    passwordHint.textContent = p ? `Changed ${new Date(p.at * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}${p.by ? ` by ${p.by}` : ""}.` : "The one from the site's setup.";
+  };
+  showPassword();
+  // Typed in plain sight: it is about to be told to the family.
+  const changePassword = async () => {
+    const input = h("input", { type: "text", autocomplete: "off", autocapitalize: "off", spellcheck: "false", maxlength: 200 });
+    const who = s.password_change === "none" ? "Everyone signed in stays signed in."
+      : s.unapproved ? `${s.unapproved} browser${s.unapproved === 1 ? "" : "s"} not approved will need it to come back in.` : "Every signed-in browser is approved, so none will need it.";
+    await dialog("Change the family password", h("div", h("label.field", h("span.lbl", "New password"), input), h("p.muted", who)),
+      [{ label: "Cancel", value: false }, { label: "Change", value: true, primary: true }], {
+        onOpen: () => input.focus(),
+        check: () => (input.value.trim().length < 8 ? ["At least 8 characters", input] : null),
+        beforeClose: async (yes) => {
+          if (!yes) return true;
+          try { ({ family_password: s.family_password } = await api("/api/admin/family-password", { method: "POST", body: { password: input.value } })); } catch (e) { toast(e.message, { error: true }); return false; }
+          showPassword();
+          toast("Family password changed");
+          return true;
+        },
+      });
+  };
   // File attachments: on or off, and an optional ceiling on all the files together (empty = no limit).
   const gbIn = h("input", { type: "number", min: 0, step: "any", inputmode: "decimal", value: s.files_max_gb && s.files_max_gb !== "0" ? s.files_max_gb : "", placeholder: "No limit", "aria-label": "File storage limit in GB" });
   gbIn.addEventListener("change", async () => { if (await saveSetting("files_max_gb", gbIn.value.trim())) s.files_max_gb = gbIn.value.trim() || "0"; });
@@ -583,6 +607,9 @@ async function settings(body, row) {
       settingRow({ name: "New browsers", hint: "Whether a new browser's edits count straight away.",
         more: "Need my OK: a new browser's edits are provisional (they show, marked as waiting) until you trust it on Browsers & devices.",
         control: choice("trust_mode", [["auto", "Trusted straight away", "Trusted"], ["manual", "Need my OK"]], (v) => { state.me.trust_mode = v; }) }),
+      settingRow({ name: "Family password", hint: passwordHint,
+        more: "It can't be looked up here, only changed. Locked out? The admin password always signs in, and setting the site's FAMILY_PASSWORD secret again replaces this one.",
+        control: h("button.change-password", { type: "button", onclick: changePassword }, "Change…") }),
       settingRow({ name: "When the family password changes", hint: "Which signed-in browsers need the new one.",
         more: [`${s.unapproved} browser${s.unapproved === 1 ? " isn't" : "s aren't"} approved. `, h("a", { href: "#/admin/devices" }, "Browsers & devices"), " shows which are: ones you trusted, let upload, let in by request, or chose Approve for. Admins never need it."],
         control: choice("password_change", [["unapproved", "Ones not approved", "Not approved"], ["none", "None"]]) }),

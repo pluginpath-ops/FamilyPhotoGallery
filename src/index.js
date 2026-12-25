@@ -1,7 +1,7 @@
 // Family photo archive: one Worker + D1 + R2 per site (several sites can share this code; see wrangler.example.jsonc).
 // Static files in ./public are served directly; this Worker handles /api/* and /img/*.
 import { HttpError, json, body } from "./util.js";
-import { login, logout, elevate, requireDevice } from "./auth.js";
+import { login, logout, elevate, requireDevice, setFamilyPassword } from "./auth.js";
 import * as shares from "./shares.js";
 import * as photos from "./photos.js";
 import * as people from "./people.js";
@@ -228,6 +228,7 @@ const routes = [
   ["GET", /^\/api\/admin\/alerts\/preview$/, ({ request, env, device }) => alerts.preview(request, env, device)],
   ["GET", /^\/api\/admin\/settings$/, ({ env, device }) => admin.getSettings(env, device)],
   ["POST", /^\/api\/admin\/settings$/, ({ request, env, device }) => admin.putSettings(request, env, device)],
+  ["POST", /^\/api\/admin\/family-password$/, ({ request, env, device }) => setFamilyPassword(request, env, device)],
   ["POST", /^\/api\/photos\/(\d+)\/restore$/, ({ env, device }, id) => admin.restorePhoto(env, device, Number(id))],
   ["POST", /^\/api\/admin\/photos\/(\d+)\/purge$/, ({ request, env, device }, id) => admin.purgePhoto(request, env, device, Number(id))],
   ["POST", /^\/api\/admin\/reindex$/, ({ request, env, device }) => admin.reindex(request, env, device)],

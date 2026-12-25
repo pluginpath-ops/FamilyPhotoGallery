@@ -89,8 +89,9 @@ export async function login(request, env, ctx) {
   requireConfigured(env);
   const { password } = await body(request);
   const attempt = await takeTry(env, clientIp(request));
+  forgetPasswordSeen(); // changed a moment ago somewhere else: the new one works here at once
   const isAdmin = await passwordMatches(password, env.ADMIN_PASSWORD);
-  const isFamily = isAdmin || (await passwordMatches(password, env.FAMILY_PASSWORD));
+  const isFamily = isAdmin || (await isFamilyPassword(env, password));
   if (!isFamily) {
     await env.DB.prepare("DELETE FROM login_attempts WHERE at < ?").bind(Math.floor(Date.now() / 1000) - 86400).run();
     await noteWrongPasswords(env, ctx, request, attempt);
@@ -122,7 +123,7 @@ export async function login(request, env, ctx) {
     await env.DB.prepare("UPDATE devices SET is_admin = 1, can_upload = 1, status = 'trusted' WHERE id = ?").bind(device.id).run();
     if (!device.is_admin) news = { status: "trusted", isAdmin: true, ua: device.ua };
   }
-  await passwordChangedAt(env); // a change is noticed before this sign-in is noted, so it counts as after it
+  await familyPassword(env); // a change is noticed before this sign-in is noted, so it counts as after it
   const now = Math.floor(Date.now() / 1000);
   await env.DB.prepare("UPDATE devices SET password_at = ? WHERE id = ?").bind(now, device.id).run();
   const cookie = await sign(env, { d: device.id, t: now });
@@ -163,20 +164,30 @@ export async function elevate(request, env, device, ctx) {
   return json({ ok: true });
 }
 
-// ---------- after the family password changes ----------
+// ---------- the family password: the Worker secret, or one set in Admin ----------
 /** Which signed-in browsers need the new family password: "unapproved" (those no admin has approved, the default) or "none". */
 export const passwordChange = (env) => siteSetting(env, "password_change", "unapproved");
 export const NEW_PASSWORD = "The family password has changed. Sign in with the new one.";
-const SEEN = "family_password_seen", OVERLAP = 600; // seconds an old copy of the Worker may still run after its secret was changed
+const SEEN = "family_password_seen", SET = "family_password", OVERLAP = 600; // seconds an old copy of the Worker may still run after its secret was changed
 export const forgetPasswordSeen = () => forgetCached(SEEN);
 
 /**
- * When the family password last changed (unix seconds; 0: not since this was first looked at). The change is noticed here, by a keyed
- * hash of the password in private_settings (never the password itself), so changing the Worker secret is all it takes.
+ * The family password in force: { at, set }. Whichever changed last counts: the Worker secret FAMILY_PASSWORD, or the one set in Admin
+ * (`set`, its row in private_settings; null while the secret counts). So a new secret is always a way back in.
+ * `at`: when it last changed (unix seconds; 0: not since this was first looked at).
  */
-const passwordChangedAt = (env) => cached(SEEN, 20_000, async () => {
-  const key = await hmacKey(env.SESSION_SECRET);
-  const mark = b64url(await crypto.subtle.sign("HMAC", key, enc.encode(`family password\n${env.FAMILY_PASSWORD}`)));
+const familyPassword = (env) => cached(SEEN, 20_000, async () => {
+  const secretAt = await secretChangedAt(env);
+  const set = parseJson((await env.DB.prepare("SELECT value FROM private_settings WHERE key = ?").bind(SET).first())?.value, null);
+  return set && set.at >= secretAt ? { at: set.at, set } : { at: secretAt, set: null };
+});
+
+/**
+ * When the Worker secret last changed. It is noticed here, by a keyed hash of it in private_settings (never the password itself), so
+ * changing the secret is all it takes. (Another SESSION_SECRET counts as a change too: the one set in Admin can't be checked with it.)
+ */
+async function secretChangedAt(env) {
+  const mark = b64url(await keyed(env, "family password", env.FAMILY_PASSWORD));
   const look = async () => (await env.DB.prepare("SELECT value FROM private_settings WHERE key = ?").bind(SEEN).first())?.value;
   const now = Math.floor(Date.now() / 1000), was = await look(), seen = parseJson(was, null);
   if (seen?.mark === mark || (seen?.before === mark && now - seen.at < OVERLAP)) return seen.at;
@@ -185,12 +196,55 @@ const passwordChangedAt = (env) => cached(SEEN, 20_000, async () => {
     ? env.DB.prepare("UPDATE private_settings SET value = ? WHERE key = ? AND value = ?").bind(JSON.stringify({ mark, before: seen?.mark, at: now }), SEEN, was)
     : env.DB.prepare("INSERT OR IGNORE INTO private_settings (key, value) VALUES (?, ?)").bind(SEEN, JSON.stringify({ mark, at: 0 }))).run();
   return parseJson(await look(), { at: now }).at;
-});
+}
+
+const keyed = async (env, what, text) => crypto.subtle.sign("HMAC", await hmacKey(env.SESSION_SECRET), enc.encode(`${what}\n${text}`));
+/** The same password however a phone or keyboard writes it: composed letters, no spaces around it. */
+const plainPassword = (s) => s.normalize("NFKC").trim();
+/**
+ * What is kept of a password set in Admin: a slow, salted hash (PBKDF2) of its HMAC with SESSION_SECRET. The key isn't in the database,
+ * so a copy of the database alone can't be used to guess it; that is also why ROUNDS can stay within a free Worker's 10 ms.
+ */
+const ROUNDS = 20_000;
+async function hashPassword(env, password, salt, rounds) {
+  const key = await crypto.subtle.importKey("raw", await keyed(env, "set in admin", password), "PBKDF2", false, ["deriveBits"]);
+  return b64url(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: unb64url(salt), iterations: rounds }, key, 256));
+}
+async function isFamilyPassword(env, input) {
+  const { set } = await familyPassword(env);
+  if (!set) return passwordMatches(input, env.FAMILY_PASSWORD);
+  return typeof input === "string" && input.length <= 1000 && passwordMatches(await hashPassword(env, plainPassword(input), set.salt, set.rounds), set.hash);
+}
+
+/** For Admin -> General: when the password was set there and by whom, or null while the Worker secret counts. */
+export async function familyPasswordSet(env) {
+  const { set } = await familyPassword(env);
+  if (!set) return null;
+  const by = await env.DB.prepare("SELECT name FROM devices WHERE id = ?").bind(set.by).first();
+  return { at: set.at, by: by?.name || null };
+}
+
+/** POST /api/admin/family-password { password }: from now on this is the family password. Who then has to sign in again: needsNewPassword. */
+export async function setFamilyPassword(request, env, device) {
+  requireAdmin(device);
+  const { password: typed } = await body(request);
+  const password = typeof typed === "string" ? plainPassword(typed) : "";
+  if (password.length < 8 || password.length > 200) throw new HttpError(400, "The password needs 8 to 200 characters.");
+  await takeTry(env, clientIp(request)); // counted, so that the next line isn't a way to guess the admin password
+  if (await passwordMatches(password, plainPassword(env.ADMIN_PASSWORD))) throw new HttpError(400, "Choose another password.");
+  forgetPasswordSeen();
+  await familyPassword(env); // a new secret is noticed before this one is set, so this one counts
+  const salt = b64url(crypto.getRandomValues(new Uint8Array(16)));
+  const set = { salt, rounds: ROUNDS, hash: await hashPassword(env, password, salt, ROUNDS), at: Math.floor(Date.now() / 1000), by: device.id };
+  await env.DB.prepare("INSERT INTO private_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(SET, JSON.stringify(set)).run();
+  forgetPasswordSeen();
+  return json({ ok: true, family_password: await familyPasswordSet(env) });
+}
 
 /** Whether this signed-in browser (a devices row) has to give the new family password first. An approved one never does, nor one that may only look. */
 export async function needsNewPassword(env, d) {
   if (d.is_admin || d.approved_at || !["trusted", "untrusted"].includes(d.status)) return false;
-  return (d.password_at || 0) < (await passwordChangedAt(env)) && (await passwordChange(env)) !== "none";
+  return (d.password_at || 0) < (await familyPassword(env)).at && (await passwordChange(env)) !== "none";
 }
 
 // ---------- view-only access (share links and public viewing) ----------
