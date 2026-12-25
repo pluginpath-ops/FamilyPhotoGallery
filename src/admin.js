@@ -14,6 +14,7 @@ import { recomputeCircles, CIRCLE_ENTITIES } from "./circles.js";
 import { recomputeStories, recomputeTextLinks, STORY_ENTITIES } from "./stories.js";
 import { recomputeFiles, recomputeFileLinks, FILE_ENTITIES, settlePending } from "./files.js";
 import { revokeDeviceShares } from "./shares.js";
+import { recomputeAlbums, recomputeAlbumPhotos, ALBUM_ENTITIES } from "./collections.js";
 import { undoReplace } from "./photos.js";
 import { unmergePeople } from "./people.js";
 import { forgetLeaderboard } from "./gamification.js";
@@ -185,9 +186,9 @@ async function processDeviceEdits(env, deviceId, action) {
     const ids = results.map((r) => r.id);
     if (ids.length) { circleIds.push([entity, ids]); stmts.push(db.prepare(`UPDATE edits SET status = ? WHERE device_id = ? AND entity = ? AND ${statusFilter} AND entity_id IN (${placeholders(ids.length)})`).bind(newStatus, deviceId, entity, ...ids)); }
   }
-  // Stories and their links (stories.js), and files and their links (files.js).
+  // Stories and their links (stories.js), files and their links (files.js), albums and what is in them (collections.js).
   const storyIds = [];
-  for (const entity of [...STORY_ENTITIES, ...FILE_ENTITIES]) {
+  for (const entity of [...STORY_ENTITIES, ...FILE_ENTITIES, ...ALBUM_ENTITIES]) {
     const { results } = await db.prepare(`SELECT DISTINCT entity_id AS id FROM edits WHERE device_id = ? AND entity = ? AND ${statusFilter} LIMIT ${CHUNK * 4}`).bind(deviceId, entity).all();
     const ids = results.map((r) => r.id);
     if (ids.length) { storyIds.push([entity, ids]); stmts.push(db.prepare(`UPDATE edits SET status = ? WHERE device_id = ? AND entity = ? AND ${statusFilter} AND entity_id IN (${placeholders(ids.length)})`).bind(newStatus, deviceId, entity, ...ids)); }
@@ -203,7 +204,7 @@ async function processDeviceEdits(env, deviceId, action) {
   if (action === "revert") await recomputeRelations(env, relationIds);
   if (action === "revert") await recomputeDismissals(env, dismissalIds);
   if (action === "revert") for (const [entity, ids] of circleIds) await recomputeCircles(env, entity, ids);
-  const RECOMPUTE = { story: recomputeStories, text_link: recomputeTextLinks, file: recomputeFiles, file_link: recomputeFileLinks };
+  const RECOMPUTE = { story: recomputeStories, text_link: recomputeTextLinks, file: recomputeFiles, file_link: recomputeFileLinks, album: recomputeAlbums, album_photo: recomputeAlbumPhotos };
   for (const [entity, ids] of storyIds) await RECOMPUTE[entity](env, ids); // accepting matters too: a flag becomes a deletion
   const left = await db.prepare(`SELECT COUNT(DISTINCT entity || entity_id) AS n FROM edits WHERE device_id = ? AND ${statusFilter}`).bind(deviceId).first();
   return { remaining: left.n, ...(stuck.length ? { stuck: [...new Set(stuck)] } : {}) };
@@ -292,12 +293,12 @@ export async function listEdits(env, device, url) {
   where.push(`NOT (e.entity = 'file_link' AND fl.target_kind = 'story' AND COALESCE(fls.draft, 0) = 1 AND fls.created_by NOT IN ${myDraft})`);
   binds.push(...Array(6).fill(device.id));
   const { results } = await env.DB.prepare(`
-    SELECT e.*, d.name AS device_name, rl.kind AS rel_kind, rla.name AS rel_a, rlb.name AS rel_b, COALESCE(p.thumb_key, fc.crop_key, ptp.thumb_key, flp.thumb_key, tlp.thumb_key) AS thumb_key, COALESCE(pe.name, ptpe.name) AS person_name,
+    SELECT e.*, d.name AS device_name, rl.kind AS rel_kind, rla.name AS rel_a, rlb.name AS rel_b, COALESCE(p.thumb_key, fc.crop_key, ptp.thumb_key, flp.thumb_key, tlp.thumb_key, aep.thumb_key) AS thumb_key, al.name AS album_name, COALESCE(pe.name, ptpe.name) AS person_name,
       cc.name AS circle_name, cc.label AS circle_label, ccm.name AS circle_member, cct.name AS circle_person, COALESCE(st.title, tst.title) AS story_title, COALESCE(fi.name, fli.name) AS file_name,
       CASE WHEN e.entity = 'text_link' THEN tl.target_kind END AS link_kind, CASE WHEN e.entity = 'text_link' THEN tl.target_id END AS link_id,
       fl.target_kind AS file_target_kind, COALESCE(fls.title, flpe.name) AS file_target_name, tlsp.name AS bio_person,
       CASE WHEN e.entity = 'face' THEN fc.photo_id WHEN e.entity = 'point' THEN pt.photo_id WHEN e.entity = 'file_link' THEN CASE WHEN fl.target_kind = 'photo' THEN fl.target_id END
-        WHEN e.entity = 'text_link' THEN CASE WHEN tl.target_kind = 'photo' THEN tl.target_id END ELSE e.entity_id END AS photo_id
+        WHEN e.entity = 'text_link' THEN CASE WHEN tl.target_kind = 'photo' THEN tl.target_id END WHEN e.entity = 'album_photo' THEN ae.photo_id ELSE e.entity_id END AS photo_id
     FROM edits e LEFT JOIN devices d ON d.id = e.device_id
     LEFT JOIN photos p ON e.entity = 'photo' AND p.id = e.entity_id
     LEFT JOIN faces fc ON e.entity = 'face' AND fc.id = e.entity_id
@@ -325,6 +326,9 @@ export async function listEdits(env, device, url) {
     LEFT JOIN stories fls ON fls.id = fl.target_id AND fl.target_kind = 'story'
     LEFT JOIN people flpe ON flpe.id = fl.target_id AND fl.target_kind = 'person'
     LEFT JOIN photos tlp ON tlp.id = tl.target_id AND tl.target_kind = 'photo'
+    LEFT JOIN album_entries ae ON e.entity = 'album_photo' AND ae.id = e.entity_id
+    LEFT JOIN photos aep ON aep.id = ae.photo_id
+    LEFT JOIN albums al ON al.id = CASE WHEN e.entity = 'album' THEN e.entity_id ELSE ae.album_id END
     WHERE ${where.join(" AND ")} ORDER BY e.id DESC LIMIT 100`).bind(...binds).all();
   return json(results);
 }
@@ -369,6 +373,7 @@ export async function acceptEdit(env, device, id) {
   else if (e.entity === "text_link") await recomputeTextLinks(env, one);
   else if (e.entity === "file") await recomputeFiles(env, one);
   else if (e.entity === "file_link") await recomputeFileLinks(env, one);
+  else if (e.entity === "album") await recomputeAlbums(env, one); // a deletion asked for becomes one
   return json({ ok: true });
 }
 
@@ -397,6 +402,8 @@ async function revertEdits(env, edits) {
   if (of("story").length) await recomputeStories(env, of("story"));
   if (of("file_link").length) await recomputeFileLinks(env, of("file_link"));
   if (of("file").length) await recomputeFiles(env, of("file"));
+  if (of("album").length) await recomputeAlbums(env, of("album"));
+  if (of("album_photo").length) await recomputeAlbumPhotos(env, of("album_photo"));
   // A merge's own row takes the whole merge back: the merged person, what moved to the kept person, and its edits.
   const merges = edits.filter((e) => e.entity === "person" && e.field === "merged");
   if (merges.length) await unmergePeople(env, merges, { withEdits: true, revert: revertEdits });
@@ -412,7 +419,7 @@ const PART_OF_MERGE = `(e.entity = 'photo' AND e.field = 'people' AND EXISTS (SE
  * POST /api/edits/undo { ids: [edit ids] } — the save pill's Undo: a browser takes back its own edits from the last
  * few minutes (a field it saved, a face it named or dismissed), without the admin. All of them or none:
  *  - each edit must be this browser's own (edits.device_id, from its signed cookie), made in the last 10 minutes;
- *  - only a photo's details and a face's name can be taken back this way (not a replaced picture, people, points…);
+ *  - only a photo's details, a face's name, words, files and albums can be taken back this way (not a replaced picture, people, points…);
  *  - nobody (this browser included, in another save) may have changed the same thing since, or the undo would quietly
  *    not show (the value would stay theirs): then it's refused, and the admin's Edit log can still revert it.
  * Edits already reverted are skipped.
@@ -428,7 +435,7 @@ export async function undoOwnEdits(request, env, device) {
   if (results.length !== ids.length) throw new HttpError(404, "No such change");
   for (const e of results) {
     if (e.device_id !== device.id) throw new HttpError(403, "Only the browser that made a change can undo it here");
-    if (!(e.entity === "photo" && FIELDS[e.field]) && !(e.entity === "face" && e.field === "person") && !(e.entity === "person" && e.field === "bio") && !STORY_ENTITIES.includes(e.entity) && !FILE_ENTITIES.includes(e.entity)) throw new HttpError(400, "That change can't be undone here");
+    if (!(e.entity === "photo" && FIELDS[e.field]) && !(e.entity === "face" && e.field === "person") && !(e.entity === "person" && e.field === "bio") && ![...STORY_ENTITIES, ...FILE_ENTITIES, ...ALBUM_ENTITIES].includes(e.entity)) throw new HttpError(400, "That change can't be undone here");
     if (!e.recent) throw new HttpError(409, "Too late to undo here. The admin can still take it back from the Edit log.");
     if (e.merged) throw new HttpError(409, "That was part of merging two people. The admin can take the whole merge back from the Edit log.");
   }
@@ -454,11 +461,11 @@ export async function listOwnEdits(env, device) {
   const { results } = await env.DB.prepare(`
     SELECT e.id, e.entity, e.entity_id, e.field, e.old_value, e.new_value, e.status, e.created_at,
       CASE WHEN e.entity = 'face' THEN fc.photo_id WHEN e.entity = 'photo' THEN e.entity_id WHEN e.entity = 'file_link' THEN CASE WHEN fl.target_kind = 'photo' THEN fl.target_id END
-        WHEN e.entity = 'text_link' THEN CASE WHEN tl.target_kind = 'photo' THEN tl.target_id END END AS photo_id,
+        WHEN e.entity = 'text_link' THEN CASE WHEN tl.target_kind = 'photo' THEN tl.target_id END WHEN e.entity = 'album_photo' THEN ae.photo_id END AS photo_id,
       fl.target_kind AS file_target_kind, COALESCE(fls.title, flpe.name) AS file_target_name, tlsp.name AS bio_person,
-      COALESCE(p.thumb_key, fc.crop_key, flp.thumb_key, tlp.thumb_key) AS thumb_key, pe.name AS person_name, COALESCE(st.title, tst.title) AS story_title, COALESCE(fi.name, fli.name) AS file_name,
+      COALESCE(p.thumb_key, fc.crop_key, flp.thumb_key, tlp.thumb_key, aep.thumb_key) AS thumb_key, al.name AS album_name, pe.name AS person_name, COALESCE(st.title, tst.title) AS story_title, COALESCE(fi.name, fli.name) AS file_name,
       (e.status != 'reverted' AND e.created_at > datetime('now', ?)
-        AND ((e.entity = 'photo' AND e.field IN (SELECT value FROM json_each(?))) OR (e.entity = 'face' AND e.field = 'person') OR (e.entity = 'person' AND e.field = 'bio') OR e.entity IN ('story', 'text_link', 'file', 'file_link'))
+        AND ((e.entity = 'photo' AND e.field IN (SELECT value FROM json_each(?))) OR (e.entity = 'face' AND e.field = 'person') OR (e.entity = 'person' AND e.field = 'bio') OR e.entity IN ('story', 'text_link', 'file', 'file_link', 'album', 'album_photo'))
         AND NOT EXISTS (SELECT 1 FROM edits l WHERE l.entity = e.entity AND l.entity_id = e.entity_id AND l.field = e.field AND l.id > e.id AND l.status != 'reverted')
         AND NOT ${PART_OF_MERGE}) AS undo
     FROM edits e
@@ -476,6 +483,9 @@ export async function listOwnEdits(env, device) {
     LEFT JOIN stories fls ON fls.id = fl.target_id AND fl.target_kind = 'story'
     LEFT JOIN people flpe ON flpe.id = fl.target_id AND fl.target_kind = 'person'
     LEFT JOIN photos tlp ON tlp.id = tl.target_id AND tl.target_kind = 'photo'
+    LEFT JOIN album_entries ae ON e.entity = 'album_photo' AND ae.id = e.entity_id
+    LEFT JOIN photos aep ON aep.id = ae.photo_id
+    LEFT JOIN albums al ON al.id = CASE WHEN e.entity = 'album' THEN e.entity_id ELSE ae.album_id END
     WHERE e.device_id = ? AND e.created_at > datetime('now', '-1 day')
     ORDER BY e.id DESC LIMIT 100`).bind(`-${UNDO_MINUTES} minutes`, JSON.stringify(fields), device.id).all();
   return json({ edits: results, minutes: UNDO_MINUTES });
@@ -588,6 +598,8 @@ export async function purgePhoto(request, env, device, id) {
     env.DB.prepare("DELETE FROM photo_requests WHERE photo_id = ?").bind(id),
     env.DB.prepare("DELETE FROM photo_questions WHERE photo_id = ?").bind(id),
     env.DB.prepare("DELETE FROM album_photos WHERE photo_id = ?").bind(id),
+    env.DB.prepare("DELETE FROM edits WHERE entity = 'album_photo' AND entity_id IN (SELECT id FROM album_entries WHERE photo_id = ?)").bind(id),
+    env.DB.prepare("DELETE FROM album_entries WHERE photo_id = ?").bind(id),
     env.DB.prepare("UPDATE albums SET cover_photo_id = NULL WHERE cover_photo_id = ?").bind(id),
     env.DB.prepare("DELETE FROM dupe_pairs WHERE a = ? OR b = ?").bind(id, id),
     env.DB.prepare("DELETE FROM edits WHERE entity = 'photo' AND entity_id = ?").bind(id),

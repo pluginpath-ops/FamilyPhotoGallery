@@ -99,7 +99,7 @@ export async function getStoryPrint(env, device, id) {
        GROUP BY pe.id ORDER BY MIN(l.id)`
     ).bind(id),
     db.prepare(
-      `SELECT a.id, a.name FROM text_links l JOIN albums a ON a.id = l.target_id
+      `SELECT a.id, a.name FROM text_links l JOIN albums a ON a.id = l.target_id AND a.deleted_at IS NULL
        WHERE l.src_kind = 'story' AND l.src_id = ? AND l.target_kind = 'album' AND l.live = 1${linkVis} ORDER BY l.id`
     ).bind(id),
     db.prepare(
@@ -133,7 +133,7 @@ export async function getStoryPrint(env, device, id) {
 /** GET /api/print/album/:id */
 export async function getAlbumPrint(env, device, id) {
   const db = env.DB;
-  const a = await db.prepare("SELECT id, name, story_id FROM albums WHERE id = ?").bind(id).first();
+  const a = await db.prepare("SELECT id, name, story_id FROM albums WHERE id = ? AND deleted_at IS NULL").bind(id).first();
   if (!a) throw new HttpError(404, "No such album");
 
   const vis = storyVisibility(device);
@@ -227,7 +227,7 @@ export async function getBioPrint(env, device, id) {
        GROUP BY pe.id ORDER BY MIN(l.id)`
     ).bind(p.id),
     db.prepare(
-      `SELECT a.id, a.name FROM text_links l JOIN albums a ON a.id = l.target_id
+      `SELECT a.id, a.name FROM text_links l JOIN albums a ON a.id = l.target_id AND a.deleted_at IS NULL
        WHERE l.src_kind = 'person' AND l.src_id = ? AND l.target_kind = 'album' AND l.live = 1${linkVis} ORDER BY l.id`
     ).bind(p.id),
     db.prepare(

@@ -7,7 +7,7 @@ import { weekStart } from "./lib/scoring.js";
 import { api, state, imgUrl, photoCache, forgetPhotoList, personSuggestions, bootSettled, bootDone, loadPeople, needNames, loadFacets, loadCollections, refreshLists, showStored, bootRequest, forgetLists, remember, matchPeople, personName, albumName, groupName } from "./api.js";
 import { whoIs, shellOf } from "./lib/listcache.js";
 import { CACHE_VERSION, validEntry, planFor, changesCover, applyChanges, recordToSave } from "./lib/photocache.js";
-import { setStars, setVote, addToAlbumDialog, moveToAlbumDialog, renderAlbumsPage, editAlbumDialog, groupDialog } from "./collections.js";
+import { setStars, setVote, addToAlbumDialog, moveToAlbumDialog, renderAlbumsPage, editAlbumDialog, groupDialog, undoEdits } from "./collections.js";
 import { BRANCHES, PARAM, branchLabel, ruleFromParams } from "./lib/group.js";
 import { h, clear, $, icon, dotted, siteLogo, setFavicons, iconButton, toast, dialog, confirmDialog, chipInput, chipList, pickerField, combobox } from "./ui.js";
 import { Grid, R } from "./grid.js";
@@ -1042,11 +1042,12 @@ function renderSelBar(selected) {
   const doNoOne = () => noOneSelected(ids());
   const doRemoveAlbum = async () => {
     const list = ids(), n = list.length, album = route().params.get("album"), name = albumName(album);
-    const send = async (how) => { await api(`/api/albums/${album}/photos`, { method: "POST", body: { [how]: list } }); loadCollections().catch(() => {}); poll(); };
     try {
-      await send("remove");
+      const { edits } = await api(`/api/albums/${album}/photos`, { method: "POST", body: { remove: list } });
+      loadCollections().catch(() => {});
+      poll();
       grid.setSelecting(false);
-      offerPagePill({ label: `Took ${n} photo${n === 1 ? "" : "s"} out of ${name}`, icon: "album", run: () => send("add") });
+      offerPagePill({ label: `Took ${n} photo${n === 1 ? "" : "s"} out of ${name}`, icon: "album", run: async () => { await undoEdits(edits); poll(); } });
     } catch (e) { toast(e.message, { error: true }); }
   };
   const doMoveAlbum = async () => {

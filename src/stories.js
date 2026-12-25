@@ -97,7 +97,7 @@ async function linksOf(env, device, id) {
       WHERE l.src_kind = 'story' AND l.src_id = ? AND l.target_kind = 'photo' AND l.live = 1${okLink} ORDER BY l.id`).bind(id),
     db.prepare(`SELECT pe.id, pe.name, l.inline FROM text_links l JOIN people p0 ON p0.id = l.target_id JOIN people pe ON pe.id = COALESCE(p0.merged_into, p0.id) AND pe.hidden = 0
       WHERE l.src_kind = 'story' AND l.src_id = ? AND l.target_kind = 'person' AND l.live = 1${okLink} GROUP BY pe.id ORDER BY MIN(l.id)`).bind(id),
-    db.prepare(`SELECT a.id, a.name, l.inline FROM text_links l JOIN albums a ON a.id = l.target_id
+    db.prepare(`SELECT a.id, a.name, l.inline FROM text_links l JOIN albums a ON a.id = l.target_id AND a.deleted_at IS NULL
       WHERE l.src_kind = 'story' AND l.src_id = ? AND l.target_kind = 'album' AND l.live = 1${okLink} ORDER BY l.id`).bind(id),
     db.prepare(`SELECT s.id, s.title, l.inline FROM text_links l JOIN stories s ON s.id = l.target_id AND ${vis.sql}
       WHERE l.src_kind = 'story' AND l.src_id = ? AND l.target_kind = 'story' AND l.live = 1${okLink} ORDER BY l.id`).bind(...vis.binds, id),
@@ -163,7 +163,7 @@ export async function existing(db, links, device = null) {
         for (const r of results) ok.add(`${kind}:${r.id}`);
         continue;
       }
-      const sql = { photo: "SELECT id FROM photos WHERE deleted_at IS NULL AND id", person: "SELECT id FROM people WHERE hidden = 0 AND id", album: "SELECT id FROM albums WHERE id", story: "SELECT id FROM stories WHERE hidden = 0 AND deleted_at IS NULL AND id" }[kind];
+      const sql = { photo: "SELECT id FROM photos WHERE deleted_at IS NULL AND id", person: "SELECT id FROM people WHERE hidden = 0 AND id", album: "SELECT id FROM albums WHERE deleted_at IS NULL AND id", story: "SELECT id FROM stories WHERE hidden = 0 AND deleted_at IS NULL AND id" }[kind];
       const { results } = await db.prepare(`${sql} IN (${placeholders(part.length)})`).bind(...part).all();
       for (const r of results) ok.add(`${kind}:${r.id}`);
     }

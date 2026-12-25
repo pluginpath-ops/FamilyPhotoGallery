@@ -78,6 +78,7 @@ async function site(role) {
   photo(2, { deleted_at: "2026-12-01T00:00:00.000Z" });
   photo(3, { delete_flagged_by: "maker" });
   db.prepare("INSERT INTO people (name) VALUES ('Ann'), ('Bob')").run();
+  db.prepare("INSERT INTO albums (name) VALUES ('Trip')").run();
   db.prepare("INSERT INTO photo_people (photo_id, person_id) VALUES (1, 1)").run();
   db.prepare("INSERT INTO dupe_pairs (a, b, dist, source) VALUES (1, 3, 2, 'scan')").run();
   db.prepare("INSERT INTO edits (entity, entity_id, field, old_value, new_value, device_id, author_name, status) VALUES ('photo', 1, 'caption', 'null', '\"Hi\"', 'maker', 'maker', 'accepted')").run();
@@ -217,7 +218,7 @@ const ROUTES = [
   R("people: everyone's full names at birth and other names (issue #112)", "GET", "/api/people/names", undefined, trusted, "tree"),
   R("faces: face descriptors for learning (trusted only)", "GET", "/api/faces/learn", undefined, trusted, "tree"),
   R("faces: split a person's faces (trusted only)", "POST", "/api/faces/split", { faces: [] }, trusted, "tree", { ok: 400 }),
-  R("albums: delete an album (trusted only)", "POST", "/api/albums/1/delete", undefined, trusted, "tree"),
+  R("albums: delete an album (an untrusted browser only asks: test/album-edits.test.mjs)", "POST", "/api/albums/1/delete", undefined, members, "member"),
   R("groups: delete a group (trusted only)", "POST", "/api/groups/1/delete", undefined, trusted, "tree"),
 
   // --- 15. people: merge (the admin or a trusted uploader; warm-up makes every trusted browser one) and delete (trusted) ---

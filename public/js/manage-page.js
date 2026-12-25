@@ -197,7 +197,7 @@ async function deletedPhotos(body) {
 
 // ---------- My edits ----------
 // This browser's own edits from today (GET /api/edits/mine), newest first. Undo is the save pill's own (POST /api/edits/undo):
-// only for a photo's details and a face's name, within its time limit, and only while nobody has changed the same thing since.
+// only for what one browser changes at once (a photo's details, a face's name, words, files, albums), within its time limit, and only while nobody has changed the same thing since.
 const DESCRIBE = { caption: "caption", date_text: "date", place: "place", city: "town", state: "state", country: "country", geo: "map position", people: "people", tags: "tags", deleted: "deleted", rotation: "turned" };
 async function myEdits(body) {
   const { edits, minutes } = await api("/api/edits/mine");
@@ -207,6 +207,8 @@ async function myEdits(body) {
     : e.entity === "file_link" ? (() => { let v = null; try { v = JSON.parse(e.new_value); } catch {} const on = !!v && typeof v === "object";
       const to = e.file_target_kind === "photo" ? "a photo" : e.file_target_kind === "story" ? `the story “${e.file_target_name || "untitled"}”` : `${e.file_target_name || "someone"}'s page`;
       return on ? `Attached ${v.r === "raw" ? "the RAW file " : ""}“${e.file_name || "a file"}” to ${to}` : `Took “${e.file_name || "a file"}” off ${to}`; })()
+    : e.entity === "album_photo" ? `${e.new_value === "true" ? "Added a photo to" : "Took a photo out of"} the album “${e.album_name}”`
+    : e.entity === "album" ? `${{ created: "Made", name: "Renamed", deleted: e.status === "provisional" ? "Asked to delete" : "Deleted", cover: "Changed the cover of" }[e.field] || "Changed"} the album “${e.album_name}”`
     : e.entity === "person" && e.field === "merged" ? (() => { let v = null; try { v = JSON.parse(e.new_value); } catch {} return `Merged ${v?.from_name || e.person_name || "someone"} into ${v?.name || "someone else"}`; })()
     : e.entity === "person" ? `${e.person_name || "A person"}: ${e.field === "aliases" ? "also known as" : e.field === "other_names" ? "other names" : e.field === "birth_name" ? "full name at birth" : e.field === "bio" ? "biography" : e.field}`
     : `${e.entity.replace("_", " ")} ${e.field}`;
