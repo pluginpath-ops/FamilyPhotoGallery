@@ -37,7 +37,7 @@ export async function pickAlbumDialog(title, { except = null, action = "Make alb
   const r = await dialog(title, h("div.album-dialog",
     albums.length ? [filterIn, list] : h("p.muted", "No albums yet. Make the first one:"),
     h("label.field", h("span.lbl", "Or a new album"), name)),
-  [{ label: "Cancel", value: false }, { label: action, value: "new", primary: true }], { onOpen: (d) => { dlg = d; if (!albums.length) name.focus(); }, check: () => (name.value.trim() ? null : ["Type a name for the new album", name]) });
+  [{ label: "Cancel", value: false }, { label: action, value: "new", primary: true }], { onOpen: (d) => { dlg = d; }, focus: albums.length ? null : name, check: () => (name.value.trim() ? null : ["Type a name for the new album", name]) });
   if (picked) return { id: picked.id, name: picked.name, made: false };
   if (r !== "new") return null;
   try {
@@ -113,7 +113,7 @@ export async function renderAlbumsPage(root) {
     const input = h("input", { type: "text", placeholder: "e.g. Summer 1984", maxlength: 80 });
     const ok = await dialog("New album", h("label.field", h("span.lbl", "Album name"), input),
       [{ label: "Cancel", value: false }, { label: "Create", value: true, primary: true }],
-      { onOpen: () => input.focus(), check: () => (input.value.trim() ? null : ["Type a name for the new album", input]) });
+      { focus: input, check: () => (input.value.trim() ? null : ["Type a name for the new album", input]) });
     if (!ok) return;
     try {
       await api("/api/albums", { method: "POST", body: { name: input.value.trim() } });
@@ -162,7 +162,7 @@ export async function groupDialog(group = null, preset = [], presetRule = null) 
     pickerField("Who's in it", wrap),
     branches.length || partners ? h("div.field", h("span.lbl", "Family branches (kept up to date)"), ruleWrap) : null,
     h("p.muted", "Filtering by a group shows photos with any of these people in them.")),
-  buttons, { onOpen: () => name.focus(), check: (v) => (v !== "save" ? null : !name.value.trim() ? ["Give the group a name", name]
+  buttons, { focus: name, check: (v) => (v !== "save" ? null : !name.value.trim() ? ["Give the group a name", name]
     : members.length || branches.length ? null : ["Add at least one person", wrap.querySelector("input")]) });
   try {
     if (r === "save") {

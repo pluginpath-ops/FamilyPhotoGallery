@@ -200,7 +200,7 @@ export async function leaderboardDialog() {
 
   await render("week");
   const period = segmented({ options: [["week", "This week"], ["all", "All time"]], value: "week", label: "Points for", onChange: render });
-  await dialog("Leaderboard", h("div.leaders", period, boards), [{ label: "Close", value: true }], { backdropClose: true });
+  await dialog("Leaderboard", h("div.leaders", period, boards), [{ label: "Close", value: true }]);
 }
 
 /**
@@ -325,7 +325,7 @@ async function mergePerson(p, preset = null) {
     pickerField("Merge into", picker),
     target),
     [{ label: "Cancel", value: false }, { label: "Merge", value: true, danger: true }],
-    { onOpen: (d) => { dlg = d; okBtn = d.querySelector('.dlg-actions button[value="true"]'); show(); setTimeout(() => d.querySelector(".chip-input input")?.focus(), 50); } });
+    { onOpen: (d) => { dlg = d; okBtn = d.querySelector('.dlg-actions button[value="true"]'); show(); }, focus: ".chip-input input" });
   if (!ok || !into) return false;
   if (!(await confirmDialog("Are you sure?", `${p.name} → ${into.name}. The merge is logged: the admin can undo all of it from the Edit log.`, "Merge", true))) return false;
   try {

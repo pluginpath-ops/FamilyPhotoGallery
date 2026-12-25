@@ -216,6 +216,7 @@ export function fieldError(box, text, { scroll = true } = {}) {
  *    open with everything typed in it. Never close a dialog to complain about what is in it.
  *  - A tap outside closes it (as Cancel), unless there is something to fill in. `backdropClose: false`: never (a download going on).
  *  - The button that only closes it is "Close", grey; "Cancel" when there is something to cancel. "Done" is the photo pane's.
+ *  - `focus`: the box (or a selector for it) that has the keyboard when it opens. Not a setTimeout in `onOpen`.
  *  - `beforeClose(value)` runs for every way of closing it (a button, Escape) and keeps it open by resolving false.
  */
 /** The buttons at the foot of a dialog: one line, or (when some have `row: n`) one line per row; a row holding a `start` button puts it at the left and the rest at the right, a row with a `center` button is centered; `icon` adds an icon name before the label. */
@@ -229,7 +230,7 @@ function actions(buttons) {
   }));
 }
 
-export function dialog(title, content, buttons = [{ label: "Close", value: true }], { onOpen, check, beforeClose, backdropClose = true, enter = true, label = null } = {}) {
+export function dialog(title, content, buttons = [{ label: "Close", value: true }], { onOpen, check, beforeClose, backdropClose = true, enter = true, label = null, focus = null } = {}) {
   return new Promise((resolve) => {
     const dlg = h("dialog.dlg", { "aria-label": title ? null : label }); // no title on the screen: `label` is read out instead
     const body = h("div.dlg-body", content);
@@ -289,6 +290,7 @@ export function dialog(title, content, buttons = [{ label: "Close", value: true 
     });
     dlg.showModal();
     window.dispatchEvent(new Event("dialog-opened"));
+    (typeof focus === "string" ? dlg.querySelector(focus) : focus)?.focus();
     onOpen?.(dlg);
   });
 }
@@ -303,7 +305,7 @@ export const confirmDialog = (title, text, label = "OK", danger = false) =>
 export async function menuDialog(title, rows) {
   let dlg = null, picked = null;
   await dialog(title, h("div.more-menu-sec", rows.filter(Boolean).map(([ic, label, run, opts]) => moreRow(ic, label, () => { picked = run; dlg?.close(); }, opts))),
-    [{ label: "Cancel", value: false }], { onOpen: (d) => { dlg = d; }, backdropClose: true });
+    [{ label: "Cancel", value: false }], { onOpen: (d) => { dlg = d; } });
   return picked?.();
 }
 
