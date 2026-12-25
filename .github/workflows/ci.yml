@@ -45,6 +45,9 @@ jobs:
       - name: Syntax check (src/ and public/)
         run: node scripts/check-syntax.mjs
 
+      - name: Design and UI rules (docs/consistency.md)
+        run: node scripts/check-tokens.mjs && node scripts/check-css.mjs && node scripts/check-edges.mjs && node scripts/check-ui.mjs
+
       - name: Unit tests
         run: npm test
 

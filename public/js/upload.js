@@ -3,7 +3,7 @@
 // the 2048 px and phone-size copies (JPEG) and a thumbnail, then streamed to R2 through the Worker. Only a HEIC needs the
 // Worker to convert anything (Cloudflare Images), and not even that for the copies when the browser opens HEIC itself.
 import { api, state, loadCollections } from "./api.js";
-import { h, clear, toast, fmtBytes, dialog } from "./ui.js";
+import { h, clear, toast, fmtBytes, dialog, tickRow } from "./ui.js";
 import { stripJpeg, isJpeg } from "./lib/jpeg.js";
 import { isRawName, stemKey, pairRaws } from "./lib/raw-pairs.js";
 import { FILE_TYPES } from "./lib/filetypes.js";
@@ -753,9 +753,9 @@ export function renderUploadPage(root) {
   clearBtn = h("button.up-clear", { type: "button", onclick: clearList }, "Clear list and start a new batch");
   const cameraNote = h("p.muted.camera-note");
   const radios = {};
-  const choice = (value, label) => h("label.camera-opt",
+  const choice = (value, label) => tickRow(
     radios[value] = h("input", { type: "radio", name: "camera", value, onchange: () => { cameraChosen = true; setCamera(value === "keep"); } }),
-    h("span", label));
+    label, ".camera-opt");
   // Files of the batch still waiting follow a change, and so does every batch after it, until the list is cleared.
   const setCamera = (keep) => {
     keepCamera = keep;

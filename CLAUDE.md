@@ -1,6 +1,6 @@
 # Notes for coding agents
 
-How to run and check the app: `README.md`, "Development". How it looks and behaves: `docs/design.md`. Before a live site: `docs/PRE-DEPLOY-CHECKLIST.md`.
+How to run and check the app: `README.md`, "Development". How it looks and behaves: `docs/design.md`; words and shared pieces: `docs/consistency.md`. Before a live site: `docs/PRE-DEPLOY-CHECKLIST.md`.
 
 ## Hand-test checklists
 
