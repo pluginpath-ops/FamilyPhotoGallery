@@ -36,23 +36,28 @@ export function peopleForViewers(value) {
   return JSON.stringify(rows.map(({ thumb, cover, ...rest }) => ({ ...rest, cover: cover && !cover.startsWith("f/") ? cover : thumb || null })));
 }
 export const PEOPLE_MS = 6 * 60 * 60_000; // a safety net only: the edits that change the list clear it (see forgetPhotoLists in util.js)
+/**
+ * One pass over the tags and one over the named faces, rather than several look-ups per person. SQLite takes the other
+ * columns of a MIN() or MAX() group from the row that won: `thumb` is the photo where they come first (then the earliest),
+ * `crop_key` their best face. The picture chosen on their page comes before both.
+ */
 export async function computePeople(env) {
   const { results } = await env.DB.prepare(`
-    SELECT pe.id, pe.name, pe.aliases, COUNT(p.id) AS n,
-      COALESCE(
-        (SELECT f.crop_key FROM faces f JOIN photos p4 ON p4.id = f.photo_id AND p4.deleted_at IS NULL
-          WHERE f.id = pe.cover_face_id AND f.person_id = pe.id AND f.status = 'named'),
-        (SELECT f.crop_key FROM faces f JOIN photos p3 ON p3.id = f.photo_id AND p3.deleted_at IS NULL
-          WHERE f.person_id = pe.id AND f.status = 'named' ORDER BY f.score DESC LIMIT 1),
-        (SELECT p2.thumb_key FROM photo_people pp2 JOIN photos p2 ON p2.id = pp2.photo_id
-          WHERE pp2.person_id = pe.id AND p2.deleted_at IS NULL ORDER BY pp2.pos, p2.date_from LIMIT 1)) AS cover,
-      (SELECT p2.thumb_key FROM photo_people pp2 JOIN photos p2 ON p2.id = pp2.photo_id
-        WHERE pp2.person_id = pe.id AND p2.deleted_at IS NULL ORDER BY pp2.pos, p2.date_from LIMIT 1) AS thumb
+    WITH tagged AS (
+      SELECT pp.person_id, COUNT(*) AS n, p.thumb_key AS thumb, MIN(printf('%06d', pp.pos) || COALESCE(p.date_from, '') || printf(' %012d', p.id))
+      FROM photo_people pp JOIN photos p ON p.id = pp.photo_id AND p.deleted_at IS NULL GROUP BY pp.person_id),
+    shown AS (
+      SELECT f.person_id, f.crop_key, MAX(COALESCE(f.score, -1))
+      FROM faces f JOIN photos p ON p.id = f.photo_id AND p.deleted_at IS NULL
+      WHERE f.status = 'named' AND f.person_id IS NOT NULL GROUP BY f.person_id)
+    SELECT pe.id, pe.name, pe.aliases, COALESCE(t.n, 0) AS n, COALESCE(c.crop_key, s.crop_key, t.thumb) AS cover, t.thumb
     FROM people pe
-    LEFT JOIN photo_people pp ON pp.person_id = pe.id
-    LEFT JOIN photos p ON p.id = pp.photo_id AND p.deleted_at IS NULL
+    LEFT JOIN tagged t ON t.person_id = pe.id
+    LEFT JOIN shown s ON s.person_id = pe.id
+    LEFT JOIN faces c ON c.id = pe.cover_face_id AND c.person_id = pe.id AND c.status = 'named'
+      AND EXISTS (SELECT 1 FROM photos p WHERE p.id = c.photo_id AND p.deleted_at IS NULL)
     WHERE pe.hidden = 0
-    GROUP BY pe.id ORDER BY n DESC, pe.name COLLATE NOCASE`).all();
+    ORDER BY n DESC, pe.name COLLATE NOCASE`).all();
   return JSON.stringify(results);
 }
 

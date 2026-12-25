@@ -5,9 +5,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { testDb } from "./d1.mjs";
 import { listPhotos, countPhotos, facets, computeFacets } from "../src/photos.js";
-import { listPeople } from "../src/people.js";
+import { listPeople, computePeople } from "../src/people.js";
 import { collections } from "../src/collections.js";
-import { applyPhotoEdits, recomputePhotos, bumpRev, createPerson } from "../src/edits.js";
+import { applyPhotoEdits, recomputePhotos, bumpRev, createPerson, FIELDS } from "../src/edits.js";
 import { computeCached, cachedRow } from "../src/util.js";
 
 const admin = { id: "d1", name: "Admin", is_admin: 1, can_upload: 1, status: "trusted" };
@@ -131,7 +131,94 @@ test("the lists are kept (not rebuilt) while nothing changes, and a photo edit c
   await peopleCounts(env); await chips(env); await albumCount(env);
   assert.deepEqual(raw.prepare("SELECT key, at FROM cached ORDER BY key").all(), before, "served from the kept copy");
   await applyPhotoEdits(env, admin, [1], { tags: { add: ["fresh"] } });
-  assert.deepEqual(raw.prepare("SELECT key FROM cached ORDER BY key").all(), [], "cleared by the edit");
+  assert.deepEqual(raw.prepare("SELECT key FROM cached ORDER BY key").all().map((r) => r.key), ["collections", "people"], "the chips are cleared by the edit");
+});
+
+test("an edit clears only the lists its field is part of, and the ones it keeps are still right", async () => {
+  const { env, raw } = site();
+  const { computeCollections } = await import("../src/collections.js");
+  const { computeTogether } = await import("../src/family.js");
+  const flagged = async () => String(raw.prepare("SELECT COUNT(*) AS n FROM photos WHERE delete_flagged_by IS NOT NULL AND deleted_at IS NULL").get().n);
+  const compute = { facets: () => computeFacets(env), people: () => computePeople(env), collections: () => computeCollections(env), together: () => computeTogether(env), flagged };
+  const all = Object.keys(compute).sort();
+  const edits = [
+    ["caption", { value: "By the lake" }, []],
+    ["city", { value: "Springfield" }, []], ["state", { value: "Ohio" }, []], ["country", { value: "USA" }, []], ["geo", { value: { lat: 1, lng: 2 } }, []],
+    ["place", { value: "The new porch" }, ["facets"]],
+    ["tags", { add: ["porch"] }, ["facets"]],
+    ["date_text", { value: "1931" }, ["facets", "people"]],
+    ["people", { add: [12] }, ["facets", "people", "together"]],
+    ["rotation", { value: { o: 6, t: `t/${"c".repeat(20)}.jpg`, d: `d/${"c".repeat(20)}.jpg`, tw: 3, th: 4 } }, ["collections", "people"]],
+    ["deleted", { value: true }, all],
+  ];
+  assert.deepEqual(edits.map(([f]) => f).sort(), Object.keys(FIELDS).sort(), "every field is here");
+  const without = raw.prepare("SELECT id FROM photos WHERE deleted_at IS NULL AND id NOT IN (SELECT photo_id FROM photo_people WHERE person_id = 12) ORDER BY id LIMIT 1").get().id;
+  const check = async (what, clears) => {
+    const kept = Object.fromEntries(raw.prepare("SELECT key, value FROM cached").all().map((r) => [r.key, r.value]));
+    assert.deepEqual(all.filter((k) => !(k in kept)), clears, what);
+    for (const [k, v] of Object.entries(kept)) assert.equal(v, await compute[k](), `${what}: ${k} is still right`);
+  };
+  for (const [field, change, clears] of edits) {
+    for (const k of all) await computeCached(env, k, compute[k]);
+    await applyPhotoEdits(env, admin, [without], { [field]: change });
+    await check(field, clears);
+  }
+  // Taking an edit back clears the lists of every field the photo has edits in.
+  raw.prepare("UPDATE edits SET status = 'reverted' WHERE entity = 'photo' AND entity_id = 2").run();
+  await applyPhotoEdits(env, admin, [2], { caption: { value: "Only a caption" } });
+  for (const k of all) await computeCached(env, k, compute[k]);
+  raw.prepare("UPDATE edits SET status = 'reverted' WHERE entity = 'photo' AND entity_id = 2").run();
+  await recomputePhotos(env, [2]);
+  await check("reverting a caption", []);
+});
+
+test("the lists are cleared in the same transaction as the last change, so the new rev never comes with an old list", async () => {
+  const { env, raw } = site();
+  const seen = [], batch = env.DB.batch.bind(env.DB);
+  const look = () => [raw.prepare("SELECT value FROM settings WHERE key = 'rev'").get().value, raw.prepare("SELECT COUNT(*) AS n FROM cached WHERE key = 'facets'").get().n].map(Number);
+  const spied = { ...env, DB: Object.assign(Object.create(env.DB), { prepare: (q) => env.DB.prepare(q), batch: async (l) => { const r = await batch(l); seen.push(look()); return r; } }) };
+  const ids = Array.from({ length: 40 }, (_, i) => i + 1); // more than fits in one batch
+  for (const run of [() => applyPhotoEdits(spied, admin, ids, { tags: { add: ["many"] } }), () => recomputePhotos(spied, ids)]) {
+    await chips(env);
+    seen.length = 0;
+    await run();
+    const last = look()[0], changes = seen.filter(([, kept], i) => i && seen[i - 1][1] !== kept);
+    assert.ok(seen.length > 1);
+    assert.equal(seen.find(([rev]) => rev === last)[1], 0, "the final rev and the cleared list arrive together");
+    assert.ok(changes.length <= 1);
+  }
+});
+
+test("answering a question by filling in a detail clears the chips, whatever the field", async () => {
+  const { env, raw } = site();
+  raw.prepare("UPDATE photos SET asked = 'caption' WHERE id = 1").run();
+  await chips(env);
+  await applyPhotoEdits(env, admin, [1], { caption: { value: "Answered" } });
+  assert.deepEqual(await chips(env), await fresh(env));
+});
+
+test("the people list and chips: pictures, ties, the trash, and an empty site", async () => {
+  const { env, raw } = site();
+  const cover = async (id) => { const p = JSON.parse(await computePeople(env)).find((r) => r.id === id); return [p.n, p.cover, p.thumb]; };
+  raw.exec("DELETE FROM faces; DELETE FROM photo_people WHERE person_id = 5");
+  const [a, b, c] = raw.prepare("SELECT id FROM photos WHERE deleted_at IS NULL ORDER BY id LIMIT 3").all().map((r) => r.id);
+  raw.exec(`UPDATE photos SET thumb_key = 't/' || id, date_from = '1950-01-01' WHERE id IN (${a}, ${b}, ${c})`);
+  raw.exec(`INSERT INTO photo_people (photo_id, person_id, pos) VALUES (${c}, 5, 0), (${b}, 5, 0), (${a}, 5, 10), (${a}, 6, 9) ON CONFLICT DO NOTHING`);
+  assert.deepEqual(await cover(5), [3, `t/${b}`, `t/${b}`], "where they come first, then the earliest, then the lowest number");
+  raw.exec(`UPDATE photos SET date_from = '1940-01-01' WHERE id = ${c}`);
+  assert.equal((await cover(5))[1], `t/${c}`);
+  raw.exec(`INSERT INTO faces (id, photo_id, person_id, status, x, y, w, h, score, crop_key) VALUES (901, ${a}, 5, 'named', 0, 0, 1, 1, 0.5, 'f/low'), (902, ${b}, 5, 'named', 0, 0, 1, 1, 0.9, 'f/high'), (903, ${c}, 5, 'named', 0, 0, 1, 1, NULL, 'f/none')`);
+  assert.deepEqual(await cover(5), [3, "f/high", `t/${c}`], "their best face");
+  raw.exec("UPDATE people SET cover_face_id = 901 WHERE id = 5");
+  assert.equal((await cover(5))[1], "f/low", "the one chosen");
+  raw.exec(`UPDATE photos SET deleted_at = 'x' WHERE id = ${a}`);
+  assert.deepEqual(await cover(5), [2, "f/high", `t/${c}`], "a chosen face in the trash is passed over");
+  const tag = raw.prepare("SELECT tag, COUNT(*) AS n FROM photo_tags GROUP BY tag ORDER BY n LIMIT 1").get();
+  raw.prepare("UPDATE photos SET deleted_at = 'x' WHERE id IN (SELECT photo_id FROM photo_tags WHERE tag = ?)").run(tag.tag);
+  assert.ok(!(await fresh(env)).tags.some((t) => t.v === tag.tag), "a tag only on photos in the trash isn't offered");
+  raw.exec("UPDATE photos SET deleted_at = 'x'");
+  const none = await fresh(env);
+  assert.deepEqual([none.total, none.latest_id, none.tags, none.decades], [0, null, [], []]);
 });
 
 test("person counts stay right after adding and removing a person on photos", async () => {

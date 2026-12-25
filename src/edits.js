@@ -273,7 +273,7 @@ export async function applyPhotoEdits(env, device, ids, changes, { rateLimit = t
   if (liveOnly && photos.some((p) => p.deleted_at)) throw new HttpError(404, IN_TRASH);
   if (undeleting) for (const p of photos) if (p.delete_flagged_by && !p.deleted_at && !device.is_admin) throw new HttpError(403, "Admin only: a photo flagged for deletion is for the admin to review.");
   const status = editStatus(device);
-  const groups = [], where = []; // where: [statement position, photo, field] of each edit row
+  const groups = [], changed = new Set(), where = []; // where: [statement position, photo, field] of each edit row
   let count = 0, at = 0;
   for (const p of photos) {
     const states = {};
@@ -284,6 +284,7 @@ export async function applyPhotoEdits(env, device, ids, changes, { rateLimit = t
       if (f === "people") next = settleNoOne(next, old, p.asked);
       if (same(old, next)) continue;
       states[f] = { value: next, status, author: device.name };
+      changed.add(f);
       stmts.push(env.DB.prepare("INSERT INTO edits (entity, entity_id, field, old_value, new_value, device_id, author_name, status) VALUES ('photo', ?, ?, ?, ?, ?, ?, ?) RETURNING id")
         .bind(p.id, f, JSON.stringify(old), JSON.stringify(next), device.id, device.name, status));
       count++;
@@ -301,11 +302,12 @@ export async function applyPhotoEdits(env, device, ids, changes, { rateLimit = t
     at += group.length;
     groups.push(group);
   }
+  // The lists built from photos (search chips and their counts, people and their photo counts, albums, the admin's "flagged for
+  // deletion" count): the ones these fields are part of are cleared with the last photo, in the same transaction, so nobody is given
+  // the new rev with an old list. The next visit rebuilds them; otherwise they are kept for hours.
+  groups.at(-1)?.push(...forgetPhotoLists(env.DB, changed));
   const res = await runGroups(env.DB, groups);
   if (logged) for (const [i, photo, field] of where) { const id = res[i]?.results?.[0]?.id; if (id) logged.push({ photo, field, id }); }
-  // The lists built from photos (search chips and their counts, people and their photo counts, albums, the admin's "flagged for
-  // deletion" count) are cleared here and rebuilt by the next visit, so they stay exact while being kept for hours otherwise.
-  if (groups.length) await env.DB.batch(forgetPhotoLists(env.DB));
   return count;
 }
 
@@ -325,21 +327,22 @@ export async function recomputePhotos(env, ids) {
     if (e.status !== "reverted") f.last = e;
     fields.set(e.field, f);
   }
-  const groups = [];
+  const groups = [], changed = new Set();
   for (const p of photos) {
     const fields = byPhoto.get(p.id);
     if (!fields) continue;
     const states = {};
     for (const [field, { first, last }] of fields) {
       if (!FIELDS[field]) continue;
+      changed.add(field);
       states[field] = last
         ? { value: parseJson(last.new_value, null), status: last.status, author: last.author_name }
         : { value: parseJson(first.old_value, null), status: "accepted", author: null };
     }
     groups.push([bumpRev(db), ...materialize(db, p, states, {})]);
   }
+  groups.at(-1)?.push(...forgetPhotoLists(db, changed)); // with the last photo, as in applyPhotoEdits
   await runGroups(db, groups);
-  if (groups.length) await db.batch(forgetPhotoLists(db));
 }
 
 export async function recomputePeople(env, ids) {
