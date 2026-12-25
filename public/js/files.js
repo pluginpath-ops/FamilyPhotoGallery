@@ -139,9 +139,10 @@ export async function editFileDialog(f) {
 
 /**
  * Choose files to attach: upload new ones, or pick ones already on the site. Resolves true when something was attached.
- * `target` is { kind: "story"|"person", id }. `have` are the ids already attached (not offered again).
+ * `target` is { kind: "story"|"person", id }. `have` are the ids already attached (not offered again). `draft`: the story is one, so say
+ * that the file itself isn't private.
  */
-export async function attachFilesDialog(target, have = []) {
+export async function attachFilesDialog(target, have = [], draft = false) {
   const picked = new Map(); // id -> name
   const input = h("input", { type: "file", multiple: true, accept: ACCEPT, "aria-label": "Choose files to upload" });
   const progress = h("p.muted", { role: "status", "aria-live": "polite" }, "PDFs, documents, scans, ZIP and RAW files, up to 90 MB each.");
@@ -168,6 +169,7 @@ export async function attachFilesDialog(target, have = []) {
     drawChosen(); load();
   });
   const ok = await dialog("Attach files", h("div.file-dialog", state.me.can_upload || state.me.is_admin ? h("label.field", h("span.lbl", "Upload a file"), input, progress) : null,
+    draft && (state.me.can_upload || state.me.is_admin) ? h("p.muted", "Everyone signed in can see files, even while the story is a draft.") : null,
     h("label.field", h("span.lbl", "Or one that's already here"), q), list, chosen),
   [{ label: "Cancel", value: false }, { label: "Attach", value: true, primary: true }], { onOpen: load, check: () => (picked.size ? null : ["Choose a file first", q]) });
   if (!ok) return false;
@@ -194,9 +196,9 @@ export async function replaceFileDialog(target, f) {
 
 /**
  * The Files part of a story's (or person's) page: its files with Download, and for writers Attach, Replace, Edit and Remove.
- * `onChange` is called after a change so the caller can draw the part again.
+ * `draft` says whether the story is still a draft (asked each time, since publishing doesn't draw this part again).
  */
-export async function filesSection(target, { canWrite, heading = "Files" } = {}) {
+export async function filesSection(target, { canWrite, heading = "Files", draft = () => false } = {}) {
   const box = h("section.story-links.files-section");
   const draw = async () => {
     let r;
@@ -211,7 +213,7 @@ export async function filesSection(target, { canWrite, heading = "Files" } = {})
       } }, "Remove")] : []));
     clear(box, r.files.length || canWrite ? [h("h2", `${heading}${r.files.length ? ` (${r.files.length})` : ""}`),
       r.files.length ? h("ul.rows.file-list", rows) : h("p.muted", "No files yet."),
-      canWrite ? h("p", h("button", { type: "button", onclick: async () => { if (await attachFilesDialog(target, ids)) again(); } }, icon("upload"), "Attach a file")) : null] : []);
+      canWrite ? h("p", h("button", { type: "button", onclick: async () => { if (await attachFilesDialog(target, ids, draft())) again(); } }, icon("upload"), "Attach a file")) : null] : []);
   };
   await draw();
   return box;
