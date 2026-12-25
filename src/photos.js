@@ -23,6 +23,7 @@ import { photoQuestions, photoQuestionsStatement, shapeQuestions, askedFilter } 
 import { NO_ONE } from "../public/js/lib/noone.js";
 import { peopleInRule, peopleClauses, peopleInGroup } from "./family.js";
 import { ruleFromParams, hasBranches } from "../public/js/lib/group.js";
+import { unusedKeys } from "./stored.js";
 
 /** Fit w × h in a box (same arithmetic as imaging.js drawOriented). */
 const fit = (w, h, box) => { const s = Math.min(1, box / w, box / h); return { width: Math.max(1, Math.round(w * s)), height: Math.max(1, Math.round(h * s)) }; };
@@ -823,7 +824,7 @@ export async function midSample(env, device, url) {
 /**
  * POST /api/photos/:id/mid { display_key, mid_key, mid_edge, mid_quality } — record a phone-size copy made from that
  * display copy. Not an edit (nothing about the photo changes), so it isn't logged. Ignored if the photo was rotated
- * meanwhile. A copy it replaces is deleted from storage unless the photo's rotation history still points at it.
+ * meanwhile. A copy it replaces is deleted from storage unless a photo, or the history of a rotation, still points at it.
  */
 export async function saveMid(request, env, device, id) {
   requireTrustedUploader(device); // it swaps a photo's phone-size copy for any file already in storage, and deletes the old one
@@ -836,9 +837,8 @@ export async function saveMid(request, env, device, id) {
   await env.DB.prepare("UPDATE photos SET mid_key = ?, mid_edge = ?, mid_quality = ? WHERE id = ? AND display_key = ?")
     .bind(b.mid_key, spec.edge, spec.quality, id, b.display_key).run();
   if (old.mid_key && old.mid_key !== b.mid_key) {
-    const used = await env.DB.prepare("SELECT 1 FROM edits WHERE entity = 'photo' AND entity_id = ? AND field IN ('rotation', 'rotation_old', 'file') AND (old_value LIKE ? OR new_value LIKE ?) LIMIT 1")
-      .bind(id, `%${old.mid_key}%`, `%${old.mid_key}%`).first();
-    if (!used) await env.BUCKET.delete(old.mid_key);
+    const unused = await unusedKeys(env.DB, [old.mid_key]);
+    if (unused.length) await env.BUCKET.delete(unused);
   }
   return json({ ok: true, saved: true });
 }
@@ -971,6 +971,12 @@ async function dropFaces(env, id) {
   };
 }
 
+/** Face pictures no face shows any more. */
+async function deleteCrops(env, crops) {
+  const unused = await unusedKeys(env.DB, crops);
+  if (unused.length) await env.BUCKET.delete(unused).catch(() => {});
+}
+
 /**
  * POST /api/photos/:id/replace — the same fields as registering an upload (files already in R2). Its "better copy"
  * requests are marked done. Rotations of the old picture are set aside (they'd put its copies back if undone).
@@ -1011,7 +1017,7 @@ export async function replacePhoto(request, env, device, id) {
     ...faces.stmts,
     ...betterCopyDone(db, id, device.name, device),
   ]);
-  if (faces.crops.length) await env.BUCKET.delete(faces.crops).catch(() => {});
+  await deleteCrops(env, faces.crops);
   return json({ ok: true, id });
 }
 
@@ -1037,7 +1043,7 @@ export async function undoReplace(env, e) {
     setFile(db, p.id, { ...fileColumns(prev), replaced_at: earlier?.created_at ?? null, replaced_by: earlier?.device_id ?? null }),
     ...faces.stmts,
   ]);
-  if (faces.crops.length) await env.BUCKET.delete(faces.crops).catch(() => {});
+  await deleteCrops(env, faces.crops);
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];

@@ -7,6 +7,7 @@
 import { HttpError, json, rawJson, body, placeholders, forgetCachedJson, parseJson } from "./util.js";
 import { requireUploader, requireTrustedUploader, requireTrusted } from "./auth.js";
 import { applyPhotoEdits, createPerson, bumpRev, editStatus, checkRate } from "./edits.js";
+import { unusedKeys } from "./stored.js";
 import { NO_ONE, keepNoOneAlone } from "../public/js/lib/noone.js";
 import { parseAsked } from "../public/js/lib/questions.js";
 import { hexToF32, bytesToF32, addToCentroid, removeFromCentroid, matchFaces } from "../public/js/lib/faces.js";
@@ -237,7 +238,7 @@ export async function recropTodo(env, device) {
 
 /**
  * POST /api/faces/recrop { photo, orientation, crops: [{ id, crop_key }] } — new crops cut at `orientation`. Ignored
- * if the photo has been turned again meanwhile. The old crops are deleted from storage.
+ * if the photo has been turned again meanwhile. The old crops are deleted from storage, unless another face shows one.
  */
 export async function saveRecrop(request, env, device) {
   requireTrustedUploader(device); // swaps the crop picture of faces already stored
@@ -258,7 +259,7 @@ export async function saveRecrop(request, env, device) {
     ...mine.map((c) => env.DB.prepare("UPDATE faces SET crop_key = ?, crop_o = ? WHERE id = ? AND photo_id = ?").bind(c.crop_key, o, c.id, photoId)),
     setPhotoRev(env.DB, [photoId]), bumpRev(env.DB), forgetCachedJson(env.DB, "people"),
   ]);
-  const gone = mine.map((c) => known.get(c.id)).filter((k) => k && !mine.some((c) => c.crop_key === k));
+  const gone = await unusedKeys(env.DB, mine.map((c) => known.get(c.id)));
   if (gone.length) await env.BUCKET.delete(gone).catch(() => {});
   return json({ ok: true, saved: mine.length });
 }

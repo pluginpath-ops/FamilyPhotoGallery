@@ -6,6 +6,7 @@ import { signal, coarseDevice } from "./urgent.js";
 import { linkDevicePerson, linkedPeopleBySync } from "./alertme.js";
 import { forgetAskedFromStmt } from "./asking.js";
 import { recomputePhotos, recomputePeople, applyPhotoEdits, ftsStatements, bumpRev, FIELDS } from "./edits.js";
+import { unusedKeys } from "./stored.js";
 import { recomputeFaces, bumpFaces } from "./faces.js";
 import { recomputePoints } from "./points.js";
 import { recomputeRelations, recomputeDismissals } from "./family.js";
@@ -571,7 +572,8 @@ export async function purgePhoto(request, env, device, id) {
   const keys = new Set([p.orig_key, p.source_key, p.display_key, p.mid_key, p.thumb_key].filter(Boolean)); // source_key: the HEIC a photo's JPEG was made from
   for (const r of rot) for (const v of [r.old_value, r.new_value]) { try { const o = JSON.parse(v); if (o?.t) keys.add(o.t); if (o?.d) keys.add(o.d); if (o?.m) keys.add(o.m); if (o?.orig) keys.add(o.orig); if (o?.sk) keys.add(o.sk); } catch {} }
   for (const f of faces) if (f.crop_key) keys.add(f.crop_key);
-  await env.BUCKET.delete([...keys]);
+  const files = await unusedKeys(env.DB, [...keys], id); // not a file another photo shows too
+  if (files.length) await env.BUCKET.delete(files);
   await env.DB.batch([
     env.DB.prepare("DELETE FROM photos_fts WHERE rowid = ?").bind(id),
     env.DB.prepare("DELETE FROM photo_people WHERE photo_id = ?").bind(id),
@@ -593,7 +595,7 @@ export async function purgePhoto(request, env, device, id) {
     // A purged photo leaves no row for /api/changes to report: browsers holding an older list must fetch it again.
     env.DB.prepare("INSERT INTO settings (key, value) VALUES ('purge_rev', (SELECT value FROM settings WHERE key = 'rev')) ON CONFLICT(key) DO UPDATE SET value = excluded.value"),
   ]);
-  return json({ ok: true, deleted: keys.size });
+  return json({ ok: true, deleted: files.length });
 }
 
 /** POST /api/admin/reindex { after } — rebuild the search index in chunks. */
