@@ -191,12 +191,12 @@ export async function confirmEmail(request, env) {
   const elsewhere = other && other.sync_id !== row.sync_id ? other.sync_id : null;
 
   // Which browser asked, and when, so the person can tell whether it was them (the link is not used up by looking).
-  const asker = shortUa((await env.DB.prepare("SELECT ua FROM devices WHERE id = ?").bind(row.device_id).first())?.ua) || "a browser";
+  const asker = shortUa((await env.DB.prepare("SELECT ua FROM devices WHERE id = ?").bind(row.device_id).first())?.ua) || "a device";
   if (peek === true && !elsewhere) return json({ state: "ask", asker, asked_at: row.created_at });
   if (elsewhere && join !== true) {
     // Ask first: it replaces the asking browser's own alert settings.
     const d = await env.DB.prepare(`SELECT d.ua, d.last_seen FROM device_sync_members x JOIN devices d ON d.id = x.device_id WHERE x.sync_id = ? ORDER BY d.last_seen DESC LIMIT 1`).bind(elsewhere).first();
-    return json({ state: "join", device: shortUa(d?.ua) || "another browser", last_seen: d?.last_seen || null, asker, asked_at: row.created_at });
+    return json({ state: "join", device: shortUa(d?.ua) || "another device", last_seen: d?.last_seen || null, asker, asked_at: row.created_at });
   }
   // Single use: whoever deletes the row owns the link.
   const used = await env.DB.prepare("DELETE FROM alert_email_pending WHERE token_hash = ? AND expires_at > datetime('now') RETURNING sync_id, device_id, email_enc, email_hash").bind(th).first();

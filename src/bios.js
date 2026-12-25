@@ -95,7 +95,7 @@ export async function setBioOptin(request, env, device, id, ctx = null) {
   requireTrusted(device);
   const b = await body(request);
   const p = await loadPerson(env, id);
-  if (!(await isMe(env, device, id))) throw new HttpError(403, "Only this person can choose that. Under Profile → Profile & Theme, “This is me” links a browser to a person.");
+  if (!(await isMe(env, device, id))) throw new HttpError(403, "Only this person can choose that. Under Profile → Profile & Theme, “This is me” links a device to a person.");
   const next = !!b.on, prev = !!p.bio_optin;
   if (next !== prev) {
     await env.DB.batch([
@@ -121,15 +121,15 @@ export async function saveBio(env, device, id, b) {
   let text;
   if (b.body !== undefined) {
     text = String(b.body ?? "").replace(/\r\n?/g, "\n");
-    if (text.length > MAX_LEN) throw new HttpError(400, `A biography can be up to ${MAX_LEN.toLocaleString("en-US")} characters`);
+    if (text.length > MAX_LEN) throw new HttpError(400, `An About page can be up to ${MAX_LEN.toLocaleString("en-US")} characters`);
     if (!text.trim()) text = "";
   }
   const add = cleanLinkList(b.add), remove = cleanLinkList(b.remove);
   const self = { kind: "person", id };
-  if ([...add, ...remove].some((l) => l.kind === self.kind && l.id === self.id)) throw new HttpError(400, "A biography can't link to its own person");
+  if ([...add, ...remove].some((l) => l.kind === self.kind && l.id === self.id)) throw new HttpError(400, "An About page can't link to its own person");
   const changed = text !== undefined && text !== (p.bio || "");
   const { linkChanges, linkRow } = await planLinks(db, "person", id, { add, remove, body: text, self, device });
-  if (changed && b.ver !== undefined && Number(b.ver) !== p.bio_ver) throw new HttpError(409, "This biography was changed by someone else since you opened it, so nothing was saved.");
+  if (changed && b.ver !== undefined && Number(b.ver) !== p.bio_ver) throw new HttpError(409, "This About page was changed by someone else since you opened it, so nothing was saved.");
   if (!changed && !linkChanges.length) return { id, edits: [], changed: 0, moved: false, ver: p.bio_ver };
   await checkRate(env, device, (changed ? 1 : 0) + linkChanges.length);
   const batch = `bio-${crypto.randomUUID()}`;

@@ -137,7 +137,7 @@ const note = (env, key) => env.DB.prepare("INSERT INTO login_attempts (ip, at) V
  */
 export async function joinGroupByEmail(env, deviceId, syncId) {
   const dev = await env.DB.prepare("SELECT status FROM devices WHERE id = ?").bind(deviceId).first();
-  if (!dev || !["trusted", "untrusted"].includes(dev.status)) throw new HttpError(400, "That browser can't join a group any more.");
+  if (!dev || !["trusted", "untrusted"].includes(dev.status)) throw new HttpError(400, "That device can't join a group any more.");
   const have = await membership(env, deviceId);
   if (have?.sync_id === syncId) return;
   if ((await memberCount(env, syncId)) >= MAX_MEMBERS) throw new HttpError(409, `That group already holds ${MAX_MEMBERS} devices.`);
@@ -213,7 +213,7 @@ export async function joinWithCode(request, env, device) {
   requireMember(device);
   const dKey = `syncwrong:d:${device.id}`, aKey = `syncwrong:a:${clientIp(request)}`;
   // Over the limit even the right code is refused, so the limit can't be used to tell right from wrong.
-  if ((await wrongCount(env, dKey, 3600)) >= WRONG_PER_DEVICE_HOUR) throw new HttpError(429, "Too many wrong codes from this browser. Try again in an hour.");
+  if ((await wrongCount(env, dKey, 3600)) >= WRONG_PER_DEVICE_HOUR) throw new HttpError(429, "Too many wrong codes from this device. Try again in an hour.");
   if ((await wrongCount(env, aKey, 86400)) >= WRONG_PER_ADDRESS_DAY) throw new HttpError(429, "Too many wrong codes from here today. Try again tomorrow.");
   const { code, check, name: chosen } = await body(request);
   const clean = cleanCode(code);
@@ -224,7 +224,7 @@ export async function joinWithCode(request, env, device) {
   if (!row) return fail();
   // Checked before the code is used up, so a refusal below doesn't burn a good code.
   const mine = await membership(env, device.id);
-  if (mine) throw new HttpError(409, mine.sync_id === row.sync_id ? "This browser is already in that group." : "This browser is already in a group of devices. Tap Leave first, then enter the code.");
+  if (mine) throw new HttpError(409, mine.sync_id === row.sync_id ? "This device is already in that group." : "This device is already in a group of devices. Tap Leave first, then enter the code.");
   if ((await memberCount(env, row.sync_id)) >= MAX_MEMBERS) throw new HttpError(409, `That group already holds ${MAX_MEMBERS} devices.`);
   const current = (await groupName(env, row.sync_id)) || cleanName(device.name);
   // check: only say what the group is called and what this browser is called now (the screen asks which to use). The code is not used up.
@@ -247,7 +247,7 @@ export async function joinWithCode(request, env, device) {
 /** POST /api/sync/leave — a member can always step out (also of a group the admin made). */
 export async function leave(env, device) {
   requireMember(device);
-  if (!(await removeMember(env, device.id))) throw new HttpError(400, "This browser isn't in a group of devices.");
+  if (!(await removeMember(env, device.id))) throw new HttpError(400, "This device isn't in a group of devices.");
   return json({ ok: true });
 }
 

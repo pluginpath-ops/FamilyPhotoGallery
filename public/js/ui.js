@@ -1,4 +1,5 @@
 // Tiny DOM helpers: h() element builder, toasts, dialogs, chip inputs with autocomplete, searchable comboboxes.
+import { fmtDate } from "./lib/words.js";
 import { createAttempt } from "./lib/attempt.js";
 import { filterOptions, normalizeOption, placeOverlay, isAnchorVisible, personOption } from "./lib/combobox.js";
 import { enterIn, missing, tapOutCloses } from "./lib/dialogs.js";
@@ -830,7 +831,7 @@ export function timeAgo(iso) {
   if (s < 3600) return `${Math.floor(s / 60)} min ago`;
   if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
   if (s < 86400 * 30) return `${Math.floor(s / 86400)} d ago`;
-  return new Date(t).toLocaleDateString();
+  return fmtDate(iso);
 }
 
 export const fmtBytes = (n) => n > 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n > 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.round(n / 1e3)} KB`;

@@ -24,7 +24,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 /** Who may write: uploaders, trusted browsers and the admin. Viewers never. */
 export function requireWriter(device) {
   if (device.viewer) throw new HttpError(403, "View only. Sign in with the family password to write stories.");
-  if (!device.is_admin && !device.can_upload && device.status !== "trusted") throw new HttpError(403, "Only contributors and trusted browsers can write stories. Ask the admin.");
+  if (!device.is_admin && !device.can_upload && device.status !== "trusted") throw new HttpError(403, "Only contributors and trusted devices can write stories. Ask the admin.");
 }
 
 /** SQL for "this story's author is me, or in my sync group". Binds: device id twice. */
@@ -226,10 +226,10 @@ export async function saveStory(env, device, id, b) {
   if (b.when !== undefined) next.when = cleanWhen(b.when);
   if (b.draft !== undefined) {
     next.draft = !!b.draft;
-    // Turning a published story back into a private draft hides it from everyone but its author: only its author (on a trusted browser) or the admin may do that.
+    // Turning a published story back into a private draft hides it from everyone but its author: only its author (on a trusted device) or the admin may do that.
     if (row && !row.draft && next.draft) {
       const isAuthor = row.created_by === device.id || !!(await db.prepare(`SELECT 1 AS x FROM stories s WHERE s.id = ? AND ${MINE}`).bind(row.id, device.id, device.id).first());
-      if (!device.is_admin && !(isAuthor && isTrusted(device))) throw new HttpError(403, "Only the author (on a trusted browser) or the admin can turn a published story back into a draft.");
+      if (!device.is_admin && !(isAuthor && isTrusted(device))) throw new HttpError(403, "Only the author (on a trusted device) or the admin can turn a published story back into a draft.");
     }
   }
   if (b.delete !== undefined) next.deleted = !!b.delete;

@@ -1,5 +1,5 @@
 // Groups of people who aren't blood or marriage family: "The Smiths" · neighbours (issue #20,
-// docs/plans/non-tree-relations.md). "Circle" is the code's name; on screen they are "groups".
+// docs/plans/non-tree-relations.md). "Circle" is the code's name; on screen they are "connections".
 //
 // A group, each membership and each tie is its own row, and every change is an edit:
 //   entity 'circle'        field 'circle'  { n: name, l: label } | null (the group ended)
@@ -49,11 +49,11 @@ export async function familyCircles(db) {
 export function cleanCircleSet(b) {
   const c = b?.circle || {};
   const id = c.id === undefined || c.id === null ? null : Number(c.id);
-  if (id !== null && !Number.isInteger(id)) throw new HttpError(400, "Which group?");
+  if (id !== null && !Number.isInteger(id)) throw new HttpError(400, "Which connection?");
   const touched = id === null || c.remove || c.name !== undefined || c.label !== undefined;
   const circle = !touched ? undefined : c.remove ? null : { n: text(c.name, 80), l: text(c.label, 40) };
-  if (circle === null && id === null) throw new HttpError(400, "Which group?");
-  if (circle && !circle.n && !circle.l) throw new HttpError(400, "Give the group a name, or say what it is (neighbours, church…)");
+  if (circle === null && id === null) throw new HttpError(400, "Which connection?");
+  if (circle && !circle.n && !circle.l) throw new HttpError(400, "Give the connection a name, or say what it is (neighbours, church…)");
   const who = (v) => { const n = Number(v); if (!Number.isInteger(n)) throw new HttpError(400, "Who? Pick people already here"); return n; };
   const list = (v) => (Array.isArray(v) ? v : []);
   // The last word on each person, and on each tie.
@@ -80,8 +80,8 @@ const tieKey = (member, person) => `${member ?? 0}:${person}`;
 export async function applyCircleSet(env, device, set, { batch = null, rateLimit = true, fresh = new Map() } = {}) {
   const db = env.DB;
   let row = set.id !== null ? await db.prepare("SELECT * FROM circles WHERE id = ?").bind(set.id).first() : null;
-  if (set.id !== null && !row) throw new HttpError(404, "No such group");
-  if (row && !row.live && !set.circle) throw new HttpError(409, "That group was removed");
+  if (set.id !== null && !row) throw new HttpError(404, "No such connection");
+  if (row && !row.live && !set.circle) throw new HttpError(409, "That connection was removed");
   const pids = [...new Set([...set.members.map((m) => m.person), ...set.ties.flatMap((t) => [t.person, t.member]).filter((x) => x !== null)])];
   const { results: found } = pids.length
     ? await db.prepare(`SELECT id, name FROM people WHERE hidden = 0 AND id IN (${placeholders(pids.length)})`).bind(...pids).all() : { results: [] };
@@ -98,8 +98,8 @@ export async function applyCircleSet(env, device, set, { batch = null, rateLimit
   const nextCircle = set.circle === undefined ? oldCircle : set.circle;
   const inAfter = new Set(memberRows.filter((r) => r.live && !r.hidden).map((r) => r.person_id));
   for (const m of set.members) m.value ? inAfter.add(m.person) : inAfter.delete(m.person);
-  if (nextCircle && !inAfter.size) throw new HttpError(400, "A group needs at least one person. To end it, use Remove group.");
-  for (const t of set.ties) if (t.value && t.member !== null && !inAfter.has(t.member)) throw new HttpError(400, `${visible.get(t.member)} isn't in the group`);
+  if (nextCircle && !inAfter.size) throw new HttpError(400, "A connection needs at least one person. To end it, use Remove connection.");
+  for (const t of set.ties) if (t.value && t.member !== null && !inAfter.has(t.member)) throw new HttpError(400, `${visible.get(t.member)} isn't in the connection`);
 
   const changes = [];
   if (!same(oldCircle, nextCircle)) changes.push({ entity: "circle", field: "circle", old: oldCircle, next: nextCircle });
@@ -154,7 +154,7 @@ export const CIRCLE_ENTITIES = Object.keys(UPDATES);
 
 /**
  * POST /api/family/circle — one group's changes (cleanCircleSet), with anyone it names for the first time (people: newpeople.js), saved together as one batch in the edit log; with
- * unfriend: [[a, b]], the friend links the group replaces ("Make a group…" from someone's friends) are removed in the
+ * unfriend: [[a, b]], the friend links the connection replaces ("Make a connection…" from someone's friends) are removed in the
  * same batch, so "Undo this save" takes back both. The group goes first: if it is refused, no link is touched.
  */
 export async function saveCircle(request, env, device) {

@@ -11,14 +11,17 @@ Plain and short: one-line hints, shown once. No “tap” instructions ✔, no a
 | a detection that isn't a face, or nobody to name | **Not a face** ✔; the list is “See dismissed detections” | Dismiss face, Remove face |
 | a photo with nobody to name | **No one to name** | |
 | a photo out of an album or story | **Take out** | Remove, Delete |
-| someone out of a group, a name off a person, a browser off the list | **Remove** | Delete |
+| someone out of a group or connection, a name off a person, a browser off the list | **Remove** | Delete |
 | destroy, or move to the trash | **Delete**; **Delete forever** when it can't come back | Purge |
 | a link that should stop working | **Turn off** | Revoke |
 | something you asked for, or voted | **Take back** | Withdraw |
-| a saved set of people; friends and neighbours | **Group** (both, for now) | |
+| a saved set of people, to filter by | **Group** | |
+| friends and neighbours under one name | **Connection** (the code says `circle`) | Group, Circle |
+| what someone signs in with, to family | **device**; **browser** only in Admin, or meaning the program (Chrome, Safari) | |
+| a person's own page | **About**; **Edit About**, **Edit dates and names** | Biography |
 | what an admin does | **an admin** (a test checks it) | the admin's name |
 | the button that only closes | **Close**; **Cancel** when there is something to cancel; **Done** in editing panes | OK, Dismiss |
-| the circle's menu and pages | **Profile**, or **Admin** | More (only the code says `more`) |
+| your face-circle's menu and pages | **Profile**, or **Admin** | More (only the code says `more`) |
 
 Buttons use sentence case. A button that asks something before doing it ends in “…”.
 
@@ -68,7 +71,5 @@ Never the browser's own `alert`, `confirm` or `prompt` ✔. Every `<input>` has 
 
 ## Open (the owner's call)
 
-- “Group” means a saved set of people and also friends and neighbours; the code calls the second a circle.
-- “Device” for family and “browser” in Admin is the suggestion; both are used in both places.
-- The person's own page is “About”, but also “Biography”, and its buttons are “Edit About” and “Dates and Names”.
-- The “Tap …” hints that are already there, 🔥 on the streak badge, and the type under 12 px.
+- The “Tap …” hints that are already there.
+- The devices put together as one person are still called a “group” on My devices.

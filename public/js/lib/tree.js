@@ -168,7 +168,7 @@ export function focusLayout(ix, id, { year = () => null, groups: circles = [] } 
 
   // Groups of friends and neighbours, below the friends: a box each, in the friends' colour.
   const gy0 = fy0 + fr.length * (CH + 32) + (fr.length ? 8 : 0);
-  if (circles.length) label(colX(0) + 8, gy0 - 8, circles.length === 1 ? "group" : "groups", "friend", "start");
+  if (circles.length) label(colX(0) + 8, gy0 - 8, circles.length === 1 ? "connection" : "connections", "friend", "start");
   circles.forEach((g, i) => {
     const y = gy0 + i * (GH + 16);
     line(`M${colX(0)},${16}H${colX(0) - 22}V${y + GH / 2}H${colX(0)}`, "friend");

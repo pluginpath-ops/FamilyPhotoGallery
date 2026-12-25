@@ -62,7 +62,7 @@ test("who may read and write: members read, contributors and trusted browsers wr
   assert.equal((await about(a, reader)).bio.body, "Hello.");
   assert.equal((await about(a, reader)).can_write, true, "a trusted member may write");
   assert.equal((await about(a, lurker)).can_write, false);
-  await assert.rejects(write(a, { body: "x" }, lurker), /Only contributors and trusted browsers/);
+  await assert.rejects(write(a, { body: "x" }, lurker), /Only contributors and trusted devices/);
   await assert.rejects(write(a, { body: "x" }, viewer), /View only/);
   await assert.rejects(getAbout(env, viewer, a), /No such person/, "view-only visitors read nothing the admin has not marked");
   await assert.rejects(write(9999, { body: "x" }), /No such person/);
@@ -98,7 +98,7 @@ test("Undo takes the biography back, in the same few minutes the save pill allow
   const r = await write(a, { body: "Two." });
   await undoOwnEdits(post({ ids: r.edits }), env, ann);
   assert.equal(row(a).bio, "One.");
-  await assert.rejects(undoOwnEdits(post({ ids: r.edits }), env, joe), /Only the browser that made a change/);
+  await assert.rejects(undoOwnEdits(post({ ids: r.edits }), env, joe), /Only the device that made a change/);
 });
 
 test("two people editing at once: the second save is refused, nothing is overwritten", async () => {

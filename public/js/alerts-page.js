@@ -225,12 +225,12 @@ export function renderEmailLink(root, kind, params, { signedIn = false } = {}) {
       if (r.state === "join") return askJoin(r);
       wrap(h("section.card", h("h2", "Confirmed"),
         h("p.confirmed", h("span.tick", { "aria-hidden": "true" }, "✓"), " ", h("strong", "Confirmed"), r.hint ? ` ${r.hint}` : ""),
-        r.joined ? h("p", "The browser that asked now shares those alerts and that name. You can close this page.") : h("p", "That's all. Nothing is sent to this address yet; choosing what to hear about comes later, and it's always your choice."), home));
+        r.joined ? h("p", "The device that asked now shares those alerts and that name. You can close this page.") : h("p", "That's all. Nothing is sent to this address yet; choosing what to hear about comes later, and it's always your choice."), home));
     } catch (e) { fail(e.message); }
   };
   const notMe = h("p.muted", "Not you? Don't confirm: nothing will be sent to this address. You can also use “Never email this address” at the bottom of the message.");
   const askJoin = (r) => wrap(h("section.card", h("h2", "This address is already in use"),
-    h("p", `It already belongs to alerts on a ${r.device}${r.last_seen ? ` (last seen ${timeAgo(r.last_seen)})` : ""}. A ${r.asker} asked${ago(r)} to join them. If that was you, join: that browser will use their name and alert settings, and its own settings are replaced.`),
+    h("p", `It already belongs to alerts on a ${r.device}${r.last_seen ? ` (last seen ${timeAgo(r.last_seen)})` : ""}. A ${r.asker} asked${ago(r)} to join them. If that was you, join: that device will use their name and alert settings, and its own settings are replaced.`),
     h("div.sync-row", h("button.primary", { type: "button", onclick: () => confirm(true) }, "Join them"), h("a.button", { href: signedIn ? "#/alerts" : "#/" }, "No, leave things as they are")), notMe));
   const showAsk = (r) => wrap(h("section.card", h("h2", "Confirm your email"),
     h("p", `A ${r.asker} asked${ago(r)} to add this address. Was that you? Tap the button to confirm that this address is yours. Nothing is confirmed until you do.`),

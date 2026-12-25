@@ -42,7 +42,7 @@ const WHY = {
   uploader: /isn't allowed to upload/,
   member: /View only/,
   trusted: /Only trusted/, // the 403 from requireTrustedUploader
-  tree: /Trusted browsers only/, // requireTrusted: the family tree, the map and every relation (src/auth.js)
+  tree: /Trusted devices only/, // requireTrusted: the family tree, the map and every relation (src/auth.js)
 
   maker: /Only the person who made it/,
   else: /someone else's request/,

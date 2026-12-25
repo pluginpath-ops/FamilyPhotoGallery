@@ -101,7 +101,7 @@ export async function login(request, env, ctx) {
   const deviceId = existing?.d || existing?.r;
   let news = null; // what this sign-in means for the admin's alerts (told after the response, see signal)
   let device = deviceId && (await env.DB.prepare("SELECT * FROM devices WHERE id = ?").bind(deviceId).first());
-  if (device?.status === "blocked") throw new HttpError(403, "This browser has been blocked by the admin.");
+  if (device?.status === "blocked") throw new HttpError(403, "This device has been blocked by the admin.");
   // A browser that asked for access (waiting, denied or approved for viewing only) and now has the password is a family browser.
   const asked = device && ["requested", "denied", "viewonly"].includes(device.status);
   if (!device || asked) {
@@ -254,7 +254,7 @@ export async function requireDevice(request, env) {
 export async function loadDevice(env, id) {
   const device = await env.DB.prepare("SELECT d.*, m.sync_id FROM devices d LEFT JOIN device_sync_members m ON m.device_id = d.id WHERE d.id = ?").bind(id).first();
   if (!device) throw new HttpError(401, "Sign in required");
-  if (device.status === "blocked") throw new HttpError(403, "This browser has been blocked by the admin.");
+  if (device.status === "blocked") throw new HttpError(403, "This device has been blocked by the admin.");
   // Update last_seen at most every 10 minutes, to save database writes.
   if (!(Date.now() - Date.parse(device.last_seen.replace(" ", "T") + "Z") < 10 * 60 * 1000)) {
     await env.DB.prepare("UPDATE devices SET last_seen = datetime('now') WHERE id = ?").bind(device.id).run();
@@ -274,18 +274,18 @@ export async function loadDevice(env, id) {
 
 export const requireAdmin = (device) => { if (!device.is_admin) throw new HttpError(403, "Admin only"); };
 export const requireMember = (device) => { if (device.viewer) throw new HttpError(403, "View only. Sign in with the family password to make changes."); };
-export const requireUploader = (device) => { if (!device.is_admin && !device.can_upload) throw new HttpError(403, "This browser isn't allowed to upload. Ask the admin."); };
+export const requireUploader = (device) => { if (!device.is_admin && !device.can_upload) throw new HttpError(403, "This device isn't allowed to upload. Ask the admin."); };
 /** A trusted contributor: can upload AND the admin has not made their edits provisional (an admin always qualifies). */
 export const requireTrustedUploader = (device) => {
   requireUploader(device);
-  if (!device.is_admin && device.status !== "trusted") throw new HttpError(403, "Only trusted browsers can do this.");
+  if (!device.is_admin && device.status !== "trusted") throw new HttpError(403, "Only trusted devices can do this.");
 };
 /**
  * The family tree, the map and everything that carries relations (links, groups of friends, "branch" filters) is for trusted
  * browsers and the admin only: who is related to whom, and who is living, is not for a share link or a browser nobody has vouched for.
- * A view-only visitor is never trusted. Same wording as the "Trusted browsers only" status on the Manage page.
+ * A view-only visitor is never trusted. Same wording as the "Trusted devices only" status on the Manage page.
  */
-export const TREE_REFUSAL = "Trusted browsers only. The family tree and map are kept for browsers the admin has trusted.";
+export const TREE_REFUSAL = "Trusted devices only. The family tree and map are kept for devices the admin has trusted.";
 export const isTrusted = (device) => !device.viewer && (!!device.is_admin || device.status === "trusted");
 export const requireTrusted = (device) => { if (!isTrusted(device)) throw new HttpError(403, TREE_REFUSAL); };
 export { nowIso };

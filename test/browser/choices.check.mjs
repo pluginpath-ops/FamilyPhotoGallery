@@ -33,7 +33,7 @@ async function looks(t, page, on) {
     await page.go("#/people/family?focus=1");
     await page.until(`document.querySelector(".circle-box")`);
     await page.eval(key(`document.querySelector(".circle-box")`));
-    await page.click("=Edit group…");
+    await page.click("=Edit connection…");
     await page.click("=Their household");
     await pill("a group's ties", `dialog[open] .seg ${on1}`);
   });

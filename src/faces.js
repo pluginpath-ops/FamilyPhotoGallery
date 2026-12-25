@@ -486,7 +486,7 @@ export async function learnData(env, device, url) {
  * Grouping is derived data (any later regroup works it out again from the names), so it isn't logged as an edit.
  */
 export async function saveRegroup(request, env, device) {
-  if (!device.is_admin && device.status !== "trusted") throw new HttpError(403, "Only trusted browsers can regroup faces");
+  if (!device.is_admin && device.status !== "trusted") throw new HttpError(403, "Only trusted devices can regroup faces");
   const b = await body(request);
   const groups = (Array.isArray(b.groups) ? b.groups : []).slice(0, 100).map((g) => {
     if (typeof g.centroid !== "string" || !/^[0-9a-f]{1024}$/.test(g.centroid)) throw new HttpError(400, "Bad centroid");

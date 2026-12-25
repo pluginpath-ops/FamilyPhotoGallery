@@ -1,7 +1,7 @@
-// "Edit group…": one group of friends or neighbours ("The Smiths" · neighbours): its name and what they are, who is in
+// "Edit connection…": one connection (friends or neighbours; ("The Smiths" · neighbours): its name and what they are, who is in
 // it (each with a part, if any: "babysitter"), and whom it's tied to in the family, a person or their household.
 // Changes are kept in the dialog and sent together on Save, all or none: one save is one group in the edit log, undone
-// together. "Remove group" ends the group and ✕ on someone takes them out of it; neither ever touches the people, their
+// together. "Remove connection" ends it and ✕ on someone takes them out of it; neither ever touches the people, their
 // photos or their tags, and both can be brought back from the edit log. docs/plans/non-tree-relations.md.
 import { api, state, loadPeople, loadFamily, personName as nameOf } from "./api.js";
 import { h, clear, toast, dialog, confirmDialog, removeX, tickRow } from "./ui.js";
@@ -19,7 +19,7 @@ const tieKey = (t) => `${t.member ?? 0}:${t.person}`;
 export async function editCircleDialog(id = null, start = {}) {
   await Promise.all([loadPeople(), loadFamily()]);
   const g = id ? indexCircles(state.family).circles.get(id) : null;
-  if (id && !g) { toast("That group isn't there any more.", { error: true }); return false; }
+  if (id && !g) { toast("That connection isn't there any more.", { error: true }); return false; }
   const saved = {
     name: g?.name || "", label: g?.label || "",
     members: new Map((g?.members || []).map((m) => [m.id, m.role || ""])),
@@ -68,38 +68,38 @@ export async function editCircleDialog(id = null, start = {}) {
         h("label.field", h("span.lbl", "Name"), h("input", { type: "text", value: w.name, placeholder: "The Smiths", maxlength: 80, oninput: (e) => { w.name = e.target.value; } })),
         h("label.field", h("span.lbl", "What they are"), labelInput),
         h("div.ce-chips", { role: "group", "aria-label": "Common kinds" }, chips)),
-      h("section", h("div.fe-head", h("h3", "People in the group")),
+      h("section", h("div.fe-head", h("h3", "People in the connection")),
         [...w.members].map(([p, role]) => h("div.fe-row",
           h("span.ce-who", personName(p)),
-          h("label.inline", h("span", "As"), h("input", { type: "text", value: role, placeholder: "their part, if any", "aria-label": `${personName(p)}'s part in the group`, size: 12, maxlength: 40,
+          h("label.inline", h("span", "As"), h("input", { type: "text", value: role, placeholder: "their part, if any", "aria-label": `${personName(p)}'s part in the connection`, size: 12, maxlength: 40,
             oninput: (e) => { w.members.set(p, e.target.value); } })),
-          x(`Remove ${personName(p)} from the group`, () => {
+          x(`Remove ${personName(p)} from the connection`, () => {
             w.members.delete(p);
             for (const [k, t] of w.ties) if (t.member === p) w.ties.delete(k); // their own ties go with them
             draw();
           }))),
         w.members.size ? null : h("p.muted.small", "Add at least one person."),
-        personPicker("Add someone to the group", taken, (p) => { w.members.set(p, ""); draw(); }, fresh.add)),
+        personPicker("Add someone to the connection", taken, (p) => { w.members.set(p, ""); draw(); }, fresh.add)),
       h("section", h("div.fe-head", h("h3", "Tied to the family")),
         [...w.ties.values()].map(tieRow),
-        w.ties.size ? null : h("p.muted.small", "Who are they neighbours or friends of? A group needn't be tied to anyone."),
-        personPicker("Tie the group to someone", new Set(), (p) => { const t = { member: null, person: p, household: false }; w.ties.set(tieKey(t), t); draw(); }, fresh.add)),
+        w.ties.size ? null : h("p.muted.small", "Who are they neighbours or friends of? A connection needn't be tied to anyone."),
+        personPicker("Tie the connection to someone", new Set(), (p) => { const t = { member: null, person: p, household: false }; w.ties.set(tieKey(t), t); draw(); }, fresh.add)),
       unfriend.length ? h("section", tickRow(h("input", { type: "checkbox", checked: dropFriends, onchange: (e) => { dropFriends = e.target.checked; } }),
-        `Also remove the ${unfriend.length === 1 ? "friend link" : `${unfriend.length} friend links`} this group replaces`, ".partners-opt")) : null,
-      g ? h("section.ce-end", h("button.danger", { type: "button", onclick: endGroup }, "Remove group"),
-        h("p.muted.small", "Ends the group. The people, their photos and their tags stay as they are, and the edit log can bring it back.")) : null,
+        `Also remove the ${unfriend.length === 1 ? "friend link" : `${unfriend.length} friend links`} this connection replaces`, ".partners-opt")) : null,
+      g ? h("section.ce-end", h("button.danger", { type: "button", onclick: endGroup }, "Remove connection"),
+        h("p.muted.small", "Ends the connection. The people, their photos and their tags stay as they are, and the edit log can bring it back.")) : null,
     ];
   }
 
   async function endGroup() {
     const dirty = changes();
-    const ok = await confirmDialog(`Remove the group “${circleTitle(g)}”?`,
-      `The people, their photos and their tags stay as they are. It can be brought back from the edit log.${dirty ? " Changes not saved here are dropped." : ""}`, "Remove group", true);
+    const ok = await confirmDialog(`Remove the connection “${circleTitle(g)}”?`,
+      `The people, their photos and their tags stay as they are. It can be brought back from the edit log.${dirty ? " Changes not saved here are dropped." : ""}`, "Remove connection", true);
     if (!ok) return;
     try {
       await api("/api/family/circle", { method: "POST", body: { circle: { id, remove: true } } });
       changed = true;
-      toast("Group removed");
+      toast("Connection removed");
       await loadFamily().catch(() => {});
       dlg?.close("removed");
     } catch (e) { toast(e.message, { error: true }); }
@@ -109,11 +109,11 @@ export async function editCircleDialog(id = null, start = {}) {
   async function beforeClose(value) {
     const c = changes();
     if (!c) return true;
-    if (value !== true) return confirmDialog("Discard changes?", "Changes to this group will be lost.", "Discard", true);
+    if (value !== true) return confirmDialog("Discard changes?", "Changes to this connection will be lost.", "Discard", true);
     try {
       const r = await api("/api/family/circle", { method: "POST", body: c });
       changed = true;
-      toast(r.changed ? "Group saved" : "Saved");
+      toast(r.changed ? "Connection saved" : "Saved");
       if (c.people) await loadPeople({ fresh: true }).catch(() => {});
       await loadFamily().catch(() => {});
       return true;
@@ -124,14 +124,14 @@ export async function editCircleDialog(id = null, start = {}) {
   }
 
   draw();
-  await dialog(g ? `Group: ${circleTitle(g)}` : "New group of friends or neighbours", body,
+  await dialog(g ? `Connection: ${circleTitle(g)}` : "New connection", body,
     [{ label: "Cancel", value: false }, { label: "Save", value: true, primary: true }], { beforeClose, onOpen: (d) => { dlg = d; } });
   return changed;
 }
 
 /**
  * A group at a glance (anyone, view-only too): who is in it and whom it's tied to, each name a way into their family.
- * Editors get "Edit group…". Resolves true if the group was changed.
+ * Editors get "Edit connection…". Resolves true if the group was changed.
  */
 export async function circleSheet(id, { canEdit = false } = {}) {
   const g = indexCircles(state.family).circles.get(id);
@@ -141,6 +141,6 @@ export async function circleSheet(id, { canEdit = false } = {}) {
   const body = h("div.circle-sheet",
     h("ul.family-list", g.members.map((m) => h("li", link(m.id), m.role ? h("span.muted", ` · ${m.role}`) : null))),
     g.ties.length ? h("p", h("b", "Tied to "), g.ties.map((t) => [t.member !== null ? `${personName(t.member)} → ` : "", link(t.person), t.household ? "'s household" : ""]).flatMap((a, i) => (i ? ["; ", ...a] : a))) : h("p.muted.small", "Not tied to anyone in the family."));
-  const v = await dialog(circleTitle(g), body, canEdit ? [{ label: "Close", value: false }, { label: "Edit group…", value: true, primary: true }] : [{ label: "Close", value: false }]);
+  const v = await dialog(circleTitle(g), body, canEdit ? [{ label: "Close", value: false }, { label: "Edit connection…", value: true, primary: true }] : [{ label: "Close", value: false }]);
   return v === true ? editCircleDialog(id) : false;
 }

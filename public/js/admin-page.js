@@ -362,7 +362,7 @@ async function edits(body) {
     if (field === "link") return v && typeof v === "object" ? [v.s, v.l, v.st && `from ${v.st}`, v.en && `to ${v.en}`].filter(Boolean).join(", ") || "linked" : "not linked";
     if (field === "ext_ref") return v ? `the imported tree's ${String(v).split(":").pop()}` : "—";
     if (field === "in_tree") return v === false ? "not in the tree" : "in the tree";
-    if (field === "bio_optin") return v ? "public biography on" : "public biography off";
+    if (field === "bio_optin") return v ? "public About page on" : "public About page off";
     if (field === "person" && v && "s" in v) return v.s === "rejected" ? "not a face" : v.p ? state.people.find((p) => p.id === v.p)?.name || `#${v.p}` : "unnamed";
     return typeof v === "object" ? JSON.stringify(v).slice(0, 80) : String(v).slice(0, 80);
   };
@@ -384,21 +384,21 @@ async function edits(body) {
   };
   const textLinkText = (e) => {
     const what = { photo: "a photo", person: "a person", album: "an album", story: "a story", file: "a file" }[e.link_kind] || "something";
-    return [linkedOn(e) ? ` linked ${what} to ` : ` took ${what} off `, e.bio_person ? h("span.new", `${e.bio_person}'s biography`) : e.story_title ? h("span.new", `the story “${e.story_title}”`) : "a story"];
+    return [linkedOn(e) ? ` linked ${what} to ` : ` took ${what} off `, e.bio_person ? h("span.new", `${e.bio_person}'s About page`) : e.story_title ? h("span.new", `the story “${e.story_title}”`) : "a story"];
   };
   // A suggested pair answered "Not related" (or the answer taken back): "said Ann & Bob aren't related".
   const dismissalText = (e) => (e.new_value === "true" ? [` said ${e.rel_a} & ${e.rel_b} aren't related (family suggestion)`] : [` took back “not related” for ${e.rel_a} & ${e.rel_b}`]);
-  // Groups of friends and neighbours: "made the group “The Smiths” (neighbours)", "added Bob to “The Smiths”",
+  // Connections (friends and neighbours): "made the connection “The Smiths” (neighbours)", "added Bob to “The Smiths”",
   // "tied “The Smiths” to Ann's household". Ending one never touches the people.
   const circleText = (e) => {
     const parse = (v) => { try { return JSON.parse(v); } catch { return null; } };
     const was = parse(e.old_value), now = parse(e.new_value);
-    const g = `“${e.circle_name || e.circle_label || "a group"}”`;
+    const g = `“${e.circle_name || e.circle_label || "a connection"}”`;
     if (e.entity === "circle") {
       const say = (v) => [v.n, v.l].filter(Boolean).join(" · ");
-      if (!was) return [` made the group `, h("span.new", say(now))];
-      if (!now) return [` removed the group ${g} (the people stay as they are)`];
-      return [` changed the group: `, h("span.old", say(was)), " → ", h("span.new", say(now))];
+      if (!was) return [` made the connection `, h("span.new", say(now))];
+      if (!now) return [` removed the connection ${g} (the people stay as they are)`];
+      return [` changed the connection: `, h("span.old", say(was)), " → ", h("span.new", say(now))];
     }
     if (e.entity === "circle_member") {
       const who = e.circle_member || "someone";
@@ -509,7 +509,7 @@ async function trash(body) {
           h("button", { onclick: (e) => act(e.currentTarget, () => api(`/api/photos/${id}/restore`, { method: "POST" }), "Restored") }, flags & 4 ? "Restore" : "Keep"),
           flags & 4 ? h("button.danger", {
             onclick: async ({ currentTarget: button }) => {
-              if (!(await confirmDialog("Delete permanently?", "The photo and its files are erased from storage. This can't be undone.", "Delete forever", true))) return;
+              if (!(await confirmDialog("Delete forever?", "The photo and its files are erased from storage. This can't be undone.", "Delete forever", true))) return;
               act(button, () => api(`/api/admin/photos/${id}/purge`, { method: "POST", body: { confirm: true } }), "Deleted permanently");
             },
           }, "Delete forever") : h("button.danger", {
@@ -582,8 +582,8 @@ async function settings(body, row) {
       settingRow({ name: "File attachments", hint: "PDFs, scans, documents and RAW files kept with stories. Only people who can upload can add them.",
         more: "Files are stored with the photos, so they count toward storage (about $0.02 per GB a month after the free 10 GB). An untrusted browser's files wait for your OK. Turning this off stops new files; the ones already here stay.",
         control: onOff("files_enabled") }),
-      settingRow({ name: "Biographies for view-only visitors", hint: "Off: only people who sign in can read biographies.",
-        more: "On: a biography is shown on view-only links and a public site for anyone who has died, and for a living person only once they have agreed (they choose who they are under Profile → Profile & Theme, then “Make my bio public” on their page). Dates of someone living are never shown. A biography with a change waiting for review is not shown. Stories and files are chosen one by one.",
+      settingRow({ name: "About pages for view-only visitors", hint: "Off: only people who sign in can read About pages.",
+        more: "On: an About page is shown on view-only links and a public site for anyone who has died, and for a living person only once they have agreed (they choose who they are under Profile → Profile & Theme, then “Make my bio public” on their page). Dates of someone living are never shown. A biography with a change waiting for review is not shown. Stories and files are chosen one by one.",
         control: onOff("bios_viewers") }),
       settingRow({ name: "RAW downloads for view-only visitors", hint: "Off: only people who sign in can download a photo's RAW file.",
         more: "A RAW file is a big working file, not a keepsake, so view-only links and a public site don't offer it unless you turn this on.",

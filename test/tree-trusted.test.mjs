@@ -35,7 +35,7 @@ test("/api/family and /api/family/together: refused for everyone not trusted, in
     for (const who of order) for (const path of ["/api/family", "/api/family/together"]) {
       const res = await call(s, who, path), text = await res.text();
       if (TRUSTED.includes(who)) { assert.equal(res.status, 200, `${who} ${path}`); if (path === "/api/family") assert.equal(JSON.parse(text).links.length, 1); }
-      else { assert.equal(res.status, 403, `${who} ${path}`); assert.match(JSON.parse(text).error, /Trusted browsers only|View only/); assert.ok(!res.headers.get("etag")); }
+      else { assert.equal(res.status, 403, `${who} ${path}`); assert.match(JSON.parse(text).error, /Trusted devices only|View only/); assert.ok(!res.headers.get("etag")); }
     }
   }
 });

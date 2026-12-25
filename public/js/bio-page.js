@@ -18,7 +18,7 @@ const edited = (b) => (b.updated ? `last edited ${fmtDate(b.updated)}${b.updated
 
 // ---------- the page ----------
 /** The admin's one line: is this biography shown on view-only links, and if not, what is missing. */
-const bioStatus = (name, sh) => (!sh.on ? "Not shown on view-only links: biographies are off for the site (Admin → General)."
+const bioStatus = (name, sh) => (!sh.on ? "Not shown on view-only links: About pages are off for the site (Admin → General)."
   : !sh.living ? "Shown on view-only links."
   : sh.optin ? `${name} is living and has agreed, so it is shown on view-only links.`
   : `${name} is living, so it is shown on view-only links only once they agree (they choose who they are under Profile → Profile & Theme, then “Make my bio public” here).`);
@@ -43,7 +43,7 @@ export async function renderAboutPage(root, id) {
   const has = !!bio.body.trim();
   const write = r.can_write ? h("a.button.primary", { href: `${aboutHref(id)}/edit` }, icon("edit"), has ? "Edit About" : `Write about ${p.name}`) : null;
   // The dates, nicknames, sex, family and picture: the same dialog as Edit on the People page.
-  const biodata = row && !state.me.viewer ? h("button", { type: "button", onclick: async () => { await editPerson(row); renderAboutPage(root, id); } }, icon("edit"), "Dates and Names") : null;
+  const biodata = row && !state.me.viewer ? h("button", { type: "button", onclick: async () => { await editPerson(row); renderAboutPage(root, id); } }, icon("edit"), "Edit dates and names") : null;
   // What people with a view-only link may read: the admin marks it; for someone living, they also have to agree themself.
   const sh = r.sharing;
   const sharing = sh && has ? h("div.bio-sharing",

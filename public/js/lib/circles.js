@@ -1,4 +1,4 @@
-// Groups of friends and neighbours ("circles" in the code, "groups" on screen), shared by the browser and the tests:
+// Connections: friends and neighbours ("circles" in the code, "connections" on screen), shared by the browser and the tests:
 // an index of what GET /api/family sends, households worked out from the links, and the rows the GEDCOM export writes.
 // docs/plans/non-tree-relations.md; the Worker side is src/circles.js.
 import { partnersOf, childrenOf } from "./family.js";
@@ -34,7 +34,7 @@ export function indexCircles(fam = {}) {
 }
 
 /** How a group reads: "The Smiths · neighbours", or whichever of the two it has. */
-export const circleTitle = (g) => [g?.name, g?.label].filter(Boolean).join(" · ") || "Group";
+export const circleTitle = (g) => [g?.name, g?.label].filter(Boolean).join(" · ") || "Connection";
 
 /** Whether someone is in any group (the suggestions and the Map treat them as placed). */
 export const inACircle = (cx, id) => (cx?.of.get(id) || []).length > 0;

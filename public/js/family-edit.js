@@ -129,13 +129,13 @@ export async function editFamilyDialog(id, { propose = [] } = {}) {
     const head = (title, extra) => h("div.fe-head", h("h3", title), extra);
     const why = (c) => {
       const role = cx.circles.get(c.circle).members.find((m) => m.id === id)?.role;
-      return c.why === "member" ? role || "in the group" : c.why === "tied" ? "tied to them" : `through ${personName(c.via)}'s household`;
+      return c.why === "member" ? role || "in the connection" : c.why === "tied" ? "tied to them" : `through ${personName(c.via)}'s household`;
     };
     const others = [...cx.circles.values()].filter((g) => !g.members.some((m) => m.id === id));
     const add = combobox({
-      options: [...others.map((g) => ({ value: String(g.id), label: circleTitle(g) })), { value: "new", label: "New group…" }],
-      emptyLabel: "Add to a group…",
-      ariaLabel: "Add to a group",
+      options: [...others.map((g) => ({ value: String(g.id), label: circleTitle(g) })), { value: "new", label: "New connection…" }],
+      emptyLabel: "Add to a connection…",
+      ariaLabel: "Add to a connection",
       disabled: busy,
       clearOnSelect: true,
       onchange: (e) => {
@@ -143,21 +143,21 @@ export async function editFamilyDialog(id, { propose = [] } = {}) {
         if (v) openGroup(v === "new" ? null : Number(v), { members: [id] });
       },
     });
-    return h("section", head("Groups", busy ? h("span.muted.small", "Save or cancel the changes above first") : null),
+    return h("section", head("Connections", busy ? h("span.muted.small", "Save or cancel the changes above first") : null),
       mine.map((c) => h("div.fe-row.ce-row", h("button.link.ce-open", { type: "button", disabled: busy, onclick: () => openGroup(c.circle) }, circleTitle(cx.circles.get(c.circle))),
         h("span.muted.small", why(c)),
-        c.why === "member" ? removeX(`Remove ${me} from the group`, () => leave(c.circle), { disabled: busy }) : h("span"))),
-      mine.length ? null : h("p.muted.small", "Neighbours, church, school friends: a group keeps several people together under one name."),
+        c.why === "member" ? removeX(`Remove ${me} from the connection`, () => leave(c.circle), { disabled: busy }) : h("span"))),
+      mine.length ? null : h("p.muted.small", "Neighbours, church, school friends: a connection keeps several people together under one name."),
       h("div.fe-add", add));
   }
-  /** "Make a group…" from this person's saved friends: the group tied to them, the friend links it replaces removed in the same save. */
+  /** "Make a connection…" from this person's saved friends: the connection tied to them, the friend links it replaces removed in the same save. */
   function makeGroupButton() {
     const saved = indexLinks(state.family.links).friends.get(id) || [];
     if (!saved.length) return null;
     const labels = saved.map((f) => f.link.label).filter(Boolean);
     const label = labels.sort((a, b) => labels.filter((x) => x === b).length - labels.filter((x) => x === a).length)[0] || "friends";
-    return h("button.small", { type: "button", disabled: pending.size > 0, title: pending.size ? "Save or cancel the changes here first" : "Put these friends in one group, tied to them",
-      onclick: () => openGroup(null, { label, members: saved.map((f) => f.id), ties: [{ person: id }], unfriend: saved.map((f) => [f.link.a, f.link.b]) }) }, "Make a group…");
+    return h("button.small", { type: "button", disabled: pending.size > 0, title: pending.size ? "Save or cancel the changes here first" : "Put these friends in one connection, tied to them",
+      onclick: () => openGroup(null, { label, members: saved.map((f) => f.id), ties: [{ person: id }], unfriend: saved.map((f) => [f.link.a, f.link.b]) }) }, "Make a connection…");
   }
   async function openGroup(circleId, start) {
     if (await editCircleDialog(circleId, start)) { changed = true; await loadFamily().catch(() => {}); draw(); }
@@ -165,11 +165,11 @@ export async function editFamilyDialog(id, { propose = [] } = {}) {
   async function leave(circleId) {
     const me = personName(id);
     const g = indexCircles(state.family).circles.get(circleId);
-    if (!(await confirmDialog(`Remove ${me} from “${circleTitle(g)}”?`, `${me}, their photos and their tags stay as they are. The edit log can bring it back.`, "Remove from group", true))) return;
+    if (!(await confirmDialog(`Remove ${me} from “${circleTitle(g)}”?`, `${me}, their photos and their tags stay as they are. The edit log can bring it back.`, "Remove from connection", true))) return;
     try {
       await api("/api/family/circle", { method: "POST", body: { circle: { id: circleId }, members: [{ person: id, remove: true }] } });
       changed = true;
-      toast("Removed from the group");
+      toast("Removed from the connection");
       await loadFamily().catch(() => {});
       draw();
     } catch (e) { toast(e.message, { error: true }); }

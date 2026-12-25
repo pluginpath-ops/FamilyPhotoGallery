@@ -191,7 +191,7 @@ test("Undo from the browser's own pill takes back a whole save: text, links and 
   assert.equal((await one(id)).links.photos.length, 0);
   // Not someone else's, and not after somebody changed the same thing.
   const r2 = await edit(id, { title: "Second" });
-  await assert.rejects(undoOwnEdits(req({ ids: r2.edits }), env, admin), /Only the browser/);
+  await assert.rejects(undoOwnEdits(req({ ids: r2.edits }), env, admin), /Only the device/);
   await edit(id, { title: "Third" }, admin);
   await assert.rejects(undoOwnEdits(req({ ids: r2.edits }), env, trusted), /changed again/);
   void db;
