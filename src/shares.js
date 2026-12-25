@@ -1,6 +1,6 @@
 // View-only share links: https://<site>/s/<token>. Made by signed-in people, revocable by their maker or the admin.
 import { HttpError, json, body } from "./util.js";
-import { readSession, sign, cookieHeader, requireMember, requireAdmin, forgetCached } from "./auth.js";
+import { readSession, wasBlocked, sign, cookieHeader, requireMember, requireAdmin, forgetCached } from "./auth.js";
 
 const MAX_ACTIVE_PER_DEVICE = 50;
 const token = () => {
@@ -69,10 +69,10 @@ export async function visitShare(request, env, tok) {
   const link = /^[A-Za-z0-9_-]{24}$/.test(tok)
     ? await env.DB.prepare("SELECT l.id, l.revoked_at, d.status AS device_status FROM share_links l LEFT JOIN devices d ON d.id = l.device_id WHERE l.token = ?").bind(tok).first()
     : null;
-  if (!link || link.revoked_at || link.device_status === "blocked") return page("This link has been turned off", "Ask whoever sent it to you for a new one.");
+  if (!link || link.revoked_at || link.device_status === "blocked" || (await wasBlocked(request, env))) return page("This link has been turned off", "Ask whoever sent it to you for a new one.");
   await env.DB.prepare("UPDATE share_links SET uses = uses + 1, last_used = datetime('now') WHERE id = ?").bind(link.id).run();
   const headers = { location: "/", "cache-control": "no-store", "referrer-policy": "no-referrer" };
   const current = await readSession(request, env);
-  if (!current?.d) headers["set-cookie"] = cookieHeader(await sign(env, { v: link.id, t: Math.floor(Date.now() / 1000) }), request);
+  if (!current?.d) headers["set-cookie"] = cookieHeader(await sign(env, { v: link.id, ...(current?.r ? { r: current.r } : {}), t: Math.floor(Date.now() / 1000) }), request);
   return new Response(null, { status: 302, headers });
 }

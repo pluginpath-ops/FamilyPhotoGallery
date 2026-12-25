@@ -256,7 +256,7 @@ async function handleApi(request, env, ctx, url) {
   // Public: ask to be let in without the password (when the admin has turned that on), and check how the request stands.
   if (url.pathname === "/api/access/request" && method === "POST") return access.requestAccessRoute(request, env, ctx);
   if (url.pathname === "/api/access/status" && method === "GET") return access.accessStatus(request, env);
-  if (url.pathname === "/api/logout" && method === "POST") return logout(request);
+  if (url.pathname === "/api/logout" && method === "POST") return logout(request, env);
   // Public: the buttons on the pages the confirmation message links to (the one-use link is the credential, see src/alertemail.js).
   if (url.pathname === "/api/alerts/public/confirm" && method === "POST") return alertEmail.confirmEmail(request, env);
   if (url.pathname === "/api/alerts/public/never" && method === "POST") return alertEmail.neverEmail(request, env);

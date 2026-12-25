@@ -10,7 +10,7 @@
 // until the request is answered (asking.js), so every way a request ends forgets it: here, the family password (auth.js), the Devices page (admin.js).
 import { HttpError, json, body, randomId, clientIp } from "./util.js";
 import { adminWaiting, ASKING_SQL } from "./nudge.js";
-import { readSession, sign, cookieHeader, requireAdmin, requestAccess, siteSetting, forgetDevice, needsNewPassword } from "./auth.js";
+import { readSession, sign, cookieHeader, requireAdmin, requestAccess, siteSetting, forgetDevice, needsNewPassword, wasBlocked } from "./auth.js";
 import { signal } from "./urgent.js";
 import { linkDevicePerson } from "./alertme.js";
 import { keepAskedFromStmt, forgetAskedFromStmt, detailsSql, withBrowser } from "./asking.js";
@@ -70,7 +70,7 @@ export async function requestAccessRoute(request, env, ctx) {
     await env.DB.prepare("UPDATE devices SET name = COALESCE(?, name), note = COALESCE(?, note) WHERE id = ?").bind(name, note, mine.id).run();
     return json({ status: "requested" });
   }
-  if (stands === "denied") return json({ status: "denied" });
+  if (stands === "denied" || (await wasBlocked(request, env))) return json({ status: "denied" });
   if (stands && stands !== "view") return accessStatus(request, env); // already answered
   const ip = "req:" + clientIp(request), now = Math.floor(Date.now() / 1000);
   const [{ results: [recent] }, { results: [waiting] }] = await env.DB.batch([
