@@ -1,7 +1,7 @@
 import { HttpError, json, rawJson, body, parseJson, placeholders, randomId, cleanMidSpec, cachedResponse, cachedRow, computeCached, forgetCachedJson } from "./util.js";
 import { MINE, BY_OTHERS } from "./seen.js";
 import { requireUploader, requireAdmin, requireTrustedUploader, requireTrusted, isTrusted, requireDevice, canView, uploadExif, midSpec } from "./auth.js";
-import { buildFtsQuery, applyPhotoEdits, ftsStatements, bumpRev, currentValue } from "./edits.js";
+import { buildFtsQuery, applyPhotoEdits, ftsStatements, bumpRev, currentValue, IN_TRASH } from "./edits.js";
 import { buildHeader, pointRegion } from "./metadata.js";
 import { checkStripped, stripJpeg, swapsAxes } from "../public/js/lib/jpeg.js";
 import { sniff, checkPhotoStripped, EXT, NATIVE } from "../public/js/lib/formats.js";
@@ -203,7 +203,7 @@ async function filters(env, device, sp) {
   if (sp.get("needs") === "1") where.push(`(${NEEDS_ALL})`);
   if (Object.hasOwn(NEEDS_FIELDS, sp.get("needs"))) where.push(`(${NEEDS_FIELDS[sp.get("needs")]})`);
   if (sp.get("batch")) { where.push("p.batch_id = ?"); binds.push(sp.get("batch")); }
-  if (sp.get("provisional") === "1") where.push("p.provisional_json != '{}'");
+  if (sp.get("provisional") === "1" && !device.viewer) where.push("p.provisional_json != '{}'");
   if (sp.get("ids")) {
     const ids = sp.get("ids").split(",").map(Number).filter(Number.isInteger).slice(0, 100);
     where.push(`p.id IN (${placeholders(ids.length || 1)})`); binds.push(...(ids.length ? ids : [0]));
@@ -231,9 +231,11 @@ async function uploadedSince(env, device, added) {
 // (asked: the details someone asked about, "date,people", or null)
 // flags: 1 = has provisional values, 2 = flagged for deletion, 4 = deleted (trash), 8 = starred by someone, 16 = voted down,
 // 32 = someone asked for a better copy or for the slide/print to be kept, 64 = "No one to name" (peopleCount is 1 for it; grid.js reads it as nobody)
-const ROW = `json_array(p.id, substr(p.thumb_key, 3, 20), p.thumb_w, p.thumb_h, p.date_from, p.date_to, substr(p.uploaded_at, 1, 10),
-  (p.provisional_json != '{}') + 2 * (p.delete_flagged_by IS NOT NULL) + 4 * (p.deleted_at IS NOT NULL) + 8 * (p.stars > 0) + 16 * (p.downs > 0) + 32 * (p.requests > 0) + 64 * (p.people_json = '[${NO_ONE}]'), COALESCE(p.scanned_at, p.uploaded_at),
+// A view-only visitor's rows leave out 1 and 2.
+const rowSql = (viewer) => `json_array(p.id, substr(p.thumb_key, 3, 20), p.thumb_w, p.thumb_h, p.date_from, p.date_to, substr(p.uploaded_at, 1, 10),
+  ${viewer ? "" : "(p.provisional_json != '{}') + 2 * (p.delete_flagged_by IS NOT NULL) + "}4 * (p.deleted_at IS NOT NULL) + 8 * (p.stars > 0) + 16 * (p.downs > 0) + 32 * (p.requests > 0) + 64 * (p.people_json = '[${NO_ONE}]'), COALESCE(p.scanned_at, p.uploaded_at),
   p.place, json_array_length(p.people_json), p.asked, p.batch_id)`;
+const ROW = rowSql(false), VIEWER_ROW = rowSql(true);
 /** Bump when the compact row's shape or meaning changes: browsers keep the list (see public/js/lib/photocache.js) and drop it when this differs. */
 export const LIST_FORMAT = 2;
 const NEARBY = 6; // photos either side in a photo's "uploaded around then" and "taken around then" strips
@@ -264,14 +266,14 @@ export async function listPhotos(request, env, device, url) {
   const rev = await getRev(env);
   const { where, binds, since } = await filters(env, device, sp);
   // "Mine" and "others'" depend on which browsers are joined, and joining doesn't change rev.
-  const etag = `W/"r5-${rev}-${device.is_admin}-${url.search}${since ? `-${since.at}` : ""}${sp.get("uploaded") ? `-${device.sync_id || ""}` : ""}"`;
+  const etag = `W/"r5-${rev}-${device.viewer ? "v" : device.is_admin}-${url.search}${since ? `-${since.at}` : ""}${sp.get("uploaded") ? `-${device.sync_id || ""}` : ""}"`;
   if (request.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers: { etag } });
   const order = ORDER[sp.get("sort")] || ORDER.date;
   // newer=: also say how far this answer goes, read before the list, so a photo that arrives in between isn't marked as seen.
   const newest = sp.get("newer") ? (await env.DB.prepare("SELECT MAX(id) AS id FROM photos").first())?.id || 0 : null;
   // The lists of questions say the newest question the same way, for the dot on Needs info (seen.js).
   const question = !device.viewer && (sp.get("needs") === "1" || sp.get("asked") === "open") ? (await env.DB.prepare("SELECT COALESCE(MAX(id), 0) AS id FROM photo_questions").first()).id : null;
-  const row = await env.DB.prepare(`SELECT json_group_array(json(r)) AS j FROM (SELECT ${ROW} AS r FROM photos p WHERE ${where} ${order})`).bind(...binds).first();
+  const row = await env.DB.prepare(`SELECT json_group_array(json(r)) AS j FROM (SELECT ${device.viewer ? VIEWER_ROW : ROW} AS r FROM photos p WHERE ${where} ${order})`).bind(...binds).first();
   // Needs info shows a count on each of its choices (not on the screen that checks the photos with no faces together).
   const counted = !device.viewer && (sp.get("needs") || sp.get("asked") === "open") && sp.get("with") !== "noface";
   const counts = counted ? await needsCounts(env, device, sp) : null;
@@ -326,12 +328,7 @@ export async function changes(env, device, url) {
   if (device instanceof URL) { url = device; device = null; }
   const since = Number(url.searchParams.get("since")) || 0;
   const rev = await getRev(env);
-  const viewer = !!device?.viewer;
-  const liveRow = viewer
-    ? `json_array(p.id, substr(p.thumb_key, 3, 20), p.thumb_w, p.thumb_h, p.date_from, p.date_to, substr(p.uploaded_at, 1, 10),
-        8 * (p.stars > 0) + 16 * (p.downs > 0) + 32 * (p.requests > 0) + 64 * (p.people_json = '[${NO_ONE}]'), COALESCE(p.scanned_at, p.uploaded_at),
-        p.place, json_array_length(p.people_json), p.asked, p.batch_id)`
-    : ROW;
+  const liveRow = device?.viewer ? VIEWER_ROW : ROW;
   const changeRow = `CASE WHEN p.deleted_at IS NOT NULL THEN json_array(p.id, NULL, 0, 0, NULL, NULL, NULL, 4, NULL, NULL, 0, NULL, NULL) ELSE ${liveRow} END`;
   const [row, floor] = await Promise.all([
     env.DB.prepare(`SELECT json_group_array(json(r)) AS j FROM (SELECT ${changeRow} AS r FROM photos p WHERE p.rev > ? ORDER BY p.rev LIMIT 500)`).bind(since).first(),
@@ -380,7 +377,7 @@ const shapeHistory = (device, rows) => (device.is_admin ? rows : rows.map((e) =>
 /** GET /api/photos/:id/history — edit history for one photo, loaded on demand when the user opens History (trusted browsers and admin only). */
 export async function getPhotoHistory(env, device, id) {
   const p = await loadPhoto(env, id);
-  if (p.deleted_at && !canSeeDeleted(device)) throw new HttpError(404, "This photo is in the trash");
+  if (p.deleted_at && !canSeeDeleted(device)) throw new HttpError(404, IN_TRASH);
   if (!isTrusted(device)) return json({ history: [] });
   const { results } = await historyQuery(env, id).all();
   return json({ history: shapeHistory(device, results) });
@@ -432,9 +429,9 @@ const canSeeDeleted = (device) => !!(device.is_admin || (device.can_upload && de
 /** GET /api/photos/:id */
 export async function getPhoto(env, device, id) {
   const p = await loadPhoto(env, id);
-  if (p.deleted_at && !canSeeDeleted(device)) throw new HttpError(404, "This photo is in the trash");
+  if (p.deleted_at && !canSeeDeleted(device)) throw new HttpError(404, IN_TRASH);
   const ids = parseJson(p.people_json, []);
-  const db = env.DB;
+  const db = env.DB, row = device.viewer ? VIEWER_ROW : ROW;
   // Everything the panel shows, in ONE round trip to the database (a batch), not a dozen. Statements that don't apply
   // to this viewer or photo are left out, and `at` remembers where each answer sits.
   const list = [], at = {};
@@ -459,12 +456,12 @@ export async function getPhoto(env, device, id) {
       WHERE l.target_kind = 'photo' AND l.target_id = ? AND l.role = 'raw' AND l.live = 1 AND ${fvis.sql} LIMIT 1`).bind(id, ...fvis.binds));
   add("mine", device.viewer ? null : db.prepare("SELECT EXISTS (SELECT 1 FROM stars WHERE photo_id = ?1 AND who = ?2) AS star, EXISTS (SELECT 1 FROM downs WHERE photo_id = ?1 AND who = ?2) AS down").bind(id, whoKey(device)));
   // Uploaded around the same time: the photos just before and after this one in upload order (compact rows).
-  add("nearby", db.prepare(`SELECT json_group_array(json(r)) AS j FROM (SELECT ${ROW} AS r FROM photos p WHERE p.id IN (
+  add("nearby", db.prepare(`SELECT json_group_array(json(r)) AS j FROM (SELECT ${row} AS r FROM photos p WHERE p.id IN (
         SELECT id FROM (SELECT id FROM photos WHERE id < ?1 AND deleted_at IS NULL ORDER BY id DESC LIMIT ${NEARBY})
         UNION ALL SELECT id FROM (SELECT id FROM photos WHERE id >= ?1 AND deleted_at IS NULL ORDER BY id LIMIT ${NEARBY + 1})) ORDER BY p.id)`).bind(id));
   add("requests", device.viewer ? null : openRequestsStatement(db, id));
   // Taken around the same time: the photos just before and after this one in date order (only for dated photos).
-  add("taken", p.date_from ? db.prepare(`SELECT json_group_array(json(x.r)) AS j FROM (SELECT ${ROW} AS r FROM photos p
+  add("taken", p.date_from ? db.prepare(`SELECT json_group_array(json(x.r)) AS j FROM (SELECT ${row} AS r FROM photos p
       WHERE p.id IN (${datedAroundSql(NEARBY, NEARBY)}) ${DATE_ORDER}) x`).bind(id, id) : null);
   add("points", photoPointsStatement(db, id, ids));
   add("questions", device.viewer ? null : photoQuestionsStatement(db, device, id));
@@ -507,8 +504,8 @@ export async function getPhoto(env, device, id) {
     ...(vouch ? { vouches: publicVouches(p.vouches_json), vouchable: vouchableFrom(device, p, [rows("vouch_me"), rows("vouch_edits"), rows("vouch_up")]) } : {}),
   };
   if (device.is_admin) Object.assign(out, { original_filename: p.original_filename, raw_filename: p.raw_filename, source: parseJson(p.source_json, null), scanned_at: p.scanned_at });
-  // View-only visitors don't see who edited what, or unconfirmed suggestions.
-  if (device.viewer) Object.assign(out, { history: [], history_count: 0, provisional: {}, dupes: [], faces: faceOutlines(out.faces), faces_scanned: undefined, faces_scan_o: undefined });
+  // View-only visitors don't see who edited or flagged what, or unconfirmed suggestions.
+  if (device.viewer) Object.assign(out, { history: [], history_count: 0, provisional: {}, delete_flagged_by: null, dupes: [], faces: faceOutlines(out.faces), faces_scanned: undefined, faces_scan_o: undefined });
   return json(out);
 }
 
@@ -518,7 +515,7 @@ export async function getPhoto(env, device, id) {
  * change without loading the whole photo again: `photo` (its own fields), `history`, `questions`, `row` (the compact
  * list row) and `rev`. With ?since=<rev> it also says whether any other photo changed since then (`others`), so the
  * browser knows whether it needs to ask what else changed. `mine` ({ field: edit id }) is what this save logged, for
- * the save pill's Undo (POST /api/edits/undo).
+ * the save pill's Undo (POST /api/edits/undo). A photo already in the trash is only for those who may open it there.
  */
 export async function editPhotos(request, env, device, id, url) {
   const b = await body(request);
@@ -526,7 +523,8 @@ export async function editPhotos(request, env, device, id, url) {
   const changes = id ? b : b.changes || {};
   if (!ids.length) throw new HttpError(400, "No photos");
   const logged = [];
-  const count = await applyPhotoEdits(env, device, ids, changes, { logged });
+  const liveOnly = !!id && !canSeeDeleted(device);
+  const count = await applyPhotoEdits(env, device, ids, changes, { logged, liveOnly });
   if (!id) return json({ ok: true, edits: count, rev: await getRev(env) });
   const since = Number(url?.searchParams.get("since"));
   const db = env.DB;
@@ -539,6 +537,7 @@ export async function editPhotos(request, env, device, id, url) {
   ]);
   const p = rows.results[0];
   if (!p) throw new HttpError(404, "No such photo");
+  if (liveOnly && p.deleted_at && !logged.some((e) => e.field === "deleted")) throw new HttpError(404, IN_TRASH); // unless this is what deleted it
   const [people, questions] = await Promise.all([peopleFor(env, parseJson(p.people_json, [])), photoQuestions(env, device, id)]);
   return json({
     ok: true, edits: count, mine: Object.fromEntries(logged.map((e) => [e.field, e.id])), rev: Number(rev.results[0].value), others: Number.isFinite(since) && since > 0 ? !!others.results[0].x : null,
@@ -562,7 +561,7 @@ export async function takeOver(request, env, device, id) {
   if (!Number.isInteger(from) || from === id) throw new HttpError(400, "Which photo should it take over from?");
   const [keep, old] = await Promise.all([loadPhoto(env, id), loadPhoto(env, from)]);
   if (keep.deleted_at) throw new HttpError(409, `#${id} is in the trash`);
-  if (old.deleted_at && !canSeeDeleted(device)) throw new HttpError(404, "This photo is in the trash");
+  if (old.deleted_at && !canSeeDeleted(device)) throw new HttpError(404, IN_TRASH);
   const preferOld = b.prefer === "from";
   const changes = {};
   for (const f of COPY_FIELDS) {
@@ -614,7 +613,7 @@ export async function exportRecord(env, p) {
  */
 export async function download(env, ctx, device, id, url) {
   const p = await loadPhoto(env, id);
-  if (p.deleted_at && !canSeeDeleted(device)) throw new HttpError(404, "This photo is in the trash");
+  if (p.deleted_at && !canSeeDeleted(device)) throw new HttpError(404, IN_TRASH);
   const size = url.searchParams.get("size");
   const inline = url.searchParams.get("inline") === "1";
   const copy = size === "display" ? { key: p.display_key, ...displaySize(p) } : size === "mid" && p.mid_key ? { key: p.mid_key, ...midSize(p) } : null;
