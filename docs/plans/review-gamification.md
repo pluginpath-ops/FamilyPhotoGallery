@@ -9,7 +9,7 @@ Reviewed 2026-12-19 by Claude, read-only. No code was changed, pushed, merged or
 - The branch starts at `d133227` (PR #116), so it **does not include** PRs #120–#123, which are on `origin/main` (`127e9b8`). It conflicts in `public/js/app.js` and `src/admin.js`.
 - 28 files, +1499 / −49: new `src/gamification.js` (616 lines), `public/js/provisional.js`, `public/js/lib/scoring.js`, migrations `0047_gamification.sql` and `0048_gamification_breakdowns.sql`, two test files, plus hooks in photos, edits, faces, points, stories, sync, admin, boot, collections and the UI.
 - Nothing else qualified. The main checkout was clean (`main`, 3 commits behind `origin/main`). The one local-only branch, `claude/interesting-rhodes-5645b5`, holds slideshow plan docs from 2026-12-13/16 and has nothing to do with this. Open PRs: #124 and #96 (an older plan doc).
-- **Already deployed to the dog test site.** `https://familyphotos.gmcnamer.com/js/provisional.js` serves this branch's file, so migrations 0047/0048 are probably applied to that database. `photos.gmcnamer.com` doesn't have it: that URL falls back to the HTML page. I didn't check palmer or jones.
+- **Already deployed to the dog test site.** Its `/js/provisional.js` is this branch's file, so migrations 0047/0048 are probably applied to that database. The other site I checked doesn't have it: that address falls back to the HTML page. I didn't check the family sites.
 
 ## Verdict
 
@@ -128,8 +128,8 @@ Probe result, untrusted browser "Mallory" (`status = 'pending'`): **20 pin drags
 ## What I couldn't verify
 
 - Screens at 312 px and desktop, keyboard focus and the focus ring on the new controls (no local run).
-- The plan's D1 limits for the first freeze on palmer- or jones-sized history (S2).
-- Whether palmer or jones already have this branch deployed (only the dog site and photos.gmcnamer.com checked).
+- The plan's D1 limits for the first freeze on a family site's full history (S2).
+- Whether the family sites already have this branch deployed (only the test site and one other checked).
 - The PR's "17/17 smoke checks" and the "manual PC & mobile testing".
 
 ## If the owner wants to keep some of it

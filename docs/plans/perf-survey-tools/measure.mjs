@@ -1,7 +1,7 @@
-// Read-only measurement of the dog site. Signs in once (adds one device row, as any browser would); otherwise GETs only.
+// Read-only measurement of the test site: SITE_URL is its address, PASSWORD_FILE a file whose first line is "name: password". Signs in once (adds one device row, as any browser would); otherwise GETs only.
 import { readFileSync, writeFileSync } from "node:fs";
-const origin = "https://familyphotos.gmcnamer.com";
-const line = readFileSync(process.env.HOME + "/Projects/gmcnamer/sites/familyphotos/passwords.txt", "utf8").split("\n")[0];
+const origin = process.env.SITE_URL;
+const line = readFileSync(process.env.PASSWORD_FILE, "utf8").split("\n")[0];
 const password = line.slice(line.indexOf(":") + 1).trim();
 let cookie = "";
 const out = [];
