@@ -26,6 +26,7 @@ async function keys(t) {
   await t.step(page, "person with Enter", async () => {
     await page.go("#/people");
     await page.click(".person-links button.link");
+    await page.until(`document.querySelector("dialog[open] input[type=text]")`);
     await page.eval(`document.querySelector("dialog[open] input[type=text]").focus()`);
     await page.key("Enter");
     await page.until(`!document.querySelector("dialog[open]")`);
