@@ -255,7 +255,7 @@ const ORDER = {
  */
 async function needsCounts(env, device, sp) {
   const rest = new URLSearchParams(sp);
-  rest.delete("needs"); rest.delete("asked");
+  rest.delete("needs"); rest.delete("asked"); rest.delete("ids"); // (a list catching up asks about a few photos: the counts are of them all)
   const { where, binds } = await filters(env, device, rest);
   const sums = Object.entries({ all: NEEDS_ALL, ...NEEDS_FIELDS, noface: NO_FACE }).map(([k, sql]) => `COALESCE(SUM(${sql}), 0) AS "${k}"`);
   return env.DB.prepare(`SELECT ${sums.join(", ")} FROM photos p WHERE ${where}`).bind(...binds).first();
@@ -269,7 +269,7 @@ export async function listPhotos(request, env, device, url) {
   // "Mine" and "others'" depend on which browsers are joined, and joining doesn't change rev.
   const etag = `W/"r5-${rev}-${device.viewer ? "v" : device.is_admin}-${url.search}${since ? `-${since.at}` : ""}${sp.get("uploaded") ? `-${device.sync_id || ""}` : ""}"`;
   if (request.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers: { etag } });
-  const order = ORDER[sp.get("sort")] || ORDER.date;
+  const order = ORDER[sp.get("sort")] || ""; // the gallery sorts them itself and asks for no order: SQLite is free to read them the shortest way
   // newer=: also say how far this answer goes, read before the list, so a photo that arrives in between isn't marked as seen.
   const newest = sp.get("newer") ? (await env.DB.prepare("SELECT MAX(id) AS id FROM photos").first())?.id || 0 : null;
   // The lists of questions say the newest question the same way, for the dot on Needs info (seen.js).

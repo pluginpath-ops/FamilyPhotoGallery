@@ -6,7 +6,7 @@ import { circle, drawCircles, myPerson } from "./circle.js";
 import { weekStart } from "./lib/scoring.js";
 import { api, state, imgUrl, photoCache, forgetPhotoList, personSuggestions, bootSettled, bootDone, loadPeople, needNames, loadFacets, loadCollections, refreshLists, showStored, bootRequest, forgetLists, remember, matchPeople, personName, albumName, groupName } from "./api.js";
 import { whoIs, shellOf } from "./lib/listcache.js";
-import { CACHE_VERSION, validEntry, planFor, changesCover, applyChanges, recordToSave } from "./lib/photocache.js";
+import { CACHE_VERSION, validEntry, planFor, changesCover, canCatchUp, rowsFor, applyChanges, recordToSave } from "./lib/photocache.js";
 import { setStars, setVote, addToAlbumDialog, moveToAlbumDialog, renderAlbumsPage, editAlbumDialog, groupDialog } from "./collections.js";
 import { BRANCHES, PARAM, branchLabel, ruleFromParams } from "./lib/group.js";
 import { h, clear, $, icon, dotted, siteLogo, setFavicons, iconButton, toast, dialog, confirmDialog, chipInput, chipList, pickerField, combobox } from "./ui.js";
@@ -428,7 +428,7 @@ const neededField = (params) => (params.get("needs") !== "1" && NEEDS_CHOICES.so
 /** The choices stand on Needs info and its questions, except on the screen with one job (with=noface). */
 const hasNeedsTabs = (params) => !!(params.get("needs") || params.get("asked") === "open") && params.get("with") !== "noface" && !state.me.viewer;
 let needsCounted = null; // { for: the other filters, counts }: the last ones, so changing choice doesn't blank the numbers
-let needsStale = false; // a detail was saved on Needs info: the list and counts are read again once no photo is open
+const needsStale = new Set(); // photos with a detail saved on Needs info: they and the counts are read again once no photo is open
 const otherFilters = (params) => { const p = new URLSearchParams(listQuery(params)); for (const k of ["needs", "asked", "sort"]) p.delete(k); return p.toString(); };
 const showNeedsCounts = (nav, counts) => nav.querySelectorAll("[data-count]").forEach((el) => { el.textContent = counts[el.dataset.count].toLocaleString(); });
 /** Links, so the address says which list this is, and Back works. */
@@ -450,9 +450,10 @@ function fillNeeds(params, counts) {
 /** What was answered leaves the list, and the counts follow: one read when the photo is closed, not one for every save. */
 function rereadNeeds() {
   const { path, params } = route();
-  if (!needsStale || path !== "/" || params.get("photo") || !hasNeedsTabs(params)) return;
-  listKey = null;
-  loadList(params);
+  if (!needsStale.size || path !== "/" || params.get("photo") || !hasNeedsTabs(params)) return;
+  const ids = [...needsStale];
+  needsStale.clear();
+  updateList(params, ids);
 }
 
 function renderPhotosView(params) {
@@ -849,7 +850,8 @@ async function heldList() {
     return { rows: entry.rows, rev: entry.rev };
   }
   const bootRev = state.bootRev; state.bootRev = null; // good for the first look only: later the server may have moved on
-  const fresh = entry && entry.who === who && Date.now() - (entry.checked || 0) < RECHECK_MS;
+  // (Not one from before a change this page has heard of, while it was showing something else.)
+  const fresh = entry && entry.who === who && entry.rev >= (state.rev || 0) && Date.now() - (entry.checked || 0) < RECHECK_MS;
   const plan = fresh ? "current" : planFor(entry, { who, format: state.listFormat ?? entry?.format, bootRev });
   if (plan === "full") { photoCache.mem = null; return null; }
   if (plan === "current") { entry.checked = Date.now(); return { rows: entry.rows, rev: entry.rev }; }
@@ -868,11 +870,45 @@ async function heldList() {
 // Loads of the gallery's list still in flight go stale when the grid is torn down (another page, a new sign-in), so they never touch it.
 const listGate = loadGate();
 const dropGrid = () => { listGate.cancel(); listKey = null; grid?.destroy(); grid = null; };
+let shownKey = null; // the list the grid holds, once it has arrived
+const behind = new Set(); // changed photos that list hasn't been brought up to date with yet (a second change can come while the first is asked about)
+/** A filtered list after these photos changed: only they are asked about, where that is enough, and everything else stays put. */
+async function updateList(params, changed) {
+  const key = listQuery(params);
+  for (const id of changed) behind.add(id);
+  const ids = [...behind];
+  if (grid && shownKey === key && listKey === key && !fullShown && canCatchUp(key, ids)) {
+    if (!ids.length) return; // something else changed (an album, a story): nothing this list shows
+    const current = listGate.start();
+    try {
+      const q = new URLSearchParams(key);
+      q.delete("sort"); q.set("ids", ids.join());
+      const data = await api(`/api/photos?${q}`);
+      if (!current()) return;
+      for (const id of ids) behind.delete(id);
+      if (grid.patch(rowsFor(ids, data.photos, R.flags))) listRows = grid.rows;
+      listArrived(params, data);
+      if (lightbox?.isOpen) lightbox.updateNav();
+      return;
+    } catch { if (!current()) return; } // ask for the whole list, which says so if it can't be reached
+  }
+  listKey = null;
+  loadList(params);
+}
+/** What sits around the list says what it holds now: the count, the years to jump to, and on Needs info its choices. */
+function listArrived(params, data) {
+  if (data.counts) fillNeeds(params, data.counts); // counted with each load, so they follow what has been answered
+  const callout = view.querySelector(".needs-callout");
+  if (callout && params.get("needs")) callout.hidden = !listRows.length; // nothing to ask about
+  showCount(listRows.length);
+  renderJump(params);
+  if (isQuestionsView(params)) caughtUpOnQuestions(data.newest_question);
+}
 async function loadList(params) {
   const key = listQuery(params);
   if (key === listKey) return;
-  listKey = key;
-  needsStale = false;
+  listKey = key; shownKey = null;
+  needsStale.clear(); behind.clear();
   const current = listGate.start();
   fullShown = false;
   countEl.textContent = "Loading…";
@@ -882,31 +918,29 @@ async function loadList(params) {
     if (!current()) return;
     if (data) data = { ...data, photos: data.rows, since: null };
     else {
-      const res = await fetch(`/api/photos?${key}`, { credentials: "same-origin", cache: "no-cache" });
+      // The grid puts them in order itself, so the order isn't part of the question: the same photos in another order are a 304.
+      const q = new URLSearchParams(key);
+      q.delete("sort");
+      const res = await fetch(`/api/photos?${q}`, { credentials: "same-origin", cache: "no-cache" });
       if (res.status === 401) return window.dispatchEvent(new CustomEvent("signed-out"));
       data = await res.json();
       if (data.error) throw new Error(data.error);
       if (!current()) return;
       if (whole) keepList(data.photos, data.rev, true);
     }
-    fullShown = whole;
+    fullShown = whole; shownKey = key;
     listRows = data.photos;
     if (JSON.stringify(data.since) !== JSON.stringify(listSince) || (whole && freshCount())) { listSince = data.since; renderChips(params); }
     state.rev = data.rev; // what this list is current as of (a poll that ran meanwhile waited, so nothing newer is lost)
     grid.setData(listRows, sortOf(params));
     loadBatches(params);
-    if (data.counts) fillNeeds(params, data.counts); // counted with each load, so they follow what has been answered
-    const callout = view.querySelector(".needs-callout");
-    if (callout && params.get("needs")) callout.hidden = !listRows.length; // nothing to ask about
-    showCount(listRows.length);
-    renderJump(params);
+    listArrived(params, data);
     if (newHeading) {
       newHeading.textContent = listRows.length ? `${freshLabel(listRows.length)} new since ${newHeading.dataset.since}` : "Nothing new";
       if (focusNew) newHeading.focus({ preventScroll: true });
       // They're on the screen: seen, as far as this answer goes (an address that starts after the mark would skip some, so it doesn't count).
       if (isNewView(params) && Number(params.get("newer")) <= newSince()) caughtUp(data.newest);
     }
-    if (isQuestionsView(params)) caughtUpOnQuestions(data.newest_question);
     focusNew = false;
     const centre = params.get("near") || params.get("dnear");
     if (centre) grid.scrollToPhoto(Number(params.get("photo") || centre), Number(centre));
@@ -1168,7 +1202,8 @@ async function poll({ knownRev = null, fromBoot = false } = {}) {
           if (isUnfiltered(params) && fullShown && changesCover(since, answer)) {
             if (grid.patch(photos)) { listRows = grid.rows; showCount(listRows.length); renderJump(params); }
             syncList();
-          } else { listKey = null; loadList(params); }
+          } else if (changesCover(since, answer)) updateList(params, ids);
+          else { listKey = null; loadList(params); }
         }
         // Chips' counts, people and albums: reloaded so they're never behind. Starting up, they have just come, as of this rev (/api/boot).
         if (!(fromBoot && newRev === knownRev)) refreshLists({ people: photos.length > 0 }).then(listsChanged).catch(() => {});
@@ -1203,7 +1238,7 @@ function ownSave(id, r, changes, before) {
   // `others` only covers photos: people, albums and the like may have changed too, so the tab's rev isn't moved on to the
   // answer's (that would hide those changes from the next check); the next check simply sees this save again.
   if (r.others !== false) poll();
-  else if (hasNeedsTabs(route().params)) { needsStale = true; rereadNeeds(); } // saved as the photo was closed, say
+  else if (hasNeedsTabs(route().params)) { needsStale.add(id); rereadNeeds(); } // saved as the photo was closed, say
   if (changes.people) loadPeople().catch(() => {}); // new people, and everyone's photo counts
 }
 

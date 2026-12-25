@@ -39,6 +39,22 @@ export function changesCover(rev, answer) {
   return answer.photos.every((r) => Array.isArray(r) && Number.isInteger(r[0]));
 }
 
+/**
+ * Filters that ask only about each photo itself (its own details, tags, people and votes). A list with nothing else can be
+ * brought up to date from the photos that changed: ask which of those it has now (`ids=`), and leave the rest alone. Any other
+ * filter (an album, a group, a search, "near this photo"…) can change without the photo changing, so that list is asked for whole.
+ */
+const OWN_FILTERS = new Set(["person", "pmode", "tag", "place", "decade", "when", "starred", "down", "batch", "needs"]);
+export const CATCH_UP_LIMIT = 100; // the most `ids` the server takes
+export const canCatchUp = (query, ids) => ids.length <= CATCH_UP_LIMIT
+  && [...new URLSearchParams(query)].every(([k, v]) => !v || k === "sort" || OWN_FILTERS.has(k) || (k === "with" && v !== "noface"));
+/** What the answer for `ids` means for the list: its rows, and a "gone" row (flag 4) for each of them that isn't in it. */
+export function rowsFor(ids, answer, FLAGS = 7, TRASHED = 4) {
+  const has = new Set(answer.map((r) => r[0]));
+  const gone = (id) => { const r = [id]; r[FLAGS] = TRASHED; return r; };
+  return [...answer, ...ids.filter((id) => !has.has(id)).map(gone)];
+}
+
 /** The list with `changed` rows applied: new and edited photos replace or join, trashed ones (flag 4) leave. A new array. */
 export function applyChanges(rows, changed, FLAGS = 7, TRASHED = 4) {
   const byId = new Map(rows.map((r) => [r[0], r]));

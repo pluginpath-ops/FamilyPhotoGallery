@@ -4,9 +4,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { testDb } from "./d1.mjs";
-import { listPhotos, countPhotos, facets, computeFacets } from "../src/photos.js";
+import { listPhotos, countPhotos, facets, computeFacets, changes } from "../src/photos.js";
+import { canCatchUp, rowsFor, applyChanges } from "../public/js/lib/photocache.js";
 import { listPeople, computePeople } from "../src/people.js";
-import { collections } from "../src/collections.js";
+import { collections, vote } from "../src/collections.js";
 import { applyPhotoEdits, recomputePhotos, bumpRev, createPerson, FIELDS } from "../src/edits.js";
 import { computeCached, cachedRow } from "../src/util.js";
 
@@ -132,6 +133,52 @@ test("the lists are kept (not rebuilt) while nothing changes, and a photo edit c
   assert.deepEqual(raw.prepare("SELECT key, at FROM cached ORDER BY key").all(), before, "served from the kept copy");
   await applyPhotoEdits(env, admin, [1], { tags: { add: ["fresh"] } });
   assert.deepEqual(raw.prepare("SELECT key FROM cached ORDER BY key").all().map((r) => r.key), ["collections", "people"], "the chips are cleared by the edit");
+});
+
+test("a filtered list caught up from the changed photos is the list a full reload gives", async () => {
+  const { env, raw } = site();
+  const read = async (query) => (await listPhotos(NOREQ, env, admin, new URL(`https://x/api/photos?${query}`))).json();
+  const sorted = (rows) => [...rows].sort((a, b) => a[0] - b[0]);
+  const queries = ["person=1", "person=1&person=6", "person=1&person=6&pmode=any", "tag=dog", "place=beach", "decade=1950", "when=1955", "starred=any", "starred=me", "down=any", "down=me", "down=hide",
+    "needs=1", "needs=people", "needs=date", "needs=place", "needs=caption", "with=people", "with=nobody", "with=people&needs=date&tag=dog"];
+  const before = {};
+  for (const q of queries) before[q] = (await read(q)).photos;
+  const { rev } = await read("");
+  await applyPhotoEdits(env, admin, [1, 2, 3], { people: { value: [6, 1] }, tags: { value: ["dog"] }, place: { value: "Beach" }, date_text: { value: "1955" } });
+  await applyPhotoEdits(env, admin, [12, 13, 15], { people: { value: [] }, tags: { value: [] }, place: { value: "" }, date_text: { value: "" }, caption: { value: "Something" } });
+  await applyPhotoEdits(env, admin, [18], { date_text: { value: "no idea" }, tags: { add: ["dog"] }, people: { add: [6] } });
+  await applyPhotoEdits(env, admin, [24, 25], { deleted: { value: true } });
+  const vote1 = (kind, ids, on = true) => vote(new Request("https://x/", { method: "POST", body: JSON.stringify({ ids, on }) }), env, admin, kind);
+  await vote1("star", [5, 7]); await vote1("down", [9, 10]); await vote1("star", [5], false);
+  raw.exec("UPDATE photos SET asked = 'people', rev = (SELECT value + 1 FROM settings WHERE key = 'rev') WHERE id = 30; UPDATE settings SET value = value + 1 WHERE key = 'rev'");
+  const ids = (await (await changes(env, admin, new URL(`https://x/api/changes?since=${rev}`))).json()).photos.map((r) => r[0]);
+  assert.ok(ids.length >= 12);
+  const still = [];
+  for (const q of queries) {
+    assert.ok(canCatchUp(q, ids), q);
+    const part = await read(`${q}&ids=${ids}`), full = await read(q);
+    const caught = applyChanges(before[q], rowsFor(ids, part.photos));
+    assert.deepEqual(sorted(caught), sorted(full.photos), q);
+    assert.deepEqual([part.counts, part.newest_question], [full.counts, full.newest_question], `${q}: the counts are of every photo`);
+    if (JSON.stringify(sorted(before[q])) === JSON.stringify(sorted(full.photos))) still.push(q);
+  }
+  assert.deepEqual(still, [], "each list did change");
+});
+
+test("a list that can change without its photos changing is asked for whole", () => {
+  for (const q of ["album=1", "story=1", "group=1", "descendants_of=1", "partners=1&person=1", "near=5", "dnear=5", "q=beach", "asked=open", "requests=open", "has=raw", "trash=1", "with=noface", "needs=1&with=noface", "newer=5", "uploaded=me", "added=30d", "tag=dog&album=1", "something_new=1"]) assert.ok(!canCatchUp(q, [1]), q);
+  assert.ok(canCatchUp("tag=dog&sort=added", [1]) && canCatchUp("tag=dog&album=", []));
+  assert.ok(!canCatchUp("tag=dog", Array.from({ length: 101 }, (_, i) => i)), "more than the server takes at once");
+});
+
+test("the photo list needs no sorting unless an order is asked for", async () => {
+  const { env } = site();
+  const ids = async (q) => (await (await listPhotos(NOREQ, env, admin, new URL(`https://x/api/photos?${q}`))).json()).photos.map((r) => r[0]);
+  const plain = (await ids("")).sort((a, b) => a - b);
+  assert.deepEqual(await ids("sort=added"), [...plain].reverse());
+  assert.deepEqual(await ids("sort=upload"), plain);
+  assert.notDeepEqual(await ids("sort=date"), plain);
+  assert.deepEqual([...await ids("sort=date")].sort((a, b) => a - b), plain);
 });
 
 test("an edit clears only the lists its field is part of, and the ones it keeps are still right", async () => {
