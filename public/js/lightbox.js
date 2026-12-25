@@ -589,11 +589,11 @@ export class Lightbox {
     try { localStorage.setItem("lb-hd", this.hd ? "1" : "0"); } catch {}
     this.showHd();
     if (this.hd) this.sharpen();
-    toast(this.hd ? "HD on: photos open at full display size on this browser" : "HD off: photos open at the faster, smaller size first");
+    toast(this.hd ? "HD on: photos open at full display size on this device" : "HD off: photos open at the faster, smaller size first");
   }
   showHd() {
     this.hdBtn.classList.toggle("on", this.hd);
-    this.hdBtn.title = this.hd ? "HD is on: always the sharpest copy (click for faster loading)" : "Always show the sharpest copy (remembered on this browser)";
+    this.hdBtn.title = this.hd ? "HD is on: always the sharpest copy (click for faster loading)" : "Always show the sharpest copy (remembered on this device)";
     this.hdBtn.setAttribute("aria-pressed", String(this.hd));
   }
   /** Zooming in: swap to the display copy once it has loaded, so the picture never blanks. */

@@ -410,7 +410,7 @@ export async function renderBioPrint(root, id) {
       return h(`article.print-sheet.print-bio.print-layout-${layout}`,
         h("header.print-mast",
           h("span.print-site", siteTitle),
-          h("span.print-when", "Biography")),
+          h("span.print-when", "About")),
         h("div.print-bio-head",
           portraitImg ? h("div.print-bio-portrait", portraitImg) : null,
           h("div.print-bio-id",

@@ -82,8 +82,8 @@ export const RULES = [
   ["hand-plural", ["lib/words.js"], (c) => hits(c, /\?\s*(?:""\s*:\s*"s"|"s"\s*:\s*""|" \w+"\s*:\s*"s \w+")/g), "use plural() or word() (lib/words.js)"],
   ["own-date-format", ["lib/words.js"], (c) => hits(c, /\.toLocaleDateString\(/g), "use fmtDate() (lib/words.js)"],
   ["colour-in-js", ["lib/colors.js", "appearance.js", "imaging.js"], (c) => hits(c, /["'`](?:#(?:[0-9a-fA-F]{3}){1,2}(?![\w-])|rgba?\(|hsla?\()/g), "colours live in app.css, as tokens"],
-  ["emoji", [], (c) => hits(c, /(?![🏆🥇🥈🥉🎂©®™↔↕▶◀])\p{Extended_Pictographic}/gu), "use icon() (ui.js); the kept emoji are in docs/design.md"],
-  ["old-wording", [], (c) => hits(c, /\b(?:Dismiss face|Dismissed faces?|Remove [Ff]ace|Set-aside)\b/g), "say “Not a face” (docs/consistency.md, Words)"],
+  ["emoji", [], (c) => hits(c, /(?![🏆🥇🥈🥉🎂🔥©®™↔↕▶◀])\p{Extended_Pictographic}/gu), "use icon() (ui.js); the kept emoji are in docs/design.md"],
+  ["old-wording", [], (c) => hits(c, /\b(?:Dismiss face|Dismissed faces?|Remove [Ff]ace|Set-aside|Delete permanently|Dates and Names|Friends group)\b/g), "an older word: see docs/consistency.md, Words"],
   ["tap-instruction", ["share-sheet.js"], (c) => hits(c, /(?:["`]|[.:(] )Tap\b|\btap (?:one|the|a|it|on|to)\b/g), "no “tap” instructions: a short hint, shown once"],
 ];
 
@@ -91,9 +91,8 @@ export const RULES = [
 export const KNOWN = {
   // app.js was being reworked for speed at the time; its plurals and dates are a follow-up.
   "hand-plural": { "app.js": 11 },
-  "own-date-format": { "app.js": 2, "ui.js": 1, "admin-page.js": 1 },
-  // Whether 🔥 stays on the streak badge, and which hints lose their "Tap": the owner's call (docs/consistency.md, Open).
-  emoji: { "app.js": 1, "people-page.js": 1 },
+  "own-date-format": { "app.js": 2, "admin-page.js": 1 },
+  // Which hints lose their "Tap": the owner's call (docs/consistency.md, Open).
   "tap-instruction": { "alerts-page.js": 1, "app.js": 2, "collections.js": 1, "editor.js": 1, "faces.js": 8, "family-page.js": 2, "lightbox.js": 2, "people-page.js": 1, "stories-page.js": 2, "ui.js": 2, "upload.js": 2 },
 };
 
@@ -134,7 +133,7 @@ export function moduleProblems(files) {
 
 // ---------- Type in app.css: nothing smaller than 12 px ----------
 /** Already smaller when the rule was written. */
-export const SMALL_TYPE_KNOWN = 10;
+export const SMALL_TYPE_KNOWN = 6;
 export function smallType(css) {
   return parse(css).flatMap((b) => [...b.decls.matchAll(/(?:^|;)\s*font-size\s*:\s*([\d.]+)(rem|px)/g)]
     .filter((m) => Number(m[1]) * (m[2] === "rem" ? 16 : 1) < 12).map((m) => `line ${b.line}: ${m[1]}${m[2]} in "${b.prelude}"`));

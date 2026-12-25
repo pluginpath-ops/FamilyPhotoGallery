@@ -87,7 +87,7 @@ export async function uploadFile(request, env, device, sha) {
     // Bringing back a trashed file needs a trusted browser or the admin (and a flagged file stays for the admin to review).
     if (have.deleted_at) {
       if (have.delete_flagged_by && !device.is_admin) throw new HttpError(403, "That file is flagged for deletion and waiting for the admin.");
-      if (!device.is_admin && device.status !== "trusted") throw new HttpError(403, "That file is in the trash. Only a trusted browser or the admin can bring it back.");
+      if (!device.is_admin && device.status !== "trusted") throw new HttpError(403, "That file is in the trash. Only a trusted device or the admin can bring it back.");
       await db.batch([
         editStmt(db, device, "file", have.id, "deleted", true, false, `file-${crypto.randomUUID()}`),
         db.prepare("UPDATE files SET deleted_at = NULL, delete_flagged_by = NULL, purge_marked_at = NULL WHERE id = ?").bind(have.id),
@@ -254,7 +254,7 @@ export async function linkFiles(request, env, device) {
   // Taking another file's place (Replace, or a second RAW on a photo) is for trusted browsers: an untrusted browser's change shows at once
   // (marked as waiting), so it would push the trusted browser's file out and into the deletion queue before anyone had looked.
   if ((b.replace || displaced.size) && editStatus(device) !== "accepted")
-    throw new HttpError(403, kind === "photo" ? "This photo already has a RAW file. Only a trusted browser or the admin can replace it." : "Only a trusted browser or the admin can replace a file.");
+    throw new HttpError(403, kind === "photo" ? "This photo already has a RAW file. Only a trusted device or the admin can replace it." : "Only a trusted device or the admin can replace a file.");
   if (!add.length && !remove.length) return json({ edits: [], changed: 0 });
   const vis = fileVisibility(device);
   const visible = new Set();

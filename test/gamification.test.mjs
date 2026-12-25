@@ -248,7 +248,7 @@ test("Looks right: trusted browsers only, someone else's settled detail, once; w
   logEdit(env, { id: p, field: "place", to: "Lake", by: "ann" });
   const vouch = (who, field = "place") => gamification.vouchField(req({ field }), env, dev(env, who), p);
 
-  await assert.rejects(vouch("unt"), /Trusted browsers only/);
+  await assert.rejects(vouch("unt"), /Trusted devices only/);
   await assert.rejects(vouch("ann"), /someone else/, "not your own edit");
   await assert.rejects(vouch("ann", "caption"), /someone else/, "nor your own upload's details");
 

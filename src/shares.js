@@ -15,7 +15,7 @@ export async function createShare(request, env, device) {
   if (device.status === "blocked") throw new HttpError(403, "Blocked");
   const { label } = await body(request);
   const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM share_links WHERE device_id = ? AND revoked_at IS NULL").bind(device.id).first();
-  if (n.n >= MAX_ACTIVE_PER_DEVICE) throw new HttpError(429, "Too many active links from this browser. Turn some off first.");
+  if (n.n >= MAX_ACTIVE_PER_DEVICE) throw new HttpError(429, "Too many active links from this device. Turn some off first.");
   const row = await env.DB.prepare(`INSERT INTO share_links (token, device_id, author_name, label) VALUES (?, ?, ?, ?) RETURNING ${FIELDS}`)
     .bind(token(), device.id, device.name, String(label || "").trim().slice(0, 80) || null).first();
   return json(row, { status: 201 });

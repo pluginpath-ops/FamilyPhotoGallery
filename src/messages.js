@@ -53,7 +53,7 @@ export const WORDING = {
     elevate: { one: (where) => (where ? `A browser was given admin rights (${where})` : "A browser was given admin rights"), many: (n) => `${n} browsers were given admin rights` },
     badlogin: { one: "Several wrong passwords were tried in a short time", many: (n) => `Wrong passwords were tried in ${n} separate bursts` },
     birthdate: { one: "A person's birth date was changed", many: (n) => `${n} birth dates were changed` },
-    visibility: { one: "A biography's view-only visibility was changed", many: (n) => `${n} biographies' view-only visibility was changed` },
+    visibility: { one: "An About page's view-only visibility was changed", many: (n) => `${n} About pages' view-only visibility was changed` },
     claimme: { one: "Someone linked their browser to a person in the family list", many: (n) => `${n} browsers linked themselves to a person in the family list` },
     access: { one: "1 person is waiting for access", many: (n) => `${n} people are waiting for access` },
     latest: (when) => `Latest: ${when} UTC.`,

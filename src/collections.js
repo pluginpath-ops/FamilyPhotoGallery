@@ -159,7 +159,7 @@ async function saveGroup(env, device, id, b) {
   const rule = full.branches.length || full.partners ? { branches: full.branches, partners: full.partners } : null; // the hand-picked people live in person_group_members
   const db = env.DB;
   if (rule) requireTrusted(device); // a branch of the family is a relation
-  else if (id !== null && !isTrusted(device) && (await db.prepare("SELECT 1 AS x FROM person_groups WHERE id = ? AND rule IS NOT NULL").bind(id).first())) throw new HttpError(403, "Trusted browsers only.");
+  else if (id !== null && !isTrusted(device) && (await db.prepare("SELECT 1 AS x FROM person_groups WHERE id = ? AND rule IS NOT NULL").bind(id).first())) throw new HttpError(403, "Trusted devices only.");
   if (id === null) id = (await db.prepare("INSERT INTO person_groups (name, created_by) VALUES (?, ?) RETURNING id").bind(name, device.id).first()).id;
   else if (!(await db.prepare("SELECT id FROM person_groups WHERE id = ?").bind(id).first())) throw new HttpError(404, "No such group");
   const stmts = [db.prepare("UPDATE person_groups SET name = ?, rule = ? WHERE id = ?").bind(name, rule ? JSON.stringify(rule) : null, id), db.prepare("DELETE FROM person_group_members WHERE group_id = ?").bind(id)];

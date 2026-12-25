@@ -50,14 +50,14 @@ test("a save is all or none, and the rules hold", async () => {
   await assert.rejects(save({ circle: { label: "friends" }, members: [] }), /at least one person/);
   await assert.rejects(save({ circle: { label: "friends" }, members: [{ person: id.Dan }, { person: 9999 }] }), /No such person/);
   // A member's own tie needs them in the group: nothing of this save is kept.
-  await assert.rejects(save({ circle: { label: "friends" }, members: [{ person: id.Dan }], ties: [{ member: id.Eve, person: id.Ann }] }), /Eve isn't in the group/);
+  await assert.rejects(save({ circle: { label: "friends" }, members: [{ person: id.Dan }], ties: [{ member: id.Eve, person: id.Ann }] }), /Eve isn't in the connection/);
   await assert.rejects(save({ circle: { label: "friends" }, members: [{ person: id.Dan }], ties: [{ member: id.Ann, person: id.Ann }] }), /different people/);
   assert.equal(edits().length, 0);
   assert.deepEqual(groups(await family()), []);
   const { id: g } = await save({ circle: { label: "friends" }, members: [{ person: id.Dan }] });
   // Taking out the last person isn't how a group ends.
-  await assert.rejects(save({ circle: { id: g }, members: [{ person: id.Dan, remove: true }] }), /Remove group/);
-  await assert.rejects(save({ circle: { id: 9999 }, members: [{ person: id.Dan }] }), /No such group/);
+  await assert.rejects(save({ circle: { id: g }, members: [{ person: id.Dan, remove: true }] }), /Remove connection/);
+  await assert.rejects(save({ circle: { id: 9999 }, members: [{ person: id.Dan }] }), /No such connection/);
 });
 
 test("removing a group or a membership keeps every row and the people; the edit log brings them back", async () => {

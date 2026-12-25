@@ -90,8 +90,8 @@ function addDeviceCard(body, data, run, g) {
     } catch (e) { toast(e.message, { error: true }); }
   };
   return h("section.card", h("h2", "Add another device"),
-    h("p.muted", g ? `Up to ${data.max} browsers can be together.` : "Make a code here, then type it on your other phone or computer."),
-    full ? h("p.error", `This group already has ${data.max} browsers.`) : h("button.primary", { type: "button", onclick: show }, "Make a code"), out);
+    h("p.muted", g ? `Up to ${data.max} devices can be together.` : "Make a code here, then type it on your other phone or computer."),
+    full ? h("p.error", `This group already has ${data.max} devices.`) : h("button.primary", { type: "button", onclick: show }, "Make a code"), out);
 }
 
 function codeCard(run) {
@@ -108,7 +108,7 @@ function codeCard(run) {
         const same = !mine || mine.trim().toLowerCase() === groupName.trim().toLowerCase();
         let name = groupName;
         if (same) {
-          if (!(await confirmDialog("Join this group?", `This browser will be called “${groupName}”.`, "Join"))) return;
+          if (!(await confirmDialog("Join this group?", `This device will be called “${groupName}”.`, "Join"))) return;
         } else {
           const picked = await pickName("Which name should they all use?", [groupName, mine], groupName,
             "Everyone in the group will be called this. What was done before keeps the name it was made under.", "Join");

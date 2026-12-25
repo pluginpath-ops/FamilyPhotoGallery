@@ -225,7 +225,7 @@ test("H4 & policy #2: bio-optin & claim-me locked to trusted, distinct admin ale
   const links = { all: tok("all", "x"), remove: tok("remove", "x"), type: { a_urgent: tok("type", "a_urgent") } };
   for (const [kind, route, phrase] of [
     ["birthdate", "/#/admin/edits", /birth date was changed/],
-    ["visibility", "/#/admin/edits", /biography's view-only visibility/],
+    ["visibility", "/#/admin/edits", /About page's view-only visibility/],
     ["claimme", "/#/admin/devices", /linked their browser to a person/i],
   ]) {
     const m = quickMessage({ cls: "security", name: "Admin", site: { title: "Family", base: "https://photos.example.com" }, events: [{ kind, created_at: "2026-12-18 12:00:00" }], links });

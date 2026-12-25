@@ -61,7 +61,7 @@ async function tools(body, row) {
   let n = faces.value || 0;
   const start = h("button", { type: "button", onclick: async () => { await recheckAll(); redraw(); } });
   const facesStatus = h("span");
-  const facesRow = statusRow({ key: "faces", name: "Re-check faces in turned photos", hint: "Runs in this browser; the face finder loads once (about 13 MB).",
+  const facesRow = statusRow({ key: "faces", name: "Re-check faces in turned photos", hint: "Runs on this device; the face finder loads once (about 13 MB).",
     more: [h("p", "These photos were turned after their faces were found, which can miss faces and weaken matching. Re-checking adds missed faces and refreshes how each face is matched. Names, and faces marked “Not a face”, stay as they are."),
       h("p", "It runs a few photos at a time, and only while this page is open; the first photo takes about a minute. Stop any time with Stop on the pill at the bottom, and start again later: it carries on with the photos still flagged.")],
     status: facesStatus, actions: fix ? [start] : [] });
@@ -88,7 +88,7 @@ async function tools(body, row) {
     status: failed(deleted) || (nDeleted ? [`${nDeleted} deleted`, "neutral"] : ["None", "neutral"]), actions: [go("deleted", "Open", nDeleted > 0)] }) : null;
   // My edits: what this browser changed today, with Undo for the last few minutes (trusted browsers and the admin only).
   const m = mine.value?.edits || [], nUndo = m.filter((e) => e.undo).length;
-  const editsRow = statusRow({ key: "edits", name: "My edits", hint: `What this browser changed today. Undo works for ${mine.value?.minutes || 10} minutes; after that, ask the admin.`,
+  const editsRow = statusRow({ key: "edits", name: "My edits", hint: `What this device changed today. Undo works for ${mine.value?.minutes || 10} minutes; after that, ask the admin.`,
     status: !fix ? untrusted : failed(mine) || (nUndo ? [`${nUndo} can be undone`, "attention"] : m.length ? [`${m.length} today`, "neutral"] : ["None today", "neutral"]), actions: fix ? [go("edits", "Open", m.length > 0)] : [] });
   // Files: PDFs, scans and documents attached to stories. The admin's waiting files and deletion queue show as work to do.
   const ft = filesInfo.value?.totals;
@@ -117,7 +117,7 @@ async function duplicates(body, onData) {
   const check = r.unchecked ? h("section.card",
     h("h2", "Check older photos"),
     h("p.muted", `${plural(r.unchecked, "photo hasn't", "photos haven't")} been checked for look-alikes yet (new uploads are checked as they go up). ` +
-      "This runs in this browser: it downloads a copy of each photo and compares it with every other photo. Keep the tab open; you can stop and carry on later."),
+      "This runs on this device: it downloads a copy of each photo and compares it with every other photo. Keep the tab open; you can stop and carry on later."),
     h("label.field", h("span.lbl", "Check from"), source),
     h("div.row-buttons",
       h("button.primary", { type: "button", disabled: isChecking(), onclick: (e) => { e.target.disabled = true; source.disabled = true; watch(); checkAll({ from: source.value }); } },
@@ -217,9 +217,9 @@ async function myEdits(body) {
     catch (err) { btn.disabled = false; toast(err.message, { error: true }); }
   };
   clear(body,
-    h("p.muted", `Changes made in this browser today. Undo takes one back for ${minutes} minutes after it was made, if nobody has changed the same thing since. After that, or for other kinds of change, the admin can take it back from the Edit log.`),
+    h("p.muted", `Changes made on this device today. Undo takes one back for ${minutes} minutes after it was made, if nobody has changed the same thing since. After that, or for other kinds of change, the admin can take it back from the Edit log.`),
     edits.length ? h("ul.edit-log.my-edits", edits.map((e) => h(`li.${e.status}`,
       e.thumb_key ? h("a", { href: `#/?photo=${e.photo_id}`, "aria-label": `Photo ${e.photo_id}` }, h("img", { src: imgUrl(e.thumb_key), alt: "", loading: "lazy" })) : h("span.ph", icon("edit")),
       h("div", h("span.new", what(e)), h("br"), h("small", `${timeAgo(e.created_at)}${e.status === "reverted" ? " · undone" : e.status === "provisional" ? " · waiting for the admin" : ""}`)),
-      e.undo ? h("button", { type: "button", onclick: (ev) => undo(e, ev.currentTarget) }, "Undo") : null))) : h("p.muted", "No edits from this browser today."));
+      e.undo ? h("button", { type: "button", onclick: (ev) => undo(e, ev.currentTarget) }, "Undo") : null))) : h("p.muted", "No edits from this device today."));
 }

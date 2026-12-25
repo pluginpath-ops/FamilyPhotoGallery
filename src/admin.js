@@ -427,7 +427,7 @@ export async function undoOwnEdits(request, env, device) {
     FROM edits e WHERE id IN (${placeholders(ids.length)})`).bind(`-${UNDO_MINUTES} minutes`, ...ids).all();
   if (results.length !== ids.length) throw new HttpError(404, "No such change");
   for (const e of results) {
-    if (e.device_id !== device.id) throw new HttpError(403, "Only the browser that made a change can undo it here");
+    if (e.device_id !== device.id) throw new HttpError(403, "Only the device that made a change can undo it here");
     if (!(e.entity === "photo" && FIELDS[e.field]) && !(e.entity === "face" && e.field === "person") && !(e.entity === "person" && e.field === "bio") && !STORY_ENTITIES.includes(e.entity) && !FILE_ENTITIES.includes(e.entity)) throw new HttpError(400, "That change can't be undone here");
     if (!e.recent) throw new HttpError(409, "Too late to undo here. The admin can still take it back from the Edit log.");
     if (e.merged) throw new HttpError(409, "That was part of merging two people. The admin can take the whole merge back from the Edit log.");

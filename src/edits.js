@@ -204,7 +204,7 @@ export async function checkRate(env, device, n) {
   const r = await env.DB.prepare(
     "SELECT SUM(created_at > datetime('now', '-1 hour')) AS hour, COUNT(*) AS day FROM edits WHERE device_id = ? AND created_at > datetime('now', '-1 day')"
   ).bind(device.id).first();
-  if ((r.hour || 0) + n > RATE.hour || (r.day || 0) + n > RATE.day) throw new HttpError(429, "Too many edits from this browser for now. Please try again later.");
+  if ((r.hour || 0) + n > RATE.hour || (r.day || 0) + n > RATE.day) throw new HttpError(429, "Too many edits from this device for now. Please try again later.");
 }
 
 export const IN_TRASH = "This photo is in the trash";

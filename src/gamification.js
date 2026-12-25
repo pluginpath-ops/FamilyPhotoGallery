@@ -546,7 +546,7 @@ export const vouchableFrom = (device, photo, [me, edits, uploader]) =>
  * { ok, vouches, awarded } where `awarded` is the point the browser may show (0 when muted or over the daily cap).
  */
 export async function vouchField(request, env, device, photoId) {
-  if (!isTrusted(device)) throw new HttpError(403, "Trusted browsers only: ask the admin to trust this browser");
+  if (!isTrusted(device)) throw new HttpError(403, "Trusted devices only: ask the admin to trust this device");
   const { field } = await body(request);
   if (!VOUCH_FIELDS.has(field)) throw new HttpError(400, "Invalid field");
   const db = env.DB;

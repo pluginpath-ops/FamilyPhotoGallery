@@ -366,7 +366,7 @@ export async function renderFamilyPage(view) {
   }
   function groupBox(b) {
     const title = b.title.length > 30 ? `${b.title.slice(0, 29)}…` : b.title;
-    return s("g", { class: "circle-box", transform: `translate(${b.x},${b.y})`, tabindex: 0, role: "button", "aria-label": `Group: ${b.title}, ${b.sub}`,
+    return s("g", { class: "circle-box", transform: `translate(${b.x},${b.y})`, tabindex: 0, role: "button", "aria-label": `Connection: ${b.title}, ${b.sub}`,
       onclick: clickable(() => openCircle(b.id)), onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openCircle(b.id); } } },
       s("title", `${b.title}\n${b.sub}`),
       s("rect", { class: "bg", width: b.w, height: b.h, rx: 12 }),
@@ -540,12 +540,12 @@ export async function renderFamilyPage(view) {
           const c = item.c, g = cx.circles.get(c.id), key = `c${c.id}`, isOpen = open.has(key);
           const n = c.members.reduce((a, x) => a + photos(x), 0);
           const toggle = () => { isOpen ? open.delete(key) : open.add(key); draw(); };
-          bub = s("g", { class: "bubble group", transform: `translate(${bx},${by})`, tabindex: 0, role: "button", "aria-expanded": String(isOpen), "aria-label": `Group: ${circleTitle(g)}, ${counted(c.members.length, "person", "people")}`,
+          bub = s("g", { class: "bubble group", transform: `translate(${bx},${by})`, tabindex: 0, role: "button", "aria-expanded": String(isOpen), "aria-label": `Connection: ${circleTitle(g)}, ${counted(c.members.length, "person", "people")}`,
             onclick: clickable(toggle), onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } } },
             s("rect", { width: w2, height: h2, rx: 14 }),
             hasTie ? s("text", { x: 14, y: 20, class: "lb friend tie" }, trim(tieText, 46)) : null,
             s("text", { x: 14, y: 24 + yOff, class: "nm" }, trim(circleTitle(g), 30)),
-            s("text", { x: 14, y: 44 + yOff, class: "sub" }, `group · ${counted(c.members.length, "person", "people")} · ${counted(n, "photo")} · ${isOpen ? "close" : "open"}`));
+            s("text", { x: 14, y: 44 + yOff, class: "sub" }, `connection · ${counted(c.members.length, "person", "people")} · ${counted(n, "photo")} · ${isOpen ? "close" : "open"}`));
           if (isOpen) {
             let y = by + 74 + yOff;
             if (c.own.length) {
@@ -558,7 +558,7 @@ export async function renderFamilyPage(view) {
               out.push(s("text", { x: bx + 14, y: y + 4, class: "sub" }, `Also: ${names.length > 60 ? `${names.slice(0, 59)}…` : names}`));
               y += 22;
             }
-            out.push(s("text", { x: bx + 14, y: y + 8, class: "act-link", onclick: clickable(() => openCircle(c.id)) }, canEdit ? "Who's in it · Edit group…" : "Who's in it"));
+            out.push(s("text", { x: bx + 14, y: y + 8, class: "act-link", onclick: clickable(() => openCircle(c.id)) }, canEdit ? "Who's in it · Edit connection…" : "Who's in it"));
           }
         }
         out.unshift(bub);
@@ -736,7 +736,7 @@ export async function renderFamilyPage(view) {
     toast("Group saved. Find it on the People page and in the gallery's Filters.");
     drawSide();
   }
-  /** Select mode: the people picked become a group of friends or neighbours (the editor opens; nothing is saved until Save). */
+  /** Select mode: the people picked become a connection (the editor opens; nothing is saved until Save). */
   async function makeCircle() {
     const ids = [...chosen].filter((id) => people.has(id));
     if (!ids.length) return;
@@ -758,7 +758,7 @@ export async function renderFamilyPage(view) {
       none && !empty ? h("p.muted.small.none-note", none === 1 ? "1 has no photos yet." : `${none} have no photos yet.`) : null,
       h("div.row-buttons.pk-actions", empty ? h("button.primary", { type: "button", disabled: true }, "Show photos") : h("a.button.primary", { href: `#/?${q}` }, "Show photos"),
         state.me.viewer ? null : h("button", { type: "button", disabled: empty, onclick: saveGroup }, "Save group"),
-        state.me.viewer ? null : h("button", { type: "button", disabled: empty, title: "Make a group of friends or neighbours of the people picked (not a saved filter)", onclick: makeCircle }, "Friends group…"),
+        state.me.viewer ? null : h("button", { type: "button", disabled: empty, title: "Make a connection (friends or neighbours) of the people picked, not a saved group", onclick: makeCircle }, "Connection…"),
         h("button", { type: "button", disabled: empty, onclick: () => { pick.people = []; pick.branches = []; pick.anchor = null; changed("Selection cleared"); } }, "Clear"))),
       empty ? h("p.muted", "Tap people to pick them. Then add their descendants, ancestors, brothers and sisters, or whole family in one go.") : null,
       h("div.row-buttons.pk-opts",
@@ -869,7 +869,7 @@ export async function renderFamilyPage(view) {
         prt.length ? h("li", h("b", "Partners"), prt.map((x) => [h("a", { href: `#/people/family?focus=${x.id}` }, personName(x.id)), x.word !== "spouse" ? ` (${x.word})` : ""]).flatMap((a, n) => (n ? [", ", ...a] : a))) : null,
         list("Children", childrenOf(ix, sel)), list("Brothers and sisters", full), list("Half-siblings", half),
         list("Friends", (ix.friends.get(sel) || []).map((x) => x.id)),
-        circlesFor(ix, cx, sel).length ? h("li", h("b", "Groups"), circlesFor(ix, cx, sel).map((c) => h("a.ce-link", { href: "#", onclick: (e) => { e.preventDefault(); openCircle(c.circle); } }, circleTitle(cx.circles.get(c.circle)))).flatMap((a, n) => (n ? [", ", a] : [a]))) : null),
+        circlesFor(ix, cx, sel).length ? h("li", h("b", "Connections"), circlesFor(ix, cx, sel).map((c) => h("a.ce-link", { href: "#", onclick: (e) => { e.preventDefault(); openCircle(c.circle); } }, circleTitle(cx.circles.get(c.circle)))).flatMap((a, n) => (n ? [", ", a] : [a]))) : null),
       h("div.row-buttons",
         state.me.viewer ? null : h("button", { type: "button", title: "Name, other names, born, died, picture", onclick: () => details(sel) }, "Edit details…"),
         state.me.viewer ? null : h("button", { type: "button", title: "Parents, partners, children and friends", onclick: () => edit(sel) }, "Edit family…")));

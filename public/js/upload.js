@@ -266,7 +266,7 @@ function renderLeftOut() {
   const kinds = [...leftOut.kinds].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${n} ${k === "no extension" ? k : "." + k}`).join(", ");
   leftOutEl.hidden = !leftOut.n;
   clear(leftOutEl, leftOut.n ? [`Left out ${plural(leftOut.n, "file")} that ${jpegOnly() ? "aren't JPEG" : "aren't photos of a kind this takes (JPEG, HEIC, PNG, GIF, WebP, AVIF)"} (${kinds}). `,
-    h("button.link", { type: "button", onclick: () => { leftOut = { n: 0, kinds: new Map() }; renderLeftOut(); } }, "Dismiss")] : []);
+    h("button.link", { type: "button", onclick: () => { leftOut = { n: 0, kinds: new Map() }; renderLeftOut(); } }, "Close")] : []);
 }
 
 /**
@@ -282,7 +282,7 @@ function renderRaw() {
     left.length ? `${plural(left.length, "RAW file")} had no single photo with the same name (${left.slice(0, 4).join(", ")}${left.length > 4 ? ", …" : ""}); attach them from the photo's details.` : null,
     ...failed.slice(0, 3)].filter(Boolean);
   rawEl.hidden = !parts.length;
-  clear(rawEl, parts.length ? [parts.join(" "), " ", busy ? null : h("button.link", { type: "button", onclick: () => { rawStats = { done: 0, left: [], failed: [], busy: 0 }; renderRaw(); } }, "Dismiss")] : []);
+  clear(rawEl, parts.length ? [parts.join(" "), " ", busy ? null : h("button.link", { type: "button", onclick: () => { rawStats = { done: 0, left: [], failed: [], busy: 0 }; renderRaw(); } }, "Close")] : []);
 }
 async function attachRaws(raws) {
   if (!raws.length) return;
@@ -724,7 +724,7 @@ function renderSummary() {
 
 export function renderUploadPage(root) {
   if (!state.me.can_upload && !state.me.is_admin) {
-    return clear(root, h("div.page", h("h1", "Upload"), h("p", "This browser isn't set up for uploading. Ask an admin to allow uploads for you."),
+    return clear(root, h("div.page", h("h1", "Upload"), h("p", "This device isn't set up for uploading. Ask an admin to allow uploads for you."),
       /[?&](shared|claim)=/.test(location.hash) ? h("p.muted", "Photos you shared from your phone wait here for a day or two, until uploads are allowed.") : null));
   }
   const stopped = COPY_FIRST && !inFlight() ? stoppedNote() : null; // before renderSummary, which clears the note

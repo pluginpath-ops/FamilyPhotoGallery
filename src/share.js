@@ -35,7 +35,7 @@ export async function createCode(request, env, device) {
   requireUploader(device);
   const label = String((await body(request)).label || "").trim().replace(/\s+/g, " ").slice(0, 60) || null;
   const { n } = await env.DB.prepare("SELECT COUNT(*) AS n FROM share_codes WHERE device_id = ? AND revoked_at IS NULL").bind(device.id).first();
-  if (n >= MAX_CODES) throw new HttpError(400, `This browser already has ${MAX_CODES} Share codes. Turn one off first.`);
+  if (n >= MAX_CODES) throw new HttpError(400, `This device already has ${MAX_CODES} Share codes. Turn one off first.`);
   const code = CODE_PREFIX + randomId(20);
   const row = await env.DB.prepare("INSERT INTO share_codes (device_id, hash, label) VALUES (?, ?, ?) RETURNING id").bind(device.id, await sha256Hex(code), label).first();
   return json({ id: row.id, code });

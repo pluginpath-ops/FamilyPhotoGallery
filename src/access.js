@@ -56,7 +56,7 @@ export async function requestAccessRoute(request, env, ctx) {
   const session = await readSession(request, env);
   // (A cookie for a device that no longer exists counts as not signed in, as it does on the sign-in page.)
   const signedIn = session?.d && (await env.DB.prepare("SELECT id, status, more_access FROM devices WHERE id = ?").bind(session.d).first());
-  if (signedIn && signedIn.status !== "viewonly") throw new HttpError(400, "This browser is already signed in.");
+  if (signedIn && signedIn.status !== "viewonly") throw new HttpError(400, "This device is already signed in.");
   // The same browser asking again (a reload, a second tap) updates its one request instead of adding another.
   const mine = signedIn || (session?.r && (await env.DB.prepare("SELECT id, status, more_access FROM devices WHERE id = ?").bind(session.r).first()));
   const stands = standing(mine);
