@@ -2,7 +2,7 @@
 // A group counts as ONE person, with ONE name, on the leaderboard and in "added since my last edit". It shares nothing
 // else: every browser keeps its own permissions.
 import { api, state } from "./api.js";
-import { h, clear, toast, confirmDialog, dialog, timeAgo } from "./ui.js";
+import { h, clear, toast, confirmDialog, dialog, timeAgo, tickRow } from "./ui.js";
 import { nameTakenNotice } from "./alerts-page.js";
 
 /** Choose one of the names in play (the first is pre-selected) or type a new one. Resolves to the name, or null if cancelled. */
@@ -10,10 +10,10 @@ export async function pickName(title, options, preselect, note, okLabel) {
   const group = `name-${Math.random().toString(36).slice(2)}`;
   let useText = !options.includes(preselect), value = preselect;
   const text = h("input", { type: "text", maxlength: "60", placeholder: "Type a new name", "aria-label": "Type a new name" });
-  const radios = options.map((n) => h("label.sync-opt", h("input", { type: "radio", name: group, value: n, checked: n === preselect, onchange: () => { useText = false; value = n; } }), h("span", n)));
+  const radios = options.map((n) => tickRow(h("input", { type: "radio", name: group, value: n, checked: n === preselect, onchange: () => { useText = false; value = n; } }), n, ".touch"));
   const other = h("input", { type: "radio", name: group, checked: useText, onchange: () => { useText = true; text.focus(); } });
   text.addEventListener("input", () => { useText = true; other.checked = true; });
-  const ok = await dialog(title, h("div", h("p.muted", note), radios, h("label.sync-opt", other, text)),
+  const ok = await dialog(title, h("div", h("p.muted", note), radios, h("label.tickrow.touch", other, text)),
     [{ label: "Cancel", value: false }, { label: okLabel, value: true, primary: true }], { focus: useText ? text : null, check: () => (useText && !text.value.trim() ? ["Type a name, or pick one above", text] : null) });
   if (!ok) return null;
   return (useText ? text.value : value).trim() || null;

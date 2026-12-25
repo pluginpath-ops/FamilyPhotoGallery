@@ -3,7 +3,7 @@ import { api, state, loadPeople, needNames, loadFacets, loadFamily, imgUrl, unti
 import { editFamilyDialog } from "./family-edit.js";
 import { peopleViews } from "./family-page.js";
 import { indexLinks, parentsOf, childrenOf, siblingsOf } from "./lib/family.js";
-import { h, clear, dialog, toast, confirmDialog, chipInput, pickerField, removeX, icon } from "./ui.js";
+import { h, clear, dialog, toast, confirmDialog, chipInput, pickerField, removeX, icon, tickRow } from "./ui.js";
 import { nameHaystack, foldName, KINDS, cleanOthers, othersFromAliases, nameLine, matchedName } from "./lib/pnames.js";
 import { nameLikeness, possibleDuplicates } from "./lib/names.js";
 import { canFix, canManage, canSeeTree, TRUSTED_ONLY } from "./lib/manage-tabs.js";
@@ -135,25 +135,10 @@ export async function leaderboardDialog() {
         const streak = opts.streaks && r.streak_len >= 1
           ? h("span.streak-badge", { title: r.qualifies_this_week ? `${r.streak_len}-week streak (+${r.streak_bonus} bonus)` : `${r.streak_len}-week streak (hit ${opts.threshold} pts this week to keep it)` }, `🔥 ${r.streak_len}`)
           : null;
-        const whoName = h("span.who-name", {
-          title: r.name,
-          onclick: (e) => {
-            const el = e.currentTarget;
-            if (el.scrollWidth <= el.clientWidth) return;
-            const host = el.closest("dialog") || document.body;
-            host.querySelectorAll(".name-tip").forEach((n) => n.remove());
-            const tip = h("div.name-tip", { role: "status" }, r.name);
-            host.appendChild(tip);
-            const er = el.getBoundingClientRect();
-            const hr = host.getBoundingClientRect();
-            tip.style.left = `${Math.max(8, Math.min(er.left - hr.left, hr.width - tip.offsetWidth - 8))}px`;
-            tip.style.top = `${Math.max(8, er.top - hr.top - tip.offsetHeight - 6)}px`;
-            setTimeout(() => tip.remove(), 2500);
-          },
-        }, r.name);
+        const whoName = h("span.who-name", { "data-tip": r.name, "data-tip-clipped": true }, r.name);
         return h(`li${isYou ? ".you" : ""}`,
           h("span.rank", ["🥇", "🥈", "🥉"][i] || `${i + 1}`),
-          h("span.who", { title: r.name }, whoName, streak),
+          h("span.who", whoName, streak),
           h("span.bar", h("span", { style: { width: `${Math.max(2, (100 * (r[valKey] || 0)) / top)}%` } })),
           h("b", (r[valKey] || 0).toLocaleString()));
       }))
@@ -242,7 +227,7 @@ export async function editPerson(p) {
     h("div.family-grid", h("label.field", h("span.lbl", "Born"), born), h("label.field", h("span.lbl", "Died"), died)),
     !tree ? h("small.muted", "Birth and death dates can only be changed from trusted devices.") : null,
     h("label.field", h("span.lbl", "Sex"), sex),
-    h("label.tree-check", inTree, " Part of the family tree ", h("small.muted", "(untick for pets, animals or places tagged like people)")),
+    tickRow(inTree, ["Part of the family tree ", h("small.muted", "(untick for pets, animals or places tagged like people)")]),
     tree ? familyList(p.id, () => dlg?.close("family")) : null, mergeNote), [...buttons, { label: "Picture", value: "picture", hidden: true }, { label: "Family", value: "family", hidden: true }],
     { check: (v) => (v === true && !name.value.trim() ? ["A person needs a name", name] : null),
       onOpen: (d) => { dlg = d; for (const v of ["picture", "family"]) d.querySelector(`.dlg-actions button[value="${v}"]`).hidden = true; } });

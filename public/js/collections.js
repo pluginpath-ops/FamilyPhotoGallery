@@ -1,6 +1,6 @@
 // Stars (each person's own), albums (named collections of photos) and people groups (saved sets of people).
 import { api, state, loadCollections, thumbUrl, personSuggestions, personName } from "./api.js";
-import { h, clear, toast, dialog, confirmDialog, chipList, pickerField, icon } from "./ui.js";
+import { h, clear, toast, dialog, confirmDialog, chipList, pickerField, icon, tickRow } from "./ui.js";
 import { filterOptions } from "./lib/combobox.js";
 import { branchLabel } from "./lib/group.js";
 import { libraryTabs } from "./library-tabs.js";
@@ -82,7 +82,7 @@ export async function editAlbumDialog(album) {
   const bounty = state.me.is_admin ? h("input", { type: "checkbox", checked: !!album.is_bounty }) : null;
   const body = h("div",
     h("label.field", h("span.lbl", "Name"), name),
-    bounty ? h("label.tree-check", bounty, " Bounty album ", h("small.muted", "(2× points for edits, names and answers)")) : null);
+    bounty ? tickRow(bounty, ["Bounty album ", h("small.muted", "(2× points for edits, names and answers)")]) : null);
   const r = await dialog("Album", body,
     [{ label: "Delete album", value: "delete", danger: true }, { label: "Cancel", value: false }, { label: "Save", value: "save", primary: true }], { onOpen: () => name.select(), check: (v) => (v === "save" && !name.value.trim() ? ["An album needs a name", name] : null) });
   try {
@@ -152,7 +152,7 @@ export async function groupDialog(group = null, preset = [], presetRule = null) 
   let branches = [...(rule?.branches || [])], partners = !!rule?.partners;
   const ruleWrap = h("div.pk-chips");
   const drawRule = () => clear(ruleWrap, branches.map((b, i) => h("span.fchip", branchLabel(b, personName), h("button", { type: "button", "aria-label": `Remove ${branchLabel(b, personName)}`, onclick: () => { branches.splice(i, 1); drawRule(); } }, icon("close")))),
-    h("label.inline.partners-opt", h("input", { type: "checkbox", checked: partners, onchange: (e) => { partners = e.target.checked; } }), "Include partners"));
+    tickRow(h("input", { type: "checkbox", checked: partners, onchange: (e) => { partners = e.target.checked; } }), "Include partners", ".partners-opt"));
   drawRule();
   const wrap = chipList(members, { placeholder: "Add a person", more: "Add someone else", suggest: (q) => personSuggestions(q, { without: members.map((m) => m.id) }) });
   const buttons = [{ label: "Cancel", value: false }, { label: "Save", value: "save", primary: true }];

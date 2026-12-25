@@ -1,6 +1,6 @@
 // The questions asked before editing many photos would replace what some of them already say (lib/conflicts.js).
 import { imgUrl, ApiError } from "./api.js";
-import { h, dialog } from "./ui.js";
+import { h, dialog, tickRow } from "./ui.js";
 import { REPLACES, conflictKey, countConflicts } from "./lib/conflicts.js";
 
 const photos = (n) => `${n} photo${n === 1 ? "" : "s"}`;
@@ -74,7 +74,7 @@ export async function oneByOne(conflicts, { first, replace }) {
     const answer = await dialog(`${REPLACES[c.field]}: ${i + 1} of ${conflicts.length}`, h("div.bulk",
       c.thumb ? h("img.conflict-photo", { src: imgUrl(c.thumb), alt: `Photo ${c.id}` }) : null,
       h("dl.conflict-values", value("Existing", c.old), value("New", c.next)),
-      rest.length ? h("label.opt-check", all, ` Do the same for the other ${rest.length === 1 ? `${REPLACES[c.field]} conflict` : `${rest.length} ${REPLACES[c.field]} conflicts`}`) : null,
+      rest.length ? tickRow(all, `Do the same for the other ${rest.length === 1 ? `${REPLACES[c.field]} conflict` : `${rest.length} ${REPLACES[c.field]} conflicts`}`) : null,
       line),
     [{ label: "Use new", value: "replace", danger: true, row: 0, center: true }, { label: "Keep existing", value: "keep", primary: true, row: 0 },
       { label: "Stop", value: false, row: 1, center: true }],

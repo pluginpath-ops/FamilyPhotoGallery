@@ -2,7 +2,7 @@
 // Option C: flexible print sheet with a non-printing toolbar (layout switch, orientation-aware Best fit ordering,
 // photo quality, captions/about/portrait toggles) and lightly serifed paper typography.
 import { api, state, imgUrl } from "./api.js";
-import { h, clear, icon, backLink, notFoundPage } from "./ui.js";
+import { h, clear, icon, backLink, notFoundPage, tickRow } from "./ui.js";
 import { renderMarkdown } from "./lib/markdown-dom.js";
 import { nameLine } from "./lib/pnames.js";
 import { photoOrientation, bestFitRows, bestFitLargeRows, MAX_PRINT_PHOTOS } from "./lib/print-layout.js";
@@ -209,13 +209,11 @@ function renderPrintShell(root, {
     trackImages(images);
   };
 
-  const detailsChk = h("label.print-check",
-    h("input", { type: "checkbox", checked: true, onchange: (e) => { details = e.target.checked; redraw(); } }),
-    "Captions & details");
+  const detailsChk = tickRow(h("input", { type: "checkbox", checked: true, onchange: (e) => { details = e.target.checked; redraw(); } }),
+    "Captions & details", ".print-check");
 
-  const moreChecks = extraChecks.map((c) => h("label.print-check",
-    h("input", { type: "checkbox", checked: !!flags[c.key], onchange: (e) => { flags[c.key] = e.target.checked; redraw(); } }),
-    c.label));
+  const moreChecks = extraChecks.map((c) => tickRow(h("input", { type: "checkbox", checked: !!flags[c.key], onchange: (e) => { flags[c.key] = e.target.checked; redraw(); } }),
+    c.label, ".print-check"));
 
   const hintEl = photoCount >= LARGE_COUNT_HINT
     ? h("p.print-hint.muted", `${photoCount} photos — Standard quality is recommended so your browser prints smoothly.`)
