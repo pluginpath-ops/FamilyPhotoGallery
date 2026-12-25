@@ -9,7 +9,7 @@ import { whoIs, shellOf } from "./lib/listcache.js";
 import { CACHE_VERSION, validEntry, planFor, changesCover, applyChanges, recordToSave } from "./lib/photocache.js";
 import { setStars, setVote, addToAlbumDialog, moveToAlbumDialog, renderAlbumsPage, editAlbumDialog, groupDialog } from "./collections.js";
 import { BRANCHES, PARAM, branchLabel, ruleFromParams } from "./lib/group.js";
-import { h, clear, $, icon, dotted, siteLogo, setFavicons, iconButton, toast, dialog, confirmDialog, chipInput, chipList, pickerField, combobox } from "./ui.js";
+import { h, clear, $, icon, dotted, siteLogo, setFavicons, iconButton, toast, dialog, confirmDialog, chipInput, chipList, pickerField, combobox, backLink, notFoundPage } from "./ui.js";
 import { Grid, R } from "./grid.js";
 import { loadGate } from "./lib/loadgate.js";
 import { parseWhen, decadeOf } from "./lib/dates.js";
@@ -80,7 +80,7 @@ function renderLogin(message, { back = false } = {}) {
     route().path === "/upload" && (route().params.get("shared") || route().params.get("claim"))
       ? h("p.notice", "Sign in to upload the photos you shared. They'll be waiting on the Upload page.") : null,
     h("p.muted", back ? "Enter the family password to help label the photos." : "Enter the family password to see and help label the photos."), pw, h("button.primary", "Sign in"), err,
-    back ? h("button.link", { type: "button", onclick: backToPhotos }, "← Back to the photos") : null,
+    back ? backLink(backToPhotos, "Back to the photos") : null,
     state.site.request_access ? h("div.or-request", h("span", "or"),
       h("button", { type: "button", onclick: () => accessScreen({ back }) }, "Request access")) : null,
     h("button.link.about-link", { type: "button", onclick: () => later.aboutDialog().then((m) => m.aboutDialog()) }, "How this site works, and your privacy"));
@@ -1240,7 +1240,7 @@ let pageToken = 0;
 function openPage(view, load, show) {
   const mine = pageToken;
   load().then((m) => { if (mine === pageToken && view.isConnected) show(m); },
-    () => { if (mine === pageToken && view.isConnected) clear(view, h("div.page", h("h1", "Couldn't load this page"), h("p.muted", "Check the connection and try again."), h("a", { href: "#/" }, "Back to photos"))); });
+    () => { if (mine === pageToken && view.isConnected) clear(view, notFoundPage("Couldn't load this page", "Check the connection and try again.", { href: "#/", label: "Back to photos" })); });
 }
 /** The part of an admin or manage address after #/admin/ ("", "settings", "trash"): lib/admin-tabs.js and lib/manage-tabs.js say where it goes. */
 const adminPath = (path) => path.split("/").slice(2).filter(Boolean).join("/");
@@ -1321,7 +1321,7 @@ function onRoute() {
       else if (path.startsWith("/admin") && !state.me.is_admin) { location.replace(nonAdminRoute(adminPath(path), params.get("open"), state.me)); return; }
       else if (emailLinkRoute(path)) openPage(view, later.alerts, (m) => m.renderEmailLink(view, path.split("/")[2], params, { signedIn: !state.me.viewer }));
       else if (path.startsWith("/admin")) openPage(view, later.admin, (m) => m.renderAdminPage(view, adminPath(path)));
-      else clear(view, h("div.page", h("h1", "Not found"), h("a", { href: "#/" }, "Back to photos")));
+      else clear(view, notFoundPage("Not found", null, { href: "#/", label: "Back to photos" }));
       window.scrollTo(0, 0);
     }
   }

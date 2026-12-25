@@ -46,14 +46,14 @@ export default async function (t) {
     t.ok("with the password as another way", (await stranger.texts(".login-card button")).includes("I have the family password"));
     t.ok("and again what admins will see", await told(stranger), await stranger.text(".request-form"));
     await askFor(stranger, "Pat Looker");
-    await stranger.click("=← Back to the photos");
+    await stranger.click("=Back to the photos");
     await stranger.until(`document.querySelector(".tile")`);
     t.ok("the photos stay, and the button says the request was sent", (await button(stranger)) === "Request sent", await button(stranger));
     await reload(stranger);
     t.ok("after a reload too", (await stranger.count(".tile")) > 0 && (await button(stranger)) === "Request sent", await button(stranger));
     await stranger.click(".signin");
     t.ok("a tap shows it is waiting, and doesn't ask again", (await heading(stranger)) === "Waiting for approval", await heading(stranger));
-    await stranger.click("=← Back to the photos");
+    await stranger.click("=Back to the photos");
     const card = await answer({ level: "member", press: "Approve" }, "Pat Looker");
     t.ok("the admin sees that they can look already", card.includes("View only now, asks for more"), card.slice(0, 120));
     t.ok("and the same details", shows(card, "Chrome on Android", ...FROM, "Here since", "View only"), card);
@@ -81,7 +81,7 @@ export default async function (t) {
     await denied.click(".signin");
     await denied.click("=Request access");
     await askFor(denied, "Sam Visitor");
-    await denied.click("=← Back to the photos");
+    await denied.click("=Back to the photos");
     t.ok("then the button says the request was sent", (await button(denied)) === "Request sent", await button(denied));
     await reload(denied);
     t.ok("after a reload too", (await button(denied)) === "Request sent", await button(denied));
