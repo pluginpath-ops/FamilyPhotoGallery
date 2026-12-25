@@ -232,7 +232,17 @@ export async function deviceAction(request, env, device, id, ctx = null) {
       return json(await processDeviceEdits(env, id, "accept"));
     case "accept": return json(await processDeviceEdits(env, id, "accept"));
     case "untrust": await set("status = 'untrusted', is_admin = 0, approved_at = NULL"); forgetDevice(id); break;
-    case "block": await set("status = 'blocked', is_admin = 0, approved_at = NULL"); await revokeDeviceShares(env, id).run(); forgetDevice(id); forgetLinks(); break;
+    case "block": {
+      // `together`: the person's other browsers too (the same "Treat as one person" group), but never the one this admin is using.
+      const { results } = b.together ? await env.DB.prepare("SELECT m2.device_id AS id FROM device_sync_members m1 JOIN device_sync_members m2 ON m2.sync_id = m1.sync_id WHERE m1.device_id = ?").bind(id).all() : { results: [] };
+      const ids = [...new Set([id, ...results.map((r) => r.id)])].filter((x) => x !== device.id);
+      await env.DB.batch(ids.flatMap((x) => [
+        env.DB.prepare("UPDATE devices SET status = 'blocked', is_admin = 0, approved_at = NULL, snoozed_until = NULL, snoozed_prov = 0 WHERE id = ?").bind(x),
+        revokeDeviceShares(env, x), forgetAskedFromStmt(env.DB, x)]));
+      ids.forEach(forgetDevice);
+      forgetLinks();
+      return json({ remaining: 0, blocked: ids.length });
+    }
     case "unblock": await set("status = 'untrusted', is_admin = 0"); forgetDevice(id); break;
     case "allow_upload": await set("can_upload = 1, approved_at = datetime('now')"); forgetDevice(id); break;
     // Whether it carries on after the family password changes (needsNewPassword in auth.js), and nothing else.

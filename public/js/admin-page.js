@@ -128,6 +128,17 @@ async function devicesPage(body) {
     if (!ok) return;
     await act(d, "trust", null, sel.value ? { person_id: Number(sel.value) } : {});
   };
+  const blockDevice = async (d) => {
+    const others = d.sync_id ? all.filter((x) => x.sync_id === d.sync_id && x.id !== d.id && x.id !== me && x.status !== "blocked") : [];
+    const too = h("input", { type: "checkbox", checked: true });
+    const toPassword = h("a", { href: "#/admin/settings", onclick: () => toPassword.closest("dialog").close("") }, "change the family password");
+    const ok = await dialog(`Block ${who(d)}?`, h("div.points-dlg",
+      h("p", "It won't be able to see or edit anything, and view-only links it made stop working."),
+      others.length ? h("label.tree-check", too, ` Also block their ${others.length === 1 ? "other browser" : `${others.length} other browsers`} `, h("small.muted", `(${others.map((x) => shortUa(x.ua) || "unknown browser").join(", ")})`)) : null,
+      h("p.muted", "Someone who knows the family password can still sign in on another browser, or after clearing this one's cookies. To stop that, ", toPassword, ".")),
+      [{ label: "Cancel", value: false }, { label: "Block", value: true, danger: true }]);
+    if (ok) await act(d, "block", null, others.length && too.checked ? { together: true } : {});
+  };
   const linkPersonDialog = async (d) => {
     const sel = personSelect(d.me_person_id, d.name, "Not linked");
     const ok = await dialog(`Link ${who(d)} to a person`, h("div",
@@ -199,7 +210,7 @@ async function devicesPage(body) {
     ["trusted", "untrusted"].includes(d.status) && !d.is_admin ? (d.approved ? ["Take back approval", () => act(d, "unapprove")] : ["Approve", () => act(d, "approve")]) : null,
     ["trusted", "untrusted"].includes(d.status) ? [d.me_person_id ? "Change linked person…" : "Link person…", () => linkPersonDialog(d)] : null,
     d.edits - d.reverted > 0 ? ["Revert all", () => act(d, "revert", `Revert all ${d.edits - d.reverted} edits by ${who(d)}? Photos they deleted come back.`), true] : null,
-    d.id !== me && d.status !== "blocked" ? ["Block", () => act(d, "block", `Block ${who(d)}? It won't be able to see or edit anything, and any view-only links it made stop working.`), true] : null,
+    d.id !== me && d.status !== "blocked" ? ["Block…", () => blockDevice(d), true] : null,
     d.status === "blocked" ? ["Unblock", () => act(d, "unblock")] : null,
     !d.is_admin ? [d.can_upload ? "Stop uploads" : "Allow uploads", () => act(d, d.can_upload ? "deny_upload" : "allow_upload")] : null,
     ["Points…", () => pointsDialog(d)],

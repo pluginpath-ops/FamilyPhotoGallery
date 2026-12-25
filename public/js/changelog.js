@@ -2,6 +2,10 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 75, date: "2026-12-25", title: "Blocking a browser",
+    items: ["Blocking a browser is firmer, and admins can block the person's other browsers at the same time."],
+  },
+  {
     id: 74, date: "2026-12-25", title: "The family password can be changed in Admin",
     items: ["Admins can set a new family password under Admin → General."],
   },

@@ -5,6 +5,7 @@ import { coarseDevice } from "./alertevents.js";
 import { forgetAskedFromStmt } from "./asking.js";
 
 const COOKIE = "ph";
+const WAS = "phw"; // which browser this was, left when it signs out ({ w: deviceId }); it signs nobody in (see wasBlocked)
 const MAX_AGE = 400 * 24 * 3600; // browsers cap cookies at 400 days
 const enc = new TextEncoder();
 const b64url = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -35,25 +36,35 @@ export async function sign(env, payload) {
  * access request to be answered (that grants nothing; see src/access.js), or null.
  */
 export async function readSession(request, env) {
+  const payload = await readCookie(request, env, COOKIE);
+  // d: a signed-in device. v: a view-only share link. r: a browser that has asked for access and is waiting (it grants nothing).
+  return typeof payload?.d === "string" || Number.isInteger(payload?.v) || typeof payload?.r === "string" ? payload : null;
+}
+async function readCookie(request, env, name) {
   if (!env.SESSION_SECRET) return null;
-  const m = /(?:^|;\s*)ph=([^;]+)/.exec(request.headers.get("cookie") || "");
+  const m = new RegExp(`(?:^|;\\s*)${name}=([^;]+)`).exec(request.headers.get("cookie") || "");
   if (!m) return null;
   const [data, sig] = m[1].split(".");
   if (!data || !sig) return null;
   try {
     const ok = await crypto.subtle.verify("HMAC", await hmacKey(env.SESSION_SECRET), unb64url(sig), enc.encode(data));
     if (!ok) return null;
-    const payload = JSON.parse(new TextDecoder().decode(unb64url(data)));
-    // d: a signed-in device. v: a view-only share link. r: a browser that has asked for access and is waiting (it grants nothing).
-    return typeof payload.d === "string" || Number.isInteger(payload.v) || typeof payload.r === "string" ? payload : null;
+    return JSON.parse(new TextDecoder().decode(unb64url(data)));
   } catch {
     return null;
   }
 }
 
-export function cookieHeader(value, request) {
+/** Whether this browser was signed in here as one that is blocked now: signing out, or asking anew, doesn't make it another browser. */
+export async function wasBlocked(request, env) {
+  const was = await readCookie(request, env, WAS);
+  return typeof was?.w === "string" && (await env.DB.prepare("SELECT status FROM devices WHERE id = ?").bind(was.w).first())?.status === "blocked";
+}
+const BLOCKED = "This browser has been blocked by the admin.";
+
+export function cookieHeader(value, request, name = COOKIE) {
   const secure = new URL(request.url).protocol === "https:" ? "; Secure" : "";
-  return `${COOKIE}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${MAX_AGE}${secure}`;
+  return `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${MAX_AGE}${secure}`;
 }
 
 /** Constant-time password comparison (hash both, then compare digests). */
@@ -102,7 +113,7 @@ export async function login(request, env, ctx) {
   const deviceId = existing?.d || existing?.r;
   let news = null; // what this sign-in means for the admin's alerts (told after the response, see signal)
   let device = deviceId && (await env.DB.prepare("SELECT * FROM devices WHERE id = ?").bind(deviceId).first());
-  if (device?.status === "blocked") throw new HttpError(403, "This browser has been blocked by the admin.");
+  if (device?.status === "blocked" || (await wasBlocked(request, env))) throw new HttpError(403, BLOCKED);
   // A browser that asked for access (waiting, denied or approved for viewing only) and now has the password is a family browser.
   const asked = device && ["requested", "denied", "viewonly"].includes(device.status);
   if (!device || asked) {
@@ -145,9 +156,12 @@ async function noteWrongPasswords(env, ctx, request, { n }) {
   if (n === 5) await signal(env, ctx, request, "badlogin");
 }
 
-export function logout(request) {
-  const secure = request && new URL(request.url).protocol === "https:" ? "; Secure" : "";
-  return json({ ok: true }, { headers: { "set-cookie": `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure}` } });
+export async function logout(request, env) {
+  const secure = new URL(request.url).protocol === "https:" ? "; Secure" : "";
+  const res = json({ ok: true }, { headers: { "set-cookie": `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure}` } });
+  const session = await readSession(request, env), was = session?.d || session?.r;
+  if (was) res.headers.append("set-cookie", cookieHeader(await sign(env, { w: was }), request, WAS));
+  return res;
 }
 
 /** POST /api/elevate { password } — turn this device into an admin device. */
@@ -349,7 +363,7 @@ export async function requireDevice(request, env) {
 export async function loadDevice(env, id) {
   const device = await env.DB.prepare("SELECT d.*, m.sync_id FROM devices d LEFT JOIN device_sync_members m ON m.device_id = d.id WHERE d.id = ?").bind(id).first();
   if (!device) throw new HttpError(401, "Sign in required");
-  if (device.status === "blocked") throw new HttpError(403, "This browser has been blocked by the admin.");
+  if (device.status === "blocked") throw new HttpError(403, BLOCKED);
   if (await needsNewPassword(env, device)) throw new HttpError(401, NEW_PASSWORD);
   // Update last_seen at most every 10 minutes, to save database writes.
   if (!(Date.now() - Date.parse(device.last_seen.replace(" ", "T") + "Z") < 10 * 60 * 1000)) {
