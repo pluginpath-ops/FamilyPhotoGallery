@@ -41,7 +41,7 @@ export async function api(path, { method = "GET", body, headers = {}, raw = fals
   if (!res.ok) {
     let msg = res.statusText;
     try { msg = (await res.json()).error || msg; } catch {}
-    if (res.status === 401 && !path.endsWith("/login")) { forgetLists(); window.dispatchEvent(new CustomEvent("signed-out")); }
+    if (res.status === 401 && !path.endsWith("/login")) { forgetLists(); window.dispatchEvent(new CustomEvent("signed-out", { detail: msg })); }
     throw new ApiError(res.status, msg);
   }
   // Lets the page refresh what it shows after the user's own actions (see poll in app.js). Background work

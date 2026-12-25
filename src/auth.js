@@ -1,5 +1,5 @@
 // Password sign-in, signed device cookies and per-request device checks.
-import { HttpError, json, body, randomId, nowIso, clientIp } from "./util.js";
+import { HttpError, json, body, randomId, nowIso, clientIp, parseJson } from "./util.js";
 import { signal } from "./urgent.js";
 import { coarseDevice } from "./alertevents.js";
 import { forgetAskedFromStmt } from "./asking.js";
@@ -122,7 +122,10 @@ export async function login(request, env, ctx) {
     await env.DB.prepare("UPDATE devices SET is_admin = 1, can_upload = 1, status = 'trusted' WHERE id = ?").bind(device.id).run();
     if (!device.is_admin) news = { status: "trusted", isAdmin: true, ua: device.ua };
   }
-  const cookie = await sign(env, { d: device.id, t: Math.floor(Date.now() / 1000) });
+  await passwordChangedAt(env); // a change is noticed before this sign-in is noted, so it counts as after it
+  const now = Math.floor(Date.now() / 1000);
+  await env.DB.prepare("UPDATE devices SET password_at = ? WHERE id = ?").bind(now, device.id).run();
+  const cookie = await sign(env, { d: device.id, t: now });
   forgetDevice(device.id);
   if (news) await tellAdmins(env, ctx, request, device.id, news);
   return json({ ok: true }, { headers: { "set-cookie": cookieHeader(cookie, request) } });
@@ -158,6 +161,36 @@ export async function elevate(request, env, device, ctx) {
   await env.DB.prepare("UPDATE devices SET is_admin = 1, can_upload = 1, status = 'trusted' WHERE id = ?").bind(device.id).run();
   if (!device.is_admin) await tellAdmins(env, ctx, request, device.id, { status: "trusted", isAdmin: true, ua: device.ua });
   return json({ ok: true });
+}
+
+// ---------- after the family password changes ----------
+/** Which signed-in browsers need the new family password: "unapproved" (those no admin has approved, the default) or "none". */
+export const passwordChange = (env) => siteSetting(env, "password_change", "unapproved");
+export const NEW_PASSWORD = "The family password has changed. Sign in with the new one.";
+const SEEN = "family_password_seen", OVERLAP = 600; // seconds an old copy of the Worker may still run after its secret was changed
+export const forgetPasswordSeen = () => forgetCached(SEEN);
+
+/**
+ * When the family password last changed (unix seconds; 0: not since this was first looked at). The change is noticed here, by a keyed
+ * hash of the password in private_settings (never the password itself), so changing the Worker secret is all it takes.
+ */
+const passwordChangedAt = (env) => cached(SEEN, 20_000, async () => {
+  const key = await hmacKey(env.SESSION_SECRET);
+  const mark = b64url(await crypto.subtle.sign("HMAC", key, enc.encode(`family password\n${env.FAMILY_PASSWORD}`)));
+  const look = async () => (await env.DB.prepare("SELECT value FROM private_settings WHERE key = ?").bind(SEEN).first())?.value;
+  const now = Math.floor(Date.now() / 1000), was = await look(), seen = parseJson(was, null);
+  if (seen?.mark === mark || (seen?.before === mark && now - seen.at < OVERLAP)) return seen.at;
+  // Two requests may notice at once: the first one's note stands.
+  await (was
+    ? env.DB.prepare("UPDATE private_settings SET value = ? WHERE key = ? AND value = ?").bind(JSON.stringify({ mark, before: seen?.mark, at: now }), SEEN, was)
+    : env.DB.prepare("INSERT OR IGNORE INTO private_settings (key, value) VALUES (?, ?)").bind(SEEN, JSON.stringify({ mark, at: 0 }))).run();
+  return parseJson(await look(), { at: now }).at;
+});
+
+/** Whether this signed-in browser (a devices row) has to give the new family password first. An approved one never does, nor one that may only look. */
+export async function needsNewPassword(env, d) {
+  if (d.is_admin || d.approved_at || !["trusted", "untrusted"].includes(d.status)) return false;
+  return (d.password_at || 0) < (await passwordChangedAt(env)) && (await passwordChange(env)) !== "none";
 }
 
 // ---------- view-only access (share links and public viewing) ----------
@@ -200,11 +233,15 @@ export const midSpec = async (env) => ({
 /** The share link row if it is still active (cached for 20 s, so a revoke takes effect within 20 s). */
 export const activeLink = (env, id) => cached(`link:${id}`, 20_000, () =>
   env.DB.prepare("SELECT l.*, d.status AS device_status FROM share_links l LEFT JOIN devices d ON d.id = l.device_id WHERE l.id = ? AND l.revoked_at IS NULL").bind(id).first());
-/** Whether a signed-in browser is still allowed to view images (not blocked, removed, requested or denied; cached 20 s per isolate). */
-export const deviceCanView = (env, id) => cached(`dev:${id}`, 20_000, async () => {
-  const row = await env.DB.prepare("SELECT status FROM devices WHERE id = ?").bind(id).first();
-  return !!row && ["trusted", "untrusted", "viewonly"].includes(row.status);
-});
+/** Whether a signed-in browser is still allowed to view images (not blocked, removed, requested, denied or in need of the new password; cached 20 s per isolate). */
+export async function deviceCanView(env, id) {
+  const look = () => cached(`dev:${id}`, 20_000, () => env.DB.prepare("SELECT status, is_admin, approved_at, password_at FROM devices WHERE id = ?").bind(id).first());
+  const row = await look();
+  if (!row || !["trusted", "untrusted", "viewonly"].includes(row.status)) return false;
+  if (!(await needsNewPassword(env, row))) return true;
+  forgetDevice(id); // it may have signed in again since that was kept
+  return !(await needsNewPassword(env, await look()));
+}
 export const forgetDevice = (id) => forgetCached(`dev:${id}`);
 export const forgetLinks = () => { for (const k of cache.keys()) if (k.startsWith("link:")) cache.delete(k); };
 
@@ -243,7 +280,11 @@ export async function requireDevice(request, env) {
     if ((await viewMode(env)) === "public") return viewer(null, session?.r);
     throw new HttpError(401, session?.v ? "This share link has been turned off. Ask whoever sent it for a new one." : "Sign in required");
   }
-  return loadDevice(env, session.d);
+  try { return await loadDevice(env, session.d); }
+  catch (e) {
+    if (e.message === NEW_PASSWORD && (await viewMode(env)) === "public") return viewer(null); // it can look, like anyone
+    throw e;
+  }
 }
 
 /**
@@ -255,6 +296,7 @@ export async function loadDevice(env, id) {
   const device = await env.DB.prepare("SELECT d.*, m.sync_id FROM devices d LEFT JOIN device_sync_members m ON m.device_id = d.id WHERE d.id = ?").bind(id).first();
   if (!device) throw new HttpError(401, "Sign in required");
   if (device.status === "blocked") throw new HttpError(403, "This browser has been blocked by the admin.");
+  if (await needsNewPassword(env, device)) throw new HttpError(401, NEW_PASSWORD);
   // Update last_seen at most every 10 minutes, to save database writes.
   if (!(Date.now() - Date.parse(device.last_seen.replace(" ", "T") + "Z") < 10 * 60 * 1000)) {
     await env.DB.prepare("UPDATE devices SET last_seen = datetime('now') WHERE id = ?").bind(device.id).run();

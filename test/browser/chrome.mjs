@@ -41,7 +41,7 @@ export async function openPage(url, { cookie = "", phone = false, width = phone 
       await page.send("Network.setCookie", { name: cookie.slice(0, at), value: cookie.slice(at + 1), url, httpOnly: true });
     }
     await page.send("Page.navigate", { url });
-    await page.until(`document.querySelector(${JSON.stringify(cookie ? "nav.side, nav.bottom" : ".login")})`, 15000);
+    await page.until(`document.querySelector(${JSON.stringify(cookie ? "nav.side, nav.bottom, .login" : ".login")})`, 15000);
     await page.idle();
     return Object.assign(page, { close });
   } catch (e) { await close(); throw e; }

@@ -1339,11 +1339,13 @@ function onRoute() {
 window.addEventListener("popstate", onRoute);
 window.addEventListener("hashchange", onRoute);
 window.addEventListener("me-changed", () => { renderShell(); lastPath = null; dropGrid(); onRoute(); });
-window.addEventListener("signed-out", () => {
+/** Why this browser has to sign in, when that isn't just that it never did: the family password has changed (NEW_PASSWORD in src/auth.js). */
+const whySignIn = (message) => (/password has changed/.test(message) ? message : "");
+window.addEventListener("signed-out", (e) => {
   const wasViewer = state.me?.viewer;
   state.me = null;
   forgetLists();
-  renderLogin(wasViewer ? "This view-only link has been turned off, or the site is now private. Sign in with the family password, or ask for a new link." : "Please sign in again.");
+  renderLogin(wasViewer ? "This view-only link has been turned off, or the site is now private. Sign in with the family password, or ask for a new link." : whySignIn(e.detail) || "Please sign in again.");
 });
 
 
@@ -1400,7 +1402,7 @@ async function boot() {
       const access = await later.access();
       const waiting = await access.pendingRequest(); // asked before: show where the request stands, even if requests have been turned off since
       if (waiting) return accessScreen({ status: waiting });
-      return renderLogin();
+      return renderLogin(whySignIn(e.message));
     }
     if (e.status === 403) return clear(app, h("div.login", h("div.login-card", h("h1", "Blocked"), h("p", e.message))));
     return clear(app, h("div.login", h("div.login-card", h("h1", "Can't connect"), h("p.error", e.message))));

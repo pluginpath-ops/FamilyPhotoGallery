@@ -2,6 +2,13 @@
 // seen the newest id gets a dot on the ⓘ button. Keep it in plain words for the family, and free of anyone's name.
 export const CHANGELOG = [
   {
+    id: 73, date: "2026-12-25", title: "When the family password changes",
+    items: [
+      "If the family password is changed, some browsers are asked for the new one. Yours keeps its name, edits and settings when you sign in again.",
+      "Admins choose which: Admin → General, and Approve on Browsers & devices.",
+    ],
+  },
+  {
     id: 72, date: "2026-12-25", title: "Album changes can be taken back",
     items: [
       "Making, renaming, filling and deleting an album is now kept in the history, like changes to a photo: a photo's History says which albums it went in and out of, and My edits has Undo.",

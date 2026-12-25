@@ -1,7 +1,7 @@
 // Admin: devices, the edit log, trust and revert, trash, settings, search index.
 import { HttpError, json, body, placeholders, parseJson } from "./util.js";
 import { photoEvent } from "./alertevents.js";
-import { requireAdmin, requireTrusted, UPLOADS_STOPPED, forgetSetting, forgetDevice, forgetLinks, siteSetting, viewMode, uploadMode, uploadExif, warmup, requestAccess, midSpec, MID_EDGES, MID_QUALITIES } from "./auth.js";
+import { requireAdmin, requireTrusted, UPLOADS_STOPPED, forgetSetting, forgetDevice, forgetLinks, siteSetting, viewMode, uploadMode, uploadExif, warmup, requestAccess, passwordChange, midSpec, MID_EDGES, MID_QUALITIES } from "./auth.js";
 import { signal, coarseDevice } from "./urgent.js";
 import { linkDevicePerson, linkedPeopleBySync } from "./alertme.js";
 import { forgetAskedFromStmt } from "./asking.js";
@@ -107,7 +107,7 @@ export async function removeIdleDevices(request, env, device) {
 export async function listDevices(env, device) {
   requireAdmin(device);
   const { results } = await env.DB.prepare(`
-    SELECT d.id, d.name, d.status, d.can_upload, d.is_admin, COALESCE(d.points_muted, 0) AS points_muted,
+    SELECT d.id, d.name, d.status, d.can_upload, d.is_admin, d.is_admin = 1 OR d.approved_at IS NOT NULL AS approved, COALESCE(d.points_muted, 0) AS points_muted,
       COALESCE(pc.exclude_uploads, 0) AS exclude_uploads, pc.reset_at AS points_reset_at, COALESCE(pc.base_points, 0) AS points_base,
       d.ua, d.created_at, d.last_seen, m.sync_id, s.forced AS sync_forced,
       (SELECT COUNT(*) FROM edits e WHERE e.device_id = d.id) AS edits,
@@ -225,16 +225,19 @@ export async function deviceAction(request, env, device, id, ctx = null) {
   const set = (sql, ...args) => env.DB.prepare(`UPDATE devices SET ${sql} WHERE id = ?`).bind(...args, id).run();
   switch (action) {
     case "trust":
-      await set("status = 'trusted'");
+      await set("status = 'trusted', approved_at = datetime('now')");
       forgetDevice(id);
       await forgetLeaderboard(env.DB).run();
       if (b.person_id !== undefined && b.person_id !== null && b.person_id !== "") await linkDevicePerson(env, id, b.person_id);
       return json(await processDeviceEdits(env, id, "accept"));
     case "accept": return json(await processDeviceEdits(env, id, "accept"));
-    case "untrust": await set("status = 'untrusted', is_admin = 0"); forgetDevice(id); break;
-    case "block": await set("status = 'blocked', is_admin = 0"); await revokeDeviceShares(env, id).run(); forgetDevice(id); forgetLinks(); break;
+    case "untrust": await set("status = 'untrusted', is_admin = 0, approved_at = NULL"); forgetDevice(id); break;
+    case "block": await set("status = 'blocked', is_admin = 0, approved_at = NULL"); await revokeDeviceShares(env, id).run(); forgetDevice(id); forgetLinks(); break;
     case "unblock": await set("status = 'untrusted', is_admin = 0"); forgetDevice(id); break;
-    case "allow_upload": await set("can_upload = 1"); break;
+    case "allow_upload": await set("can_upload = 1, approved_at = datetime('now')"); forgetDevice(id); break;
+    // Whether it carries on after the family password changes (needsNewPassword in auth.js), and nothing else.
+    case "approve": await set("approved_at = datetime('now')"); forgetDevice(id); break;
+    case "unapprove": await set("approved_at = NULL"); forgetDevice(id); break;
     case "deny_upload": await set("can_upload = ?", UPLOADS_STOPPED); break;
     case "link_person":
       await linkDevicePerson(env, id, b.person_id ?? null);
@@ -251,7 +254,7 @@ export async function deviceAction(request, env, device, id, ctx = null) {
       break;
     }
     case "make_admin":
-      await set("is_admin = 1, can_upload = 1, status = 'trusted'");
+      await set("is_admin = 1, can_upload = 1, status = 'trusted', approved_at = datetime('now')");
       forgetDevice(id);
       if (!target.is_admin) await signal(env, ctx, request, "elevate", { detail: coarseDevice(target.ua), deviceId: id });
       break;
@@ -494,9 +497,12 @@ export async function listOwnEdits(env, device) {
 export async function getSettings(env, device) {
   requireAdmin(device);
   const { results } = await env.DB.prepare("SELECT key, value FROM settings").all();
+  // Browsers that would need a new family password: signed in at some time, seen since they were last hidden, and not approved by an admin.
+  const { unapproved } = await env.DB.prepare(`SELECT COUNT(*) AS unapproved FROM devices WHERE status IN ('trusted', 'untrusted') AND is_admin = 0 AND approved_at IS NULL
+    AND (hidden_at IS NULL OR last_seen > hidden_at)`).first();
   // colors: what Appearance starts from, and what "Reset" goes back to.
   const colors = { ...(await colorSettings(env)), default_action: defaultAction(env), default_attention: ROLE_DEFAULTS.attention, default_is_icon: !!colorSetting(env.SITE_COLOR) };
-  return json({ ...Object.fromEntries(results.map((r) => [r.key, r.value])), view_mode: await viewMode(env), upload_mode: await uploadMode(env), upload_exif: await uploadExif(env), warmup: await warmup(env), request_access: await requestAccess(env), files_enabled: await siteSetting(env, "files_enabled", "on"), files_raw_viewers: await siteSetting(env, "files_raw_viewers", "off"), bios_viewers: await siteSetting(env, "bios_viewers", "off"), files_max_gb: await siteSetting(env, "files_max_gb", "0"), mid: await midSpec(env), colors });
+  return json({ ...Object.fromEntries(results.map((r) => [r.key, r.value])), view_mode: await viewMode(env), upload_mode: await uploadMode(env), upload_exif: await uploadExif(env), warmup: await warmup(env), request_access: await requestAccess(env), files_enabled: await siteSetting(env, "files_enabled", "on"), files_raw_viewers: await siteSetting(env, "files_raw_viewers", "off"), bios_viewers: await siteSetting(env, "bios_viewers", "off"), files_max_gb: await siteSetting(env, "files_max_gb", "0"), mid: await midSpec(env), colors, password_change: await passwordChange(env), unapproved });
 }
 
 export async function putSettings(request, env, device) {
@@ -540,7 +546,7 @@ export async function putSettings(request, env, device) {
     boardDirty = true;
   }
   if (boardDirty) await forgetLeaderboard(env.DB).run();
-  const choices = { view_mode: ["link", "public"], upload_mode: ["allowed", "everyone"], upload_exif: ["ignore", "use"], warmup: ["off", "on"], request_access: ["off", "on"], files_enabled: ["on", "off"], files_raw_viewers: ["off", "on"], bios_viewers: ["off", "on"], mid_edge: MID_EDGES, mid_quality: MID_QUALITIES };
+  const choices = { view_mode: ["link", "public"], upload_mode: ["allowed", "everyone"], upload_exif: ["ignore", "use"], warmup: ["off", "on"], request_access: ["off", "on"], files_enabled: ["on", "off"], files_raw_viewers: ["off", "on"], bios_viewers: ["off", "on"], password_change: ["unapproved", "none"], mid_edge: MID_EDGES, mid_quality: MID_QUALITIES };
   for (const [key, allowed] of Object.entries(choices)) {
     if (b[key] === undefined) continue;
     if (!allowed.includes(b[key])) throw new HttpError(400, `${key} must be ${allowed.join(" or ")}`);
