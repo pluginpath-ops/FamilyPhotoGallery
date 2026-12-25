@@ -4,6 +4,7 @@
 import { api, state } from "./api.js";
 import { h, clear, toast, confirmDialog, dialog, timeAgo, tickRow } from "./ui.js";
 import { nameTakenNotice } from "./alerts-page.js";
+import { word } from "./lib/words.js";
 
 /** Choose one of the names in play (the first is pre-selected) or type a new one. Resolves to the name, or null if cancelled. */
 export async function pickName(title, options, preselect, note, okLabel) {
@@ -42,7 +43,7 @@ async function draw(body) {
   }
   clear(body, intro,
     g.forced ? h("section.card.sync-forced", h("h2", "Linked by an admin"),
-      h("p", `An admin linked this device with ${g.members.length - 1} other${g.members.length === 2 ? "" : "s"} under “${g.name}”.`),
+      h("p", `An admin linked this device with ${g.members.length - 1} ${word(g.members.length - 1, "other")} under “${g.name}”.`),
       h("p.muted", "You can leave any time with the button at the bottom.")) : null,
     nameCard(g),
     h("section.card", h("h2", `Linked devices (${g.members.length})`),

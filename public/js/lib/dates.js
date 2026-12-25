@@ -2,6 +2,7 @@
 // parseDate("summer 1978") -> { from: "1978-06-01", to: "1978-08-31", precision: "season", iso: "1978", label: "Jun–Aug 1978" }
 // Precision is one of: day, month, season, year, circa, decade, range.
 // `iso` is a partial ISO 8601 date for XMP photoshop:DateCreated, or null when the span is more than one year.
+import { cap } from "./words.js";
 
 const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const MONTH_RE = /^(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?$/;
@@ -192,7 +193,6 @@ export function decadeOf(from, to) {
 const LONG_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const SEASON_MONTHS = { spring: [3, 4, 5], summer: [6, 7, 8], fall: [9, 10, 11], autumn: [9, 10, 11], winter: [12, 1, 2] };
 const HOLIDAY_MONTHS = { christmas: [12], xmas: [12], "x-mas": [12], thanksgiving: [11], easter: [3, 4], halloween: [10] };
-const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /**
  * A "When" filter. Anything parseDate understands is a span: { from, to, label } (photos dated inside it match).

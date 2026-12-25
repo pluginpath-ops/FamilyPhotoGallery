@@ -18,6 +18,7 @@ import { nearestHit, sheetSnap, sheetResist, sheetMs } from "./lib/hit.js";
 import { resolveRule, ruleQuery, isEmptyRule, branchLabel, BRANCHES } from "./lib/group.js";
 import { suggestions as findSuggestions, reasons } from "./lib/suggest.js";
 import { segmented } from "./lib/rows.js";
+import { plural, word } from "./lib/words.js";
 
 const NS = "http://www.w3.org/2000/svg";
 /** An SVG element: s("g", { transform: … }, ...children). */
@@ -62,7 +63,7 @@ const pick = (() => {
 const keepPick = () => { try { sessionStorage.setItem(KEEP, JSON.stringify(pick)); } catch {} };
 const pickRule = () => ({ people: pick.people, branches: pick.branches, partners: pick.partners, any: pick.any });
 const BRANCH_WORDS = { descendants: "Descendants", ancestors: "Ancestors", siblings: "Brothers and sisters", tree: "Whole family" };
-const plural = (n, one, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+const counted = (n, one, many) => `${n.toLocaleString()} ${word(n, one, many)}`; // "1,234 photos"
 
 /** The short, friendly page a deep link to the Map or Family view lands on for a caller who may not see them. */
 export function renderTreeLocked(view) {
@@ -233,7 +234,7 @@ export async function renderFamilyPage(view) {
     const b = lifeYear(lifeDate(i.born)), d = lifeYear(lifeDate(i.died));
     return i.died ? `${b ?? "?"}–${d ?? "?"}` : `b. ${b ?? i.born}`;
   };
-  const subline = (id) => [span(id), photos(id) ? `${photos(id)} photo${photos(id) === 1 ? "" : "s"}` : "no photo yet"].filter(Boolean).join(" · ");
+  const subline = (id) => [span(id), photos(id) ? plural(photos(id), "photo") : "no photo yet"].filter(Boolean).join(" · ");
 
   // ---- pan and zoom ----
   let k = 1, tx = 0, ty = 0;
@@ -357,7 +358,7 @@ export async function renderFamilyPage(view) {
   /** The groups of friends and neighbours someone belongs with, as the focus view's boxes. */
   const groupsFor = (id) => circlesFor(ix, cx, id).map((c) => {
     const g = cx.circles.get(c.circle), role = g.members.find((m) => m.id === id)?.role;
-    const sub = c.why === "member" ? `${plural(g.members.length, "person", "people")}${role ? ` · ${role}` : ""}` : c.why === "tied" ? "tied to them" : `${personName(c.via).split(" ")[0]}'s household`;
+    const sub = c.why === "member" ? `${counted(g.members.length, "person", "people")}${role ? ` · ${role}` : ""}` : c.why === "tied" ? "tied to them" : `${personName(c.via).split(" ")[0]}'s household`;
     return { id: g.id, title: circleTitle(g), sub, faces: g.members.map((m) => m.id).filter((m) => m !== id) };
   });
   async function openCircle(cid) {
@@ -532,19 +533,19 @@ export async function renderFamilyPage(view) {
             s("rect", { width: w2, height: h2, rx: 14 }),
             hasTie ? s("text", { x: 14, y: 20, class: "lb friend tie" }, trim(tieText, 46)) : null,
             s("text", { x: 14, y: 24 + yOff, class: "nm" }, trim(head, 32)),
-            s("text", { x: 14, y: 44 + yOff, class: "sub" }, ids.length === 1 ? subline(ids[0]) : `${ids.length} people · ${plural(n, "photo")} · ${isOpen ? "close" : "open"}`),
+            s("text", { x: 14, y: 44 + yOff, class: "sub" }, ids.length === 1 ? subline(ids[0]) : `${ids.length} people · ${counted(n, "photo")} · ${isOpen ? "close" : "open"}`),
             ids.length === 1 ? badge(ids[0], w2 - 16, hasTie ? 36 : 16, 9) : null);
           if (isOpen) out.push(dotsOf(t, bx + 40, by + 90 + yOff).g);
         } else {
           const c = item.c, g = cx.circles.get(c.id), key = `c${c.id}`, isOpen = open.has(key);
           const n = c.members.reduce((a, x) => a + photos(x), 0);
           const toggle = () => { isOpen ? open.delete(key) : open.add(key); draw(); };
-          bub = s("g", { class: "bubble group", transform: `translate(${bx},${by})`, tabindex: 0, role: "button", "aria-expanded": String(isOpen), "aria-label": `Group: ${circleTitle(g)}, ${plural(c.members.length, "person", "people")}`,
+          bub = s("g", { class: "bubble group", transform: `translate(${bx},${by})`, tabindex: 0, role: "button", "aria-expanded": String(isOpen), "aria-label": `Group: ${circleTitle(g)}, ${counted(c.members.length, "person", "people")}`,
             onclick: clickable(toggle), onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } } },
             s("rect", { width: w2, height: h2, rx: 14 }),
             hasTie ? s("text", { x: 14, y: 20, class: "lb friend tie" }, trim(tieText, 46)) : null,
             s("text", { x: 14, y: 24 + yOff, class: "nm" }, trim(circleTitle(g), 30)),
-            s("text", { x: 14, y: 44 + yOff, class: "sub" }, `group · ${plural(c.members.length, "person", "people")} · ${plural(n, "photo")} · ${isOpen ? "close" : "open"}`));
+            s("text", { x: 14, y: 44 + yOff, class: "sub" }, `group · ${counted(c.members.length, "person", "people")} · ${counted(n, "photo")} · ${isOpen ? "close" : "open"}`));
           if (isOpen) {
             let y = by + 74 + yOff;
             if (c.own.length) {
@@ -591,7 +592,7 @@ export async function renderFamilyPage(view) {
       // least 600 wide), most photos first. About 160 people is 11 rows; the list stops at 600.
       const gap = 2 * R + 8, py = bottom + 130, cols = Math.max(1, Math.min(o.pool.length, Math.floor((Math.max(treeW, 600) + gap) / gap)));
       const poolX = -R;
-      out.push(s("text", { x: poolX, y: py - R - 18, class: "lb head" }, `Not in a tree yet · ${o.pool.length} ${o.pool.length === 1 ? "person" : "people"}, most photos first`));
+      out.push(s("text", { x: poolX, y: py - R - 18, class: "lb head" }, `Not in a tree yet · ${counted(o.pool.length, "person", "people")}, most photos first`));
       o.pool.slice(0, 600).forEach((id, i) => {
         const x = (i % cols) * gap, y = py + Math.floor(i / cols) * gap;
         out.push(dot(id, x, y, R, false));
@@ -661,7 +662,7 @@ export async function renderFamilyPage(view) {
       h("button", { type: "button", onclick: () => dismiss(undone.a, undone.b, true) }, "Undo")) : null;
     const max = suggMax;
     clear(sideBody, h("div.sugg-panel",
-      h("div.select-head", h("b", sugg.length ? `${plural(sugg.length, "suggestion")}` : "No suggestions"), h("button.sg-close", { type: "button", onclick: () => setSuggesting(false) }, "Close")),
+      h("div.select-head", h("b", sugg.length ? `${counted(sugg.length, "suggestion")}` : "No suggestions"), h("button.sg-close", { type: "button", onclick: () => setSuggesting(false) }, "Close")),
       undoLine,
       h("p.muted.small", sugg.length
         ? "People not in a tree yet who may be family: seen together in photos or the same surname. Nothing changes until you say how."
@@ -746,14 +747,14 @@ export async function renderFamilyPage(view) {
     const n = chosen.size, none = [...chosen].filter((id) => !photos(id)).length;
     const countEl = h("span.muted", empty ? "" : "counting photos…");
     const q = ruleQuery(rule);
-    if (!empty) countOf(q).then((r) => { if (countEl.isConnected && r) countEl.textContent = plural(r.n, "photo"); else if (countEl.isConnected) countEl.textContent = ""; });
+    if (!empty) countOf(q).then((r) => { if (countEl.isConnected && r) countEl.textContent = counted(r.n, "photo"); else if (countEl.isConnected) countEl.textContent = ""; });
     const anchor = pick.anchor && people.has(pick.anchor) ? pick.anchor : null;
     const has = (k) => ({ descendants: childrenOf(ix, anchor).length, ancestors: parentsOf(ix, anchor).length, siblings: siblingsOf(ix, anchor).full.length + siblingsOf(ix, anchor).half.length, tree: 1 })[k];
     const chip = (label, onx) => h("span.fchip", label, h("button", { type: "button", "aria-label": `Remove ${label}`, onclick: onx }, icon("close")));
     const groups = state.collections?.groups || [];
     clear(sideBody, h("div.select-panel",
       h("div.pk-top",
-      h("div.select-head", h("b", empty ? "Nobody selected" : `${plural(n, "person", "people")} selected`), countEl),
+      h("div.select-head", h("b", empty ? "Nobody selected" : `${counted(n, "person", "people")} selected`), countEl),
       none && !empty ? h("p.muted.small.none-note", none === 1 ? "1 has no photos yet." : `${none} have no photos yet.`) : null,
       h("div.row-buttons.pk-actions", empty ? h("button.primary", { type: "button", disabled: true }, "Show photos") : h("a.button.primary", { href: `#/?${q}` }, "Show photos"),
         state.me.viewer ? null : h("button", { type: "button", disabled: empty, onclick: saveGroup }, "Save group"),
@@ -783,8 +784,8 @@ export async function renderFamilyPage(view) {
       if (sizeOf && (size <= 1 || seen.has(sig))) return null; // nothing beyond themselves, or the same people as a line above
       seen.add(sig);
       const q = ruleQuery(rule);
-      const cnt = h("small.muted", ` ${plural(size, "person", "people")}`);
-      countOf(q).then((r) => { if (r && cnt.isConnected) cnt.textContent = ` ${plural(size, "person", "people")} · ${plural(r.n, "photo")}`; });
+      const cnt = h("small.muted", ` ${counted(size, "person", "people")}`);
+      countOf(q).then((r) => { if (r && cnt.isConnected) cnt.textContent = ` ${counted(size, "person", "people")} · ${counted(r.n, "photo")}`; });
       return h("li", h("a", { href: `#/?${q}` }, label), cnt);
     };
     const one = (k) => ({ people: [], branches: [{ k, of: id }], partners: pick.partners });

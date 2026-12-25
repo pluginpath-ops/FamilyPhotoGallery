@@ -14,6 +14,7 @@ import { shortUa } from "./lib/useragent.js";
 import { turnOffText } from "./share.js";
 import { drawHub, setNavStatus, fetchWaiting, wide, wideQuery } from "./hub.js";
 import { rowsCard, settingRow, segmented, toggleSwitch, statusRow, statusChip } from "./lib/rows.js";
+import { plural } from "./lib/words.js";
 
 export async function renderAdminPage(root, name = "") {
   const r = adminRoute(name, new URLSearchParams(location.hash.split("?")[1] || "").get("open"));
@@ -122,7 +123,7 @@ async function devicesPage(body) {
     const sel = personSelect(d.me_person_id, d.name);
     const label = d.provisional ? "Trust & accept" : "Trust";
     const ok = await dialog(`${label} ${who(d)}?`, h("div",
-      h("p", d.provisional ? `Accept ${d.provisional} waiting edit${d.provisional === 1 ? "" : "s"} and trust this browser so future edits count straight away.` : "Trust this browser so its edits count straight away and it can see the family tree and life dates."),
+      h("p", d.provisional ? `Accept ${plural(d.provisional, "waiting edit")} and trust this browser so future edits count straight away.` : "Trust this browser so its edits count straight away and it can see the family tree and life dates."),
       h("label.field", h("span.lbl", "Link to person in family list (optional)"), sel, h("small.muted", "Sets “This is me” for this browser now, so they don't have to ask later."))),
       [{ label: "Cancel", value: false }, { label, value: true, primary: true }]);
     if (!ok) return;
@@ -163,7 +164,7 @@ async function devicesPage(body) {
   const sameNameHint = (d) => {
     if (!nameKey(d)) return null;
     const others = devices.filter((x) => x.id !== d.id && nameKey(x) === nameKey(d) && !(d.sync_id && x.sync_id === d.sync_id));
-    return others.length ? h("small.also", `also named “${d.name.trim()}”: ${others.length} other browser${others.length === 1 ? "" : "s"}`) : null;
+    return others.length ? h("small.also", `also named “${d.name.trim()}”: ${plural(others.length, "other browser")}`) : null;
   };
   const separate = async (d) => {
     if (!(await confirmDialog("Separate this browser?", `${d.name || "This browser"} keeps its current name and counts as its own person again.`, "Separate", true))) return;
@@ -182,18 +183,18 @@ async function devicesPage(body) {
     d.sync_id ? h("span.tag.sync", { title: d.sync_forced ? "Put together by the admin; they can leave" : "Together with the same letter (a code, or the admin)" }, `together ${letters.get(d.sync_id)}${d.sync_forced ? " · by admin" : ""}`) : null].filter(Boolean);
   // In the table: "4 (1 provisional) · 2 uploads". The count opens this browser's edits in the Edit log.
   const editsText = (d) => [h("a", { href: `#/admin/edits?device=${d.id}` }, `${d.edits}`),
-    d.provisional ? ` (${d.provisional} provisional)` : null, d.reverted ? ` (${d.reverted} reverted)` : null, d.uploads ? ` · ${d.uploads} upload${d.uploads === 1 ? "" : "s"}` : null];
+    d.provisional ? ` (${d.provisional} provisional)` : null, d.reverted ? ` (${d.reverted} reverted)` : null, d.uploads ? ` · ${plural(d.uploads, "upload")}` : null];
   // A card's grey line, "Chrome on Linux · trusted · 4 edits · seen 3 min ago": it wraps between the parts, each
   // kept whole with the dot after it, so no line starts with a dot.
   const cardMeta = (d) => {
     const parts = [shortUa(d.ua) || null, h("span.dev-status", d.status),
-      [h("a", { href: `#/admin/edits?device=${d.id}` }, `${d.edits} edit${d.edits === 1 ? "" : "s"}`), d.provisional ? ` (${d.provisional} provisional)` : null, d.reverted ? ` (${d.reverted} reverted)` : null],
-      d.uploads ? `${d.uploads} upload${d.uploads === 1 ? "" : "s"}` : null, d.last_seen ? `seen ${timeAgo(d.last_seen)}` : null].filter(Boolean);
+      [h("a", { href: `#/admin/edits?device=${d.id}` }, `${plural(d.edits, "edit")}`), d.provisional ? ` (${d.provisional} provisional)` : null, d.reverted ? ` (${d.reverted} reverted)` : null],
+      d.uploads ? `${plural(d.uploads, "upload")}` : null, d.last_seen ? `seen ${timeAgo(d.last_seen)}` : null].filter(Boolean);
     return h("div.dev-meta", parts.map((p, i) => i < parts.length - 1 ? [h("span.nowrap", p, " ·"), " "] : h("span.nowrap", p)));
   };
   const actions = (d) => [
     d.status !== "trusted" && d.status !== "blocked" ? [d.provisional ? "Trust & accept" : "Trust", () => trustDevice(d)] : null,
-    d.status === "untrusted" && d.provisional ? [`Accept ${d.provisional} edit${d.provisional === 1 ? "" : "s"}`, () => act(d, "accept")] : null,
+    d.status === "untrusted" && d.provisional ? [`Accept ${plural(d.provisional, "edit")}`, () => act(d, "accept")] : null,
     d.status === "trusted" && !d.is_admin ? ["Untrust", () => act(d, "untrust")] : null,
     ["trusted", "untrusted"].includes(d.status) ? [d.me_person_id ? "Change linked person…" : "Link person…", () => linkPersonDialog(d)] : null,
     d.edits - d.reverted > 0 ? ["Revert all", () => act(d, "revert", `Revert all ${d.edits - d.reverted} edits by ${who(d)}? Photos they deleted come back.`), true] : null,
@@ -248,13 +249,13 @@ function idleLine(n, again) {
   if (!n && !showIdle) return null;
   const toggle = h("button.link", { type: "button", onclick: () => { showIdle = !showIdle; again(); } }, showIdle ? "Hide them" : "Show them");
   const remove = h("button.link", { type: "button", onclick: removeIdle }, "Remove idle browsers…");
-  return h("p.muted.idle-line", showIdle ? `Showing ${n} idle browser${n === 1 ? "" : "s"}. ` : `${n} idle browser${n === 1 ? "" : "s"} hidden. `, toggle, " · ", remove);
+  return h("p.muted.idle-line", showIdle ? `Showing ${plural(n, "idle browser")}. ` : `${plural(n, "idle browser")} hidden. `, toggle, " · ", remove);
   async function removeIdle() {
     try {
       const { count, sample, hours } = await api("/api/admin/devices/idle");
       if (!count) return toast("No idle browsers");
       const list = h("ul", sample.map((d) => h("li", `${shortUa(d.ua) || "Unknown browser"}, seen ${timeAgo(d.last_seen)}`)));
-      const ok = await dialog(`Remove ${count} idle browser${count === 1 ? "" : "s"}?`, h("div",
+      const ok = await dialog(`Remove ${plural(count, "idle browser")}?`, h("div",
         h("p", `No name, no edits, no uploads, no links, and not seen for ${hours} hours. A browser that comes back signs in again as a new one.`),
         list, count > sample.length ? h("p.muted", `…and ${count - sample.length} more like them`) : null),
         [{ label: "Cancel", value: false }, { label: "Remove", value: true, danger: true }]);
@@ -271,13 +272,13 @@ function idleLine(n, again) {
  */
 function dupeLine(n, again) {
   if (!n) return null;
-  return h("p.muted.idle-line", `${n} older script browser${n === 1 ? "" : "s"}. `, h("button.link", { type: "button", onclick: removeDupes }, "Remove duplicate script browsers…"));
+  return h("p.muted.idle-line", `${plural(n, "older script browser")}. `, h("button.link", { type: "button", onclick: removeDupes }, "Remove duplicate script browsers…"));
   async function removeDupes() {
     try {
       const { count, sample } = await api("/api/admin/devices/script-duplicates");
       if (!count) return toast("No duplicate script browsers");
       const list = h("ul", sample.map((d) => h("li", `${d.name}: ${shortUa(d.ua) || "Unknown browser"}, seen ${timeAgo(d.last_seen)}`)));
-      const ok = await dialog(`Remove ${count} duplicate script browser${count === 1 ? "" : "s"}?`, h("div",
+      const ok = await dialog(`Remove ${plural(count, "duplicate script browser")}?`, h("div",
         h("p", "Older copies of a script's browser, with no edits, uploads or links. The newest of each name is kept. They are hidden, not deleted; one that is used again shows again."),
         list, count > sample.length ? h("p.muted", `…and ${count - sample.length} more like them`) : null),
         [{ label: "Cancel", value: false }, { label: "Remove", value: true, danger: true }]);
@@ -420,7 +421,7 @@ async function edits(body) {
   const saveHead = (e, i) => {
     if (!savedTogether(e) || list[i - 1]?.batch === e.batch) return null;
     const all = list.filter((x) => x.batch === e.batch), live = all.filter((x) => x.status !== "reverted").length;
-    return h("li.save-head", h("div", whoLink(e), ` saved ${all.length} family change${all.length === 1 ? "" : "s"} together`),
+    return h("li.save-head", h("div", whoLink(e), ` saved ${plural(all.length, "family change")} together`),
       live ? h("button", { onclick: async (ev) => {
         if (await attempt(() => untilDone("/api/admin/family/import/undo", { batch: e.batch }), { done: "Undone", button: ev.currentTarget })) edits(body);
       } }, live === all.length ? "Undo this save" : `Undo the other ${live}`) : null);
@@ -430,7 +431,7 @@ async function edits(body) {
   const waitingDevices = [...new Set(waiting.map((e) => e.device_id))];
   const acceptAll = waiting.length ? h("p", h("button.primary", { type: "button", onclick: async () => {
     const n = waiting.length;
-    if (!(await confirmDialog("Accept all?", `Accept ${n} provisional edit${n === 1 ? "" : "s"} shown here${waitingDevices.length > 1 ? `, from ${waitingDevices.length} browsers` : ""}? Every provisional edit those browsers have waiting is accepted, including any older than this list shows. They stay untrusted.`, "Accept all"))) return;
+    if (!(await confirmDialog("Accept all?", `Accept ${plural(n, "provisional edit")} shown here${waitingDevices.length > 1 ? `, from ${waitingDevices.length} browsers` : ""}? Every provisional edit those browsers have waiting is accepted, including any older than this list shows. They stay untrusted.`, "Accept all"))) return;
     try {
       for (const id of waitingDevices) await untilDone(`/api/admin/devices/${id}`, { action: "accept" }, (r) => r.remaining && toast(`Working… ${r.remaining} left`));
       toast("Accepted"); fetchWaiting(); edits(body);
@@ -467,7 +468,7 @@ async function sharing(body) {
     hint.textContent = explain(v);
   };
   const active = links.filter((l) => !l.revoked_at);
-  setNavStatus("sharing", `${active.length} link${active.length === 1 ? "" : "s"}`);
+  setNavStatus("sharing", `${plural(active.length, "link")}`);
   const again = () => sharing(body).catch((e) => clear(body, h("p.error", e.message)));
   const revoke = async (l) => {
     if (!(await confirmDialog("Turn off this link?", `Made by ${l.author_name || l.device_name || "someone"}${l.label ? ` for “${l.label}”` : ""}. ${s.view_mode === "public" ? turnOffText() : "Anyone using it loses access within a minute."}`, "Turn off", true))) return;
@@ -560,7 +561,7 @@ async function settings(body, row) {
     [["1.5", "1.5×"], ["2", "2× (default)"], ["3", "3×"]].map(([v, t]) => h("option", { value: v, selected: String(s.points_bounty_mult || "2") === v }, t)));
   const accessMore = h("p");
   const explainAccess = () => (accessMore.textContent = s.request_access === "on"
-    ? `On: someone without the password can ask to be let in. They give a name and a short note, nothing else, and wait for you under People → Access requests. At most ${limits.waiting.value} requests wait at once, and one address can ask ${limits.per_hour.value} time${limits.per_hour.value === 1 ? "" : "s"} an hour.`
+    ? `On: someone without the password can ask to be let in. They give a name and a short note, nothing else, and wait for you under People → Access requests. At most ${limits.waiting.value} requests wait at once, and one address can ask ${plural(limits.per_hour.value, "time")} an hour.`
     : "Off: the sign-in page only offers the password. Turn it on to let people ask for access; their requests wait under People → Access requests.");
   explainAccess();
   clear(body,

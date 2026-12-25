@@ -5,6 +5,7 @@ import { api, state } from "./api.js";
 import { h, toast, dialog, timeAgo, icon, tickRow } from "./ui.js";
 import { Q_FIELDS, Q_LABELS } from "./lib/questions.js";
 import { flush, offerUndo } from "./saving.js";
+import { word } from "./lib/words.js";
 
 const WHAT = { date: "when it was taken", people: "who's in it", place: "where it was taken", caption: "what's happening", tags: "tags for it" };
 const shownAnswers = new Set(); // answers shown on this page visit: they stay until the page is reloaded
@@ -50,7 +51,7 @@ const who = (q) => (q.mine ? "You" : q.author_name || "Someone");
 /** "Mary asked", "You asked", "Mary and 2 others asked". */
 function askers(open) {
   const first = open.find((q) => q.mine) || open[0];
-  return `${who(first)}${open.length > 1 ? ` and ${open.length - 1} other${open.length > 2 ? "s" : ""}` : ""} asked`;
+  return `${who(first)}${open.length > 1 ? ` and ${open.length - 1} ${word(open.length - 1, "other")}` : ""} asked`;
 }
 
 /** Tell the server you've seen the answers to your questions on this photo (once per photo per visit). */

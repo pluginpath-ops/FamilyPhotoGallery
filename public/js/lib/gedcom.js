@@ -4,6 +4,7 @@
 // so vendor extensions can't break it.
 import { nameLikeness, foldName } from "./names.js";
 //
+import { plural } from "./words.js";
 // A file is lines of "level [@id@] TAG [value]": level 0 starts a record, deeper levels belong to the line above.
 // CONT continues a value on a new line, CONC continues it on the same line.
 
@@ -116,7 +117,7 @@ const pedi = (v) => PEDI[String(v || "").trim().toLowerCase()] || null;
 export function parseGedcom(text) {
   const { roots, bad } = parseLines(text);
   const warnings = [];
-  if (bad) warnings.push(`${bad} line${bad === 1 ? "" : "s"} didn't look like GEDCOM and were left out.`);
+  if (bad) warnings.push(`${plural(bad, "line")} didn't look like GEDCOM and were left out.`);
   const head = roots.find((r) => r.tag === "HEAD");
   const charset = head ? val(head, "CHAR") : null;
   if (/ansel/i.test(charset || "")) warnings.push("This file says it uses the old ANSEL character set: accented letters may come out wrong. Export it again as UTF-8 if you can.");

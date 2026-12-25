@@ -4,16 +4,17 @@ import { api, state, thumbUrl, personSuggestions, loadPeople, imgUrl } from "./a
 import { h, clear, toast, chipInput, pickerField, icon, dotted, backLink, notFoundPage } from "./ui.js";
 import { renderMarkdown } from "./lib/markdown-dom.js";
 import { textEditor, editorSaved } from "./text-editor.js";
-import { pickPhotosDialog, when } from "./stories-page.js";
+import { pickPhotosDialog } from "./stories-page.js";
 import { filesSection } from "./files.js";
 import { viewersToggle } from "./viewers-toggle.js";
 import { editPerson } from "./people-page.js";
 import { nameLine } from "./lib/pnames.js";
 import { canSeeTree } from "./lib/manage-tabs.js";
+import { fmtDate } from "./lib/words.js";
 
 const aboutHref = (id) => `#/people/${id}/about`;
 const notFound = (root, e) => clear(root, notFoundPage("Not found", e, { href: "#/people", label: "People" }));
-const edited = (b) => (b.updated ? `last edited ${when(b.updated)}${b.updated_by ? ` by ${b.updated_by}` : ""}` : "");
+const edited = (b) => (b.updated ? `last edited ${fmtDate(b.updated)}${b.updated_by ? ` by ${b.updated_by}` : ""}` : "");
 
 // ---------- the page ----------
 /** The admin's one line: is this biography shown on view-only links, and if not, what is missing. */

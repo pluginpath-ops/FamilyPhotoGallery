@@ -2,8 +2,9 @@
 import { imgUrl, ApiError } from "./api.js";
 import { h, dialog, tickRow } from "./ui.js";
 import { REPLACES, conflictKey, countConflicts } from "./lib/conflicts.js";
+import { plural } from "./lib/words.js";
 
-const photos = (n) => `${n} photo${n === 1 ? "" : "s"}`;
+const photos = (n) => plural(n, "photo");
 // The keyboard starts on the dialog itself, not on a button, so an Enter pressed twice (or held) answers nothing.
 const atRest = (d) => { d.tabIndex = -1; d.focus(); };
 

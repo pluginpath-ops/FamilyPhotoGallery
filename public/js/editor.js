@@ -16,6 +16,7 @@ import { POINTS } from "./lib/scoring.js";
 import { awardPoints } from "./provisional.js";
 import { conflictKey, stoppedMessage, replacing, findConflicts, planEdits } from "./lib/conflicts.js";
 import { askConflicts, oneByOne } from "./conflicts.js";
+import { plural, fmtDate } from "./lib/words.js";
 
 /** Whether the edit pane's Downloads fold is open: kept while the viewer moves between photos and the pane is rebuilt. */
 let downloadsOpen = false;
@@ -702,7 +703,7 @@ async function applyPlan(plan, { quiet = false } = {}) {
   if (!total) return true;
   try {
     await sendPlan(plan, { onChunk: quiet ? null : (sent) => toast(`Saving ${sent} of ${total}…`) });
-    if (!quiet) toast(`Updated ${total} photo${total === 1 ? "" : "s"}`);
+    if (!quiet) toast(`Updated ${plural(total, "photo")}`);
     return true;
   } catch (e) {
     toast(e.message, { error: true });
@@ -755,7 +756,7 @@ async function currentValues(ids, fields) {
  */
 export async function bulkEdit(ids) {
   const canFile = !!(state.me.is_admin || state.me.can_upload);
-  const r = await detailsDialog(`Edit ${ids.length} photo${ids.length === 1 ? "" : "s"}`, {}, { fileDates: canFile, enter: false, later: true });
+  const r = await detailsDialog(`Edit ${plural(ids.length, "photo")}`, {}, { fileDates: canFile, enter: false, later: true });
   if (r?.fileDates) return useFileDates(ids);
   if (!r || (!Object.keys(r.changes).length && !r.people)) return false;
   let keep = new Set(), edit = ids, conflicts = [], now = null;
@@ -806,11 +807,10 @@ async function editOneByOne(ids, r, conflicts, current) {
     }, filled ? null : ids);
   }
   if (!saved.size) { toast("Nothing was changed"); return false; }
-  toast(`Updated ${saved.size} photo${saved.size === 1 ? "" : "s"}`);
+  toast(`Updated ${plural(saved.size, "photo")}`);
   return true;
 }
 
-const fmtDay = (d) => new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 
 /**
  * "When" from each photo's own file date: the camera's "date taken", or, if the file doesn't say, when it was last
@@ -836,7 +836,7 @@ export async function useFileDates(ids) {
   }
   const years = Object.entries(sum.years).sort(([a], [b]) => a.localeCompare(b));
   const ok = await dialog("Use the files' dates?", h("div.bulk",
-    h("p", `${sum.usable === n ? (n === 1 ? "This photo's file" : `All ${n} files`) : `${sum.usable} of these ${n} files`} ${sum.from === sum.to ? `say ${fmtDay(sum.from)}` : `range from ${fmtDay(sum.from)} to ${fmtDay(sum.to)}`}.`),
+    h("p", `${sum.usable === n ? (n === 1 ? "This photo's file" : `All ${n} files`) : `${sum.usable} of these ${n} files`} ${sum.from === sum.to ? `say ${fmtDate(sum.from)}` : `range from ${fmtDate(sum.from)} to ${fmtDate(sum.to)}`}.`),
     years.length > 1 ? h("p.muted", years.map(([y, k]) => `${y}: ${k}`).join(" · ")) : null,
     h("p.muted", "That's the date the camera recorded or, if the file doesn't say, when the file was last changed. For scans it's the scan date, so check the years look right."),
     h("p.muted", "Each change shows in the photo's history and can be undone.")),
@@ -882,6 +882,6 @@ export async function useFileDates(ids) {
       for (let i = 0; i < replaced.length; i += 100) await date(replaced.slice(i, i + 100), true);
     } catch (e) { toast(e.message, { error: true }); }
   }
-  toast(`Set the When on ${changed} photo${changed === 1 ? "" : "s"}`);
+  toast(`Set the When on ${plural(changed, "photo")}`);
   return changed > 0;
 }

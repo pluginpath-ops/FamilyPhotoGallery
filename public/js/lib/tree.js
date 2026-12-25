@@ -6,6 +6,7 @@
 // - The view stays anchored on the person in focus: a partner is selected in place, and "+ their family" is the
 //   explicit way into a partner's own family.
 import { parentsOf, childrenOf, partnersOf, siblingsOf, generations, descendantsOf, trees } from "./family.js";
+import { cap } from "./words.js";
 
 export const CW = 184, CH = 56; // card size
 const GAP = 92; // between columns
@@ -43,7 +44,7 @@ export function descendantWord(depth) {
 }
 function descendantHeading(depth) {
   const w = descendantWord(depth).replace(/child$/, "children");
-  return w[0].toUpperCase() + w.slice(1);
+  return cap(w);
 }
 
 const byYear = (year) => (a, b) => (year(a) ?? 9999) - (year(b) ?? 9999) || a - b;

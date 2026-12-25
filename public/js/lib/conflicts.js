@@ -1,5 +1,6 @@
 // Editing many photos at once: which values that are already there would be replaced, and what to send to the server for
 // the answers given. Only fields that replace a value can conflict; people and tags are added to what is there, never taken off.
+import { plural, cap } from "./words.js";
 
 /** The fields that replace a value, in the order they are asked about. */
 export const REPLACES = { date_text: "When", place: "Where", caption: "Caption" };
@@ -49,10 +50,10 @@ export function planEdits(ids, changes, keep = new Set()) {
  * got there, so no question was asked yet.
  */
 export function stoppedMessage({ total, changed = 0, open, also = "", alsoPhotos = 0, saved = true }) {
-  const values = (n) => `${n} value${n === 1 ? "" : "s"}`;
+  const values = (n) => `${plural(n, "value")}`;
   if (!saved) return `Stopped: nothing was saved. ${values(open)} still to answer; your selection is kept.`;
   const kept = total - changed - open;
   const parts = [changed && `${changed} changed`, kept && `${kept} kept as ${kept === 1 ? "it was" : "they were"}`, `${open} still to answer`].filter(Boolean);
-  const first = alsoPhotos && also ? ` ${also[0].toUpperCase()}${also.slice(1)} saved on ${alsoPhotos} photo${alsoPhotos === 1 ? "" : "s"}.` : "";
+  const first = alsoPhotos && also ? ` ${cap(also)} saved on ${plural(alsoPhotos, "photo")}.` : "";
   return `Stopped. Of ${values(total)}: ${parts.join(", ")}.${first} Photos still to answer stay selected.`;
 }

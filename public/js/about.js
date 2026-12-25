@@ -4,6 +4,7 @@ import { state } from "./api.js";
 import { h, clear, dialog, icon } from "./ui.js";
 import { CHANGELOG } from "./changelog.js";
 import { seenChange, hasNewChange, markChangesSeen } from "./news.js";
+import { fmtDate } from "./lib/words.js";
 
 export const SOURCE_CODE_URL = "https://github.com/pluginpath-ops/FamilyPhotoGallery";
 
@@ -13,7 +14,7 @@ const section = (title, ...items) => h("section.about-sec", h("h3", title), h("u
 function whatsNew() {
   const seen = seenChange();
   const entry = (c) => h("div.change", h("div.change-head", h("strong", c.title), c.id > seen ? h("span.new-badge", "New") : null,
-    h("small.muted", new Date(`${c.date}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }))),
+    h("small.muted", fmtDate(c.date))),
     h("ul", c.items.map((t) => h("li", t))));
   return h("section.about-sec.whats-new", h("h3", { tabindex: "-1" }, "What's new"),
     CHANGELOG.slice(0, 2).map(entry),

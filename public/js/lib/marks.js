@@ -2,8 +2,8 @@
 // One rule: a dot is a promise. Tap it and you see what it was about, and seeing it clears it. A number is work: it clears
 // when the work is done. Pure, and the only place that decides, so a dot can't point one way and be described another.
 import { waitingLabel } from "./waiting.js";
+import { plural } from "./words.js";
 
-const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** Is there a weekly streak to lose, not yet safe this week, that hasn't been looked at this week? `score` is provisional.js getScore(). */
 export const streakAtRisk = (score, week, seenWeek) => !!score && !score.muted && score.streakLen >= 1 && score.week < score.threshold && !(seenWeek && seenWeek >= week);
@@ -40,7 +40,7 @@ export function navMarks({ me, fresh = 0, since = 0, change = false, points = fa
     photos: { dot: !!fresh, href: fresh ? newPhotosHref(since) : "#/", label: !fresh ? "Photos" : fresh === true ? "Photos, new photos" : `Photos, ${freshLabel(fresh)} new` },
     // Answers to your own questions first; new questions are at the top of the usual list, and the dot stays for them until it is opened.
     needs: { dot: answered + asked > 0, href: answered ? "#/?asked=answered" : "#/?needs=1",
-      label: ["Needs info", answered ? `${count(answered, "answer")} to your questions` : null, asked ? count(asked, "new question") : null].filter(Boolean).join(", ") },
+      label: ["Needs info", answered ? `${plural(answered, "answer")} to your questions` : null, asked ? plural(asked, "new question") : null].filter(Boolean).join(", ") },
     about: { dot: !!change, href: change ? "#/about" : null, label: change ? "About this site, something new" : "About this site" },
     // One mark at a time: work (the admin's number) wins over news (the dot). The menu shows both.
     circle: {

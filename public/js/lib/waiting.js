@@ -1,5 +1,6 @@
 import { adminHref } from "./admin-tabs.js";
 // What needs the admin, as the page shows it. Pure, so the tests can run it (the server sends the same shape: src/nudge.js).
+import { plural } from "./words.js";
 export const NONE = { access: 0, untrusted: 0, links: 0, review: 0, flagged: 0, total: 0, tab: null };
 
 /** Work out the sum and the tab to open first (Access requests (which also holds people asking to be linked to a person), Devices, then Trash in Library tools) from the four counts.
@@ -14,10 +15,10 @@ const WAITING_SECTION = { tools: "trash" };
 export function waitingRows(w) {
   const rows = [
     ["access", "mail", (n) => (n === 1 ? "1 person asking to be let in" : `${n} people asking to be let in`), "access"],
-    ["untrusted", "shield", (n) => `${n} browser${n === 1 ? "" : "s"} to trust`, "devices"],
+    ["untrusted", "shield", (n) => `${plural(n, "browser")} to trust`, "devices"],
     ["links", "face", (n) => (n === 1 ? "1 person asking who they are" : `${n} people asking who they are`), "access"],
     ["review", "edit", (n) => (n === 1 ? "1 browser with edits to check" : `${n} browsers with edits to check`), "devices"],
-    ["flagged", "trash", (n) => `${n} photo${n === 1 ? "" : "s"} flagged for deletion`, "trash"],
+    ["flagged", "trash", (n) => `${plural(n, "photo")} flagged for deletion`, "trash"],
   ];
   return rows.filter(([k]) => w?.[k]).map(([k, ic, words, page]) => [ic, words(w[k]), adminHref(page)]);
 }

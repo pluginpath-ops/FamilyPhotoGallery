@@ -5,6 +5,7 @@ import { api, state, imgUrl } from "./api.js";
 import { h, clear, toast, dialog, timeAgo, fmtBytes, icon, moreRow } from "./ui.js";
 import { canFix, TRUSTED_ONLY } from "./lib/manage-tabs.js";
 import { statusChip } from "./lib/rows.js";
+import { fmtDate } from "./lib/words.js";
 
 export const KINDS = {
   better: { icon: "photos", label: "A better copy", short: "Better copy", hint: "Re-scan or re-edit it: blurry, faded, too dark, crooked or cut off." },
@@ -88,7 +89,6 @@ export async function replaceFlow(photo, { onStatus } = {}) {
   } catch (e) { toast(e.message, { error: true }); return false; }
 }
 
-const fmtDay = (s) => (s ? new Date(`${s.replace(" ", "T")}${/Z|[+-]\d\d:?\d\d$/.test(s) ? "" : "Z"}`).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "");
 
 /** The Requests page (an admin tab, or a page of its own for uploaders who aren't the admin). */
 export async function renderRequests(body) {
@@ -112,11 +112,11 @@ export async function renderRequests(body) {
         h("dl.req-meta",
           file ? [h("dt", "File"), h("dd", file)] : null,
           h("dt", "Size"), h("dd", `${p.width} × ${p.height} · ${fmtBytes(p.bytes)}`),
-          h("dt", "Uploaded"), h("dd", fmtDay(p.uploaded_at), p.uploader ? ` by ${p.uploader}` : "",
+          h("dt", "Uploaded"), h("dd", fmtDate(p.uploaded_at), p.uploader ? ` by ${p.uploader}` : "",
             p.batch_id ? [" · ", h("a", { href: `#/?batch=${encodeURIComponent(p.batch_id)}` }, "same upload")] : null,
             " · ", h("a", { href: `#/?near=${p.id}` }, "uploaded around then")),
           p.scanned_at ? [h("dt", "Scanned"), h("dd", p.scanned_at.replace("T", " "))] : null,
-          p.replaced_at ? [h("dt", "Replaced"), h("dd", `${fmtDay(p.replaced_at)} (better copy uploaded)`)] : null),
+          p.replaced_at ? [h("dt", "Replaced"), h("dd", `${fmtDate(p.replaced_at)} (better copy uploaded)`)] : null),
         h("ul.req-list", p.requests.map((r) => h(`li.${r.state}`,
           h("span", icon(KINDS[r.kind].icon), KINDS[r.kind].short, h("small.muted", ` · ${r.author_name || "someone"}, ${timeAgo(r.created_at)}`),
             r.state !== "open" ? h("small.muted", ` · ${r.state}${r.state_by ? ` by ${r.state_by}` : ""}${r.state_at ? ` ${timeAgo(r.state_at)}` : ""}`) : null),

@@ -1,12 +1,11 @@
 // What helps an admin tell who is asking, the same on every row of Admin → Access requests (from src/asking.js), and what the
 // person who asks is told about it.
+import { plural, fmtDate } from "./words.js";
 
 /** For where someone asks: what admins see besides the device, and for how long. */
 export const ASKED_FROM_TOLD = "roughly where you are (the town) and your internet provider. Those two are deleted once they answer, or after 30 days.";
 
 const STANDING = { trusted: "trusted", viewonly: "View only", new: "first seen when it asked" };
-const n = (count, one) => `${count} ${one}${count === 1 ? "" : "s"}`;
-const day = (at) => new Date(`${at.replace(" ", "T")}Z`).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 
 /**
  * [["Device", ["Chrome on Mac"]], ["Asked from", […]], ["Here since", […]], ["Has done", […]]]; a line with nothing to say is left out.
@@ -17,7 +16,7 @@ export function factLines(r) {
   return [
     ["Device", [r.browser || "Unknown browser", r.browsers > 1 ? `${r.browsers} joined devices` : null]],
     ["Asked from", [r.place ? `near ${r.place}` : null, r.network ? `on ${r.network}` : null]],
-    ["Here since", [r.since ? day(r.since) : null, STANDING[r.status] || "not trusted yet"]],
-    ["Has done", mayChange || r.edits || r.uploads ? [n(r.edits, "edit"), n(r.uploads, "upload")] : []],
+    ["Here since", [r.since ? fmtDate(r.since) : null, STANDING[r.status] || "not trusted yet"]],
+    ["Has done", mayChange || r.edits || r.uploads ? [plural(r.edits, "edit"), plural(r.uploads, "upload")] : []],
   ].map(([name, parts]) => [name, parts.filter(Boolean)]).filter(([, parts]) => parts.length);
 }

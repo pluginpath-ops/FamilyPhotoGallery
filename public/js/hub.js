@@ -5,6 +5,7 @@ import { api, state } from "./api.js";
 import { h, clear, icon } from "./ui.js";
 import { circleName } from "./lib/marks.js";
 import { moreGroups, pageLabel, LEADS, FIRST_PAGE } from "./lib/more-tabs.js";
+import { plural } from "./lib/words.js";
 
 /** Wide enough for the sidebar beside the page; narrower, #/more is the list and each page has "‹ Profile" (as the bottom nav, app.css). */
 export const wideQuery = typeof matchMedia === "function" ? matchMedia("(min-width: 861px)") : null;
@@ -60,7 +61,7 @@ export function setNavStatus(k, text) {
 }
 async function navStatuses() {
   const [shares, alerts] = await Promise.allSettled(["/api/admin/shares", "/api/admin/alerts"].map((u) => api(u, { quiet: true })));
-  if (shares.status === "fulfilled") { const n = shares.value.filter((l) => !l.revoked_at).length; setNavStatus("sharing", `${n} link${n === 1 ? "" : "s"}`); }
+  if (shares.status === "fulfilled") { const n = shares.value.filter((l) => !l.revoked_at).length; setNavStatus("sharing", `${plural(n, "link")}`); }
   if (alerts.status === "fulfilled") setNavStatus("alerts", alerts.value.enabled ? "On" : "Off");
 }
 function hubNav(me, page) {

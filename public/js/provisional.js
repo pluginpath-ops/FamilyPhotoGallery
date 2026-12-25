@@ -2,6 +2,7 @@
 // Keeps tagging sprees snappy with zero extra D1 writes; reconciles to the server
 // using server `computed_at` so stale 30s cache responses never drop your score backwards.
 import { POINTS, weekStart } from "./lib/scoring.js";
+import { plural } from "./lib/words.js";
 
 const KEY_PREFIX = "gallery-provisional-pts:";
 const SYNC_EVERY_MS = 5 * 60_000; // the server caches the board this long, so asking sooner gets the same answer
@@ -129,7 +130,7 @@ export function showPointsPopup(pts, reason = "") {
   el.setAttribute("role", "status");
   el.setAttribute("aria-live", "polite");
   el.setAttribute("popover", "manual");
-  el.textContent = `+${pts} pt${pts === 1 ? "" : "s"}${reason ? ` · ${reason}` : ""}`;
+  el.textContent = `+${plural(pts, "pt")}${reason ? ` · ${reason}` : ""}`;
   document.body.appendChild(el);
   try { el.showPopover?.(); } catch {}
   requestAnimationFrame(() => el.classList.add("show"));

@@ -9,6 +9,7 @@ import { indexLinks, SUBTYPES, parentLinkProblem, orderPair } from "./lib/family
 import { partnersInOrder } from "./lib/tree.js";
 import { indexCircles, circlesFor, circleTitle } from "./lib/circles.js";
 import { editCircleDialog } from "./circle-edit.js";
+import { plural } from "./lib/words.js";
 
 const WORDS = {
   parent: { birth: "birth", adopted: "adopted", step: "step", foster: "foster" },
@@ -112,7 +113,7 @@ export async function editFamilyDialog(id, { propose = [] } = {}) {
         personPicker("Add a friend", taken, (f) => save({ kind: "friend", a: id, b: f }), fresh.add)),
       groupsSection(),
       h("p.muted.small.fe-status", pending.size
-        ? `${pending.size} change${pending.size === 1 ? "" : "s"} not saved yet. Save keeps ${pending.size === 1 ? "it" : "them all"}; Cancel drops ${pending.size === 1 ? "it" : "them"}.`
+        ? `${plural(pending.size, "change")} not saved yet. Save keeps ${pending.size === 1 ? "it" : "them all"}; Cancel drops ${pending.size === 1 ? "it" : "them"}.`
         : "Changes are kept here until you save; one save can be undone from the edit log."),
     ];
   }
@@ -188,13 +189,13 @@ export async function editFamilyDialog(id, { propose = [] } = {}) {
   /** Save sends every change at once; Cancel or Escape asks before dropping any. */
   async function beforeClose(value) {
     if (!pending.size) return true;
-    if (value !== true) return confirmDialog("Discard changes?", `${pending.size} change${pending.size === 1 ? "" : "s"} to family links will be lost.`, "Discard", true);
+    if (value !== true) return confirmDialog("Discard changes?", `${plural(pending.size, "change")} to family links will be lost.`, "Discard", true);
     try {
       const r = await api("/api/family/links", { method: "POST", body: { links: [...pending.values()], people: fresh.used([...pending.values()].filter((l) => !l.remove).flatMap((l) => [l.a, l.b])) } });
       changed = true;
       pending.clear();
       if (fresh.any()) await loadPeople({ fresh: true }).catch(() => {});
-      toast(r.changed ? `Saved ${r.changed} change${r.changed === 1 ? "" : "s"}` : "Saved");
+      toast(r.changed ? `Saved ${plural(r.changed, "change")}` : "Saved");
       await loadFamily().catch(() => {});
       return true;
     } catch (e) {
@@ -238,7 +239,7 @@ export function newPeople() {
  */
 export function personPicker(placeholder, taken, onpick, add) {
   const box = chipInput({ values: [], placeholder, onRemove() {}, onAdd: (it) => onpick(it.create ? add(it.create) : it.id),
-    suggest: (q) => personSuggestions(q, { without: taken, create: true, hint: (p) => `${p.n} photo${p.n === 1 ? "" : "s"}${matchedName(p, q) ? ` · ${matchedName(p, q)}` : ""}` }) });
+    suggest: (q) => personSuggestions(q, { without: taken, create: true, hint: (p) => `${plural(p.n, "photo")}${matchedName(p, q) ? ` · ${matchedName(p, q)}` : ""}` }) });
   box.querySelector("input").setAttribute("aria-label", placeholder);
   return h("div.fe-add", box);
 }

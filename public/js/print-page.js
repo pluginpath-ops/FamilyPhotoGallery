@@ -6,9 +6,9 @@ import { h, clear, icon, backLink, notFoundPage, tickRow } from "./ui.js";
 import { renderMarkdown } from "./lib/markdown-dom.js";
 import { nameLine } from "./lib/pnames.js";
 import { photoOrientation, bestFitRows, bestFitLargeRows, MAX_PRINT_PHOTOS } from "./lib/print-layout.js";
-import { when } from "./stories-page.js";
 import { addToAlbumDialog } from "./collections.js";
 import { segmented } from "./lib/rows.js";
+import { plural, fmtDate } from "./lib/words.js";
 
 const LARGE_COUNT_HINT = 60;
 const SELECTION_STORE_PREFIX = "print-sel:";
@@ -122,7 +122,7 @@ function renderLargePlates(photos, { order, quality, details, images }) {
 function storyByline(s) {
   return [
     s.author ? `by ${s.author}` : null,
-    s.published ? `Published ${when(s.published)}` : s.draft ? "Draft" : null,
+    s.published ? `Published ${fmtDate(s.published)}` : s.draft ? "Draft" : null,
   ].filter(Boolean).join(" · ");
 }
 
@@ -163,7 +163,7 @@ function renderPrintShell(root, {
     onclick: () => {
       if (totalCount > 0 && loadedCount < totalCount) {
         waitPrint = true;
-        statusEl.textContent = `Waiting for ${totalCount - loadedCount} photo${totalCount - loadedCount === 1 ? "" : "s"}…`;
+        statusEl.textContent = `Waiting for ${plural(totalCount - loadedCount, "photo")}…`;
         return;
       }
       window.print();
@@ -308,7 +308,7 @@ export async function renderAlbumPrint(root, id) {
   const siteTitle = state.site?.title || "Family Photos";
   const hasAbout = !!(about && about.body.trim());
   const countLine = [
-    `${photos.length} photo${photos.length === 1 ? "" : "s"}`,
+    `${plural(photos.length, "photo")}`,
     a.span || null,
   ].filter(Boolean).join(" · ");
 
@@ -462,7 +462,7 @@ export async function renderPhotosPrint(root, params) {
   const siteTitle = state.site?.title || "Family Photos";
   let customTitle = (params.get("title") || "").trim();
   const countLine = [
-    `${chronoPhotos.length} photo${chronoPhotos.length === 1 ? "" : "s"}`,
+    `${plural(chronoPhotos.length, "photo")}`,
     data.span || null,
   ].filter(Boolean).join(" · ");
 

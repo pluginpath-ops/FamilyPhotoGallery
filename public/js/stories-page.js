@@ -14,13 +14,10 @@ import { awardPoints } from "./provisional.js";
 import { liveSearch } from "./ui.js";
 
 // A stored UTC time ("2026-12-16 09:30:00") as a short date in the reader's language.
-export const when = (iso) => {
-  const d = iso ? new Date(String(iso).replace(" ", "T") + (/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? "" : "Z")) : null;
-  return d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "";
-};
+import { plural, fmtDate } from "./lib/words.js";
 /** "by Ann · first published 3 Jan 2026 · last edited 9 Mar 2026 by Joe": who wrote it and when, for a story's page and editor. */
-const byline = (s) => [s.author ? `by ${s.author}` : null, s.published ? `first published ${when(s.published)}` : "not published yet",
-  s.updated ? `last edited ${when(s.updated)}${s.edited_by && s.edited_by !== s.author ? ` by ${s.edited_by}` : ""}` : null].filter(Boolean).join(" · ");
+const byline = (s) => [s.author ? `by ${s.author}` : null, s.published ? `first published ${fmtDate(s.published)}` : "not published yet",
+  s.updated ? `last edited ${fmtDate(s.updated)}${s.edited_by && s.edited_by !== s.author ? ` by ${s.edited_by}` : ""}` : null].filter(Boolean).join(" · ");
 const storyHref = (id) => `#/story/${id}`;
 
 // ---------- the list ----------
@@ -36,7 +33,7 @@ export async function renderStoriesPage(root) {
         h("a", { href: storyHref(s.id) },
           h("span.story-thumb", s.cover ? h("img", { src: thumbUrl(s.cover), alt: "", loading: "lazy" }) : icon("edit")),
           h("span.story-main", h("strong", s.title),
-            h("small.muted", [s.when, s.author, `${s.photos} photo${s.photos === 1 ? "" : "s"}`, s.published ? `published ${when(s.published)}` : null].filter((x) => x !== null && x !== "" && x !== undefined).join(" · ")),
+            h("small.muted", [s.when, s.author, `${plural(s.photos, "photo")}`, s.published ? `published ${fmtDate(s.published)}` : null].filter((x) => x !== null && x !== "" && x !== undefined).join(" · ")),
             s.snippet ? h("span.story-snippet", s.snippet) : null),
           s.draft ? h("span.status-chip.attention", "Draft") : null,
           s.flagged ? h("span.status-chip.attention", "Delete waiting for the admin") : s.provisional ? h("span.status-chip.attention", "Waiting for review") : null))))
@@ -235,7 +232,7 @@ export async function renderStoryEditor(root, id, { photos: startWith = [] } = {
     // newer file: say so instead of failing, and the save that just happened is still safe.
     if (typeof peopleBox.refresh === "function") peopleBox.refresh();
     else if (!staleWarned) { staleWarned = true; toast("The app was updated while this page was open. Your story is saved; reload the page to see its people.", { error: true }); }
-    pendingNote.textContent = sid === null && startWith.length ? `${startWith.length} photo${startWith.length === 1 ? "" : "s"} will be added when the story is saved.` : "";
+    pendingNote.textContent = sid === null && startWith.length ? `${plural(startWith.length, "photo")} will be added when the story is saved.` : "";
     photoLabel.textContent = `Photos in this story (${links.photos.length})`;
     clear(strip, links.photos.map((p) => h("span.strip-item", h("a", { href: `#/?photo=${p.id}`, "aria-label": `Open photo ${p.id}` }, h("img", { src: thumbUrl(p.thumb), alt: "", loading: "lazy" })),
       h("button", { type: "button", "aria-label": `Take photo ${p.id} out of this story`, onclick: () => change({ remove: [{ kind: "photo", id: p.id }] }) }, icon("close")))), addPhotos);
