@@ -217,8 +217,9 @@ export async function editPerson(p) {
   const name = h("input", { type: "text", value: p.name, oninput: () => { renameHint.hidden = !renamed(); } });
   const names = namesEditor(p);
   const tree = canSeeTree(state.me); // who is related to whom is for trusted browsers; everyone else gets this one person's dates only
-  let life = {};
-  try { life = await api(`/api/people/${p.id}/life`); } catch {}
+  // The same goes for their dates, sex and place in the tree.
+  let life;
+  try { life = await api(`/api/people/${p.id}/life`, { quiet: true }); } catch { toast("Couldn't load their details. Try again.", { error: true }); return false; }
   if (tree) try { await loadFamily(); } catch {}
   const mine = [p.id, life.born ?? null, life.died ?? null, life.sex ?? null, life.in_tree ?? 1];
   const born = h("input", { type: "text", value: mine[1] || "", placeholder: "e.g. 1890, about 1890, before 1900", disabled: !tree });

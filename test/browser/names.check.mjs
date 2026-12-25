@@ -67,4 +67,22 @@ export default async function (t) {
     t.ok("without the names it doesn't open, so it can't blank them", !(await page.dialog()), await page.dialog());
     await page.mend();
   });
+  await t.step(page, "edit person, details unreachable", async () => {
+    await page.api("/api/people/3", { born: "1890", died: "1960", sex: "M", in_tree: false });
+    const life = async () => { const l = await page.api("/api/people/3/life"); return [l.born, l.died, l.sex, l.in_tree].join(); };
+    const was = await life();
+    await reload(page, "#/?person=3");
+    await page.breakRequests("/api/people/3/life", { message: "Try again" });
+    await page.click("=Edit person");
+    await page.until(`document.querySelector("#toast")?.textContent || document.querySelector("dialog[open]")`);
+    const opened = await page.dialog();
+    if (opened) { await page.click("=Save"); await page.until(`!document.querySelector("dialog[open]")`); }
+    await page.mend();
+    t.ok("without their dates and sex it doesn't open either", !opened, opened);
+    t.ok("and nothing is lost", (await life()) === was && was.startsWith("1890,1960,M"), `${was} then ${await life()}`);
+    await page.click("=Edit person");
+    await page.until(`document.querySelector("dialog[open]")`);
+    t.ok("once they load, it opens with them", (await page.eval(`return [...document.querySelectorAll("dialog[open] input")].map((i) => i.value)`)).includes("1890"));
+    await page.closeDialogs();
+  });
 }
